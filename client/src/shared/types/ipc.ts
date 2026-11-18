@@ -1,4 +1,4 @@
-import type { FactoryReview, FactoryTask, FactoryTaskSummary, FactoryTemplate } from './factory';
+import type { FactoryCreateInput, FactoryReview, FactoryTask, FactoryTaskSummary, FactoryTemplate } from './factory';
 import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './storage';
 import type * as Blind from './contracts/blindCheckUpstream';
 import type { ChatCompletionRequest, JsonCompletionRequest } from './ai';
@@ -311,7 +311,7 @@ export interface YuDuBidBridge {
     get(id: string): Promise<FactoryTask>;
     listTemplates(): Promise<FactoryTemplate[]>;
     copyTemplate(payload: { sourceId: string; name: string; instructions: string }): Promise<FactoryTemplate>;
-    create(payload: { title: string; brief: string; templateId: string }): Promise<string>;
+    create(payload: FactoryCreateInput): Promise<string>;
     importMaterial(id: string): Promise<boolean>;
     start(id: string): Promise<void>;
     review(payload: FactoryReview): Promise<void>;

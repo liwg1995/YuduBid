@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-const { builtInTemplates } = require('./factoryTemplates.cjs');
+const { builtInTemplates, softwareDesign, testDesign } = require('./factoryTemplates.cjs');
 
 const maxMaterialsLength = 80_000;
 
@@ -51,12 +51,28 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
     fs.writeFileSync(path.join(directory(id), ref + '.md'), content, 'utf-8');
     return ref;
   }
+  function acceptedDesign(task) {
+    if (task.status !== 'completed') return undefined;
+    // 已保存的软件设计副本保留了原流程步骤。
+    const stages = task.template.stages;
+    const matchesLegacyDesign = stages.length === softwareDesign.stages.length && stages.every((stage, index) => {
+      const expected = softwareDesign.stages[index];
+      return stage.id === expected.id && stage.label === expected.label && stage.instruction === expected.instruction;
+    });
+    if (task.template.id !== softwareDesign.id && task.template.originId !== softwareDesign.id && !matchesLegacyDesign) {
+      return undefined;
+    }
+    const approval = task.history.findLast((item) => item.stage === 'final-review' && item.decision === 'approve');
+    if (!approval?.outputId || approval.outputId !== task.current.draft) return undefined;
+    return { taskId: task.id, title: task.title, outputId: approval.outputId };
+  }
   function get(id) {
     const task = read(id);
     return {
       ...task,
       brief: readText(id, 'brief'),
       importing: importing.has(id),
+      acceptedDesign: acceptedDesign(task),
       outputs: Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)])),
     };
   }
@@ -83,6 +99,7 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
     if (!source) throw new Error('流程模板不存在。');
     const template = {
       ...source, id: randomUUID(), version: 1,
+      originId: source.originId || source.id,
       name: required(name, 80, '模板名称'),
       instructions: typeof instructions === 'string' ? instructions.trim().slice(0, 4000) : '',
     };
@@ -90,15 +107,31 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
     writeJson(templatesFile, [...saved, template]);
     return template;
   }
-  function create({ title, brief, templateId }) {
+  function designMaterial(id, source, template) {
+    if (template.id !== testDesign.id) throw new Error('已验收设计说明需通过测试方案与用例评审模板引用。');
+    const sourceTask = read(source.taskId);
+    const accepted = acceptedDesign(sourceTask);
+    if (!accepted || accepted.outputId !== source.outputId) throw new Error('找不到指定的已验收设计版本。');
+    const content = outputById(sourceTask, accepted.outputId);
+    if (!content) throw new Error('已验收设计说明缺少正文。');
+    if (content.length > maxMaterialsLength) throw new Error('设计说明超过 8 万字符，请精简后作为资料导入。');
+    return { name: accepted.title, ref: writeText(id, content), length: content.length, source: accepted };
+  }
+  function create({ title, brief, templateId, source }) {
     const template = listTemplates().find((item) => item.id === templateId);
     if (!template) throw new Error('请选择流程模板。');
     title = required(title, 100, '任务名称');
     brief = required(brief, 12000, '交付要求');
     const id = randomUUID();
     fs.mkdirSync(directory(id), { recursive: true });
-    fs.writeFileSync(path.join(directory(id), 'brief.md'), brief, 'utf-8');
-    save({ id, title, template, cursor: 0, status: 'ready', history: [], current: {}, materials: [], exports: [] });
+    try {
+      const materials = source ? [designMaterial(id, source, template)] : [];
+      fs.writeFileSync(path.join(directory(id), 'brief.md'), brief, 'utf-8');
+      save({ id, title, template, cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [] });
+    } catch (error) {
+      fs.rmSync(directory(id), { recursive: true, force: true });
+      throw error;
+    }
     return id;
   }
   async function importMaterial(id) {

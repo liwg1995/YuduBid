@@ -36,6 +36,19 @@ export interface FactoryHistoryEntry {
   reportId?: string;
 }
 
+export interface FactoryDesignSource {
+  taskId: string;
+  title: string;
+  outputId: string;
+}
+
+export interface FactoryCreateInput {
+  title: string;
+  brief: string;
+  templateId: string;
+  source?: Pick<FactoryDesignSource, 'taskId' | 'outputId'>;
+}
+
 export interface FactoryTask extends FactoryTaskSummary {
   template: FactoryTemplate;
   brief: string;
@@ -43,7 +56,8 @@ export interface FactoryTask extends FactoryTaskSummary {
   reviewId?: string;
   error?: string;
   importing: boolean;
-  materials: { ref: string; name: string; length: number }[];
+  acceptedDesign?: FactoryDesignSource;
+  materials: { ref: string; name: string; length: number; source?: FactoryDesignSource }[];
   current: Record<string, string>;
   history: FactoryHistoryEntry[];
   outputs: Record<string, string>;

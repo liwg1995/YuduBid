@@ -45,4 +45,36 @@ const softwareDesign = {
   ],
 };
 
-module.exports = { builtInTemplates: [softwareDesign, proposal] };
+const testDesign = {
+  id: 'test-design',
+  version: 1,
+  name: '测试方案与用例评审',
+  description: '基于需求和设计说明，编制测试范围、需求覆盖关系和可执行的测试用例。',
+  instructions: '',
+  stages: [
+    {
+      id: 'analysis',
+      label: '梳理测试依据',
+      instruction: '识别可验证需求、验收条件、测试对象、依赖、数据约束和待确认项。沿用资料中的需求编号，并标注来源。将缺失的预期行为列为待确认事项。',
+    },
+    {
+      id: 'outline',
+      label: '编制测试策划',
+      instruction: '确定测试范围、环境、优先级、测试数据及入口和退出条件。列出需求与测试场景的对应关系，覆盖正常流程、边界、异常及状态转换。',
+    },
+    { id: 'outline-review', label: '确认测试策划', review: true },
+    {
+      id: 'draft',
+      label: '编制测试方案和用例',
+      instruction: '按确认的策划编制测试方案和用例。用例包含唯一编号、需求编号或可定位来源、优先级、前置条件、测试数据、步骤和预期结果。附需求覆盖表和未覆盖原因。所有用例属于待执行设计，实际结果留空。',
+    },
+    {
+      id: 'check',
+      label: '评审测试方案和用例',
+      instruction: '对照需求及设计资料检查覆盖、可复现性、预期结果可判定性和用例编号。逐条给出严重程度、需求或用例编号、证据和修改建议。以静态文档评审为限。',
+    },
+    { id: 'final-review', label: '验收测试方案', review: true },
+  ],
+};
+
+module.exports = { builtInTemplates: [softwareDesign, testDesign, proposal], softwareDesign, testDesign };
