@@ -1,3 +1,4 @@
+import type { FactoryReview, FactoryTask, FactoryTaskSummary, FactoryTemplate } from './factory';
 import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './storage';
 import type * as Blind from './contracts/blindCheckUpstream';
 import type { ChatCompletionRequest, JsonCompletionRequest } from './ai';
@@ -305,6 +306,17 @@ export interface AgentContinuousRun {
 export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
 export interface YuDuBidBridge {
+  factory: {
+    list(): Promise<FactoryTaskSummary[]>;
+    get(id: string): Promise<FactoryTask>;
+    listTemplates(): Promise<FactoryTemplate[]>;
+    copyTemplate(payload: { sourceId: string; name: string; instructions: string }): Promise<FactoryTemplate>;
+    create(payload: { title: string; brief: string; templateId: string }): Promise<string>;
+    importMaterial(id: string): Promise<boolean>;
+    start(id: string): Promise<void>;
+    review(payload: FactoryReview): Promise<void>;
+    exportWord(id: string): Promise<boolean>;
+  };
   blindCheck: {
     selectCredentialCompany: (id: string) => Promise<Blind.BlindCheckWorkspaceState>;
     openFixedDocument: (path: string) => Promise<void>;

@@ -6,6 +6,7 @@ import { navigationIcons } from '../../../components/Sidebar';
 
 interface Props {
   featureModuleSettings?: FeatureModuleSettings | null;
+  onNavigate: (section: SectionId) => void;
   onRevealModule: (moduleId: FeatureModuleId, opener: HTMLButtonElement) => void;
 }
 
@@ -20,7 +21,8 @@ const cardDescriptions: Partial<Record<SectionId, string>> = {
   'patent-projects': '技术挖掘、交底书、查新与修订',
 };
 
-export default function ModernHomePage({ featureModuleSettings, onRevealModule }: Props) {
+export default function ModernHomePage({ featureModuleSettings, onRevealModule, onNavigate }: Props) {
+  const FactoryIcon = navigationIcons['factory-tasks'];
   const cards = featureCards.flatMap((item) => {
     const moduleId = getSectionModuleId(item.section);
     return moduleId && featureModuleSettings?.modules?.[moduleId]?.enabled !== false
@@ -32,7 +34,7 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule }
     <div className="modern-home">
       <section className="modern-hero">
         <div className="modern-hero-copy">
-          <span className="modern-eyebrow">工作台首页 <span aria-hidden="true">/</span> {cards.length} 个业务空间</span>
+          <span className="modern-eyebrow">工作台首页 <span aria-hidden="true">/</span> {cards.length + 1} 个业务空间</span>
           <h1>从这里开始，<br /><em>继续手头的工作。</em></h1>
           <p>选择业务空间，在左侧功能导航中继续操作。</p>
         </div>
@@ -50,6 +52,14 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule }
           <p>按工作内容选择对应模块</p>
         </div>
         <div className="modern-card-grid">
+          <button className="modern-workspace-card is-blue module-factory-tasks" type="button" onClick={() => onNavigate('factory-tasks')}>
+            <span className="modern-card-arrow" aria-hidden="true">↗</span>
+            <span className="modern-card-copy">
+              <span className="modern-card-icon" aria-hidden="true"><FactoryIcon /></span>
+              <strong>交付工作台</strong>
+              <small>整理资料、运行交付流程、人工验收与归档</small>
+            </span>
+          </button>
           {cards.map((item) => {
             const Icon = navigationIcons[item.section];
             return (

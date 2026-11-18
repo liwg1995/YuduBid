@@ -1,3 +1,5 @@
+const { createFactoryService } = require('../services/factoryService.cjs');
+const { registerFactoryIpc } = require('./factoryIpc.cjs');
 const { registerStorageIpc } = require('./storageIpc.cjs');
 const { createStorageSpaceService } = require('../services/storageSpaceService.cjs');
 const { createFullBlindCheckController } = require('../services/blind-check-upstream/controller.cjs');
@@ -919,6 +921,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   registerFileIpc({ fileService });
   let credentialLibraryService;
   registerExportIpc({ exportService, getCredentialLibraryService: () => credentialLibraryService, getTenderSource: (payload) => agentServices?.technicalPlanStore?.getTenderSource(payload), getTenderParsedSource: (payload) => agentServices?.technicalPlanStore?.getTenderParsedSource(payload), getScoringCoverage: (payload) => agentServices?.technicalPlanStore?.getScoringCoverage(payload) });
+  registerFactoryIpc(createFactoryService({ app, aiService, fileService, exportService }));
   registerCodeGenerationIpc({ codeGenerationService });
   registerOfficialDocumentIpc({ officialDocumentService });
   registerGrantApplicationIpc({ grantApplicationService });

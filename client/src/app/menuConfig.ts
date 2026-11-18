@@ -1,3 +1,4 @@
+import { getStoredUiAppearance } from '../shared/uiAppearance';
 import type { AppMenuGroup, AppMenuItem, SectionId } from '../shared/types/navigation';
 import type { FeatureModuleId, FeatureModuleSettings } from '../shared/types';
 
@@ -289,7 +290,18 @@ function getFeatureModuleMenuGroups(): Array<AppMenuGroup & { id: FeatureModuleI
   ];
 }
 
-export function getAppMenuGroups(developerMode: boolean, moduleSettings?: FeatureModuleSettings | null): AppMenuGroup[] {
+const factoryMenu: AppMenuGroup = {
+  id: 'factory',
+  label: '交付工作台',
+  items: [
+    { id: 'factory-tasks', label: '任务工作台', description: '准备资料、运行流程并查看成果' },
+    { id: 'factory-templates', label: '流程模板', description: '查看内置流程与自定义交付要求' },
+    { id: 'factory-review', label: '待我确认', description: '确认提纲和验收成稿' },
+    { id: 'factory-archive', label: '交付档案', description: '查看已验收成果与导出记录' },
+  ],
+};
+
+export function getAppMenuGroups(developerMode: boolean, moduleSettings?: FeatureModuleSettings | null, includeFactory = false): AppMenuGroup[] {
   const groups: AppMenuGroup[] = [
     {
       id: 'workspace',
@@ -301,6 +313,7 @@ export function getAppMenuGroups(developerMode: boolean, moduleSettings?: Featur
       }],
     },
     ...getFeatureModuleMenuGroups().filter((group) => isFeatureModuleEnabled(moduleSettings, group.id)),
+    ...(includeFactory ? [factoryMenu] : []),
   ];
 
   if (!developerMode) {
@@ -325,11 +338,11 @@ export function getSectionOrder(developerMode: boolean, moduleSettings?: Feature
   return getAppMenuItems(developerMode, moduleSettings).map((item) => item.id);
 }
 
-export function getSectionDescriptor(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null): AppMenuItem {
+export function getSectionDescriptor(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null, includeFactory = false): AppMenuItem {
   if (sectionId === 'settings') {
     return { id: 'settings', label: '设置', description: '应用配置与功能管理' };
   }
-  return getAppMenuItems(developerMode, moduleSettings).find((item) => item.id === sectionId) || {
+  return getAppMenuGroups(developerMode, moduleSettings, includeFactory).flatMap((group) => group.items).find((item) => item.id === sectionId) || {
     id: sectionId,
     label: '当前工作区',
     description: '当前业务页面',
@@ -337,6 +350,7 @@ export function getSectionDescriptor(sectionId: SectionId, developerMode: boolea
 }
 
 export function isSectionVisible(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null) {
+  if (factoryMenu.items.some((item) => item.id === sectionId)) return getStoredUiAppearance() === 'modern';
   if (sectionId === 'settings' || sectionId === 'home') {
     return true;
   }

@@ -1,4 +1,7 @@
+export type FactorySectionId = 'factory-tasks' | 'factory-templates' | 'factory-review' | 'factory-archive';
+
 export type SectionId =
+  | FactorySectionId
   | 'home'
   | 'presales-projects'
   | 'presales-workbench'

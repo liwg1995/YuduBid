@@ -20,7 +20,7 @@ interface Props {
 }
 
 export default function ModernShell({ activeSection, children, developerMode, featureModuleSettings, assistantPluginEnabled = false, moduleReveal, onModuleRevealHandled, onSectionChange }: Props) {
-  const groups = getAppMenuGroups(developerMode, featureModuleSettings);
+  const groups = getAppMenuGroups(developerMode, featureModuleSettings, true);
   const activeGroup = groups.find((group) => group.items.some((item) => item.id === activeSection));
   const [selectedGroupId, setSelectedGroupId] = useState(activeGroup?.id || 'workspace');
   const [compactNavigation, setCompactNavigation] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 1100);
@@ -61,7 +61,7 @@ export default function ModernShell({ activeSection, children, developerMode, fe
   const navigationItems = searchTerm ? groups.flatMap((group) => group.items).filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(searchTerm)) : selectedGroup.items;
   const navigationHidden = !navigationOpen;
   const showCompactNavigation = navigationHidden && !compactNavigation && activeSection !== 'settings' && !(activeSection === 'home' && selectedGroup.id === 'workspace');
-  const descriptor = getSectionDescriptor(activeSection, developerMode, featureModuleSettings);
+  const descriptor = getSectionDescriptor(activeSection, developerMode, featureModuleSettings, true);
   const SettingsIcon = navigationIcons.settings;
   const assistantNavigationGroups = [
     ...groups.filter((group) => group.id !== 'developer').map((group) => ({

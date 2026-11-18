@@ -32,6 +32,17 @@ function invoke(channel, ...args) {
 }
 
 const bridge = {
+  factory: {
+    list: () => invoke('factory:list'),
+    get: (id) => invoke('factory:get', id),
+    listTemplates: () => invoke('factory:list-templates'),
+    copyTemplate: (payload) => invoke('factory:copy-template', payload),
+    create: (payload) => invoke('factory:create', payload),
+    importMaterial: (id) => invoke('factory:import', id),
+    start: (id) => invoke('factory:start', id),
+    review: (payload) => invoke('factory:review', payload),
+    exportWord: (id) => invoke('factory:export', id),
+  },
   blindCheck: {
     selectCredentialCompany: (id) => invoke('full-blind-check:select-credential-company', id),
     openFixedDocument: (path) => invoke('full-blind-check:open-export', path),

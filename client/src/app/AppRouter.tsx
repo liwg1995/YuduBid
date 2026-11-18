@@ -10,6 +10,7 @@ import HomePage from '../features/home/pages/HomePage';
 import ModernHomePage from '../features/home/pages/ModernHomePage';
 import { getStoredUiAppearance } from '../shared/uiAppearance';
 
+const FactoryPage = lazy(() => import('../features/factory/FactoryPage'));
 const BidOpportunityPage = lazy(() => import('../features/bid-opportunity/pages/BidOpportunityPage'));
 const BidTemplateManagementPage = lazy(() => import('../features/export-format/pages/BidTemplateManagementPage'));
 const CodeGenerationPage = lazy(() => import('../features/code-generation/pages/CodeGenerationPage'));
@@ -53,9 +54,14 @@ interface AppRouterProps {
 
 function AppRouteContent({ activeSection, developerMode, featureModuleSettings, pluginNavigationTarget, onSectionChange, onRevealModule, onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: AppRouterProps) {
   switch (activeSection) {
+    case 'factory-tasks':
+    case 'factory-templates':
+    case 'factory-review':
+    case 'factory-archive':
+      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection} /> : null;
     case 'home':
       return getStoredUiAppearance() === 'modern'
-        ? <ModernHomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />
+        ? <ModernHomePage onNavigate={onSectionChange} featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />
         : <HomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />;
     case 'presales-projects':
       return <PresalesProjectsPage onNavigate={onSectionChange} />;

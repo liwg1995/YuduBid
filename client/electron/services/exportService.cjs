@@ -3257,7 +3257,7 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         reportConversionProgress(context, `Mermaid 图 ${nextIndex}/${total} 已处理。`);
       } else if (projectManagementDocument && looksLikeMarkdownTemplate(node.value)) {
         blocks.push(...await markdownToDocxBlocks(node.value, context));
-      } else if (!options.inTable && looksLikeTextDiagram(node.value)) {
+      } else if (!context.textOnly && !options.inTable && looksLikeTextDiagram(node.value)) {
         blocks.push(await imageParagraphFromSource(renderTextDiagramToDataUrl(node.value), '文本流程图', context));
       } else {
         // 一个 TextRun 中的 \n 在 Word 中会被折叠成空格，且两端对齐会把代码撑散。
@@ -3328,9 +3328,19 @@ function repairMalformedStrongNodes(nodes = []) {
   });
 }
 
+function textOnlyMarkdownNodes(nodes) {
+  return nodes.flatMap((node) => {
+    if (node.type === 'image' || node.type === 'imageReference') return [{ type: 'text', value: node.alt || '' }];
+    if (node.type === 'html') return [];
+    if (node.type === 'code') return [{ ...node, lang: 'text' }];
+    return [node.children ? { ...node, children: textOnlyMarkdownNodes(node.children) } : node];
+  });
+}
+
 async function markdownToDocxBlocks(content, context = {}) {
   const tree = await parseMarkdown(content);
-  return markdownNodesToDocx(tree.children || [], context);
+  const nodes = tree.children || [];
+  return markdownNodesToDocx(context.textOnly ? textOnlyMarkdownNodes(nodes) : nodes, context);
 }
 
 async function addMarkdownContent(children, content, context) {
@@ -3485,6 +3495,7 @@ async function buildDocxResult(payload, options = {}) {
   );
   const context = {
     baseDir: payload.base_dir || payload.baseDir,
+    textOnly: options.textOnly === true,
     onProgress: options.onProgress,
     warnings: options.warnings || [],
     stats,
@@ -4063,7 +4074,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       shell.showItemInFolder(target);
       return { success: true, path: target };
     },
-    async exportWord(payload = {}, onProgress, preparedBusinessBuffer) {
+    async exportWord(payload = {}, onProgress, preparedBusinessBuffer, options = {}) {
       if (payload.exportMode === 'original-template') {
         return exportOriginalTemplateWord(payload, onProgress);
       }
@@ -4134,7 +4145,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         : '正在准备 Word 导出。');
 
       const warnings = [];
-      const buildResult = await buildDocxResult(payload, { onProgress, warnings, config });
+      const buildResult = await buildDocxResult(payload, { onProgress, warnings, config, textOnly: options.textOnly });
       const imageWarnings = buildResult.warnings.filter((warning) => String(warning).startsWith('图片无法导出：'));
       if (imageWarnings.length) {
         const message = `有 ${imageWarnings.length} 处图片无法插入，Word 未导出。请回到正文生成阶段修复或替换图片后重试。`;

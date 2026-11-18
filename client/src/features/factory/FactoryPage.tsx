@@ -1,0 +1,322 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTemplate } from '../../shared/types/factory';
+import type { FactorySectionId } from '../../shared/types/navigation';
+import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+import { useToast } from '../../shared/ui/ToastProvider';
+import './factory.css';
+
+const labels: Record<FactoryStatus, string> = {
+  ready: '待运行',
+  running: '运行中',
+  waiting: '待确认',
+  failed: '运行中断',
+  completed: '已验收',
+};
+
+const headings: Record<FactorySectionId, string> = {
+  'factory-tasks': '任务工作台',
+  'factory-templates': '流程模板',
+  'factory-review': '待我确认',
+  'factory-archive': '交付档案',
+};
+
+function api() {
+  if (!window.yibiao?.factory) throw new Error('交付工作台需要在桌面客户端中运行。');
+  return window.yibiao.factory;
+}
+const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false });
+const errorMessage = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(error);
+
+function CreateTask({ templates, onCreate }: { templates: FactoryTemplate[]; onCreate: (id: string) => void }) {
+  const { showToast } = useToast();
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setSubmitting(true);
+    try {
+      onCreate(await api().create({
+        title: String(data.get('title')), brief: String(data.get('brief')), templateId: String(data.get('template')),
+      }));
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form className="factory-panel factory-form" onSubmit={submit}>
+      <h2>新建交付任务</h2>
+      <label>任务名称<input name="title" required maxLength={100} placeholder="例如 数据平台建设方案" /></label>
+      <label>流程模板<select name="template" required>{templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
+      <label>交付要求<textarea name="brief" rows={5} required maxLength={12000} placeholder="写下交付目标、阅读对象和验收要求。创建后可上传参考资料。" /></label>
+      <button className="factory-primary" disabled={submitting || !templates.length}>创建任务</button>
+    </form>
+  );
+}
+
+function TemplateList({ templates, refresh }: { templates: FactoryTemplate[]; refresh: () => Promise<void> }) {
+  const { showToast } = useToast();
+  const [source, setSource] = useState<FactoryTemplate | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function copy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!source) return;
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      await api().copyTemplate({ sourceId: source.id, name: String(data.get('name')), instructions: String(data.get('instructions')) });
+      await refresh();
+      setSource(null);
+      showToast('流程模板已保存', 'success');
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="factory-template-grid">
+      {templates.map((template) => (
+        <article className="factory-panel" key={template.id}>
+          <h2>{template.name}</h2>
+          {template.instructions && <p className="factory-prewrap">{template.instructions}</p>}
+          <ol className="factory-template-steps">
+            {template.stages.map((step) => <li key={step.id}><strong>{step.label}</strong><span>{step.review ? '等待人工确认后继续' : step.instruction}</span></li>)}
+          </ol>
+          <button type="button" onClick={() => setSource(template)}>复制模板</button>
+        </article>
+      ))}
+      {source && (
+        <form className="factory-panel factory-form" key={source.id} onSubmit={copy}>
+          <h2>复制「{source.name}」</h2>
+          <label>模板名称<input name="name" required maxLength={80} defaultValue={source.name + ' 副本'} /></label>
+          <label>补充交付要求<textarea name="instructions" maxLength={4000} rows={4} defaultValue={source.instructions} placeholder="例如文档结构、术语习惯和评审要求" /></label>
+          <div className="factory-actions"><button className="factory-primary" disabled={busy}>保存模板</button><button type="button" disabled={busy} onClick={() => setSource(null)}>取消</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promise<void> }) {
+  const { showToast } = useToast();
+  const [note, setNote] = useState('');
+  const [target, setTarget] = useState(task.template.stages[task.cursor].id === 'final-review' ? 'draft' : 'outline');
+  const [busy, setBusy] = useState(false);
+
+  async function decide(decision: 'approve' | 'return') {
+    if (!task.reviewId) return;
+    setBusy(true);
+    try {
+      await api().review({ id: task.id, reviewId: task.reviewId, decision, target, note });
+      await refresh();
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="factory-panel factory-form">
+      <h3>{task.template.stages[task.cursor].label}</h3>
+      <label>审核意见<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
+      <div className="factory-actions">
+        <button type="button" className="factory-primary" disabled={busy} onClick={() => void decide('approve')}>确认通过</button>
+        <label className="sr-only" htmlFor="factory-return-target">退回步骤</label>
+        <select id="factory-return-target" value={target} onChange={(event) => setTarget(event.target.value)}>
+          <option value="outline">提纲</option>
+          {task.template.stages[task.cursor].id === 'final-review' && <option value="draft">正文</option>}
+        </select>
+        <button type="button" disabled={busy || !note.trim()} onClick={() => void decide('return')}>退回修改</button>
+      </div>
+    </div>
+  );
+}
+
+function TaskDetail({ task, refresh }: { task: FactoryTask; refresh: () => Promise<void> }) {
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const stageName = (id: string) => task.template.stages.find((stage) => stage.id === id)?.label || id;
+  const versions = task.history.filter((entry) => task.outputs[entry.id]);
+  const gate = task.template.stages[task.cursor]?.id;
+  const defaultPreview = gate === 'outline-review' ? task.current.outline : (task.current.draft || Object.values(task.current).at(-1));
+  const visibleVersion = preview || defaultPreview;
+  const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
+  useEffect(() => setPreview(null), [task.reviewId]);
+  const describe = (entry: FactoryHistoryEntry) => {
+    if (entry.decision === 'return') return '退回至' + stageName(entry.target || '');
+    if (entry.decision === 'approve') return '确认通过';
+    return '生成产物';
+  };
+
+  async function act(action: () => Promise<boolean | void>, success?: string) {
+    setBusy(true);
+    try {
+      const result = await action();
+      await refresh();
+      if (result && success) showToast(success, 'success');
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="factory-detail">
+      <header className="factory-task-heading">
+        <div><h2>{task.title}</h2><p>{task.template.name} · v{task.template.version}</p></div>
+        <span className="factory-status" data-status={task.status}>{labels[task.status]}</span>
+      </header>
+      <ol className="factory-timeline" aria-label="交付步骤">
+        {task.template.stages.map((step, index) => (
+          <li key={step.id} data-state={index === task.cursor ? 'active' : index < task.cursor ? 'done' : 'pending'}>
+            <span aria-hidden="true">{index < task.cursor ? '✓' : index + 1}</span>{step.label}
+          </li>
+        ))}
+      </ol>
+      <div className="factory-panel">
+        <h3>交付要求与资料</h3>
+        <p className="factory-prewrap">{task.brief}</p>
+        {task.materials.length > 0 && <ul className="factory-materials">{task.materials.map((item) => <li key={item.ref}>{item.name}</li>)}</ul>}
+        <div className="factory-actions">
+          {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
+            <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
+          {(task.status === 'ready' || task.status === 'failed') &&
+            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? '重试当前步骤' : '开始流程'}</button>}
+          {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
+        </div>
+        {task.error && <p role="alert" className="factory-error">{task.error}</p>}
+      </div>
+      {versions.length > 0 && (
+        <section className="factory-panel">
+          <div className="factory-preview-header">
+            <h3>{visibleEntry ? stageName(visibleEntry.stage) : '产物预览'}</h3>
+            {gate === 'final-review' && task.current.check &&
+              <button type="button" onClick={() => setPreview(task.current.check)}>查看本轮评审报告</button>}
+            <label className="sr-only" htmlFor="factory-version">产物版本</label>
+            <select id="factory-version" value={preview || ''} onChange={(event) => setPreview(event.target.value || null)}>
+              <option value="">当前产物</option>
+              {[...versions].reverse().map((entry) => <option key={entry.id} value={entry.id}>{stageName(entry.stage)} · {date(entry.at)}</option>)}
+            </select>
+          </div>
+          <MarkdownRenderer allowRawHtml={false} enableMermaid={false} components={{ img: ({ alt }) => <span>{alt}</span> }}>
+            {visibleVersion ? task.outputs[visibleVersion] || '' : ''}
+          </MarkdownRenderer>
+        </section>
+      )}
+      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh} />}
+      {task.history.length > 0 && (
+        <section className="factory-panel">
+          <h3>运行记录</h3>
+          <ol className="factory-history">
+            {[...task.history].reverse().map((entry) => (
+              <li key={entry.id}>
+                <div><strong>{stageName(entry.stage)}</strong> · {describe(entry)} <time dateTime={entry.at}>{date(entry.at)}</time></div>
+                {entry.note && <p className="factory-prewrap">{entry.note}</p>}
+                {(task.outputs[entry.id] || entry.outputId) && <button onClick={() => setPreview(entry.outputId || entry.id)}>查看对应版本</button>}
+              </li>
+            ))}
+          </ol>
+          {task.exports.length > 0 && <><h3>导出记录</h3><ul className="factory-history">{task.exports.map((item, index) => (
+            <li key={index}>{item.fileName} <time dateTime={item.at}>{date(item.at)}</time> <button onClick={() => setPreview(item.outputId)}>查看导出版本</button></li>
+          ))}</ul></>}
+        </section>
+      )}
+    </section>
+  );
+}
+
+export default function FactoryPage({ section }: { section: FactorySectionId }) {
+  const { showToast } = useToast();
+  const [summaries, setSummaries] = useState<FactoryTaskSummary[]>([]);
+  const [templates, setTemplates] = useState<FactoryTemplate[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [task, setTask] = useState<FactoryTask | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  const refreshTemplates = useCallback(async () => setTemplates(await api().listTemplates()), []);
+  useEffect(() => {
+    if (section === 'factory-templates' || section === 'factory-tasks') {
+      void refreshTemplates().catch((error) => showToast(errorMessage(error), 'error'));
+    }
+  }, [section, refreshTemplates, showToast]);
+
+  const refresh = useCallback(async () => {
+    setSummaries(await api().list());
+    if (selected) {
+      const next = await api().get(selected);
+      setTask(next);
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    if (section === 'factory-templates') return;
+    let disposed = false;
+    let timer: number;
+    async function check() {
+      try {
+        await refresh();
+        if (!disposed) setLoadError('');
+      } catch (error) {
+        if (!disposed) setLoadError(errorMessage(error));
+      } finally {
+        if (!disposed) {
+          setLoaded(true);
+          timer = window.setTimeout(check, 1250);
+        }
+      }
+    }
+    void check();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [section, refresh]);
+
+  const visible = summaries.filter((item) => (
+    section === 'factory-review' ? item.status === 'waiting' :
+      section === 'factory-archive' ? item.status === 'completed' : true
+  ));
+  const empty = section === 'factory-review' ? '当前没有待确认的步骤。' :
+    section === 'factory-archive' ? '验收完成的交付任务将出现在这里。' : '还没有任务。新建任务后即可开始准备资料。';
+
+  return (
+    <div className="factory-page">
+      <header className="factory-header">
+        <h1>{headings[section]}</h1>
+        {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { setCreating(!creating); setSelected(null); }}>{creating ? '取消新建' : '新建任务'}</button>}
+      </header>
+      {section === 'factory-templates' ? <TemplateList templates={templates} refresh={refreshTemplates} /> : (
+        <div className="factory-workspace">
+          <nav className="factory-task-list factory-panel" aria-label={headings[section]}>
+            {loadError && <p role="alert" className="factory-error">{loadError}</p>}
+            {!loadError && !loaded && <p role="status">正在加载任务…</p>}
+            {loaded && !loadError && visible.length === 0 && <p>{empty}</p>}
+            {visible.map((item) => (
+              <button key={item.id} className="factory-task-link" aria-current={item.id === selected ? 'true' : undefined}
+                onClick={() => { setSelected(item.id); setCreating(false); }}>
+                <strong>{item.title}</strong>
+                <small>{labels[item.status]}{item.stage && ' · ' + item.stage}</small>
+              </button>
+            ))}
+          </nav>
+          <div className="factory-main">
+            {creating && <CreateTask templates={templates} onCreate={(id) => { setSelected(id); setCreating(false); }} />}
+            {selected && task?.id === selected && <TaskDetail key={selected} task={task} refresh={refresh} />}
+            {selected && task?.id !== selected && !loadError && <p role="status">正在加载任务详情…</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

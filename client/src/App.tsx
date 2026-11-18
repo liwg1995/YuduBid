@@ -17,6 +17,10 @@ import './styles/startupUpdateNotice.css';
 const MODERN_WELCOME_STORAGE_KEY = 'yudubid-modern-welcome-v2';
 
 const sectionIds = new Set<SectionId>([
+  'factory-tasks',
+  'factory-templates',
+  'factory-review',
+  'factory-archive',
   'home',
   'presales-projects',
   'presales-workbench',
@@ -284,7 +288,7 @@ function App() {
     if (!isSectionVisible(activeSection, developerMode, featureModuleSettings)) {
       setActiveSection('home');
     }
-  }, [activeSection, developerMode, featureModuleSettings]);
+  }, [activeSection, developerMode, featureModuleSettings, uiAppearance]);
 
   if (!startupDone) return <StartupSplash progress={startupProgress} message={startupMessage} />;
   const showModernWelcome = uiAppearance === 'modern' && modernWelcomeOpen;

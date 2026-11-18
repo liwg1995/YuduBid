@@ -1,0 +1,15 @@
+const { ipcMain } = require('electron');
+
+function registerFactoryIpc(service) {
+  ipcMain.handle('factory:list', () => service.list());
+  ipcMain.handle('factory:get', (_event, id) => service.get(id));
+  ipcMain.handle('factory:list-templates', () => service.listTemplates());
+  ipcMain.handle('factory:copy-template', (_event, payload) => service.copyTemplate(payload));
+  ipcMain.handle('factory:create', (_event, payload) => service.create(payload));
+  ipcMain.handle('factory:import', (_event, id) => service.importMaterial(id));
+  ipcMain.handle('factory:start', (_event, id) => service.start(id));
+  ipcMain.handle('factory:review', (_event, payload) => service.review(payload));
+  ipcMain.handle('factory:export', (_event, id) => service.exportWord(id));
+}
+
+module.exports = { registerFactoryIpc };
