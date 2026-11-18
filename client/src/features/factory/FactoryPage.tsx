@@ -6,6 +6,7 @@ import { useToast } from '../../shared/ui/ToastProvider';
 import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
 import { FactoryConditionHistory } from './FactoryConditionDetails';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
+import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
 import FactoryTracePanel from './FactoryTracePanel';
@@ -161,6 +162,12 @@ function TaskDetail({ task, refresh, onCreateTest }: {
     return '生成产物';
   };
 
+  function showOutput(id: string) {
+    if (!task.outputs[id]) return;
+    setPreview(id);
+    previewPanel.current?.scrollIntoView({ block: 'start' });
+  }
+
   async function act(action: () => Promise<boolean | void>, success?: string) {
     setBusy(true);
     try {
@@ -186,19 +193,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           {activeStage && <span>当前 · {activeStage.label}</span>}
           <small>已处理 {task.cursor} / {task.template.stages.length}{skippedCount > 0 && ' · 跳过 ' + skippedCount}</small>
         </summary>
-        <ol className="factory-timeline" aria-label="交付步骤">
-          {task.template.stages.map((step, index) => {
-            const skipped = task.skipped?.[step.id];
-            const state = skipped ? 'skipped' : index === task.cursor ? 'active' : index < task.cursor ? 'done' : 'pending';
-            return (
-              <li key={step.id} aria-current={state === 'active' ? 'step' : undefined} data-state={state} title={skipped}>
-                <span aria-hidden="true">{skipped ? '—' : state === 'done' ? '✓' : index + 1}</span>
-                <strong>{step.label}</strong>
-                <small>{skipped ? '已跳过' : state === 'active' ? labels[task.status] : state === 'done' ? '已完成' : '待执行'}</small>
-              </li>
-            );
-          })}
-        </ol>
+        <FactoryFlowPreview stages={task.template.stages} run={task} onOpenOutput={showOutput} />
       </details>
       <div className="factory-panel">
         <h3>交付要求与资料</h3>
@@ -279,10 +274,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
                 <div><strong>{stageName(entry.stage)}</strong> · {describe(entry)} <time dateTime={entry.at}>{date(entry.at)}</time></div>
                 {entry.note && <p className="factory-prewrap">{entry.note}</p>}
                 {entry.conditionCheck && (
-                  <FactoryConditionHistory check={entry.conditionCheck} onOpenOutput={(id) => {
-                    setPreview(id);
-                    previewPanel.current?.scrollIntoView({ block: 'start' });
-                  }} />
+                  <FactoryConditionHistory check={entry.conditionCheck} onOpenOutput={showOutput} />
                 )}
                 {(task.outputs[entry.id] || entry.outputId) && <button onClick={() => setPreview(entry.outputId || entry.id)}>查看对应版本</button>}
                 {entry.reportId && <button onClick={() => setPreview(entry.reportId || null)}>查看对应评审报告</button>}

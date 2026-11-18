@@ -100,38 +100,15 @@
 .factory-status[data-status="waiting"],
 .factory-status[data-status="running"] { border-color: var(--yb-primary); }
 
-.factory-task-flow summary {
+.factory-task-flow > summary {
   cursor: pointer;
   color: var(--yb-text);
 }
-.factory-task-flow summary strong { margin-inline-start: 8px; }
-.factory-task-flow summary span,
-.factory-task-flow summary small { margin-inline-start: 12px; color: var(--yb-text-soft); }
-.factory-task-flow summary span { display: inline-block; overflow-wrap: anywhere; }
-.factory-task-flow[open] summary { margin-block-end: 8px; }
-.factory-timeline {
-  display: grid;
-  max-height: 320px;
-  overflow: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.factory-timeline li {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-block-start: 1px solid var(--yb-border-soft);
-  color: var(--yb-text-soft);
-}
-.factory-timeline li strong { font-weight: 500; }
-.factory-timeline li[data-state="active"] {
-  background: color-mix(in srgb, var(--yb-primary) 10%, var(--yb-surface));
-  color: var(--yb-text);
-}
-.factory-timeline li[data-state="done"] > span { color: var(--yb-primary); }
+.factory-task-flow > summary strong { margin-inline-start: 8px; }
+.factory-task-flow > summary span,
+.factory-task-flow > summary small { margin-inline-start: 12px; color: var(--yb-text-soft); }
+.factory-task-flow > summary span { display: inline-block; overflow-wrap: anywhere; }
+.factory-task-flow[open] > summary { margin-block-end: 8px; }
 .factory-prewrap { white-space: pre-wrap; }
 .factory-template-steps,
 .factory-history,
@@ -417,7 +394,7 @@
 }
 
 .factory-flow-legend i { inline-size: 16px; border-block-start: 2px solid var(--yb-text-muted); }
-.factory-flow-legend li:last-child i { border-block-start: 2px dashed var(--yb-primary); }
+.factory-flow-legend .factory-flow-legend-return i { border-block-start: 2px dashed var(--yb-primary); }
 
 .factory-flow-layout {
   display: grid;
@@ -462,6 +439,8 @@
   font-variant-numeric: tabular-nums;
 }
 
+.factory-flow-index > span { display: flex; }
+
 .factory-flow-index > svg {
   position: absolute;
   bottom: -7px;
@@ -491,6 +470,12 @@
   border-color: color-mix(in srgb, var(--yb-primary) 55%, var(--yb-border));
   background: color-mix(in srgb, var(--yb-primary) 12%, var(--yb-surface));
 }
+
+.factory-page button.factory-flow-node[aria-current="step"] { border-inline-start: 3px solid var(--yb-primary); }
+.factory-flow-chart li[data-state="current"] small,
+.factory-flow-chart li[data-state="done"] .factory-flow-index { color: var(--yb-primary); }
+.factory-flow-chart li[data-state="skipped"] .factory-flow-node > span { color: var(--yb-text-soft); }
+.factory-page li[data-state="replay"] button.factory-flow-node { border-style: dashed; }
 
 .factory-flow-return-arc { position: relative; }
 
@@ -545,8 +530,10 @@
 }
 
 .factory-flow-paths button > svg { flex: 0 0 15px; color: var(--yb-primary); }
-.factory-flow-paths strong, .factory-flow-paths small { display: block; line-height: 20px; }
+.factory-flow-paths strong, .factory-flow-paths small, .factory-flow-paths time { display: block; line-height: 20px; }
 .factory-flow-paths strong { font-weight: 500; }
+.factory-flow-paths time { color: var(--yb-text-soft); font-size: 12px; }
+.factory-flow-rework-note { overflow-wrap: anywhere; }
 .factory-template-summary > summary { cursor: pointer; color: var(--yb-text-soft); }
 .factory-template-summary[open] > summary { margin-block-end: 8px; }
 
@@ -563,7 +550,6 @@
 .factory-field-hint,
 .factory-step-condition { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
 .factory-template-steps .factory-step-condition { display: block; }
-.factory-timeline li[data-state="skipped"] strong { color: var(--yb-text-soft); }
 
 .factory-condition-editor {
   grid-column: 1 / -1;
