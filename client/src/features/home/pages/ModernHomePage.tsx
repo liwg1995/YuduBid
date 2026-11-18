@@ -56,7 +56,7 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule, 
             <span className="modern-card-arrow" aria-hidden="true">↗</span>
             <span className="modern-card-copy">
               <span className="modern-card-icon" aria-hidden="true"><FactoryIcon /></span>
-              <strong>交付工作台</strong>
+              <strong>软件工程</strong>
               <small>整理资料、运行交付流程、人工验收与归档</small>
             </span>
           </button>

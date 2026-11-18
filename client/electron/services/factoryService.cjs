@@ -153,7 +153,7 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
           ],
           temperature: 0.3,
           progressLabel: stage.label,
-          logTitle: '交付工作台 · ' + stage.label,
+          logTitle: '软件工程 · ' + stage.label,
         });
         if (typeof markdown !== 'string' || !markdown.trim()) throw new Error('模型没有返回有效内容。');
         const attempt = { id: randomUUID(), stage: stage.id, ref: writeText(task.id, markdown.trim()), at: now() };

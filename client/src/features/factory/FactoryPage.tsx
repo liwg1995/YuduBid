@@ -21,7 +21,7 @@ const headings: Record<FactorySectionId, string> = {
 };
 
 function api() {
-  if (!window.yibiao?.factory) throw new Error('交付工作台需要在桌面客户端中运行。');
+  if (!window.yibiao?.factory) throw new Error('软件工程需要在桌面客户端中运行。');
   return window.yibiao.factory;
 }
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false });

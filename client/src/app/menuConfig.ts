@@ -292,7 +292,7 @@ function getFeatureModuleMenuGroups(): Array<AppMenuGroup & { id: FeatureModuleI
 
 const factoryMenu: AppMenuGroup = {
   id: 'factory',
-  label: '交付工作台',
+  label: '软件工程',
   items: [
     { id: 'factory-tasks', label: '任务工作台', description: '准备资料、运行流程并查看成果' },
     { id: 'factory-templates', label: '流程模板', description: '查看内置流程与自定义交付要求' },
