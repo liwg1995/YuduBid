@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-const { softwareDesign, testDesign } = require('./factoryTemplates.cjs');
+const { describeTemplateFlow, reviewReturnTargets, softwareDesign, testDesign } = require('./factoryTemplates.cjs');
 
 const { createFactoryBundleVerifier } = require('./factoryBundleVerifier.cjs');
 const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
@@ -80,6 +80,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     const task = read(id);
     return {
       ...task,
+      template: describeTemplateFlow(task.template),
       brief: readText(id, 'brief'),
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),
@@ -230,7 +231,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       throw new Error('审核节点已更新，请重新查看。');
     }
     if (!['approve', 'return'].includes(decision)) throw new Error('请选择审核处理方式。');
-    const targets = gate.id === 'outline-review' ? ['outline'] : ['outline', 'draft'];
+    const targets = reviewReturnTargets(gate.id);
     if (decision === 'return' && !targets.includes(target)) throw new Error('请选择有效的退回步骤。');
     const source = gate.id === 'outline-review' ? 'outline' : 'draft';
     const reviewNote = decision === 'return' ? required(note, 4000, '退回意见') : String(note || '').trim().slice(0, 4000);
@@ -320,8 +321,11 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
   const reports = createFactoryReports({ app, dialog, exportService, read, save, readText, writeText, directory, now, canGenerateTrace });
   return {
-    list, get, listTemplates: templates.list, listTemplateVersions: templates.versions,
-    copyTemplate: templates.copy, publishTemplate: templates.publish,
+    list, get,
+    listTemplates: () => templates.list().map(describeTemplateFlow),
+    listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
+    copyTemplate: (input) => describeTemplateFlow(templates.copy(input)),
+    publishTemplate: (input) => describeTemplateFlow(templates.publish(input)),
     create, importMaterial, start, review, startTrace, exportWord, execution, reports,
     verifyBundle: createFactoryBundleVerifier({ dialog }),
   };

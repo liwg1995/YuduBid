@@ -7,6 +7,7 @@ export interface FactoryStage {
   review?: boolean;
   optional?: boolean;
   criteria?: string;
+  returnTargets?: string[];
 }
 
 export interface FactoryTemplate {

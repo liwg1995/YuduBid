@@ -18,6 +18,8 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
   try {
     const service = createFactoryService(deps);
     const base = service.listTemplateVersions('software-design')[0];
+    assert.deepEqual(base.stages.find((stage) => stage.id === 'outline-review').returnTargets, ['outline']);
+    assert.deepEqual(base.stages.find((stage) => stage.id === 'final-review').returnTargets, ['outline', 'draft']);
     const fixed = base.stages.map((stage) => ({ id: stage.id, text: stage.instruction || '' }));
     const optional = (id, label) => ({ id, label, text: '执行' + label });
     const before = optional('optional_test_before', '资料核对');
@@ -65,6 +67,8 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
     assert.equal(calls[1].input.priorOutputs[before.id],'输出 资料核对');
     review(outline);
     const first = await gate('final-review');
+    assert.deepEqual(first.template.stages[first.cursor].returnTargets, ['outline', 'draft']);
+    assert.throws(() => review(first, 'return', after.id), /有效的退回步骤/);
     assert.deepEqual(calls.slice(3).map((entry) => entry.name), ['撰写设计说明','接口复核','评审设计说明','交付自检']);
     assert.equal(calls[5].input.priorOutputs[after.id],'输出 接口复核');
     review(first,'return','outline');
@@ -79,7 +83,7 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
     const completed = service.get(id);
     assert.equal(completed.status,'completed');
     assert.equal(completed.acceptedDesign.outputId,second.current.draft);
-    console.log('可选步骤发布、移动与删除、关键步骤保护、版本隔离、运行顺序和返工回退通过');
+    console.log('可选步骤发布、移动与删除、关键步骤保护、版本隔离、运行顺序和实际返工路径通过');
   } finally {
     fs.rmSync(root,{ recursive: true, force: true });
   }

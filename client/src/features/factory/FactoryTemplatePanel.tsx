@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FactoryCopyTemplate, FactoryPublishTemplate, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryTemplateEditor, { type FactoryTemplateEditing } from './FactoryTemplateEditor';
 
 function errorMessage(error: unknown) {
@@ -99,14 +100,18 @@ export default function FactoryTemplatePanel({ templates, actions }: { templates
         {viewed.basedOnVersion && <p>基于 v{viewed.basedOnVersion} 发布</p>}
         {viewed.description && <p className="factory-prewrap">{viewed.description}</p>}
         {viewed.instructions && <p className="factory-prewrap">通用交付要求 · {viewed.instructions}</p>}
-        <ol className="factory-template-steps">
-          {viewed.stages.map((step) => (
-            <li key={step.id}>
-              <strong>{step.label}</strong>{step.optional && <small className="factory-template-optional">可选</small>}
-              <span className="factory-prewrap">{step.review ? step.criteria || '等待人工确认后继续' : step.instruction}</span>
-            </li>
-          ))}
-        </ol>
+        <FactoryFlowPreview key={viewed.id + ':' + viewed.version} stages={viewed.stages} />
+        <details className="factory-template-summary">
+          <summary>全部步骤说明</summary>
+          <ol className="factory-template-steps">
+            {viewed.stages.map((step) => (
+              <li key={step.id}>
+                <strong>{step.label}</strong>{step.optional && <small className="factory-template-optional">可选</small>}
+                <span className="factory-prewrap">{step.review ? step.criteria || '等待人工确认后继续' : step.instruction}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
         <div className="factory-actions">
           <button type="button" onClick={() => openEditor({ source: viewed, mode: 'copy', latest: history[0].version })}>复制此版本</button>
           {!viewed.builtIn && (

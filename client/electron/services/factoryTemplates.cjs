@@ -77,4 +77,20 @@ const testDesign = {
   ],
 };
 
-module.exports = { builtInTemplates: [softwareDesign, testDesign, proposal], softwareDesign, testDesign };
+function reviewReturnTargets(stageId) {
+  if (stageId === 'outline-review') return ['outline'];
+  if (stageId === 'final-review') return ['outline', 'draft'];
+  return [];
+}
+
+function describeTemplateFlow(template) {
+  return {
+    ...template,
+    stages: template.stages.map((stage) => stage.review ? { ...stage, returnTargets: reviewReturnTargets(stage.id) } : stage),
+  };
+}
+
+module.exports = {
+  builtInTemplates: [softwareDesign, testDesign, proposal], softwareDesign, testDesign,
+  describeTemplateFlow, reviewReturnTargets,
+};

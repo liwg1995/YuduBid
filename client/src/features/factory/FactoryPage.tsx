@@ -94,10 +94,11 @@ function CreateTask({ templates, source, onCreate }: {
 
 function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promise<void> }) {
   const { showToast } = useToast();
-  const [note, setNote] = useState('');
-  const [target, setTarget] = useState(task.template.stages[task.cursor].id === 'final-review' ? 'draft' : 'outline');
-  const [busy, setBusy] = useState(false);
   const gate = task.template.stages[task.cursor];
+  const targets = (gate.returnTargets || []).flatMap((id) => task.template.stages.filter((stage) => stage.id === id));
+  const [note, setNote] = useState('');
+  const [target, setTarget] = useState(targets.at(-1)?.id || '');
+  const [busy, setBusy] = useState(false);
 
   async function decide(decision: 'approve' | 'return') {
     if (!task.reviewId) return;
@@ -119,12 +120,15 @@ function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promi
       <label>审核意见<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
       <div className="factory-actions">
         <button type="button" className="factory-primary" disabled={busy} onClick={() => void decide('approve')}>确认通过</button>
-        <label className="sr-only" htmlFor="factory-return-target">退回步骤</label>
-        <select id="factory-return-target" value={target} onChange={(event) => setTarget(event.target.value)}>
-          <option value="outline">提纲</option>
-          {task.template.stages[task.cursor].id === 'final-review' && <option value="draft">正文</option>}
-        </select>
-        <button type="button" disabled={busy || !note.trim()} onClick={() => void decide('return')}>退回修改</button>
+        {targets.length > 0 && (
+          <>
+            <label className="sr-only" htmlFor="factory-return-target">退回步骤</label>
+            <select id="factory-return-target" value={target} disabled={busy} onChange={(event) => setTarget(event.target.value)}>
+              {targets.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
+            </select>
+            <button type="button" disabled={busy || !note.trim()} onClick={() => void decide('return')}>退回修改</button>
+          </>
+        )}
       </div>
     </div>
   );
