@@ -5,15 +5,38 @@ export interface FactoryStage {
   label: string;
   instruction?: string;
   review?: boolean;
+  criteria?: string;
 }
 
 export interface FactoryTemplate {
   id: string;
   version: number;
   name: string;
+  builtIn?: boolean;
+  originId?: string;
+  basedOnVersion?: number;
+  publishedAt?: string;
   description?: string;
   instructions: string;
   stages: FactoryStage[];
+}
+
+export interface FactoryTemplateFields {
+  name: string;
+  description?: string;
+  instructions?: string;
+  stages?: { id: string; text: string }[];
+}
+
+export interface FactoryCopyTemplate extends FactoryTemplateFields {
+  sourceId: string;
+  sourceVersion?: number;
+}
+
+export interface FactoryPublishTemplate extends FactoryTemplateFields {
+  templateId: string;
+  expectedVersion: number;
+  baseVersion: number;
 }
 
 export interface FactoryTaskSummary {
@@ -47,6 +70,7 @@ export interface FactoryCreateInput {
   title: string;
   brief: string;
   templateId: string;
+  templateVersion?: number;
   source?: Pick<FactoryDesignSource, 'taskId' | 'outputId'>;
 }
 

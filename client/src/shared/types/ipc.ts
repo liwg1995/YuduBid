@@ -1,5 +1,5 @@
 import type {
-  FactoryCaseTarget, FactoryCreateInput, FactoryReportDetail, FactoryReportTarget, FactoryReview,
+  FactoryCaseTarget, FactoryCopyTemplate, FactoryCreateInput, FactoryPublishTemplate, FactoryReportDetail, FactoryReportTarget, FactoryReview,
   FactorySaveCaseResult, FactoryTask, FactoryTaskSummary, FactoryTemplate,
 } from './factory';
 import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './storage';
@@ -313,7 +313,9 @@ export interface YuDuBidBridge {
     list(): Promise<FactoryTaskSummary[]>;
     get(id: string): Promise<FactoryTask>;
     listTemplates(): Promise<FactoryTemplate[]>;
-    copyTemplate(payload: { sourceId: string; name: string; instructions: string }): Promise<FactoryTemplate>;
+    listTemplateVersions(id: string): Promise<FactoryTemplate[]>;
+    copyTemplate(payload: FactoryCopyTemplate): Promise<FactoryTemplate>;
+    publishTemplate(payload: FactoryPublishTemplate): Promise<FactoryTemplate>;
     create(payload: FactoryCreateInput): Promise<string>;
     importMaterial(id: string): Promise<boolean>;
     start(id: string): Promise<void>;

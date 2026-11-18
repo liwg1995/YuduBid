@@ -5,6 +5,7 @@ import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryReportPanel from './FactoryReportPanel';
+import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
 import FactoryTracePanel from './FactoryTracePanel';
 import './factory.css';
 
@@ -27,6 +28,7 @@ function api() {
   if (!window.yibiao?.factory) throw new Error('软件工程需要在桌面客户端中运行。');
   return window.yibiao.factory;
 }
+const loadTemplateVersions = async (id: string) => api().listTemplateVersions(id);
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false });
 const errorMessage = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(error);
 
@@ -37,7 +39,12 @@ function CreateTask({ templates, source, onCreate }: {
 }) {
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
-  const availableTemplates = source ? templates.filter((template) => template.id === 'test-design') : templates;
+  const [templateId, setTemplateId] = useState('');
+  const [templateVersion, setTemplateVersion] = useState<number | null>(null);
+  const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === 'test-design') : templates;
+  const selectedTemplate = availableTemplates.find((template) => template.id === templateId) || availableTemplates[0];
+  const versions = useTemplateVersions(selectedTemplate, loadTemplateVersions);
+  const version = versions.find((item) => item.version === templateVersion) || versions[0];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,6 +55,7 @@ function CreateTask({ templates, source, onCreate }: {
         title: String(data.get('title')),
         brief: String(data.get('brief')),
         templateId: String(data.get('template')),
+        templateVersion: Number(data.get('template-version')),
         ...(source && { source: { taskId: source.taskId, outputId: source.outputId } }),
       }));
     } catch (error) {
@@ -62,59 +70,24 @@ function CreateTask({ templates, source, onCreate }: {
       <h2>{source ? '新建测试任务' : '新建交付任务'}</h2>
       {source && <p>引用已验收的「{source.title}」作为参考资料。</p>}
       <label>任务名称<input name="title" required maxLength={100} defaultValue={source ? source.title.slice(0, 93) + ' · 测试方案' : ''} placeholder="例如 库存管理系统设计说明" /></label>
-      <label>流程模板<select name="template" required>{availableTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
+      <label>流程模板
+        <select name="template" required value={selectedTemplate?.id || ''} onChange={(event) => {
+          setTemplateId(event.target.value);
+          setTemplateVersion(null);
+        }}>
+          {availableTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+        </select>
+      </label>
+      <label>模板版本
+        <select name="template-version" required value={version?.version || ''} onChange={(event) => setTemplateVersion(Number(event.target.value))}>
+          {versions.map((item) => <option key={item.version} value={item.version}>v{item.version}{item.version === versions[0].version ? ' · 最新' : ''}{item.name !== selectedTemplate?.name ? ' · ' + item.name : ''}</option>)}
+        </select>
+      </label>
       <label>交付要求<textarea name="brief" rows={5} required maxLength={12000}
         defaultValue={source ? '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。' : ''}
         placeholder="填写系统范围、需覆盖的功能和验收条件。创建后可导入需求文档或现有设计资料。" /></label>
-      <button className="factory-primary" disabled={submitting || !availableTemplates.length}>创建任务</button>
+      <button className="factory-primary" disabled={submitting || !version}>创建任务</button>
     </form>
-  );
-}
-
-function TemplateList({ templates, refresh }: { templates: FactoryTemplate[]; refresh: () => Promise<void> }) {
-  const { showToast } = useToast();
-  const [source, setSource] = useState<FactoryTemplate | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function copy(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!source) return;
-    const data = new FormData(event.currentTarget);
-    setBusy(true);
-    try {
-      await api().copyTemplate({ sourceId: source.id, name: String(data.get('name')), instructions: String(data.get('instructions')) });
-      await refresh();
-      setSource(null);
-      showToast('流程模板已保存', 'success');
-    } catch (error) {
-      showToast(errorMessage(error), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="factory-template-grid">
-      {templates.map((template) => (
-        <article className="factory-panel" key={template.id}>
-          <h2>{template.name}</h2>
-          {template.description && <p>{template.description}</p>}
-          {template.instructions && <p className="factory-prewrap">{template.instructions}</p>}
-          <ol className="factory-template-steps">
-            {template.stages.map((step) => <li key={step.id}><strong>{step.label}</strong><span>{step.review ? '等待人工确认后继续' : step.instruction}</span></li>)}
-          </ol>
-          <button type="button" onClick={() => setSource(template)}>复制模板</button>
-        </article>
-      ))}
-      {source && (
-        <form className="factory-panel factory-form" key={source.id} onSubmit={copy}>
-          <h2>复制「{source.name}」</h2>
-          <label>模板名称<input name="name" required maxLength={80} defaultValue={source.name + ' 副本'} /></label>
-          <label>补充交付要求<textarea name="instructions" maxLength={4000} rows={4} defaultValue={source.instructions} placeholder="例如文档结构、术语习惯和评审要求" /></label>
-          <div className="factory-actions"><button className="factory-primary" disabled={busy}>保存模板</button><button type="button" disabled={busy} onClick={() => setSource(null)}>取消</button></div>
-        </form>
-      )}
-    </div>
   );
 }
 
@@ -123,6 +96,7 @@ function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promi
   const [note, setNote] = useState('');
   const [target, setTarget] = useState(task.template.stages[task.cursor].id === 'final-review' ? 'draft' : 'outline');
   const [busy, setBusy] = useState(false);
+  const gate = task.template.stages[task.cursor];
 
   async function decide(decision: 'approve' | 'return') {
     if (!task.reviewId) return;
@@ -139,7 +113,8 @@ function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promi
 
   return (
     <div className="factory-panel factory-form">
-      <h3>{task.template.stages[task.cursor].label}</h3>
+      <h3>{gate.label}</h3>
+      {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
       <label>审核意见<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
       <div className="factory-actions">
         <button type="button" className="factory-primary" disabled={busy} onClick={() => void decide('approve')}>确认通过</button>
@@ -369,7 +344,12 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
         <h1>{headings[section]}</h1>
         {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { setCreating(!creating); setDesignSource(null); setSelected(null); }}>{creating ? '取消新建' : '新建任务'}</button>}
       </header>
-      {section === 'factory-templates' ? <TemplateList templates={templates} refresh={refreshTemplates} /> : (
+      {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} actions={{
+        loadVersions: loadTemplateVersions,
+        copy: (input) => api().copyTemplate(input),
+        publish: (input) => api().publishTemplate(input),
+        refresh: refreshTemplates,
+      }} /> : (
         <div className="factory-workspace">
           <nav className="factory-task-list factory-panel" aria-label={headings[section]}>
             {section === 'factory-archive' && (

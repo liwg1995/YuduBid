@@ -122,12 +122,6 @@
 .factory-timeline li[data-state="active"] { border-color: var(--yb-primary); color: var(--yb-text); }
 .factory-timeline li[data-state="done"] { color: var(--yb-text); }
 .factory-prewrap { white-space: pre-wrap; }
-.factory-template-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 16px;
-  align-items: start;
-}
 .factory-template-steps,
 .factory-history,
 .factory-materials { margin: 0; padding-left: 1.4rem; }
@@ -226,3 +220,5 @@
 .factory-bundle-digest { overflow-wrap: anywhere; }
 .factory-archive-filter { display: grid; gap: 8px; padding: 6px; }
 .factory-archive-filter label:first-child { display: grid; gap: 4px; }
+
+.factory-version-label { display: flex; align-items: center; gap: 8px; }
