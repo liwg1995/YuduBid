@@ -22,6 +22,7 @@ export interface FactoryTaskSummary {
   status: FactoryStatus;
   updatedAt: string;
   stage?: string;
+  bundleExportCount?: number;
 }
 
 export interface FactoryHistoryEntry {
@@ -124,12 +125,21 @@ export interface FactoryReportDetail {
   content: string;
 }
 
+export interface FactoryBundleExport {
+  fileName: string;
+  at: string;
+  sha256: string;
+  fileCount: number;
+  evidenceCount: number;
+}
+
 export interface FactoryReportSummary {
   id: string;
   draftId: string;
   at: string;
   counts: Record<FactoryCaseStatus, number>;
   exports: { fileName: string; at: string }[];
+  bundleExports?: FactoryBundleExport[];
 }
 
 export interface FactoryTask extends FactoryTaskSummary {

@@ -102,7 +102,11 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       .filter((entry) => entry.isDirectory() && uuid.test(entry.name) && fs.existsSync(path.join(root, entry.name, 'task.json')))
       .map((entry) => {
         const task = read(entry.name);
-        return { id: task.id, title: task.title, status: task.status, updatedAt: task.updatedAt, stage: task.template.stages[task.cursor]?.label };
+        const bundleExportCount = (task.reports || []).reduce((total, report) => total + (report.bundleExports?.length || 0), 0);
+        return {
+          id: task.id, title: task.title, status: task.status, updatedAt: task.updatedAt,
+          stage: task.template.stages[task.cursor]?.label, bundleExportCount,
+        };
       })
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   }

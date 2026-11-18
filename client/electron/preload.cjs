@@ -48,6 +48,7 @@ const bridge = {
     createExecutionReport: (id) => invoke('factory:create-execution-report', id),
     getExecutionReport: (payload) => invoke('factory:get-execution-report', payload),
     exportExecutionReport: (payload) => invoke('factory:export-execution-report', payload),
+    exportBundle: (payload) => invoke('factory:export-bundle', payload),
     exportTrace: (payload) => invoke('factory:export-trace', payload),
     exportWord: (id) => invoke('factory:export', id),
   },

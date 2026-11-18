@@ -222,3 +222,7 @@
   border: 1px solid var(--yb-border);
   text-align: start;
 }
+
+.factory-bundle-digest { overflow-wrap: anywhere; }
+.factory-archive-filter { display: grid; gap: 8px; padding: 6px; }
+.factory-archive-filter label:first-child { display: grid; gap: 4px; }

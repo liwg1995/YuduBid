@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { hashFile } = require('../utils/updateIntegrity.cjs');
 
 const statuses = ['not-run', 'passed', 'failed', 'blocked'];
 const extensions = ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt', 'log', 'csv', 'json'];
@@ -39,6 +40,13 @@ function executionView(task, traceAvailable) {
   return { draftId, ready: true, cases, counts };
 }
 
+function executionEvidencePath(taskDirectory, attachment) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(attachment.id) || !extensions.includes(attachment.extension)) {
+    throw new Error('证据文件编号或类型无效。');
+  }
+  return path.join(taskDirectory, 'execution-evidence', attachment.id + '.' + attachment.extension);
+}
+
 function createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace }) {
   function loadCase({ taskId, draftId, caseId }) {
     const task = read(taskId);
@@ -73,10 +81,6 @@ function createFactoryExecution({ read, save, directory, now, dialog, shell, can
     return revision;
   }
 
-  function evidencePath(taskId, attachment) {
-    return path.join(directory(taskId), 'execution-evidence', attachment.id + '.' + attachment.extension);
-  }
-
   async function attachEvidence(input) {
     const { taskId, draftId } = input;
     const { item } = loadCase(input);
@@ -94,12 +98,13 @@ function createFactoryExecution({ read, save, directory, now, dialog, shell, can
     const stats = await fs.promises.stat(selected);
     if (!stats.isFile() || stats.size > maxAttachmentBytes) throw new Error('请选择不超过 20 MB 的文件。');
     const attachment = { id: randomUUID(), name: path.basename(selected), extension, at: now() };
-    const destination = evidencePath(taskId, attachment);
+    const destination = executionEvidencePath(directory(taskId), attachment);
     await fs.promises.mkdir(path.dirname(destination), { recursive: true });
     try {
       await fs.promises.copyFile(selected, destination, fs.constants.COPYFILE_EXCL);
       const copied = await fs.promises.stat(destination);
       if (copied.size > maxAttachmentBytes) throw new Error('文件超过 20 MB。');
+      attachment.sha256 = await hashFile(destination);
       const latest = loadCase(input);
       if (latest.item.attachments.length >= maxAttachmentsPerCase) throw new Error('每个用例最多添加 10 份证据。');
       attachment.bytes = copied.size;
@@ -116,7 +121,7 @@ function createFactoryExecution({ read, save, directory, now, dialog, shell, can
     const { item } = loadCase(input);
     const attachment = item.attachments.find((entry) => entry.id === input.attachmentId);
     if (!attachment) throw new Error('证据附件不存在。');
-    const file = evidencePath(input.taskId, attachment);
+    const file = executionEvidencePath(directory(input.taskId), attachment);
     if (!fs.existsSync(file)) throw new Error('本地证据文件已丢失。');
     shell.showItemInFolder(file);
   }
@@ -124,4 +129,4 @@ function createFactoryExecution({ read, save, directory, now, dialog, shell, can
   return { saveResult, attachEvidence, revealEvidence };
 }
 
-module.exports = { createFactoryExecution, executionView };
+module.exports = { createFactoryExecution, executionEvidencePath, executionView };

@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
+const { buildDeliveryBundle, wordPayload } = require('./factoryDeliveryBundle.cjs');
 const { executionView } = require('./factoryExecution.cjs');
 
 const statusLabels = {
@@ -103,7 +104,11 @@ function traceCsv(trace) {
   return '\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
-async function writeCsv(outputPath, content) {
+function exportName(title, suffix) {
+  return title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100) + suffix;
+}
+
+async function writeOutput(outputPath, content) {
   const temporary = path.join(path.dirname(outputPath), '.factory-' + randomUUID() + '.tmp');
   const handle = await fs.promises.open(temporary, 'wx');
   try {
@@ -139,7 +144,11 @@ function createFactoryReports({ app, dialog, exportService, read, save, readText
 
     const at = now();
     const reportId = writeText(id, renderExecutionReport(task, execution, at));
-    const report = { id: reportId, draftId: execution.draftId, at, digest, counts: execution.counts, exports: [] };
+    const report = {
+      id: reportId, draftId: execution.draftId, at, digest, counts: execution.counts,
+      evidenceIds: execution.cases.flatMap((item) => item.attachments.map((file) => file.id)),
+      exports: [],
+    };
     task.reports = [report, ...(task.reports || [])];
     try {
       save(task);
@@ -165,11 +174,7 @@ function createFactoryReports({ app, dialog, exportService, read, save, readText
     try {
       const content = readText(taskId, report.id);
       const title = task.title + ' · 测试执行报告';
-      const result = await exportService.exportWord({
-        documentProfile: 'official-document',
-        project_name: title,
-        outline: [{ id: '', title, description: '', content }],
-      }, undefined, undefined, { textOnly: true });
+      const result = await exportService.exportWord(wordPayload(title, content), undefined, undefined, { textOnly: true });
       if (!result.success) return false;
       const latest = read(taskId);
       requireReport(latest, reportId).exports.push({ fileName: path.basename(result.filePath), at: now() });
@@ -190,7 +195,7 @@ function createFactoryReports({ app, dialog, exportService, read, save, readText
     if (pendingExports.has(key)) throw new Error('该需求追踪表正在导出。');
     pendingExports.add(key);
     try {
-      const fileName = task.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100) + '-需求追踪表.csv';
+      const fileName = exportName(task.title, '-需求追踪表.csv');
       const result = await dialog.showSaveDialog({
         title: '导出需求追踪表',
         defaultPath: path.join(app.getPath('documents'), fileName),
@@ -198,7 +203,7 @@ function createFactoryReports({ app, dialog, exportService, read, save, readText
       });
       if (result.canceled || !result.filePath) return false;
       const outputPath = path.extname(result.filePath).toLowerCase() === '.csv' ? result.filePath : result.filePath + '.csv';
-      await writeCsv(outputPath, traceCsv(trace));
+      await writeOutput(outputPath, traceCsv(trace));
       const latest = read(taskId);
       latest.exports.push({ kind: 'trace-csv', fileName: path.basename(outputPath), outputId: draftId, at: now() });
       save(latest);
@@ -208,7 +213,55 @@ function createFactoryReports({ app, dialog, exportService, read, save, readText
     }
   }
 
-  return { create, get, exportWord, exportTrace };
+  async function exportBundle({ taskId, reportId }) {
+    const task = read(taskId);
+    const report = requireReport(task, reportId);
+    const approval = task.history.findLast((item) => item.stage === 'final-review' && item.decision === 'approve');
+    const draft = task.history.find((item) => item.stage === 'draft' && item.id === report.draftId);
+    if (task.status !== 'completed' || approval?.outputId !== report.draftId || !draft?.ref
+      || task.trace?.status !== 'completed' || task.trace.draftId !== report.draftId) {
+      throw new Error('报告对应的已验收测试方案或需求追踪表缺失。');
+    }
+
+    const key = 'bundle:' + report.id;
+    if (pendingExports.has(key)) throw new Error('该报告的交付包正在导出。');
+    pendingExports.add(key);
+    try {
+      const result = await dialog.showSaveDialog({
+        title: '导出测试交付包',
+        defaultPath: path.join(app.getPath('documents'), exportName(task.title, '-交付包-' + report.id.slice(0, 8) + '.zip')),
+        filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+      });
+      if (result.canceled || !result.filePath) return false;
+
+      const at = now();
+      const designs = task.materials.filter((material) => material.source).map((material) => ({
+        source: material.source,
+        content: readText(taskId, material.ref),
+      }));
+      const bundle = await buildDeliveryBundle({
+        task, report, approvedAt: approval.at, at, designs, taskDirectory: directory(taskId),
+        plan: readText(taskId, draft.ref),
+        markdown: readText(taskId, report.id),
+        traceCsv: traceCsv(task.trace),
+      });
+      const outputPath = path.extname(result.filePath).toLowerCase() === '.zip' ? result.filePath : result.filePath + '.zip';
+      await writeOutput(outputPath, bundle.buffer);
+      const latest = read(taskId);
+      const saved = requireReport(latest, reportId);
+      saved.bundleExports ||= [];
+      saved.bundleExports.push({
+        fileName: path.basename(outputPath), at, sha256: bundle.sha256,
+        fileCount: bundle.fileCount, evidenceCount: bundle.evidenceCount,
+      });
+      save(latest);
+      return true;
+    } finally {
+      pendingExports.delete(key);
+    }
+  }
+
+  return { create, get, exportWord, exportTrace, exportBundle };
 }
 
 module.exports = { createFactoryReports };

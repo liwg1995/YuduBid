@@ -240,6 +240,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           create: () => api().createExecutionReport(task.id),
           get: (reportId) => api().getExecutionReport({ taskId: task.id, reportId }),
           exportWord: (reportId) => api().exportExecutionReport({ taskId: task.id, reportId }),
+          exportBundle: (reportId) => api().exportBundle({ taskId: task.id, reportId }),
           refresh,
         }} />
       )}
@@ -303,6 +304,8 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
   const [designSource, setDesignSource] = useState<FactoryDesignSource | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const [bundledOnly, setBundledOnly] = useState(false);
 
   const refreshTemplates = useCallback(async () => setTemplates(await api().listTemplates()), []);
   useEffect(() => {
@@ -349,12 +352,16 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
     setSelected(null);
   }
 
-  const visible = summaries.filter((item) => (
-    section === 'factory-review' ? item.status === 'waiting' :
-      section === 'factory-archive' ? item.status === 'completed' : true
-  ));
-  const empty = section === 'factory-review' ? '当前没有待确认的步骤。' :
-    section === 'factory-archive' ? '验收完成的交付任务将出现在这里。' : '还没有任务。新建任务后即可开始准备资料。';
+  const archiveNeedle = archiveQuery.trim().toLocaleLowerCase();
+  const visible = summaries.filter((item) => {
+    if (section === 'factory-review') return item.status === 'waiting';
+    if (section !== 'factory-archive') return true;
+    return item.status === 'completed' && item.title.toLocaleLowerCase().includes(archiveNeedle)
+      && (!bundledOnly || Boolean(item.bundleExportCount));
+  });
+  const empty = section === 'factory-review' ? '当前没有待确认的步骤。' : section === 'factory-archive'
+    ? (archiveNeedle || bundledOnly ? '没有符合条件的交付任务。' : '验收完成的交付任务将出现在这里。')
+    : '还没有任务。新建任务后即可开始准备资料。';
 
   return (
     <div className="factory-page">
@@ -365,6 +372,17 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
       {section === 'factory-templates' ? <TemplateList templates={templates} refresh={refreshTemplates} /> : (
         <div className="factory-workspace">
           <nav className="factory-task-list factory-panel" aria-label={headings[section]}>
+            {section === 'factory-archive' && (
+              <div className="factory-archive-filter">
+                <label>查找交付任务
+                  <input value={archiveQuery} onChange={(event) => setArchiveQuery(event.target.value)} placeholder="任务名称" />
+                </label>
+                <label className="factory-trace-filter">
+                  <input type="checkbox" checked={bundledOnly} onChange={(event) => setBundledOnly(event.target.checked)} />
+                  仅已导出交付包
+                </label>
+              </div>
+            )}
             {loadError && <p role="alert" className="factory-error">{loadError}</p>}
             {!loadError && !loaded && <p role="status">正在加载任务…</p>}
             {loaded && !loadError && visible.length === 0 && <p>{empty}</p>}
@@ -372,7 +390,9 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
               <button key={item.id} className="factory-task-link" aria-current={item.id === selected ? 'true' : undefined}
                 onClick={() => { setSelected(item.id); setCreating(false); }}>
                 <strong>{item.title}</strong>
-                <small>{labels[item.status]}{item.stage && ' · ' + item.stage}</small>
+                <small>{labels[item.status]}{item.stage && ' · ' + item.stage}
+                  {section === 'factory-archive' && Boolean(item.bundleExportCount) && ' · ZIP ' + item.bundleExportCount}
+                </small>
               </button>
             ))}
           </nav>

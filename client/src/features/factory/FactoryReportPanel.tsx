@@ -7,6 +7,7 @@ interface ReportActions {
   create: () => Promise<string>;
   get: (id: string) => Promise<FactoryReportDetail>;
   exportWord: (id: string) => Promise<boolean>;
+  exportBundle: (id: string) => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -55,7 +56,7 @@ export default function FactoryReportPanel({ reports, canCreate, actions }: {
                 <button type="button" aria-current={selected?.id === report.id ? 'true' : undefined} disabled={busy}
                   onClick={() => void run(async () => setPreview(await actions.get(report.id)))}>
                   <span><strong>报告 {reports.length - index}</strong><br /><small>{date(report.at)}</small></span>
-                  <small>导出 {report.exports.length} 次</small>
+                  <small>Word {report.exports.length} · ZIP {report.bundleExports?.length || 0}</small>
                 </button>
               </li>
             ))}
@@ -65,12 +66,20 @@ export default function FactoryReportPanel({ reports, canCreate, actions }: {
               <>
                 <div className="factory-preview-header">
                   <p>通过 {selected.counts.passed} · 失败 {selected.counts.failed} · 阻塞 {selected.counts.blocked} · 未执行 {selected.counts['not-run']}</p>
-                  <button type="button" className="factory-primary" disabled={busy} onClick={() => void run(async () => {
-                    if (await actions.exportWord(selected.id)) {
-                      showToast('测试执行报告已导出', 'success');
-                      await actions.refresh();
-                    }
-                  })}>导出报告 Word</button>
+                  <div className="factory-actions">
+                    <button type="button" disabled={busy} onClick={() => void run(async () => {
+                      if (await actions.exportWord(selected.id)) {
+                        showToast('测试执行报告已导出', 'success');
+                        await actions.refresh();
+                      }
+                    })}>导出报告 Word</button>
+                    <button type="button" className="factory-primary" disabled={busy} onClick={() => void run(async () => {
+                      if (await actions.exportBundle(selected.id)) {
+                        showToast('测试交付包已导出', 'success');
+                        await actions.refresh();
+                      }
+                    })}>导出交付包 ZIP</button>
+                  </div>
                 </div>
                 <details className="factory-report-preview" open>
                   <summary>报告预览</summary>
@@ -78,6 +87,20 @@ export default function FactoryReportPanel({ reports, canCreate, actions }: {
                     {preview.content}
                   </MarkdownRenderer>
                 </details>
+                {Boolean(selected.bundleExports?.length) && (
+                  <details className="factory-report-preview">
+                    <summary>交付包导出记录 · {selected.bundleExports?.length} 次</summary>
+                    <ul className="factory-history">
+                      {selected.bundleExports?.map((item, index) => (
+                        <li key={index}>
+                          <strong>{item.fileName}</strong> · {date(item.at)}
+                          <div>{item.fileCount} 个文件，含 {item.evidenceCount} 份证据</div>
+                          <div>SHA-256 <code className="factory-bundle-digest">{item.sha256}</code></div>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 {selected.exports.length > 0 && (
                   <details className="factory-report-preview">
                     <summary>报告导出记录</summary>

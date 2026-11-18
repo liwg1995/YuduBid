@@ -325,6 +325,7 @@ export interface YuDuBidBridge {
     createExecutionReport(id: string): Promise<string>;
     getExecutionReport(payload: FactoryReportTarget): Promise<FactoryReportDetail>;
     exportExecutionReport(payload: FactoryReportTarget): Promise<boolean>;
+    exportBundle(payload: FactoryReportTarget): Promise<boolean>;
     exportTrace(payload: { taskId: string; draftId: string }): Promise<boolean>;
     exportWord(id: string): Promise<boolean>;
   };

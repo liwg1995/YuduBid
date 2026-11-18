@@ -16,6 +16,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:create-execution-report', (_event, id) => service.reports.create(id));
   ipcMain.handle('factory:get-execution-report', (_event, payload) => service.reports.get(payload));
   ipcMain.handle('factory:export-execution-report', (_event, payload) => service.reports.exportWord(payload));
+  ipcMain.handle('factory:export-bundle', (_event, payload) => service.reports.exportBundle(payload));
   ipcMain.handle('factory:export-trace', (_event, payload) => service.reports.exportTrace(payload));
   ipcMain.handle('factory:export', (_event, id) => service.exportWord(id));
 }
