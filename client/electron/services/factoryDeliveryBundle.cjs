@@ -1,16 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
 const AdmZip = require('adm-zip');
 const { buildDocxBuffer } = require('./exportService.cjs');
 const { executionEvidencePath } = require('./factoryExecution.cjs');
+const { limits, hashBytes, safeMemberPath, memberKey } = require('./factoryBundleFormat.cjs');
 
 const maxEvidenceTotalBytes = 100 * 1024 * 1024;
 const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
-function sha256(buffer) {
-  return createHash('sha256').update(buffer).digest('hex');
-}
 
 function wordPayload(title, content) {
   return {
@@ -70,7 +66,7 @@ async function evidenceBuffer(taskDirectory, attachment) {
     if (offset !== stats.size || finalStats.size !== stats.size || finalStats.mtimeMs !== stats.mtimeMs) {
       throw new Error('证据文件在导出期间发生变化 · ' + attachment.name);
     }
-    if (attachment.sha256 && sha256(buffer) !== attachment.sha256) {
+    if (attachment.sha256 && hashBytes(buffer) !== attachment.sha256) {
       throw new Error('证据校验失败 · ' + attachment.name);
     }
     return buffer;
@@ -87,10 +83,20 @@ async function buildDeliveryBundle({ task, report, approvedAt, plan, markdown, t
   }
   const zip = new AdmZip();
   const files = [];
+  const memberKeys = new Set();
+  let expandedSize = 0;
   function add(filePath, role, content, metadata = {}) {
     const buffer = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf-8');
+    if (!safeMemberPath(filePath) || memberKeys.has(memberKey(filePath))) {
+      throw new Error('交付包内存在无效或重复文件名。');
+    }
+    expandedSize += buffer.length;
+    if (buffer.length > limits.entry || expandedSize > limits.total || files.length + 2 > limits.entries) {
+      throw new Error('交付包超出文件数量或大小限制。');
+    }
+    memberKeys.add(memberKey(filePath));
     zip.addFile(filePath, buffer);
-    files.push({ path: filePath, role, bytes: buffer.length, sha256: sha256(buffer), ...metadata });
+    files.push({ path: filePath, role, bytes: buffer.length, sha256: hashBytes(buffer), ...metadata });
   }
   async function document(filePath, role, title, content, metadata) {
     const buffer = await buildDocxBuffer(wordPayload(title, content), { textOnly: true });
@@ -132,9 +138,14 @@ async function buildDeliveryBundle({ task, report, approvedAt, plan, markdown, t
     linkedDesigns: designs.map((design) => design.source),
     files,
   };
-  zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf-8'));
+  const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
+  if (manifestBytes.length > limits.manifest || expandedSize + manifestBytes.length > limits.total) {
+    throw new Error('交付包版本清单或解压总量超出限制。');
+  }
+  zip.addFile('manifest.json', manifestBytes);
   const buffer = await zip.toBufferPromise();
-  return { buffer, sha256: sha256(buffer), fileCount: files.length + 1, evidenceCount: evidence.length };
+  if (buffer.length > limits.archive) throw new Error('交付包超过 160 MB。');
+  return { buffer, sha256: hashBytes(buffer), fileCount: files.length + 1, evidenceCount: evidence.length };
 }
 
 module.exports = { buildDeliveryBundle, wordPayload };

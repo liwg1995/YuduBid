@@ -149,6 +149,25 @@ export interface FactoryReportDetail {
   content: string;
 }
 
+export interface FactoryBundleVerification {
+  fileName: string;
+  bytes: number;
+  sha256: string;
+  digestMatches?: boolean;
+  valid: boolean;
+  fileCount: number;
+  matchedCount: number;
+  issues: { path: string; message: string }[];
+  manifest?: {
+    title: string;
+    exportedAt: string;
+    draftId: string;
+    reportId: string;
+    reportAt: string;
+    counts: Record<FactoryCaseStatus, number>;
+  };
+}
+
 export interface FactoryBundleExport {
   fileName: string;
   at: string;

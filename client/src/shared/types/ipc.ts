@@ -1,5 +1,5 @@
 import type {
-  FactoryCaseTarget, FactoryCopyTemplate, FactoryCreateInput, FactoryPublishTemplate, FactoryReportDetail, FactoryReportTarget, FactoryReview,
+  FactoryBundleVerification, FactoryCaseTarget, FactoryCopyTemplate, FactoryCreateInput, FactoryPublishTemplate, FactoryReportDetail, FactoryReportTarget, FactoryReview,
   FactorySaveCaseResult, FactoryTask, FactoryTaskSummary, FactoryTemplate,
 } from './factory';
 import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './storage';
@@ -327,6 +327,7 @@ export interface YuDuBidBridge {
     createExecutionReport(id: string): Promise<string>;
     getExecutionReport(payload: FactoryReportTarget): Promise<FactoryReportDetail>;
     exportExecutionReport(payload: FactoryReportTarget): Promise<boolean>;
+    verifyBundle(expected?: string): Promise<FactoryBundleVerification | null>;
     exportBundle(payload: FactoryReportTarget): Promise<boolean>;
     exportTrace(payload: { taskId: string; draftId: string }): Promise<boolean>;
     exportWord(id: string): Promise<boolean>;

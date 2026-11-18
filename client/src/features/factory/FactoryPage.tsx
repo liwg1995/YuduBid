@@ -3,6 +3,7 @@ import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTa
 import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
@@ -281,6 +282,7 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
   const [loadError, setLoadError] = useState('');
   const [archiveQuery, setArchiveQuery] = useState('');
   const [bundledOnly, setBundledOnly] = useState(false);
+  const [verifyView, setVerifyView] = useState(false);
 
   const refreshTemplates = useCallback(async () => setTemplates(await api().listTemplates()), []);
   useEffect(() => {
@@ -342,6 +344,11 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
     <div className="factory-page">
       <header className="factory-header">
         <h1>{headings[section]}</h1>
+        {section === 'factory-archive' && (
+          <button type="button" className="factory-primary" onClick={() => setVerifyView(!verifyView)}>
+            {verifyView ? '返回交付档案' : '校验交付包'}
+          </button>
+        )}
         {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { setCreating(!creating); setDesignSource(null); setSelected(null); }}>{creating ? '取消新建' : '新建任务'}</button>}
       </header>
       {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} actions={{
@@ -349,7 +356,9 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
         copy: (input) => api().copyTemplate(input),
         publish: (input) => api().publishTemplate(input),
         refresh: refreshTemplates,
-      }} /> : (
+      }} /> : section === 'factory-archive' && verifyView ? (
+        <FactoryBundleVerifierPanel verify={(expected) => api().verifyBundle(expected)} />
+      ) : (
         <div className="factory-workspace">
           <nav className="factory-task-list factory-panel" aria-label={headings[section]}>
             {section === 'factory-archive' && (

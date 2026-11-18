@@ -222,3 +222,13 @@
 .factory-archive-filter label:first-child { display: grid; gap: 4px; }
 
 .factory-version-label { display: flex; align-items: center; gap: 8px; }
+
+.factory-verifier { display: grid; gap: 16px; max-width: 920px; }
+.factory-verifier-metadata {
+  display: grid;
+  grid-template-columns: minmax(100px, max-content) minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+}
+.factory-verifier-metadata dt { color: var(--yb-text-soft); }
+.factory-verifier-metadata dd { margin: 0; overflow-wrap: anywhere; }

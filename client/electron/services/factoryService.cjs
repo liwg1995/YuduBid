@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 
 const { softwareDesign, testDesign } = require('./factoryTemplates.cjs');
 
+const { createFactoryBundleVerifier } = require('./factoryBundleVerifier.cjs');
 const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
 const { createFactoryReports } = require('./factoryReports.cjs');
 const { createFactoryTemplateStore, templateOrigin } = require('./factoryTemplateStore.cjs');
@@ -322,6 +323,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     list, get, listTemplates: templates.list, listTemplateVersions: templates.versions,
     copyTemplate: templates.copy, publishTemplate: templates.publish,
     create, importMaterial, start, review, startTrace, exportWord, execution, reports,
+    verifyBundle: createFactoryBundleVerifier({ dialog }),
   };
 }
 
