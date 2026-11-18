@@ -1,11 +1,12 @@
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from '@radix-ui/react-icons';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
-import type { FactoryStage, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
+import type { FactoryConditionOperator, FactoryStage, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import WorkspaceFormSection from '../../shared/ui/WorkspaceFormSection';
 import { createId } from '../../shared/utils/ids';
+import { conditionOptions } from './factoryStageConditions';
 
 export interface FactoryTemplateEditing {
   source: FactoryTemplate;
@@ -39,9 +40,18 @@ function initialDraft({ source, mode }: FactoryTemplateEditing): Draft {
 
 function validate(draft: Draft): FieldIssue | undefined {
   if (!draft.name.trim()) return { panel: settingsPanel, field: 'template-name', message: '请输入模板名称。' };
+  const preceding = new Map<string, FactoryStage>();
   for (const step of draft.steps) {
     if (step.optional && !step.label.trim()) return { panel: step.id, field: 'step-name', message: '请输入可选步骤名称。' };
     if (!step.review && !step.instruction?.trim()) return { panel: step.id, field: 'step-text', message: '请输入步骤说明。' };
+    if (step.condition) {
+      const source = preceding.get(step.condition.sourceStepId);
+      if (!source || source.review) return { panel: step.id, field: 'condition-source', message: '请选择本步骤之前的产物生成步骤。' };
+      if (step.condition.operator !== 'has-output' && !step.condition.keyword?.trim()) {
+        return { panel: step.id, field: 'condition-keyword', message: '请输入需要匹配的关键词。' };
+      }
+    }
+    preceding.set(step.id, step);
   }
 }
 
@@ -69,6 +79,9 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const stepIndex = draft.steps.findIndex((step) => step.id === panel);
   const active = draft.steps[stepIndex];
+  const condition = active?.condition;
+  const conditionSources = active?.optional ? draft.steps.slice(0, stepIndex).filter((step) => !step.review) : [];
+  const invalidConditionSource = Boolean(condition && !conditionSources.some((step) => step.id === condition.sourceStepId));
 
   const canLeave = useCallback(async () => {
     if (submitting.current) return false;
@@ -113,13 +126,29 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     if (key === 'name') setFieldIssue((issue) => issue?.field === 'template-name' ? undefined : issue);
   }
 
-  function changeStep(change: Partial<Pick<FactoryStage, 'label' | 'instruction' | 'criteria'>>) {
+  function changeStep(change: Partial<Pick<FactoryStage, 'label' | 'instruction' | 'criteria' | 'condition'>>) {
     setDraft((current) => ({
       ...current,
       steps: current.steps.map((step) => step.id === panel ? { ...step, ...change } : step),
     }));
     setFieldIssue((issue) => issue?.panel === panel
-      && (('label' in change && issue.field === 'step-name') || ('instruction' in change && issue.field === 'step-text')) ? undefined : issue);
+      && (('label' in change && issue.field === 'step-name')
+        || ('instruction' in change && issue.field === 'step-text')
+        || ('condition' in change && issue.field.startsWith('condition-'))) ? undefined : issue);
+  }
+
+  function changeOperator(value: FactoryConditionOperator | 'always') {
+    if (value === 'always') {
+      changeStep({ condition: undefined });
+      return;
+    }
+    changeStep({
+      condition: {
+        operator: value,
+        sourceStepId: condition?.sourceStepId || conditionSources.at(-1)?.id || '',
+        keyword: value === 'has-output' ? undefined : condition?.keyword || '',
+      },
+    });
   }
 
   function addStep() {
@@ -177,6 +206,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           id: step.id,
           label: step.optional ? step.label : undefined,
           text: (step.review ? step.criteria : step.instruction) || '',
+          condition: step.optional ? step.condition || null : undefined,
         })),
       });
     } catch (error) {
@@ -219,7 +249,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                   <span className="factory-template-step-order" aria-hidden="true">{index + 1}</span>
                   <strong>{step.label.trim() || '未命名步骤'}</strong>
                   {(step.review || step.optional) && (
-                    <small className="factory-template-step-kind">{step.review ? '人工确认' : '可选'}</small>
+                    <small className="factory-template-step-kind">{step.review ? '人工确认' : step.condition ? '有条件' : '可选'}</small>
                   )}
                 </button>
               </li>
@@ -262,6 +292,43 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                   {issueFor('step-text') && <small className="factory-error" id="factory-step-text-error">{issueFor('step-text')}</small>}
                 </label>
               </WorkspaceFormSection>
+              {active.optional && (
+                <WorkspaceFormSection title="执行条件" disabled={busy}
+                  description={condition ? '条件不满足，或来源步骤未产生产物时，跳过本步骤。' : undefined}>
+                  <label>判断方式
+                    <select value={condition?.operator || 'always'}
+                      onChange={(event) => changeOperator(event.target.value as FactoryConditionOperator | 'always')}>
+                      <option value="always">始终执行</option>
+                      {conditionOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  {condition && (
+                    <label>来源步骤
+                      <select name="condition-source" value={condition.sourceStepId}
+                        aria-invalid={invalidConditionSource || Boolean(issueFor('condition-source'))}
+                        aria-describedby={invalidConditionSource ? 'factory-condition-source-error' : undefined}
+                        onChange={(event) => changeStep({ condition: { ...condition, sourceStepId: event.target.value } })}>
+                        {invalidConditionSource && <option value={condition.sourceStepId} disabled>请选择有效的前序步骤</option>}
+                        {conditionSources.map((step) => <option key={step.id} value={step.id}>{step.label}</option>)}
+                      </select>
+                      {invalidConditionSource && (
+                        <small className="factory-error" id="factory-condition-source-error">请选择本步骤之前的产物生成步骤。</small>
+                      )}
+                    </label>
+                  )}
+                  {condition && condition.operator !== 'has-output' && (
+                    <label className="is-wide">关键词
+                      <input name="condition-keyword" value={condition.keyword || ''} maxLength={200}
+                        aria-invalid={Boolean(issueFor('condition-keyword'))} aria-describedby="factory-condition-keyword-help"
+                        placeholder="例如 需要人工复核"
+                        onChange={(event) => changeStep({ condition: { ...condition, keyword: event.target.value } })} />
+                      <small id="factory-condition-keyword-help" className={issueFor('condition-keyword') ? 'factory-error' : 'factory-field-hint'}>
+                        {issueFor('condition-keyword') || '按原文匹配，区分大小写。'}
+                      </small>
+                    </label>
+                  )}
+                </WorkspaceFormSection>
+              )}
             </>
           ) : (
             <WorkspaceFormSection title="模板设置" disabled={busy}>

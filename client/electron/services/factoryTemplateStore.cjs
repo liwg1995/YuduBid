@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { normalizeCondition } = require('./factoryStageConditions.cjs');
 const { builtInTemplates } = require('./factoryTemplates.cjs');
 
 const builtIns = builtInTemplates.map((template) => ({ ...template, builtIn: true }));
@@ -18,26 +19,32 @@ function applyStages(base, requested) {
 
   const required = base.stages.filter((stage) => !stage.optional);
   const fixed = new Map(required.map((stage) => [stage.id, stage]));
-  const ids = new Set();
+  const baseStages = new Map(base.stages.map((stage) => [stage.id, stage]));
+  const preceding = new Map();
   let position = 0;
   const stages = requested.map((entry) => {
     const id = entry?.id;
-    if (typeof id !== 'string' || ids.has(id)) throw new Error('流程步骤编号无效或重复。');
-    ids.add(id);
+    if (typeof id !== 'string' || preceding.has(id)) throw new Error('流程步骤编号无效或重复。');
     const stage = fixed.get(id);
     if (stage) {
       if (required[position]?.id !== id) throw new Error('关键步骤的编号和顺序已固定。');
+      if (entry.condition != null) throw new Error('执行条件仅适用于可选步骤。');
       position += 1;
+      preceding.set(id, stage);
       return stage.review
         ? { ...stage, criteria: field(entry.text, '审核要求', 4000) }
         : { ...stage, instruction: field(entry.text, '步骤说明', 4000, true) };
     }
     if (!/^optional_[a-z0-9]{1,32}_[a-z0-9]{1,16}$/.test(id)) throw new Error('可选步骤编号无效。');
-    return {
+    const rule = entry.condition === undefined ? baseStages.get(id)?.condition : entry.condition;
+    const optional = {
       id, optional: true,
       label: field(entry.label, '可选步骤名称', 40, true),
       instruction: field(entry.text, '步骤说明', 4000, true),
+      condition: normalizeCondition(rule, preceding),
     };
+    preceding.set(id, optional);
+    return optional;
   });
   if (position !== required.length || stages.at(-1)?.id !== 'final-review') {
     throw new Error('请保留全部关键步骤，可选步骤应放在成稿验收之前。');

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FactoryCopyTemplate, FactoryPublishTemplate, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
 import { useToast } from '../../shared/ui/ToastProvider';
+import { conditionDescription } from './factoryStageConditions';
 import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryTemplateEditor, { type FactoryTemplateEditing } from './FactoryTemplateEditor';
 
@@ -108,6 +109,7 @@ export default function FactoryTemplatePanel({ templates, actions }: { templates
               <li key={step.id}>
                 <strong>{step.label}</strong>{step.optional && <small className="factory-template-optional">可选</small>}
                 <span className="factory-prewrap">{step.review ? step.criteria || '等待人工确认后继续' : step.instruction}</span>
+                {step.condition && <small className="factory-step-condition">{conditionDescription(step.condition, viewed.stages)}</small>}
               </li>
             ))}
           </ol>

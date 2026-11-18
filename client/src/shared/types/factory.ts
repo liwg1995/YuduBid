@@ -1,5 +1,20 @@
 export type FactoryStatus = 'ready' | 'running' | 'waiting' | 'failed' | 'completed';
 
+export type FactoryConditionOperator = 'has-output' | 'contains' | 'not-contains';
+
+export interface FactoryStageCondition {
+  sourceStepId: string;
+  operator: FactoryConditionOperator;
+  keyword?: string;
+}
+
+export interface FactoryConditionCheck {
+  sourceStepId: string;
+  sourceOutputId?: string;
+  passed: boolean;
+  reason: string;
+}
+
 export interface FactoryStage {
   id: string;
   label: string;
@@ -8,6 +23,7 @@ export interface FactoryStage {
   optional?: boolean;
   criteria?: string;
   returnTargets?: string[];
+  condition?: FactoryStageCondition;
 }
 
 export interface FactoryTemplate {
@@ -27,7 +43,7 @@ export interface FactoryTemplateFields {
   name: string;
   description?: string;
   instructions?: string;
-  stages?: { id: string; text: string; label?: string }[];
+  stages?: { id: string; text: string; label?: string; condition?: FactoryStageCondition | null }[];
 }
 
 export interface FactoryCopyTemplate extends FactoryTemplateFields {
@@ -60,6 +76,7 @@ export interface FactoryHistoryEntry {
   outputId?: string;
   targetOutputId?: string;
   reportId?: string;
+  conditionCheck?: FactoryConditionCheck;
 }
 
 export interface FactoryDesignSource {
@@ -201,6 +218,7 @@ export interface FactoryTask extends FactoryTaskSummary {
   reports: FactoryReportSummary[];
   materials: { ref: string; name: string; length: number; source?: FactoryDesignSource }[];
   current: Record<string, string>;
+  skipped?: Record<string, string>;
   history: FactoryHistoryEntry[];
   outputs: Record<string, string>;
   exports: { fileName: string; at: string; outputId: string; kind?: 'trace-csv' }[];

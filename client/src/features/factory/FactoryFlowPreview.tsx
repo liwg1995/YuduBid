@@ -1,6 +1,7 @@
 import { ArrowDownIcon, PersonIcon, ResetIcon } from '@radix-ui/react-icons';
 import { useEffect, useRef, useState } from 'react';
 import type { FactoryStage } from '../../shared/types/factory';
+import { conditionDescription } from './factoryStageConditions';
 
 interface ReturnPath {
   key: string;
@@ -21,6 +22,7 @@ function returnPaths(stages: FactoryStage[]): ReturnPath[] {
 
 function stepType(stage: FactoryStage) {
   if (stage.review) return '人工确认';
+  if (stage.condition) return '条件步骤';
   return stage.optional ? '可选步骤' : '模型处理';
 }
 
@@ -103,6 +105,7 @@ export default function FactoryFlowPreview({ stages }: { stages: FactoryStage[] 
             <p className="factory-prewrap">{active.review
               ? (active.criteria || '等待人工确认后继续。')
               : active.instruction}</p>
+            {active.condition && <p className="factory-step-condition">执行条件 · {conditionDescription(active.condition, stages)}</p>}
             <dl className="factory-flow-context">
               <dt>前一步</dt><dd>{stages[selectedIndex - 1]?.label || '任务及参考资料'}</dd>
               <dt>{active.review ? '通过后' : '下一步'}</dt><dd>{stages[selectedIndex + 1]?.label || '流程完成'}</dd>

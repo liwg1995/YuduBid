@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
@@ -142,6 +142,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  const previewPanel = useRef<HTMLElement>(null);
   const stageName = (id: string) => task.template.stages.find((stage) => stage.id === id)?.label || id;
   const versions = task.history.filter((entry) => task.outputs[entry.id]);
   const activeStage = task.template.stages[task.cursor];
@@ -150,8 +151,10 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const visibleVersion = preview || defaultPreview;
   const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
   const acceptedDesign = task.acceptedDesign;
+  const skippedCount = Object.keys(task.skipped || {}).length;
   useEffect(() => setPreview(null), [task.reviewId]);
   const describe = (entry: FactoryHistoryEntry) => {
+    if (entry.conditionCheck?.passed === false) return '已跳过';
     if (entry.decision === 'return') return '退回至' + stageName(entry.target || '');
     if (entry.decision === 'approve') return '确认通过';
     return '生成产物';
@@ -180,17 +183,20 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         <summary>
           <strong>流程步骤</strong>
           {activeStage && <span>当前 · {activeStage.label}</span>}
-          <small>已完成 {task.cursor} / {task.template.stages.length}</small>
+          <small>已处理 {task.cursor} / {task.template.stages.length}{skippedCount > 0 && ' · 跳过 ' + skippedCount}</small>
         </summary>
         <ol className="factory-timeline" aria-label="交付步骤">
-          {task.template.stages.map((step, index) => (
-            <li key={step.id} aria-current={index === task.cursor ? 'step' : undefined}
-              data-state={index === task.cursor ? 'active' : index < task.cursor ? 'done' : 'pending'}>
-              <span aria-hidden="true">{index < task.cursor ? '✓' : index + 1}</span>
-              <strong>{step.label}</strong>
-              <small>{index === task.cursor ? labels[task.status] : index < task.cursor ? '已完成' : '待执行'}</small>
-            </li>
-          ))}
+          {task.template.stages.map((step, index) => {
+            const skipped = task.skipped?.[step.id];
+            const state = skipped ? 'skipped' : index === task.cursor ? 'active' : index < task.cursor ? 'done' : 'pending';
+            return (
+              <li key={step.id} aria-current={state === 'active' ? 'step' : undefined} data-state={state} title={skipped}>
+                <span aria-hidden="true">{skipped ? '—' : state === 'done' ? '✓' : index + 1}</span>
+                <strong>{step.label}</strong>
+                <small>{skipped ? '已跳过' : state === 'active' ? labels[task.status] : state === 'done' ? '已完成' : '待执行'}</small>
+              </li>
+            );
+          })}
         </ol>
       </details>
       <div className="factory-panel">
@@ -246,7 +252,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         }} />
       )}
       {versions.length > 0 && (
-        <section className="factory-panel">
+        <section className="factory-panel" ref={previewPanel}>
           <div className="factory-preview-header">
             <h3>{visibleEntry ? stageName(visibleEntry.stage) : '产物预览'}</h3>
             {gate === 'final-review' && task.current.check &&
@@ -271,6 +277,17 @@ function TaskDetail({ task, refresh, onCreateTest }: {
               <li key={entry.id}>
                 <div><strong>{stageName(entry.stage)}</strong> · {describe(entry)} <time dateTime={entry.at}>{date(entry.at)}</time></div>
                 {entry.note && <p className="factory-prewrap">{entry.note}</p>}
+                {entry.conditionCheck && (
+                  <p className="factory-step-condition">
+                    {entry.conditionCheck.passed ? '条件满足 · ' : '跳过原因 · '}{entry.conditionCheck.reason}
+                  </p>
+                )}
+                {entry.conditionCheck?.sourceOutputId && (
+                  <button type="button" onClick={() => {
+                    setPreview(entry.conditionCheck?.sourceOutputId || null);
+                    previewPanel.current?.scrollIntoView({ block: 'start' });
+                  }}>查看条件判定所用产物</button>
+                )}
                 {(task.outputs[entry.id] || entry.outputId) && <button onClick={() => setPreview(entry.outputId || entry.id)}>查看对应版本</button>}
                 {entry.reportId && <button onClick={() => setPreview(entry.reportId || null)}>查看对应评审报告</button>}
               </li>

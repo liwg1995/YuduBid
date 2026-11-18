@@ -559,3 +559,8 @@
     border-radius: var(--yb-radius-md) var(--yb-radius-md) 0 0;
   }
 }
+
+.factory-field-hint,
+.factory-step-condition { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
+.factory-template-steps .factory-step-condition { display: block; }
+.factory-timeline li[data-state="skipped"] strong { color: var(--yb-text-soft); }

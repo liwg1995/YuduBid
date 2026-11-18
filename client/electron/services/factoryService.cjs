@@ -7,6 +7,7 @@ const { describeTemplateFlow, reviewReturnTargets, softwareDesign, testDesign } 
 const { createFactoryBundleVerifier } = require('./factoryBundleVerifier.cjs');
 const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
 const { createFactoryReports } = require('./factoryReports.cjs');
+const { checkCondition } = require('./factoryStageConditions.cjs');
 const { createFactoryTemplateStore, templateOrigin } = require('./factoryTemplateStore.cjs');
 const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
 
@@ -175,6 +176,13 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       reviewReport: outputById(task, returned.reportId),
     };
   }
+  function checkStage(task, stage) {
+    if (!stage.condition) return undefined;
+    const source = task.template.stages.find((item) => item.id === stage.condition.sourceStepId);
+    if (!source) throw new Error('执行条件引用的步骤不存在。');
+    const outputId = task.current[source.id];
+    return checkCondition(stage.condition, source, outputId, outputById(task, outputId));
+  }
   async function run(task) {
     try {
       while (task.cursor < task.template.stages.length) {
@@ -184,6 +192,15 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
           task.reviewId = randomUUID();
           save(task);
           return;
+        }
+        const conditionCheck = checkStage(task, stage);
+        if (conditionCheck && !conditionCheck.passed) {
+          task.skipped ||= {};
+          task.skipped[stage.id] = conditionCheck.reason;
+          task.history.push({ id: randomUUID(), stage: stage.id, at: now(), conditionCheck });
+          task.cursor += 1;
+          save(task);
+          continue;
         }
         const materials = task.materials.map((item) => ({ name: item.name, text: readText(task.id, item.ref) }));
         const priorOutputs = Object.fromEntries(Object.keys(task.current).map((key) => [key, output(task, key)]));
@@ -199,7 +216,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
           logTitle: '软件工程 · ' + stage.label,
         });
         if (typeof markdown !== 'string' || !markdown.trim()) throw new Error('模型没有返回有效内容。');
-        const attempt = { id: randomUUID(), stage: stage.id, ref: writeText(task.id, markdown.trim()), at: now() };
+        const attempt = { id: randomUUID(), stage: stage.id, ref: writeText(task.id, markdown.trim()), at: now(), conditionCheck };
         task.history.push(attempt);
         task.current[stage.id] = attempt.id;
         task.cursor += 1;
@@ -246,7 +263,10 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     if (decision === 'return') {
       delete task.trace;
       task.cursor = task.template.stages.findIndex((stage) => stage.id === target);
-      for (const stage of task.template.stages.slice(task.cursor)) delete task.current[stage.id];
+      for (const stage of task.template.stages.slice(task.cursor)) {
+        delete task.current[stage.id];
+        if (task.skipped) delete task.skipped[stage.id];
+      }
       task.status = 'ready';
     } else {
       task.cursor += 1;
