@@ -1,4 +1,7 @@
-import type { FactoryCaseTarget, FactorySaveCaseResult, FactoryCreateInput, FactoryReview, FactoryTask, FactoryTaskSummary, FactoryTemplate } from './factory';
+import type {
+  FactoryCaseTarget, FactoryCreateInput, FactoryReportDetail, FactoryReportTarget, FactoryReview,
+  FactorySaveCaseResult, FactoryTask, FactoryTaskSummary, FactoryTemplate,
+} from './factory';
 import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './storage';
 import type * as Blind from './contracts/blindCheckUpstream';
 import type { ChatCompletionRequest, JsonCompletionRequest } from './ai';
@@ -319,6 +322,10 @@ export interface YuDuBidBridge {
     saveCaseResult(payload: FactorySaveCaseResult): Promise<number>;
     attachCaseEvidence(payload: FactoryCaseTarget): Promise<boolean>;
     revealCaseEvidence(payload: FactoryCaseTarget & { attachmentId: string }): Promise<void>;
+    createExecutionReport(id: string): Promise<string>;
+    getExecutionReport(payload: FactoryReportTarget): Promise<FactoryReportDetail>;
+    exportExecutionReport(payload: FactoryReportTarget): Promise<boolean>;
+    exportTrace(payload: { taskId: string; draftId: string }): Promise<boolean>;
     exportWord(id: string): Promise<boolean>;
   };
   blindCheck: {

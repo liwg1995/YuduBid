@@ -114,6 +114,24 @@ export interface FactorySaveCaseResult extends FactoryCaseTarget {
   expectedRevision: number;
 }
 
+export interface FactoryReportTarget {
+  taskId: string;
+  reportId: string;
+}
+
+export interface FactoryReportDetail {
+  id: string;
+  content: string;
+}
+
+export interface FactoryReportSummary {
+  id: string;
+  draftId: string;
+  at: string;
+  counts: Record<FactoryCaseStatus, number>;
+  exports: { fileName: string; at: string }[];
+}
+
 export interface FactoryTask extends FactoryTaskSummary {
   template: FactoryTemplate;
   brief: string;
@@ -125,11 +143,12 @@ export interface FactoryTask extends FactoryTaskSummary {
   traceAvailable: boolean;
   trace?: FactoryTrace;
   execution?: FactoryExecution;
+  reports: FactoryReportSummary[];
   materials: { ref: string; name: string; length: number; source?: FactoryDesignSource }[];
   current: Record<string, string>;
   history: FactoryHistoryEntry[];
   outputs: Record<string, string>;
-  exports: { fileName: string; at: string; outputId: string }[];
+  exports: { fileName: string; at: string; outputId: string; kind?: 'trace-csv' }[];
 }
 
 export interface FactoryReview {

@@ -213,3 +213,12 @@
 @media (max-width: 1050px) {
   .factory-case-workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+.factory-report-preview summary { cursor: pointer; color: var(--yb-text-soft); }
+.factory-report-preview[open] summary { margin-block-end: 8px; }
+.factory-report-preview table { width: 100%; border-collapse: collapse; }
+.factory-report-preview :is(th, td) {
+  padding: 6px 8px;
+  border: 1px solid var(--yb-border);
+  text-align: start;
+}

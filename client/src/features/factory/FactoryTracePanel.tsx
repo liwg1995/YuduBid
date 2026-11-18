@@ -72,20 +72,21 @@ function TraceTable({ table }: { table: FactoryTraceTable }) {
   );
 }
 
-export default function FactoryTracePanel({ trace, draftId, onGenerate }: {
+export default function FactoryTracePanel({ trace, draftId, onGenerate, onExport }: {
   trace?: FactoryTrace;
   draftId: string;
   onGenerate: () => Promise<void>;
+  onExport: () => Promise<boolean>;
 }) {
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const current = trace?.draftId === draftId ? trace : undefined;
   const busy = submitting || current?.status === 'running';
 
-  async function generate() {
+  async function run(action: () => Promise<void>) {
     setSubmitting(true);
     try {
-      await onGenerate();
+      await action();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       showToast(message.replace(/^Error invoking remote method '[^']+': Error: /, ''), 'error');
@@ -98,8 +99,12 @@ export default function FactoryTracePanel({ trace, draftId, onGenerate }: {
     <section className="factory-panel">
       <div className="factory-preview-header">
         <h3>需求追踪表</h3>
-        {current?.status !== 'completed' && (
-          <button type="button" disabled={busy} onClick={() => void generate()}>
+        {current?.status === 'completed' ? (
+          <button type="button" disabled={submitting} onClick={() => void run(async () => {
+            if (await onExport()) showToast('需求追踪表已导出', 'success');
+          })}>{submitting ? '正在导出…' : '导出追踪表 CSV'}</button>
+        ) : (
+          <button type="button" disabled={busy} onClick={() => void run(onGenerate)}>
             {busy ? '正在生成…' : current?.status === 'failed' ? '重新生成' : '生成追踪表'}
           </button>
         )}

@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { builtInTemplates, softwareDesign, testDesign } = require('./factoryTemplates.cjs');
 
 const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
+const { createFactoryReports } = require('./factoryReports.cjs');
 const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
 
 const maxMaterialsLength = 80_000;
@@ -91,6 +92,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       acceptedDesign: acceptedDesign(task),
       traceAvailable: canGenerateTrace(task),
       execution: executionView(task, canGenerateTrace(task)),
+      reports: task.reports || [],
       outputs: Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)])),
     };
   }
@@ -339,7 +341,8 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     }
   }
   const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
-  return { list, get, listTemplates, copyTemplate, create, importMaterial, start, review, startTrace, exportWord, execution };
+  const reports = createFactoryReports({ app, dialog, exportService, read, save, readText, writeText, directory, now, canGenerateTrace });
+  return { list, get, listTemplates, copyTemplate, create, importMaterial, start, review, startTrace, exportWord, execution, reports };
 }
 
 module.exports = { createFactoryService };

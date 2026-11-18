@@ -4,6 +4,7 @@ import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
+import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTracePanel from './FactoryTracePanel';
 import './factory.css';
 
@@ -234,10 +235,22 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           refresh,
         }} />
       )}
+      {task.execution && (
+        <FactoryReportPanel reports={task.reports} canCreate={task.execution.ready && task.execution.cases.length > 0} actions={{
+          create: () => api().createExecutionReport(task.id),
+          get: (reportId) => api().getExecutionReport({ taskId: task.id, reportId }),
+          exportWord: (reportId) => api().exportExecutionReport({ taskId: task.id, reportId }),
+          refresh,
+        }} />
+      )}
       {task.traceAvailable && (
         <FactoryTracePanel key={task.current.draft} trace={task.trace} draftId={task.current.draft} onGenerate={async () => {
           await api().startTrace(task.id);
           await refresh();
+        }} onExport={async () => {
+          const exported = await api().exportTrace({ taskId: task.id, draftId: task.current.draft });
+          if (exported) await refresh();
+          return exported;
         }} />
       )}
       {versions.length > 0 && (
@@ -272,7 +285,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
             ))}
           </ol>
           {task.exports.length > 0 && <><h3>导出记录</h3><ul className="factory-history">{task.exports.map((item, index) => (
-            <li key={index}>{item.fileName} <time dateTime={item.at}>{date(item.at)}</time> <button onClick={() => setPreview(item.outputId)}>查看导出版本</button></li>
+            <li key={index}>{item.fileName} <time dateTime={item.at}>{date(item.at)}</time> <button onClick={() => setPreview(item.outputId)}>{item.kind === 'trace-csv' ? '查看追踪所用正文' : '查看导出版本'}</button></li>
           ))}</ul></>}
         </section>
       )}

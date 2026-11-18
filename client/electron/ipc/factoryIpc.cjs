@@ -13,6 +13,10 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:save-case-result', (_event, payload) => service.execution.saveResult(payload));
   ipcMain.handle('factory:attach-case-evidence', (_event, payload) => service.execution.attachEvidence(payload));
   ipcMain.handle('factory:reveal-case-evidence', (_event, payload) => service.execution.revealEvidence(payload));
+  ipcMain.handle('factory:create-execution-report', (_event, id) => service.reports.create(id));
+  ipcMain.handle('factory:get-execution-report', (_event, payload) => service.reports.get(payload));
+  ipcMain.handle('factory:export-execution-report', (_event, payload) => service.reports.exportWord(payload));
+  ipcMain.handle('factory:export-trace', (_event, payload) => service.reports.exportTrace(payload));
   ipcMain.handle('factory:export', (_event, id) => service.exportWord(id));
 }
 
