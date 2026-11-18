@@ -40,6 +40,7 @@ export interface FactoryStage {
   criteria?: string;
   returnTargets?: string[];
   condition?: FactoryStepCondition;
+  parallelWith?: string;
 }
 
 export interface FactoryTemplate {
@@ -59,7 +60,7 @@ export interface FactoryTemplateFields {
   name: string;
   description?: string;
   instructions?: string;
-  stages?: { id: string; text: string; label?: string; condition?: FactoryStepCondition | null }[];
+  stages?: { id: string; text: string; label?: string; condition?: FactoryStepCondition | null; parallelWith?: string | null }[];
 }
 
 export interface FactoryCopyTemplate extends FactoryTemplateFields {

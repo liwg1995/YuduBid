@@ -22,13 +22,16 @@ function applyStages(base, requested) {
   const baseStages = new Map(base.stages.map((stage) => [stage.id, stage]));
   const preceding = new Map();
   let position = 0;
-  const stages = requested.map((entry) => {
+  let groupStart = 0;
+  const stages = requested.map((entry, index) => {
     const id = entry?.id;
     if (typeof id !== 'string' || preceding.has(id)) throw new Error('流程步骤编号无效或重复。');
     const stage = fixed.get(id);
     if (stage) {
       if (required[position]?.id !== id) throw new Error('关键步骤的编号和顺序已固定。');
       if (entry.condition != null) throw new Error('执行条件仅适用于可选步骤。');
+      if (entry.parallelWith != null) throw new Error('并行分支仅适用于相邻的可选步骤。');
+      groupStart = index;
       position += 1;
       preceding.set(id, stage);
       return stage.review
@@ -36,12 +39,23 @@ function applyStages(base, requested) {
         : { ...stage, instruction: field(entry.text, '步骤说明', 4000, true) };
     }
     if (!/^optional_[a-z0-9]{1,32}_[a-z0-9]{1,16}$/.test(id)) throw new Error('可选步骤编号无效。');
+    const parallelWith = entry.parallelWith === undefined ? baseStages.get(id)?.parallelWith : entry.parallelWith;
+    if (parallelWith != null) {
+      const previousId = requested[index - 1]?.id;
+      if (parallelWith !== previousId || !preceding.get(previousId)?.optional) {
+        throw new Error('并行分支须与紧邻的前一个可选步骤并行。');
+      }
+    } else {
+      groupStart = index;
+    }
+    const conditionSources = groupStart === index ? preceding : new Map([...preceding].slice(0, groupStart));
     const rule = entry.condition === undefined ? baseStages.get(id)?.condition : entry.condition;
     const optional = {
       id, optional: true,
       label: field(entry.label, '可选步骤名称', 40, true),
       instruction: field(entry.text, '步骤说明', 4000, true),
-      condition: normalizeCondition(rule, preceding),
+      condition: normalizeCondition(rule, conditionSources),
+      ...(parallelWith != null && { parallelWith }),
     };
     preceding.set(id, optional);
     return optional;

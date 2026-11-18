@@ -65,7 +65,7 @@ export default function FactoryConditionEditor({ condition, sources, busy, issue
           <ol className="factory-condition-rules">
             {rules.map((rule, index) => {
               const missingSource = !sources.some((step) => step.id === rule.sourceStepId);
-              const sourceError = missingSource ? '请选择本步骤之前的产物生成步骤。' : issueFor('condition-source-' + index);
+              const sourceError = issueFor('condition-source-' + index) || (missingSource ? '请选择可用的前序产物生成步骤。' : undefined);
               const keywordError = issueFor('condition-keyword-' + index);
               const fieldId = id + '-' + index;
               return (

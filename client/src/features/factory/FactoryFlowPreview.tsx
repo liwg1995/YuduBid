@@ -2,6 +2,7 @@ import { ArrowDownIcon, CheckIcon, MinusIcon, PersonIcon, ResetIcon } from '@rad
 import { useEffect, useRef, useState } from 'react';
 import type { FactoryHistoryEntry, FactoryStage } from '../../shared/types/factory';
 import { FactoryConditionHistory, FactoryConditionSummary } from './FactoryConditionDetails';
+import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { factoryRunSteps, type FactoryFlowRun } from './factoryRunFlow';
 
 interface ReturnPath {
@@ -56,10 +57,18 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
   const [pathSelection, setPathSelection] = useState<string | null>();
   const list = useRef<HTMLOListElement>(null);
   const path = pathSelection === undefined ? paths[0] : paths.find((item) => item.key === pathSelection);
-  const defaultIndex = Math.min(run?.cursor ?? 0, stages.length - 1);
+  const currentIndex = results?.findIndex((step) => step.state === 'current') ?? -1;
+  const defaultIndex = currentIndex === -1 ? Math.min(run?.cursor ?? 0, stages.length - 1) : currentIndex;
   const manualIndex = stages.findIndex((step) => step.id === selection);
   const selectedIndex = manualIndex === -1 ? defaultIndex : manualIndex;
   const active = stages[selectedIndex];
+  const groupStart = parallelGroupStart(stages, selectedIndex);
+  const groupEnd = parallelGroupEnd(stages, selectedIndex);
+  const isParallel = groupEnd > groupStart + 1;
+  const peers = isParallel ? stages.slice(groupStart, groupEnd).filter((stage) => stage.id !== active?.id) : [];
+  const previous = groupStart > 0 ? stages.slice(parallelGroupStart(stages, groupStart - 1), groupStart) : [];
+  const next = stages.slice(groupEnd, parallelGroupEnd(stages, groupEnd));
+  const labelsOf = (steps: FactoryStage[]) => steps.map((stage) => stage.label).join('、');
   const result = results?.[selectedIndex];
   const outputId = result?.outputId;
 
@@ -97,6 +106,7 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
         {!run && <h3>流程预览</h3>}
         <ul className="factory-flow-legend" aria-label="流程图例">
           <li><i aria-hidden="true" />顺序执行</li>
+          {stages.some((stage) => stage.parallelWith) && <li className="factory-flow-legend-parallel"><i aria-hidden="true" />并行执行</li>}
           {paths.length > 0 && <li className="factory-flow-legend-return"><i aria-hidden="true" />退回重做</li>}
         </ul>
         {run && manualIndex !== -1 && run.cursor < stages.length && (
@@ -108,16 +118,19 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
           {stages.map((stage, index) => {
             const marker = returnMarker(path, index);
             const step = results?.[index];
+            const hasPreviousBranch = Boolean(stage.parallelWith);
+            const hasNextBranch = stages[index + 1]?.parallelWith === stage.id;
+            const branch = hasPreviousBranch ? (hasNextBranch ? 'member' : 'end') : (hasNextBranch ? 'start' : undefined);
             return (
-              <li key={stage.id} data-return={marker} data-state={step?.state}>
+              <li key={stage.id} data-return={marker} data-state={step?.state} data-parallel={branch}>
                 <span className="factory-flow-index" aria-hidden="true">
                   {step?.state === 'done' ? <span><CheckIcon /></span>
                     : step?.state === 'skipped' ? <span><MinusIcon /></span>
                     : <span>{index + 1}</span>}
-                  {index < stages.length - 1 && <ArrowDownIcon />}
+                  {index < stages.length - 1 && !hasNextBranch && <ArrowDownIcon />}
                 </span>
                 <button type="button" className="factory-flow-node" aria-pressed={index === selectedIndex}
-                  aria-current={run?.cursor === index ? 'step' : undefined}
+                  aria-current={currentIndex === index ? 'step' : undefined}
                   data-review={stage.review || undefined} onClick={() => setSelection(stage.id)}>
                   <span>{stage.label}</span>
                   <small>{stage.review && <PersonIcon aria-hidden="true" />}{step?.label || stepType(stage)}</small>
@@ -147,8 +160,9 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
               </button></div>
             )}
             <dl className="factory-flow-context">
-              <dt>前一步</dt><dd>{stages[selectedIndex - 1]?.label || '任务及参考资料'}</dd>
-              <dt>{active.review ? '通过后' : '下一步'}</dt><dd>{stages[selectedIndex + 1]?.label || '流程完成'}</dd>
+              <dt>{previous.length > 1 ? '等待分支' : '前一步'}</dt><dd>{labelsOf(previous) || '任务及参考资料'}</dd>
+              {isParallel && <><dt>同组分支</dt><dd>{labelsOf(peers)}</dd></>}
+              <dt>{isParallel ? '全部处理后' : active.review ? '通过后' : '下一步'}</dt><dd>{labelsOf(next) || '流程完成'}</dd>
             </dl>
           </section>
 

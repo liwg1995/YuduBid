@@ -7,6 +7,7 @@ import { useToast } from '../../shared/ui/ToastProvider';
 import WorkspaceFormSection from '../../shared/ui/WorkspaceFormSection';
 import { createId } from '../../shared/utils/ids';
 import FactoryConditionEditor from './FactoryConditionEditor';
+import { parallelGroupStart } from './factoryParallelStages';
 import { conditionGroup } from './factoryStageConditions';
 
 export interface FactoryTemplateEditing {
@@ -42,15 +43,21 @@ function initialDraft({ source, mode }: FactoryTemplateEditing): Draft {
 function validate(draft: Draft): FieldIssue | undefined {
   if (!draft.name.trim()) return { panel: settingsPanel, field: 'template-name', message: '请输入模板名称。' };
   const preceding = new Map<string, FactoryStage>();
-  for (const step of draft.steps) {
+  for (const [stepIndex, step] of draft.steps.entries()) {
+    const previous = draft.steps[stepIndex - 1];
     if (step.optional && !step.label.trim()) return { panel: step.id, field: 'step-name', message: '请输入可选步骤名称。' };
     if (!step.review && !step.instruction?.trim()) return { panel: step.id, field: 'step-text', message: '请输入步骤说明。' };
+    if (step.parallelWith && (!previous?.optional || previous.id !== step.parallelWith)) {
+      return { panel: step.id, field: 'step-parallel', message: '原并行步骤已移位或移除，请重新设置。' };
+    }
     if (step.condition) {
       const { rules } = conditionGroup(step.condition);
+      const groupStart = parallelGroupStart(draft.steps, stepIndex);
       for (const [index, rule] of rules.entries()) {
         const source = preceding.get(rule.sourceStepId);
-        if (!source || source.review) {
-          return { panel: step.id, field: 'condition-source-' + index, message: '请选择本步骤之前的产物生成步骤。' };
+        const sourceIndex = draft.steps.findIndex((item) => item.id === rule.sourceStepId);
+        if (!source || source.review || sourceIndex >= groupStart) {
+          return { panel: step.id, field: 'condition-source-' + index, message: '执行条件须引用本步骤或并行组开始前的产物。' };
         }
         if (rule.operator !== 'has-output' && !rule.keyword?.trim()) {
           return { panel: step.id, field: 'condition-keyword-' + index, message: '请输入需要匹配的关键词。' };
@@ -85,7 +92,9 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const stepIndex = draft.steps.findIndex((step) => step.id === panel);
   const active = draft.steps[stepIndex];
-  const conditionSources = active?.optional ? draft.steps.slice(0, stepIndex).filter((step) => !step.review) : [];
+  const previous = draft.steps[stepIndex - 1];
+  const groupStart = parallelGroupStart(draft.steps, stepIndex);
+  const conditionSources = active?.optional ? draft.steps.slice(0, groupStart).filter((step) => !step.review) : [];
 
   const canLeave = useCallback(async () => {
     if (submitting.current) return false;
@@ -130,7 +139,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     if (key === 'name') setFieldIssue((issue) => issue?.field === 'template-name' ? undefined : issue);
   }
 
-  function changeStep(change: Partial<Pick<FactoryStage, 'label' | 'instruction' | 'criteria' | 'condition'>>) {
+  function changeStep(change: Partial<Pick<FactoryStage, 'label' | 'instruction' | 'criteria' | 'condition' | 'parallelWith'>>) {
     setDraft((current) => ({
       ...current,
       steps: current.steps.map((step) => step.id === panel ? { ...step, ...change } : step),
@@ -138,7 +147,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     setFieldIssue((issue) => issue?.panel === panel
       && (('label' in change && issue.field === 'step-name')
         || ('instruction' in change && issue.field === 'step-text')
-        || ('condition' in change && issue.field.startsWith('condition-'))) ? undefined : issue);
+        || ('condition' in change && issue.field.startsWith('condition-'))
+        || 'parallelWith' in change) ? undefined : issue);
   }
 
   function addStep() {
@@ -197,6 +207,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           label: step.optional ? step.label : undefined,
           text: (step.review ? step.criteria : step.instruction) || '',
           condition: step.optional ? step.condition || null : undefined,
+          parallelWith: step.optional ? step.parallelWith || null : undefined,
         })),
       });
     } catch (error) {
@@ -239,7 +250,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                   <span className="factory-template-step-order" aria-hidden="true">{index + 1}</span>
                   <strong>{step.label.trim() || '未命名步骤'}</strong>
                   {(step.review || step.optional) && (
-                    <small className="factory-template-step-kind">{step.review ? '人工确认' : step.condition ? '有条件' : '可选'}</small>
+                    <small className="factory-template-step-kind">{step.review ? '人工确认' : step.parallelWith ? '并行' : step.condition ? '有条件' : '可选'}</small>
                   )}
                 </button>
               </li>
@@ -272,6 +283,20 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                       onChange={(event) => changeStep({ label: event.target.value })} />
                     {issueFor('step-name') && <small className="factory-error" id="factory-step-name-error">{issueFor('step-name')}</small>}
                   </label>
+                )}
+                {active.optional && (previous?.optional || active.parallelWith) && (
+                  <div className="is-wide factory-parallel-field">
+                    <label>
+                      <input type="checkbox" name="step-parallel" checked={Boolean(active.parallelWith)}
+                        aria-invalid={Boolean(issueFor('step-parallel'))}
+                        aria-describedby="factory-parallel-help"
+                        onChange={(event) => changeStep({ parallelWith: event.target.checked ? previous?.id : undefined })} />
+                      与上一个步骤并行
+                    </label>
+                    <p id="factory-parallel-help" className={issueFor('step-parallel') ? 'factory-error' : 'factory-field-hint'}>
+                      {issueFor('step-parallel') || '同组分支使用组开始前的产物，全部处理完再继续。'}
+                    </p>
+                  </div>
                 )}
                 <label className="is-wide">{active.review ? '人工审核要求' : '步骤说明'}
                   <textarea name="step-text" maxLength={4000} rows={7}

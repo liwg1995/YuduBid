@@ -10,6 +10,7 @@ import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
 import FactoryTracePanel from './FactoryTracePanel';
+import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
 
 const labels: Record<FactoryStatus, string> = {
@@ -149,7 +150,13 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const versions = task.history.filter((entry) => task.outputs[entry.id]);
   const activeStage = task.template.stages[task.cursor];
   const gate = activeStage?.id;
-  const defaultPreview = gate === 'outline-review' ? task.current.outline : (task.current.draft || Object.values(task.current).at(-1));
+  const groupEnd = parallelGroupEnd(task.template.stages, task.cursor);
+  const group = task.template.stages.slice(task.cursor, groupEnd);
+  const parallel = group.length > 1;
+  const settledInGroup = parallel ? group.filter((stage) => task.current[stage.id] || task.skipped?.[stage.id] !== undefined).length : 0;
+  const lastOutputStage = task.template.stages.findLast((stage) => task.current[stage.id]);
+  const defaultPreview = gate === 'outline-review' ? task.current.outline
+    : task.current.draft || (lastOutputStage && task.current[lastOutputStage.id]);
   const visibleVersion = preview || defaultPreview;
   const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
   const acceptedDesign = task.acceptedDesign;
@@ -190,8 +197,8 @@ function TaskDetail({ task, refresh, onCreateTest }: {
       <details className="factory-panel factory-task-flow">
         <summary>
           <strong>流程步骤</strong>
-          {activeStage && <span>当前 · {activeStage.label}</span>}
-          <small>已处理 {task.cursor} / {task.template.stages.length}{skippedCount > 0 && ' · 跳过 ' + skippedCount}</small>
+          {activeStage && <span>当前 · {parallel ? group.length + ' 个并行步骤' : activeStage.label}</span>}
+          <small>已处理 {task.cursor + settledInGroup} / {task.template.stages.length}{skippedCount > 0 && ' · 跳过 ' + skippedCount}</small>
         </summary>
         <FactoryFlowPreview stages={task.template.stages} run={task} onOpenOutput={showOutput} />
       </details>
@@ -212,7 +219,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
             <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
           {(task.status === 'ready' || task.status === 'failed') &&
-            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? '重试当前步骤' : '开始流程'}</button>}
+            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : '开始流程'}</button>}
           {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
           {acceptedDesign && onCreateTest && (
             <button type="button" disabled={busy} onClick={() => onCreateTest(acceptedDesign)}>基于成稿新建测试任务</button>

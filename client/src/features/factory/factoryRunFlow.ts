@@ -1,4 +1,5 @@
 import type { FactoryHistoryEntry, FactoryStage, FactoryStatus, FactoryTask } from '../../shared/types/factory';
+import { parallelGroupEnd } from './factoryParallelStages';
 
 export type FactoryFlowRun = Pick<FactoryTask, 'cursor' | 'status' | 'history' | 'skipped' | 'current'>;
 
@@ -26,11 +27,15 @@ export function factoryRunSteps(stages: FactoryStage[], run: FactoryFlowRun): Fa
     else historyByStage.set(entry.stage, [entry]);
   }
 
+  const groupEnd = parallelGroupEnd(stages, run.cursor);
+  const inParallelGroup = groupEnd > run.cursor + 1;
   return stages.map((stage, index) => {
     const entries = historyByStage.get(stage.id) || [];
     const entry = entries.at(-1);
-    if (index < run.cursor) {
-      const skipReason = run.skipped?.[stage.id];
+    const skipReason = run.skipped?.[stage.id];
+    const outputId = run.current[stage.id];
+    const inCurrentGroup = index >= run.cursor && index < groupEnd;
+    if (index < run.cursor || (inCurrentGroup && (outputId || skipReason !== undefined))) {
       if (skipReason !== undefined) {
         return { state: 'skipped', label: entries.length > 1 ? '重判后跳过' : '已跳过', entry, skipReason };
       }
@@ -40,14 +45,15 @@ export function factoryRunSteps(stages: FactoryStage[], run: FactoryFlowRun): Fa
         else if (entries.slice(0, -1).some((previous) => previous.conditionCheck?.passed !== false)) label = '已重跑';
         else label = '返工后执行';
       }
-      return { state: 'done', label, entry, outputId: stage.review ? entry?.outputId : run.current[stage.id] };
+      return { state: 'done', label, entry, outputId: stage.review ? entry?.outputId : outputId };
     }
 
-    if (index === run.cursor) {
+    if (inCurrentGroup) {
       let label = currentLabels[run.status];
       if (entry && run.status === 'running') label = '重跑中';
       if (entry && run.status === 'ready') label = stage.review ? '待复审' : '待重跑';
       if (entry && run.status === 'waiting') label = '待复审';
+      if (inParallelGroup && run.status === 'failed') label = '待重试';
       return { state: 'current', label };
     }
 

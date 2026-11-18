@@ -584,3 +584,33 @@
 .factory-condition-history summary { width: fit-content; cursor: pointer; }
 .factory-condition-history li + li { margin-block-start: 6px; }
 .factory-condition-editor-header select { min-inline-size: min(160px, 100%); }
+
+.factory-parallel-field {
+  display: grid;
+  gap: 4px;
+}
+
+.factory-page .factory-parallel-field label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+}
+
+.factory-parallel-field input { accent-color: var(--yb-primary); }
+
+.factory-flow-legend .factory-flow-legend-parallel i {
+  block-size: 8px;
+  border-block: 2px solid var(--yb-primary);
+}
+
+.factory-flow-chart li[data-parallel] .factory-flow-index::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-inline-start: 2px solid var(--yb-primary);
+}
+
+.factory-flow-chart li[data-parallel="start"] .factory-flow-index::before { inset-block-start: 10px; }
+.factory-flow-chart li[data-parallel="end"] .factory-flow-index::before { inset-block-end: 10px; }
