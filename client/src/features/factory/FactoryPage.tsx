@@ -49,9 +49,9 @@ function CreateTask({ templates, onCreate }: { templates: FactoryTemplate[]; onC
   return (
     <form className="factory-panel factory-form" onSubmit={submit}>
       <h2>新建交付任务</h2>
-      <label>任务名称<input name="title" required maxLength={100} placeholder="例如 数据平台建设方案" /></label>
+      <label>任务名称<input name="title" required maxLength={100} placeholder="例如 库存管理系统设计说明" /></label>
       <label>流程模板<select name="template" required>{templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}</select></label>
-      <label>交付要求<textarea name="brief" rows={5} required maxLength={12000} placeholder="写下交付目标、阅读对象和验收要求。创建后可上传参考资料。" /></label>
+      <label>交付要求<textarea name="brief" rows={5} required maxLength={12000} placeholder="填写系统范围、需覆盖的功能和验收条件。创建后可导入需求文档或现有设计资料。" /></label>
       <button className="factory-primary" disabled={submitting || !templates.length}>创建任务</button>
     </form>
   );
@@ -84,6 +84,7 @@ function TemplateList({ templates, refresh }: { templates: FactoryTemplate[]; re
       {templates.map((template) => (
         <article className="factory-panel" key={template.id}>
           <h2>{template.name}</h2>
+          {template.description && <p>{template.description}</p>}
           {template.instructions && <p className="factory-prewrap">{template.instructions}</p>}
           <ol className="factory-template-steps">
             {template.stages.map((step) => <li key={step.id}><strong>{step.label}</strong><span>{step.review ? '等待人工确认后继续' : step.instruction}</span></li>)}
@@ -222,6 +223,7 @@ function TaskDetail({ task, refresh }: { task: FactoryTask; refresh: () => Promi
                 <div><strong>{stageName(entry.stage)}</strong> · {describe(entry)} <time dateTime={entry.at}>{date(entry.at)}</time></div>
                 {entry.note && <p className="factory-prewrap">{entry.note}</p>}
                 {(task.outputs[entry.id] || entry.outputId) && <button onClick={() => setPreview(entry.outputId || entry.id)}>查看对应版本</button>}
+                {entry.reportId && <button onClick={() => setPreview(entry.reportId || null)}>查看对应评审报告</button>}
               </li>
             ))}
           </ol>

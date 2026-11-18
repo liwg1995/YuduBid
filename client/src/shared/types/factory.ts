@@ -11,6 +11,7 @@ export interface FactoryTemplate {
   id: string;
   version: number;
   name: string;
+  description?: string;
   instructions: string;
   stages: FactoryStage[];
 }
@@ -31,6 +32,8 @@ export interface FactoryHistoryEntry {
   note?: string;
   target?: string;
   outputId?: string;
+  targetOutputId?: string;
+  reportId?: string;
 }
 
 export interface FactoryTask extends FactoryTaskSummary {
