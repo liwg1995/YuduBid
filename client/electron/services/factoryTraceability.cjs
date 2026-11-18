@@ -119,6 +119,7 @@ function buildTable(payload, basis, draft) {
     }
   }
   return {
+    cases: [...cases.values()].map(({ id, title, evidence }) => ({ id, title, evidence })),
     rows: [...requirements.values()],
     casesWithoutBasis,
     caseCount: cases.size,

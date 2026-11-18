@@ -42,6 +42,9 @@ const bridge = {
     start: (id) => invoke('factory:start', id),
     review: (payload) => invoke('factory:review', payload),
     startTrace: (id) => invoke('factory:start-trace', id),
+    saveCaseResult: (payload) => invoke('factory:save-case-result', payload),
+    attachCaseEvidence: (payload) => invoke('factory:attach-case-evidence', payload),
+    revealCaseEvidence: (payload) => invoke('factory:reveal-case-evidence', payload),
     exportWord: (id) => invoke('factory:export', id),
   },
   blindCheck: {

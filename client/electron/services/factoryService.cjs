@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 
 const { builtInTemplates, softwareDesign, testDesign } = require('./factoryTemplates.cjs');
 
+const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
 const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
 
 const maxMaterialsLength = 80_000;
@@ -21,7 +22,7 @@ function required(value, limit, label) {
   return value.trim();
 }
 
-function createFactoryService({ app, aiService, fileService, exportService }) {
+function createFactoryService({ app, aiService, fileService, exportService, dialog, shell }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory');
   const active = new Set();
   const importing = new Set();
@@ -89,6 +90,7 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),
       traceAvailable: canGenerateTrace(task),
+      execution: executionView(task, canGenerateTrace(task)),
       outputs: Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)])),
     };
   }
@@ -336,7 +338,8 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
       exporting.delete(id);
     }
   }
-  return { list, get, listTemplates, copyTemplate, create, importMaterial, start, review, startTrace, exportWord };
+  const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
+  return { list, get, listTemplates, copyTemplate, create, importMaterial, start, review, startTrace, exportWord, execution };
 }
 
 module.exports = { createFactoryService };

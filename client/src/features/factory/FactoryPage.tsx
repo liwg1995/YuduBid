@@ -3,6 +3,7 @@ import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTa
 import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryTracePanel from './FactoryTracePanel';
 import './factory.css';
 
@@ -225,6 +226,14 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         </div>
         {task.error && <p role="alert" className="factory-error">{task.error}</p>}
       </div>
+      {task.execution && (
+        <FactoryExecutionPanel key={task.execution.draftId} execution={task.execution} taskId={task.id} actions={{
+          saveResult: (input) => api().saveCaseResult(input),
+          attachEvidence: (input) => api().attachCaseEvidence(input),
+          revealEvidence: (input) => api().revealCaseEvidence(input),
+          refresh,
+        }} />
+      )}
       {task.traceAvailable && (
         <FactoryTracePanel key={task.current.draft} trace={task.trace} draftId={task.current.draft} onGenerate={async () => {
           await api().startTrace(task.id);

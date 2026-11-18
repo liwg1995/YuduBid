@@ -172,3 +172,44 @@
   white-space: pre-wrap;
 }
 .factory-trace-unmatched { margin: 0; padding-inline-start: 1.4rem; }
+
+.factory-case-workspace {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) minmax(0, 3fr);
+  gap: 16px;
+}
+
+.factory-case-filters { justify-content: flex-start; }
+.factory-case-filters label { display: flex; align-items: center; gap: 6px; }
+.factory-case-list,
+.factory-case-attachments { list-style: none; margin: 0; padding: 0; }
+.factory-case-list {
+  max-height: 400px;
+  overflow: auto;
+  padding: 4px;
+}
+.factory-case-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+  width: 100%;
+  margin-block-end: 6px;
+}
+.factory-case-list button[aria-current="true"] { border-color: var(--yb-primary); }
+.factory-case-list small { flex-shrink: 0; color: var(--yb-text-soft); }
+.factory-case-record { display: grid; gap: 10px; min-width: 0; }
+.factory-case-record h4 { margin: 0; }
+.factory-case-attachments li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--yb-border);
+  padding-block: 6px;
+}
+
+@media (max-width: 1050px) {
+  .factory-case-workspace { grid-template-columns: minmax(0, 1fr); }
+}

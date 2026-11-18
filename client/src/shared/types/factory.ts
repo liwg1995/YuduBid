@@ -62,6 +62,7 @@ interface FactoryTraceCase {
 }
 
 export interface FactoryTraceTable {
+  cases?: FactoryTraceCase[];
   rows: (FactoryTraceCase & {
     design: (FactoryTraceEvidence & { section: string })[];
     cases: FactoryTraceCase[];
@@ -79,6 +80,40 @@ export type FactoryTrace = { draftId: string } & (
   | { status: 'completed'; table: FactoryTraceTable; at: string }
 );
 
+export type FactoryCaseStatus = 'not-run' | 'passed' | 'failed' | 'blocked';
+
+export interface FactoryCaseAttachment {
+  id: string;
+  name: string;
+  bytes: number;
+  at: string;
+}
+
+export interface FactoryExecutionCase extends FactoryTraceCase {
+  status: FactoryCaseStatus;
+  actual: string;
+  revision: number;
+  updatedAt?: string;
+  attachments: FactoryCaseAttachment[];
+}
+
+export type FactoryExecution = { draftId: string } & (
+  | { ready: false }
+  | { ready: true; cases: FactoryExecutionCase[]; counts: Record<FactoryCaseStatus, number> }
+);
+
+export interface FactoryCaseTarget {
+  taskId: string;
+  draftId: string;
+  caseId: string;
+}
+
+export interface FactorySaveCaseResult extends FactoryCaseTarget {
+  status: FactoryCaseStatus;
+  actual: string;
+  expectedRevision: number;
+}
+
 export interface FactoryTask extends FactoryTaskSummary {
   template: FactoryTemplate;
   brief: string;
@@ -89,6 +124,7 @@ export interface FactoryTask extends FactoryTaskSummary {
   acceptedDesign?: FactoryDesignSource;
   traceAvailable: boolean;
   trace?: FactoryTrace;
+  execution?: FactoryExecution;
   materials: { ref: string; name: string; length: number; source?: FactoryDesignSource }[];
   current: Record<string, string>;
   history: FactoryHistoryEntry[];
