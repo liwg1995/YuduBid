@@ -140,7 +140,8 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const [preview, setPreview] = useState<string | null>(null);
   const stageName = (id: string) => task.template.stages.find((stage) => stage.id === id)?.label || id;
   const versions = task.history.filter((entry) => task.outputs[entry.id]);
-  const gate = task.template.stages[task.cursor]?.id;
+  const activeStage = task.template.stages[task.cursor];
+  const gate = activeStage?.id;
   const defaultPreview = gate === 'outline-review' ? task.current.outline : (task.current.draft || Object.values(task.current).at(-1));
   const visibleVersion = preview || defaultPreview;
   const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
@@ -171,13 +172,23 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         <div><h2>{task.title}</h2><p>{task.template.name} · v{task.template.version}</p></div>
         <span className="factory-status" data-status={task.status}>{labels[task.status]}</span>
       </header>
-      <ol className="factory-timeline" aria-label="交付步骤">
-        {task.template.stages.map((step, index) => (
-          <li key={step.id} data-state={index === task.cursor ? 'active' : index < task.cursor ? 'done' : 'pending'}>
-            <span aria-hidden="true">{index < task.cursor ? '✓' : index + 1}</span>{step.label}
-          </li>
-        ))}
-      </ol>
+      <details className="factory-panel factory-task-flow">
+        <summary>
+          <strong>流程步骤</strong>
+          {activeStage && <span>当前 · {activeStage.label}</span>}
+          <small>已完成 {task.cursor} / {task.template.stages.length}</small>
+        </summary>
+        <ol className="factory-timeline" aria-label="交付步骤">
+          {task.template.stages.map((step, index) => (
+            <li key={step.id} aria-current={index === task.cursor ? 'step' : undefined}
+              data-state={index === task.cursor ? 'active' : index < task.cursor ? 'done' : 'pending'}>
+              <span aria-hidden="true">{index < task.cursor ? '✓' : index + 1}</span>
+              <strong>{step.label}</strong>
+              <small>{index === task.cursor ? labels[task.status] : index < task.cursor ? '已完成' : '待执行'}</small>
+            </li>
+          ))}
+        </ol>
+      </details>
       <div className="factory-panel">
         <h3>交付要求与资料</h3>
         <p className="factory-prewrap">{task.brief}</p>

@@ -5,6 +5,7 @@ export interface FactoryStage {
   label: string;
   instruction?: string;
   review?: boolean;
+  optional?: boolean;
   criteria?: string;
 }
 
@@ -25,7 +26,7 @@ export interface FactoryTemplateFields {
   name: string;
   description?: string;
   instructions?: string;
-  stages?: { id: string; text: string }[];
+  stages?: { id: string; text: string; label?: string }[];
 }
 
 export interface FactoryCopyTemplate extends FactoryTemplateFields {

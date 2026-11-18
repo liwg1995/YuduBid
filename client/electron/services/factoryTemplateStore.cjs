@@ -12,25 +12,45 @@ function field(value, label, max, required = false) {
   return value.trim();
 }
 
-function applyFields(base, input) {
-  let stages = base.stages;
-  if (input.stages !== undefined) {
-    if (!Array.isArray(input.stages) || input.stages.length !== base.stages.length) {
-      throw new Error('请为模板中的每个步骤提交配置。');
-    }
-    stages = base.stages.map((stage, index) => {
-      const entry = input.stages[index];
-      if (entry?.id !== stage.id) throw new Error('流程步骤的编号和顺序已固定。');
+function applyStages(base, requested) {
+  if (requested === undefined) return base.stages;
+  if (!Array.isArray(requested)) throw new Error('请提交有效的流程步骤。');
+
+  const required = base.stages.filter((stage) => !stage.optional);
+  const fixed = new Map(required.map((stage) => [stage.id, stage]));
+  const ids = new Set();
+  let position = 0;
+  const stages = requested.map((entry) => {
+    const id = entry?.id;
+    if (typeof id !== 'string' || ids.has(id)) throw new Error('流程步骤编号无效或重复。');
+    ids.add(id);
+    const stage = fixed.get(id);
+    if (stage) {
+      if (required[position]?.id !== id) throw new Error('关键步骤的编号和顺序已固定。');
+      position += 1;
       return stage.review
         ? { ...stage, criteria: field(entry.text, '审核要求', 4000) }
         : { ...stage, instruction: field(entry.text, '步骤说明', 4000, true) };
-    });
+    }
+    if (!/^optional_[a-z0-9]{1,32}_[a-z0-9]{1,16}$/.test(id)) throw new Error('可选步骤编号无效。');
+    return {
+      id, optional: true,
+      label: field(entry.label, '可选步骤名称', 40, true),
+      instruction: field(entry.text, '步骤说明', 4000, true),
+    };
+  });
+  if (position !== required.length || stages.at(-1)?.id !== 'final-review') {
+    throw new Error('请保留全部关键步骤，可选步骤应放在成稿验收之前。');
   }
+  return stages;
+}
+
+function applyFields(base, input) {
   return {
     name: field(input.name, '模板名称', 80, true),
     description: input.description === undefined ? base.description : field(input.description, '模板简介', 400),
     instructions: input.instructions === undefined ? base.instructions : field(input.instructions, '通用交付要求', 4000),
-    stages,
+    stages: applyStages(base, input.stages),
   };
 }
 
