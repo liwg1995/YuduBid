@@ -141,3 +141,34 @@
 @media (max-width: 850px) {
   .factory-workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+.factory-trace-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.factory-trace-scroll { overflow-x: auto; }
+.factory-trace-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 540px;
+}
+.factory-trace-table :is(th, td) {
+  border: 1px solid var(--yb-border);
+  padding: 8px 10px;
+  text-align: start;
+  vertical-align: top;
+}
+.factory-trace-table thead { background: var(--yb-control-bg); }
+.factory-trace-table tbody th { font-weight: normal; }
+.factory-trace-table td:last-child { white-space: nowrap; }
+.factory-trace-evidence { margin-block: 3px; font-size: .9em; }
+.factory-trace-evidence summary { cursor: pointer; color: var(--yb-text-soft); }
+.factory-trace-evidence blockquote {
+  margin: 4px 0;
+  padding-left: 8px;
+  border-inline-start: 2px solid var(--yb-border);
+  white-space: pre-wrap;
+}
+.factory-trace-unmatched { margin: 0; padding-inline-start: 1.4rem; }

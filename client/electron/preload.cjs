@@ -41,6 +41,7 @@ const bridge = {
     importMaterial: (id) => invoke('factory:import', id),
     start: (id) => invoke('factory:start', id),
     review: (payload) => invoke('factory:review', payload),
+    startTrace: (id) => invoke('factory:start-trace', id),
     exportWord: (id) => invoke('factory:export', id),
   },
   blindCheck: {

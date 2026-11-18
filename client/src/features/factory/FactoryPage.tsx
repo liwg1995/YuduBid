@@ -3,6 +3,7 @@ import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTa
 import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryTracePanel from './FactoryTracePanel';
 import './factory.css';
 
 const labels: Record<FactoryStatus, string> = {
@@ -224,6 +225,12 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         </div>
         {task.error && <p role="alert" className="factory-error">{task.error}</p>}
       </div>
+      {task.traceAvailable && (
+        <FactoryTracePanel key={task.current.draft} trace={task.trace} draftId={task.current.draft} onGenerate={async () => {
+          await api().startTrace(task.id);
+          await refresh();
+        }} />
+      )}
       {versions.length > 0 && (
         <section className="factory-panel">
           <div className="factory-preview-header">

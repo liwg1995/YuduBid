@@ -4,6 +4,8 @@ const { randomUUID } = require('node:crypto');
 
 const { builtInTemplates, softwareDesign, testDesign } = require('./factoryTemplates.cjs');
 
+const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
+
 const maxMaterialsLength = 80_000;
 
 function writeJson(file, data) {
@@ -24,6 +26,7 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
   const active = new Set();
   const importing = new Set();
   const exporting = new Set();
+  const generatingTrace = new Set();
   const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const now = () => new Date().toISOString();
   function directory(id) {
@@ -36,11 +39,18 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
   }
   function read(id) {
     const task = JSON.parse(fs.readFileSync(path.join(directory(id), 'task.json'), 'utf-8'));
+    let interrupted = false;
     if (task.status === 'running' && !active.has(id)) {
       task.status = 'failed';
       task.error = '上次运行已中断，可从当前步骤继续。';
-      save(task);
+      interrupted = true;
     }
+    if (task.trace?.status === 'running' && !generatingTrace.has(task.trace.draftId)) {
+      task.trace.status = 'failed';
+      task.trace.error = '上次生成已中断，可重新生成需求追踪表。';
+      interrupted = true;
+    }
+    if (interrupted) save(task);
     return task;
   }
   function readText(id, ref) {
@@ -66,6 +76,11 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
     if (!approval?.outputId || approval.outputId !== task.current.draft) return undefined;
     return { taskId: task.id, title: task.title, outputId: approval.outputId };
   }
+  function canGenerateTrace(task) {
+    const isTestTemplate = task.template.id === testDesign.id || task.template.originId === testDesign.id;
+    const atFinalReview = task.status === 'waiting' && task.template.stages[task.cursor]?.id === 'final-review';
+    return Boolean(isTestTemplate && task.current.draft && (atFinalReview || task.status === 'completed'));
+  }
   function get(id) {
     const task = read(id);
     return {
@@ -73,6 +88,7 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
       brief: readText(id, 'brief'),
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),
+      traceAvailable: canGenerateTrace(task),
       outputs: Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)])),
     };
   }
@@ -246,6 +262,7 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
     });
     delete task.reviewId;
     if (decision === 'return') {
+      delete task.trace;
       task.cursor = task.template.stages.findIndex((stage) => stage.id === target);
       for (const stage of task.template.stages.slice(task.cursor)) delete task.current[stage.id];
       task.status = 'ready';
@@ -255,6 +272,51 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
     }
     save(task);
     if (task.status === 'ready') start(id);
+  }
+  async function runTrace(task, draftId) {
+    let outcome;
+    try {
+      const basis = task.materials.map((material, index) => ({
+        id: 'material-' + (index + 1),
+        name: material.name,
+        kind: 'material',
+        text: readText(task.id, material.ref),
+      }));
+      basis.push({ id: 'brief', name: '交付要求', kind: 'brief', text: readText(task.id, 'brief') });
+      const analysis = output(task, 'analysis');
+      if (analysis) basis.push({ id: 'analysis', name: '测试依据分析', kind: 'analysis', text: analysis });
+      const draft = { id: 'draft', name: '测试方案正文', text: outputById(task, draftId) };
+      const table = await generateFactoryTraceability(aiService, basis, draft);
+      outcome = { status: 'completed', table, at: now() };
+    } catch (error) {
+      outcome = { status: 'failed', error: error.message || String(error) };
+    }
+
+    try {
+      const latest = read(task.id);
+      if (latest.current.draft === draftId && latest.trace?.draftId === draftId) {
+        latest.trace = { draftId, ...outcome };
+        save(latest);
+      }
+    } finally {
+      generatingTrace.delete(draftId);
+    }
+  }
+  function startTrace(id) {
+    const task = read(id);
+    if (!canGenerateTrace(task)) throw new Error('请先生成测试方案正文并进入成稿验收。');
+    const draftId = task.current.draft;
+    if (generatingTrace.has(draftId)) throw new Error('当前版本的需求追踪表正在生成。');
+    if (task.trace?.status === 'completed' && task.trace.draftId === draftId) return;
+    generatingTrace.add(draftId);
+    try {
+      task.trace = { status: 'running', draftId };
+      save(task);
+    } catch (error) {
+      generatingTrace.delete(draftId);
+      throw error;
+    }
+    void runTrace(task, draftId).catch((error) => console.error('需求追踪表状态保存失败', error));
   }
   async function exportWord(id) {
     const task = read(id);
@@ -266,14 +328,15 @@ function createFactoryService({ app, aiService, fileService, exportService }) {
         outline: [{ id: '', title: task.title, description: '', content: output(task, 'draft') }],
       }, undefined, undefined, { textOnly: true });
       if (!result.success) return false;
-      task.exports.push({ fileName: path.basename(result.filePath), outputId: task.current.draft, at: now() });
-      save(task);
+      const latest = read(id);
+      latest.exports.push({ fileName: path.basename(result.filePath), outputId: task.current.draft, at: now() });
+      save(latest);
       return true;
     } finally {
       exporting.delete(id);
     }
   }
-  return { list, get, listTemplates, copyTemplate, create, importMaterial, start, review, exportWord };
+  return { list, get, listTemplates, copyTemplate, create, importMaterial, start, review, startTrace, exportWord };
 }
 
 module.exports = { createFactoryService };

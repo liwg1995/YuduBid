@@ -315,6 +315,7 @@ export interface YuDuBidBridge {
     importMaterial(id: string): Promise<boolean>;
     start(id: string): Promise<void>;
     review(payload: FactoryReview): Promise<void>;
+    startTrace(id: string): Promise<void>;
     exportWord(id: string): Promise<boolean>;
   };
   blindCheck: {

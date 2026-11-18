@@ -49,6 +49,36 @@ export interface FactoryCreateInput {
   source?: Pick<FactoryDesignSource, 'taskId' | 'outputId'>;
 }
 
+export interface FactoryTraceEvidence {
+  sourceId: string;
+  source: string;
+  quote: string;
+}
+
+interface FactoryTraceCase {
+  id: string;
+  title: string;
+  evidence: FactoryTraceEvidence;
+}
+
+export interface FactoryTraceTable {
+  rows: (FactoryTraceCase & {
+    design: (FactoryTraceEvidence & { section: string })[];
+    cases: FactoryTraceCase[];
+  })[];
+  casesWithoutBasis: (FactoryTraceCase & {
+    missing: { id: string; evidence: FactoryTraceEvidence }[];
+  })[];
+  caseCount: number;
+  uncoveredCount: number;
+}
+
+export type FactoryTrace = { draftId: string } & (
+  | { status: 'running' }
+  | { status: 'failed'; error: string }
+  | { status: 'completed'; table: FactoryTraceTable; at: string }
+);
+
 export interface FactoryTask extends FactoryTaskSummary {
   template: FactoryTemplate;
   brief: string;
@@ -57,6 +87,8 @@ export interface FactoryTask extends FactoryTaskSummary {
   error?: string;
   importing: boolean;
   acceptedDesign?: FactoryDesignSource;
+  traceAvailable: boolean;
+  trace?: FactoryTrace;
   materials: { ref: string; name: string; length: number; source?: FactoryDesignSource }[];
   current: Record<string, string>;
   history: FactoryHistoryEntry[];
