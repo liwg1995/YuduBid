@@ -8,12 +8,28 @@ export interface FactoryStageCondition {
   keyword?: string;
 }
 
-export interface FactoryConditionCheck {
+export type FactoryConditionMatch = 'all' | 'any';
+
+export interface FactoryConditionGroup {
+  match: FactoryConditionMatch;
+  rules: FactoryStageCondition[];
+}
+
+export type FactoryStepCondition = FactoryStageCondition | FactoryConditionGroup;
+
+export interface FactoryConditionRuleCheck {
   sourceStepId: string;
   sourceOutputId?: string;
   passed: boolean;
   reason: string;
 }
+
+export type FactoryConditionCheck = FactoryConditionRuleCheck | {
+  match: FactoryConditionMatch;
+  rules: FactoryConditionRuleCheck[];
+  passed: boolean;
+  reason: string;
+};
 
 export interface FactoryStage {
   id: string;
@@ -23,7 +39,7 @@ export interface FactoryStage {
   optional?: boolean;
   criteria?: string;
   returnTargets?: string[];
-  condition?: FactoryStageCondition;
+  condition?: FactoryStepCondition;
 }
 
 export interface FactoryTemplate {
@@ -43,7 +59,7 @@ export interface FactoryTemplateFields {
   name: string;
   description?: string;
   instructions?: string;
-  stages?: { id: string; text: string; label?: string; condition?: FactoryStageCondition | null }[];
+  stages?: { id: string; text: string; label?: string; condition?: FactoryStepCondition | null }[];
 }
 
 export interface FactoryCopyTemplate extends FactoryTemplateFields {

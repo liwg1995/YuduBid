@@ -4,6 +4,7 @@ import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
 import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
+import { FactoryConditionHistory } from './FactoryConditionDetails';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
@@ -278,15 +279,10 @@ function TaskDetail({ task, refresh, onCreateTest }: {
                 <div><strong>{stageName(entry.stage)}</strong> · {describe(entry)} <time dateTime={entry.at}>{date(entry.at)}</time></div>
                 {entry.note && <p className="factory-prewrap">{entry.note}</p>}
                 {entry.conditionCheck && (
-                  <p className="factory-step-condition">
-                    {entry.conditionCheck.passed ? '条件满足 · ' : '跳过原因 · '}{entry.conditionCheck.reason}
-                  </p>
-                )}
-                {entry.conditionCheck?.sourceOutputId && (
-                  <button type="button" onClick={() => {
-                    setPreview(entry.conditionCheck?.sourceOutputId || null);
+                  <FactoryConditionHistory check={entry.conditionCheck} onOpenOutput={(id) => {
+                    setPreview(id);
                     previewPanel.current?.scrollIntoView({ block: 'start' });
-                  }}>查看条件判定所用产物</button>
+                  }} />
                 )}
                 {(task.outputs[entry.id] || entry.outputId) && <button onClick={() => setPreview(entry.outputId || entry.id)}>查看对应版本</button>}
                 {entry.reportId && <button onClick={() => setPreview(entry.reportId || null)}>查看对应评审报告</button>}

@@ -1,12 +1,13 @@
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from '@radix-ui/react-icons';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
-import type { FactoryConditionOperator, FactoryStage, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
+import type { FactoryStage, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import WorkspaceFormSection from '../../shared/ui/WorkspaceFormSection';
 import { createId } from '../../shared/utils/ids';
-import { conditionOptions } from './factoryStageConditions';
+import FactoryConditionEditor from './FactoryConditionEditor';
+import { conditionGroup } from './factoryStageConditions';
 
 export interface FactoryTemplateEditing {
   source: FactoryTemplate;
@@ -45,10 +46,15 @@ function validate(draft: Draft): FieldIssue | undefined {
     if (step.optional && !step.label.trim()) return { panel: step.id, field: 'step-name', message: '请输入可选步骤名称。' };
     if (!step.review && !step.instruction?.trim()) return { panel: step.id, field: 'step-text', message: '请输入步骤说明。' };
     if (step.condition) {
-      const source = preceding.get(step.condition.sourceStepId);
-      if (!source || source.review) return { panel: step.id, field: 'condition-source', message: '请选择本步骤之前的产物生成步骤。' };
-      if (step.condition.operator !== 'has-output' && !step.condition.keyword?.trim()) {
-        return { panel: step.id, field: 'condition-keyword', message: '请输入需要匹配的关键词。' };
+      const { rules } = conditionGroup(step.condition);
+      for (const [index, rule] of rules.entries()) {
+        const source = preceding.get(rule.sourceStepId);
+        if (!source || source.review) {
+          return { panel: step.id, field: 'condition-source-' + index, message: '请选择本步骤之前的产物生成步骤。' };
+        }
+        if (rule.operator !== 'has-output' && !rule.keyword?.trim()) {
+          return { panel: step.id, field: 'condition-keyword-' + index, message: '请输入需要匹配的关键词。' };
+        }
       }
     }
     preceding.set(step.id, step);
@@ -79,9 +85,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const stepIndex = draft.steps.findIndex((step) => step.id === panel);
   const active = draft.steps[stepIndex];
-  const condition = active?.condition;
   const conditionSources = active?.optional ? draft.steps.slice(0, stepIndex).filter((step) => !step.review) : [];
-  const invalidConditionSource = Boolean(condition && !conditionSources.some((step) => step.id === condition.sourceStepId));
 
   const canLeave = useCallback(async () => {
     if (submitting.current) return false;
@@ -135,20 +139,6 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
       && (('label' in change && issue.field === 'step-name')
         || ('instruction' in change && issue.field === 'step-text')
         || ('condition' in change && issue.field.startsWith('condition-'))) ? undefined : issue);
-  }
-
-  function changeOperator(value: FactoryConditionOperator | 'always') {
-    if (value === 'always') {
-      changeStep({ condition: undefined });
-      return;
-    }
-    changeStep({
-      condition: {
-        operator: value,
-        sourceStepId: condition?.sourceStepId || conditionSources.at(-1)?.id || '',
-        keyword: value === 'has-output' ? undefined : condition?.keyword || '',
-      },
-    });
   }
 
   function addStep() {
@@ -293,41 +283,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                 </label>
               </WorkspaceFormSection>
               {active.optional && (
-                <WorkspaceFormSection title="执行条件" disabled={busy}
-                  description={condition ? '条件不满足，或来源步骤未产生产物时，跳过本步骤。' : undefined}>
-                  <label>判断方式
-                    <select value={condition?.operator || 'always'}
-                      onChange={(event) => changeOperator(event.target.value as FactoryConditionOperator | 'always')}>
-                      <option value="always">始终执行</option>
-                      {conditionOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                    </select>
-                  </label>
-                  {condition && (
-                    <label>来源步骤
-                      <select name="condition-source" value={condition.sourceStepId}
-                        aria-invalid={invalidConditionSource || Boolean(issueFor('condition-source'))}
-                        aria-describedby={invalidConditionSource ? 'factory-condition-source-error' : undefined}
-                        onChange={(event) => changeStep({ condition: { ...condition, sourceStepId: event.target.value } })}>
-                        {invalidConditionSource && <option value={condition.sourceStepId} disabled>请选择有效的前序步骤</option>}
-                        {conditionSources.map((step) => <option key={step.id} value={step.id}>{step.label}</option>)}
-                      </select>
-                      {invalidConditionSource && (
-                        <small className="factory-error" id="factory-condition-source-error">请选择本步骤之前的产物生成步骤。</small>
-                      )}
-                    </label>
-                  )}
-                  {condition && condition.operator !== 'has-output' && (
-                    <label className="is-wide">关键词
-                      <input name="condition-keyword" value={condition.keyword || ''} maxLength={200}
-                        aria-invalid={Boolean(issueFor('condition-keyword'))} aria-describedby="factory-condition-keyword-help"
-                        placeholder="例如 需要人工复核"
-                        onChange={(event) => changeStep({ condition: { ...condition, keyword: event.target.value } })} />
-                      <small id="factory-condition-keyword-help" className={issueFor('condition-keyword') ? 'factory-error' : 'factory-field-hint'}>
-                        {issueFor('condition-keyword') || '按原文匹配，区分大小写。'}
-                      </small>
-                    </label>
-                  )}
-                </WorkspaceFormSection>
+                <FactoryConditionEditor key={active.id} condition={active.condition} sources={conditionSources} busy={busy}
+                  issueFor={issueFor} onChange={(condition) => changeStep({ condition })} />
               )}
             </>
           ) : (

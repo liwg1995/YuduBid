@@ -7,7 +7,7 @@ const { describeTemplateFlow, reviewReturnTargets, softwareDesign, testDesign } 
 const { createFactoryBundleVerifier } = require('./factoryBundleVerifier.cjs');
 const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
 const { createFactoryReports } = require('./factoryReports.cjs');
-const { checkCondition } = require('./factoryStageConditions.cjs');
+const { checkCondition, checkConditionSet } = require('./factoryStageConditions.cjs');
 const { createFactoryTemplateStore, templateOrigin } = require('./factoryTemplateStore.cjs');
 const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
 
@@ -178,10 +178,18 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   }
   function checkStage(task, stage) {
     if (!stage.condition) return undefined;
-    const source = task.template.stages.find((item) => item.id === stage.condition.sourceStepId);
-    if (!source) throw new Error('执行条件引用的步骤不存在。');
-    const outputId = task.current[source.id];
-    return checkCondition(stage.condition, source, outputId, outputById(task, outputId));
+    const sources = new Map();
+    return checkConditionSet(stage.condition, (rule) => {
+      let input = sources.get(rule.sourceStepId);
+      if (!input) {
+        const source = task.template.stages.find((item) => item.id === rule.sourceStepId);
+        if (!source) throw new Error('执行条件引用的步骤不存在。');
+        const outputId = task.current[source.id];
+        input = { source, outputId, content: outputById(task, outputId) };
+        sources.set(source.id, input);
+      }
+      return checkCondition(rule, input.source, input.outputId, input.content);
+    });
   }
   async function run(task) {
     try {

@@ -564,3 +564,37 @@
 .factory-step-condition { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
 .factory-template-steps .factory-step-condition { display: block; }
 .factory-timeline li[data-state="skipped"] strong { color: var(--yb-text-soft); }
+
+.factory-condition-editor {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.factory-condition-editor-header,
+.factory-condition-rule-heading,
+.factory-condition-editor-header > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.factory-condition-editor-header,
+.factory-condition-rule-heading { justify-content: space-between; }
+.factory-condition-rule-heading strong { font-weight: 500; }
+.factory-condition-rules { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.factory-condition-rule {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  min-width: 0;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: var(--yb-radius-md);
+}
+.factory-page .factory-condition-editor select { padding-inline-end: 28px; }
+.factory-condition-summary-list { margin: 4px 0 0; padding-inline-start: 1.4rem; }
+.factory-condition-history summary { width: fit-content; cursor: pointer; }
+.factory-condition-history li + li { margin-block-start: 6px; }
+.factory-condition-editor-header select { min-inline-size: min(160px, 100%); }
