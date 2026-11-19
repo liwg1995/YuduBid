@@ -43,6 +43,9 @@ interface TemplateActions {
 export default function FactoryTemplatePanel({ templates, actions, onUse }: { templates: FactoryTemplate[]; actions: TemplateActions; onUse?: (template: FactoryTemplate) => void }) {
   const { showToast } = useToast();
   const [selectedId, setSelectedId] = useState('');
+  const [catalog, setCatalog] = useState(true);
+  const [query, setQuery] = useState('');
+  const [scope, setScope] = useState('all');
   const [version, setVersion] = useState<number | null>(null);
   const [editing, setEditing] = useState<FactoryTemplateEditing | null>(null);
   const returnFocus = useRef(false);
@@ -78,10 +81,55 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
     setEditing(context);
   }
 
+  if (catalog) {
+    const visible = templates.filter((item) => item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+      && (scope === 'all' || (scope === 'built-in' ? item.builtIn : !item.builtIn)));
+    return (
+      <section className="factory-template-catalog" aria-label="流程模板目录">
+        <div className="factory-catalog-toolbar">
+          <div className="factory-catalog-filters" role="group" aria-label="模板来源">
+            {[
+              ['all', '全部模板'], ['built-in', '内置模板'], ['custom', '我的模板'],
+            ].map(([value, label]) => <button type="button" key={value} aria-pressed={scope === value} onClick={() => setScope(value)}>{label}</button>)}
+          </div>
+          <label><span className="sr-only">搜索流程模板</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索流程模板" /></label>
+        </div>
+        <div className="factory-template-catalog-grid">
+          {visible.map((item) => {
+            const guide = factoryGuides[item.originId || item.id];
+            const gates = item.stages.filter((stage) => stage.review).length;
+            return (
+              <article key={item.id} className="factory-panel factory-catalog-card">
+                <div className="factory-catalog-card-meta"><span>{item.builtIn ? '内置模板' : '我的模板'}</span><span>v{item.version}</span></div>
+                <h2>{item.name}</h2>
+                <p>{item.description || guide?.description || '使用已定义的步骤编制和评审交付文档。'}</p>
+                <dl className="factory-catalog-card-stats">
+                  <div><dt>流程步骤</dt><dd>{item.stages.length}</dd></div>
+                  <div><dt>模型处理</dt><dd>{item.stages.length - gates}</dd></div>
+                  <div><dt>人工确认</dt><dd>{gates}</dd></div>
+                </dl>
+                <div className="factory-catalog-card-footer">
+                  <button type="button" onClick={() => { setSelectedId(item.id); setVersion(null); setCatalog(false); }}>查看流程</button>
+                  {onUse && <button type="button" className="factory-primary" onClick={() => onUse(item)}>新建任务</button>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        {!visible.length && <div className="factory-catalog-empty"><h2>{scope === 'custom' && !query ? '还没有自定义模板' : '没有匹配的流程模板'}</h2>
+          <p>{scope === 'custom' && !query ? '打开一份内置模板，点击「复制此版本」，再调整步骤和审核要求。' : '调整搜索关键词或切换模板来源后重试。'}</p>
+          <button type="button" onClick={() => { setScope('all'); setQuery(''); }}>查看全部模板</button>
+        </div>}
+      </section>
+    );
+  }
+
   if (editing) return <FactoryTemplateEditor editing={editing} onSave={save} onCancel={() => setEditing(null)} />;
   if (!viewed) return <p role="status">正在加载流程模板…</p>;
   return (
-    <div className="factory-workspace">
+    <div className="factory-template-detail">
+      <div><button type="button" onClick={() => setCatalog(true)}>返回模板目录</button></div>
+      <div className="factory-workspace">
       <nav className="factory-task-list factory-panel" aria-label="流程模板列表">
         {templates.map((item) => (
           <button key={item.id} type="button" className="factory-task-link" aria-current={item.id === viewed.id ? 'true' : undefined}
@@ -142,6 +190,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
           )}
         </div>
       </article>
+      </div>
     </div>
   );
 }

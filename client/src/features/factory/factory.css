@@ -761,3 +761,21 @@
 }
 .factory-task-guidance { padding: 16px; border-inline-start: 3px solid var(--yb-primary); background: color-mix(in srgb, var(--yb-primary) 6%, var(--yb-card-bg)); }
 .factory-task-guidance p { margin-block-start: 8px; color: var(--yb-text-soft); }
+
+/* 模板目录参照 LoopForge web/app/sops.js 的目录、卡片与打开流程层级。 */
+.factory-template-catalog, .factory-template-detail { display: grid; gap: 16px; }
+.factory-catalog-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+.factory-catalog-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.factory-catalog-filters [aria-pressed="true"] { border-color: var(--yb-primary); background: color-mix(in srgb, var(--yb-primary) 12%, var(--yb-surface)); }
+.factory-template-catalog-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.factory-catalog-card { padding: 24px; gap: 16px; grid-template-rows: auto auto 1fr auto auto; }
+.factory-catalog-card > p { color: var(--yb-text-soft); }
+.factory-catalog-card-meta { display: flex; justify-content: space-between; color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
+.factory-catalog-card-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 0; padding-block: 16px; border-block: 1px solid var(--yb-border-soft); }
+.factory-catalog-card-stats dt { color: var(--yb-text-soft); font-size: 12px; }
+.factory-catalog-card-stats dd { margin: 4px 0 0; font-size: 20px; line-height: 28px; font-variant-numeric: tabular-nums; }
+.factory-catalog-card-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.factory-catalog-empty { display: grid; justify-items: start; gap: 16px; padding: 24px; }
+.factory-catalog-empty p { color: var(--yb-text-soft); }
+@container factory-content (max-width: 1000px) { .factory-template-catalog-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container factory-content (max-width: 600px) { .factory-template-catalog-grid { grid-template-columns: minmax(0,1fr); } }
