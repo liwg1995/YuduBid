@@ -1,0 +1,244 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const client = path.resolve(__dirname, '..');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), '软件工程桌面联调-'));
+let vite;
+let electron;
+let socket;
+let send;
+let evaluate;
+let taskId;
+let releaseFirst;
+let failedBranch = false;
+let holdNext = false;
+let releaseInterrupted;
+const calls = [];
+let processLog = '';
+
+async function waitFor(check, label) {
+  for (let i = 0; i < 150; i += 1) {
+    if (await check()) return;
+    await delay(200);
+  }
+  throw Error('等待超时 · ' + label);
+}
+
+async function freePort() {
+  const server = net.createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+function child(command, args, env = {}) {
+  const process = spawn(command, args, { cwd: client, env: { ...global.process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('data', (data) => { processLog = (processLog + data.toString()).slice(-12000); });
+  }
+  return process;
+}
+
+async function stop(process) {
+  if (!process || process.exitCode !== null || process.signalCode !== null) return;
+  const closed = once(process, 'exit');
+  process.kill();
+  await closed;
+}
+
+const model = http.createServer(async (request, response) => {
+  try {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const body = JSON.parse(raw);
+    const instruction = body.messages[0].content;
+    calls.push(instruction);
+    if (calls.length === 1) await new Promise((resolve) => { releaseFirst = resolve; });
+    if (holdNext) {
+      holdNext = false;
+      await new Promise((resolve) => { releaseInterrupted = resolve; });
+    }
+    if (instruction.endsWith('异常核对') && !failedBranch) {
+      failedBranch = true;
+      response.writeHead(400, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: '联调模拟分支失败' } }));
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ choices: [{ message: { content: '# 联调产物\n第 ' + calls.length + ' 次请求\n' + instruction.slice(-80) }, finish_reason: 'stop' }] }));
+  } catch (error) {
+    response.writeHead(500);
+    response.end(String(error));
+  }
+});
+
+async function connect(debugPort) {
+  let page;
+  await waitFor(async () => {
+    try {
+      page = (await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json()).find((item) => item.type === 'page' && item.url.startsWith('http://127.0.0.1:5173'));
+      return Boolean(page);
+    } catch { return false; }
+  }, '桌面页面');
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await once(socket, 'open');
+  let sequence = 0;
+  send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timeout = setTimeout(() => { socket.removeEventListener('message', listener); reject(Error('CDP 超时 · ' + method)); }, 30000);
+    function listener(event) {
+      const value = JSON.parse(event.data);
+      if (value.id !== id) return;
+      clearTimeout(timeout);
+      socket.removeEventListener('message', listener);
+      if (value.error || value.result?.exceptionDetails) reject(Error(JSON.stringify(value.error || value.result.exceptionDetails)));
+      else resolve(value.result);
+    }
+    socket.addEventListener('message', listener);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  evaluate = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
+}
+
+const uiWait = (expression) => waitFor(() => evaluate('Boolean(' + expression + ')'), expression);
+const button = (label) => evaluate('Array.from(document.querySelectorAll(".factory-page button")).find(button=>button.textContent.trim()===' + JSON.stringify(label) + ').click()');
+const task = () => evaluate('window.yibiao.factory.get(' + JSON.stringify(taskId) + ')');
+
+async function openTask() {
+  await uiWait('document.querySelector(".modern-welcome-start") || document.querySelector(".modern-shell")');
+  await evaluate('document.querySelector(".modern-welcome-start")?.click()');
+  await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
+  await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
+  await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
+  await uiWait('document.querySelector(".factory-page")');
+  if (taskId) {
+    await uiWait('document.querySelector(".factory-task-link")');
+    await evaluate('document.querySelector(".factory-task-link").click()');
+    await uiWait('document.querySelector(".factory-task-heading")');
+  }
+}
+
+(async () => {
+  try {
+    const portCheck = net.createServer();
+    await new Promise((resolve, reject) => {
+      portCheck.once('error', reject);
+      portCheck.listen(5173, '127.0.0.1', resolve);
+    });
+    await new Promise((resolve) => portCheck.close(resolve));
+    model.listen(0, '127.0.0.1');
+    await once(model, 'listening');
+    const debugPort = await freePort();
+    vite = child(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5173', '--strictPort']);
+    await waitFor(async () => {
+      if (vite.exitCode !== null) throw Error('Vite 启动失败');
+      try { return (await fetch('http://127.0.0.1:5173')).ok; } catch { return false; }
+    }, '开发服务');
+    const launch = () => child(require('electron'), ['--remote-debugging-port=' + debugPort, '.'], {
+      ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173', YIBIAO_USER_DATA_DIR: root,
+    });
+    electron = launch();
+    await connect(debugPort);
+    await openTask();
+    taskId = await evaluate(`(async () => {
+      const config=await window.yibiao.config.load();
+      const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:4};
+      await window.yibiao.config.save({...config,text_model_provider:'custom',...profile,text_model_profiles:{...config.text_model_profiles,custom:profile}});
+      const api=window.yibiao.factory;
+      const base=(await api.listTemplateVersions('software-design'))[0];
+      const steps=base.stages.map(stage=>({id:stage.id,text:stage.instruction||''}));
+      const template=await api.copyTemplate({sourceId:base.id,name:'桌面联调流程',stages:[
+        ...steps.slice(0,4),
+        {id:'optional_desktop_left',label:'接口核对',text:'接口核对'},
+        {id:'optional_desktop_right',label:'异常核对',text:'异常核对',parallelWith:'optional_desktop_left'},
+        ...steps.slice(4)
+      ]});
+      return api.create({title:'桌面联调任务',brief:'核对库存系统',templateId:template.id});
+    })()`);
+    await uiWait('document.querySelector(".factory-task-link")');
+    await evaluate('document.querySelector(".factory-task-link").click()');
+    await uiWait('document.querySelector(".factory-task-heading")');
+    await button('开始流程');
+    await waitFor(() => Boolean(releaseFirst), '首个模型请求');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent==="暂停流程")');
+    await button('暂停流程');
+    await waitFor(async () => (await task()).status === 'pausing', '暂停请求');
+    releaseFirst();
+    await waitFor(async () => (await task()).status === 'paused', '步骤边界暂停');
+    const paused = await task();
+    assert.equal(paused.cursor, 1);
+    assert.equal(paused.attempts[0].status, 'completed');
+    socket.close();
+    await stop(electron);
+    electron = launch();
+    await connect(debugPort);
+    await openTask();
+    assert.equal((await task()).status, 'paused');
+    await button('继续流程');
+    await uiWait('document.querySelector(".factory-status")?.textContent==="待确认"');
+    await button('确认通过');
+    await uiWait('document.querySelector(".factory-status")?.textContent==="运行中断"');
+    const failed = await task();
+    const saved = failed.current.optional_desktop_left;
+    assert(saved);
+    assert.equal(failed.attempts.at(-1).status, 'failed');
+    await button('重试未完成分支');
+    await uiWait('document.querySelector(".factory-status")?.textContent==="待确认"');
+    assert.equal((await task()).current.optional_desktop_left, saved);
+    const firstDraft = (await task()).current.draft;
+    await evaluate(`(() => {
+      const textarea=document.querySelector('.factory-form textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,'补充异常边界');
+      textarea.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await button('退回修改');
+    await waitFor(async () => { const value = await task(); return value.status === 'waiting' && value.current.draft !== firstDraft; }, '返工完成');
+    await uiWait('Array.from(document.querySelectorAll(".factory-history-actions button")).some(button=>button.textContent==="对比此次返工")');
+    await button('对比此次返工');
+    assert.equal(await evaluate('document.querySelectorAll(".factory-diff-controls select")[0].value'), firstDraft);
+    assert(await evaluate('document.querySelector(".factory-diff-reviews").textContent.includes("补充异常边界")'));
+    await button('确认通过');
+    await uiWait('document.querySelector(".factory-status")?.textContent==="已验收"');
+    assert.equal((await task()).status, 'completed');
+    holdNext = true;
+    taskId = await evaluate(`window.yibiao.factory.create({title:'中断恢复联调',brief:'验证运行中退出',templateId:'software-design'})`);
+    await evaluate('window.yibiao.factory.start(' + JSON.stringify(taskId) + ')');
+    await waitFor(() => Boolean(releaseInterrupted), '运行中断前请求');
+    socket.close();
+    await stop(electron);
+    releaseInterrupted();
+    electron = launch();
+    await connect(debugPort);
+    await openTask();
+    const recovered = await task();
+    assert.equal(recovered.status, 'failed');
+    assert.equal(recovered.attempts.at(-1).status, 'interrupted');
+    assert.equal(recovered.attempts.at(-1).durationMs, undefined);
+    await button('重试当前步骤');
+    await uiWait('document.querySelector(".factory-status")?.textContent==="待确认"');
+    assert.deepEqual((await task()).attempts.filter(attempt=>attempt.stage==='analysis').map(attempt=>attempt.status), ['interrupted','completed']);
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比及最终验收。');
+  } catch (error) {
+    console.error(error);
+    console.error(processLog);
+    process.exitCode = 1;
+  } finally {
+    releaseFirst?.();
+    releaseInterrupted?.();
+    socket?.close();
+    await stop(electron);
+    await stop(vite);
+    model.closeAllConnections();
+    await new Promise((resolve) => model.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+})();
