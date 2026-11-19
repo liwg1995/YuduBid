@@ -10,6 +10,7 @@ import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
+import FactoryVersionCompare from './FactoryVersionCompare';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -147,6 +148,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
 }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const previewPanel = useRef<HTMLElement>(null);
   const stageName = (id: string) => task.template.stages.find((stage) => stage.id === id)?.label || id;
@@ -162,6 +164,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
     : task.current.draft || (lastOutputStage && task.current[lastOutputStage.id]);
   const visibleVersion = preview || defaultPreview;
   const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
+  const comparisonVersions = versions.filter((entry) => entry.stage === visibleEntry?.stage);
   const acceptedDesign = task.acceptedDesign;
   const skippedCount = Object.keys(task.skipped || {}).length;
   useEffect(() => setPreview(null), [task.reviewId]);
@@ -266,15 +269,18 @@ function TaskDetail({ task, refresh, onCreateTest }: {
             <h3>{visibleEntry ? stageName(visibleEntry.stage) : '产物预览'}</h3>
             {gate === 'final-review' && task.current.check &&
               <button type="button" onClick={() => setPreview(task.current.check)}>查看本轮评审报告</button>}
+            {comparisonVersions.length > 1 && <button type="button" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>{comparing ? '返回预览' : '对比版本'}</button>}
             <label className="sr-only" htmlFor="factory-version">产物版本</label>
             <select id="factory-version" value={preview || ''} onChange={(event) => setPreview(event.target.value || null)}>
               <option value="">当前产物</option>
               {[...versions].reverse().map((entry) => <option key={entry.id} value={entry.id}>{stageName(entry.stage)} · {date(entry.at)}</option>)}
             </select>
           </div>
-          <MarkdownRenderer allowRawHtml={false} enableMermaid={false} components={{ img: ({ alt }) => <span>{alt}</span> }}>
-            {visibleVersion ? task.outputs[visibleVersion] || '' : ''}
-          </MarkdownRenderer>
+          {comparing && comparisonVersions.length > 1 && visibleVersion
+            ? <FactoryVersionCompare key={visibleVersion} versions={comparisonVersions} outputId={visibleVersion} outputs={task.outputs} />
+            : <MarkdownRenderer allowRawHtml={false} enableMermaid={false} components={{ img: ({ alt }) => <span>{alt}</span> }}>
+              {visibleVersion ? task.outputs[visibleVersion] || '' : ''}
+            </MarkdownRenderer>}
         </section>
       )}
       {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh} />}
