@@ -1,8 +1,10 @@
+import { ReaderIcon } from '@radix-ui/react-icons';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTemplate } from '../../shared/types/factory';
-import type { FactorySectionId } from '../../shared/types/navigation';
+import type { FactorySectionId, SectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryGuide, { factoryGuides } from './FactoryGuide';
 import FactoryAttemptsPanel from './FactoryAttemptsPanel';
 import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
 import { FactoryConditionHistory } from './FactoryConditionDetails';
@@ -41,24 +43,27 @@ const loadTemplateVersions = async (id: string) => api().listTemplateVersions(id
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false });
 const errorMessage = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(error);
 
-function CreateTask({ templates, source, onCreate }: {
+function CreateTask({ templates, source, initialTemplate, onCreate }: {
   templates: FactoryTemplate[];
   source: FactoryDesignSource | null;
+  initialTemplate?: FactoryTemplate;
   onCreate: (id: string) => void;
 }) {
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
-  const [templateId, setTemplateId] = useState('');
-  const [templateVersion, setTemplateVersion] = useState<number | null>(null);
+  const [createError, setCreateError] = useState('');
+  const [templateId, setTemplateId] = useState(initialTemplate?.id || '');
+  const [templateVersion, setTemplateVersion] = useState<number | null>(initialTemplate?.version || null);
   const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === 'test-design') : templates;
   const selectedTemplate = availableTemplates.find((template) => template.id === templateId) || availableTemplates[0];
-  const versions = useTemplateVersions(selectedTemplate, loadTemplateVersions);
+  const versions = useTemplateVersions(selectedTemplate?.id === initialTemplate?.id ? initialTemplate : selectedTemplate, loadTemplateVersions);
   const version = versions.find((item) => item.version === templateVersion) || versions[0];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setSubmitting(true);
+    setCreateError('');
     try {
       onCreate(await api().create({
         title: String(data.get('title')),
@@ -68,35 +73,53 @@ function CreateTask({ templates, source, onCreate }: {
         ...(source && { source: { taskId: source.taskId, outputId: source.outputId } }),
       }));
     } catch (error) {
+      setCreateError(errorMessage(error));
       showToast(errorMessage(error), 'error');
     } finally {
       setSubmitting(false);
     }
   }
 
+  const guide = factoryGuides[selectedTemplate?.originId || selectedTemplate?.id || ''];
   return (
+    <div className="factory-create-layout">
     <form className="factory-panel factory-form" onSubmit={submit}>
       <h2>{source ? '新建测试任务' : '新建交付任务'}</h2>
       {source && <p>引用已验收的「{source.title}」作为参考资料。</p>}
       <label>任务名称<input name="title" required maxLength={100} defaultValue={source ? source.title.slice(0, 93) + ' · 测试方案' : ''} placeholder="例如 库存管理系统设计说明" /></label>
-      <label>流程模板
-        <select name="template" required value={selectedTemplate?.id || ''} onChange={(event) => {
-          setTemplateId(event.target.value);
-          setTemplateVersion(null);
-        }}>
-          {availableTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-        </select>
-      </label>
-      <label>模板版本
-        <select name="template-version" required value={version?.version || ''} onChange={(event) => setTemplateVersion(Number(event.target.value))}>
-          {versions.map((item) => <option key={item.version} value={item.version}>v{item.version}{item.version === versions[0].version ? ' · 最新' : ''}{item.name !== selectedTemplate?.name ? ' · ' + item.name : ''}</option>)}
-        </select>
-      </label>
+      <fieldset className="factory-template-choices" disabled={submitting}>
+        <legend>这次要交付什么</legend>
+        {availableTemplates.map((template) => (
+          <label key={template.id}>
+            <input type="radio" name="template" value={template.id} checked={selectedTemplate?.id === template.id}
+              onChange={() => { setTemplateId(template.id); setTemplateVersion(null); }} />
+            <span><strong>{template.name}</strong><small>{factoryGuides[template.originId || template.id]?.description || template.description}</small></span>
+          </label>
+        ))}
+      </fieldset>
+      <details className="factory-template-version-settings">
+        <summary>模板版本 · v{version?.version || '—'}</summary>
+        <label>选择版本
+          <select name="template-version" value={version?.version || ''} onChange={(event) => setTemplateVersion(Number(event.target.value))}>
+            {versions.map((item) => <option key={item.version} value={item.version}>v{item.version}{item.version === versions[0].version ? ' · 最新' : ''}</option>)}
+          </select>
+        </label>
+      </details>
       <label>交付要求<textarea name="brief" rows={5} required maxLength={12000}
         defaultValue={source ? '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。' : ''}
         placeholder="填写系统范围、需覆盖的功能和验收条件。创建后可导入需求文档或现有设计资料。" /></label>
-      <button className="factory-primary" disabled={submitting || !version}>创建任务</button>
+      <p className="factory-field-hint">创建后先准备资料，由你点击「开始流程」后调用已配置的文本模型。</p>
+      {createError && <p role="alert" className="factory-error">{createError}</p>}
+      <button className="factory-primary" disabled={submitting || !version}>{submitting ? '正在创建…' : '创建任务'}</button>
     </form>
+    <aside className="factory-create-guide">
+      <h3>开始前准备好这些</h3>
+      <dl><dt>参考资料</dt><dd>{guide?.materials || '与交付目标相关的需求及参考文档'}</dd>
+        <dt>交付要求</dt><dd>说明系统范围、重点章节和验收条件。尚未确定的内容可以注明待确认。</dd>
+        <dt>本次产物</dt><dd>{guide?.result || '按所选流程生成的交付文档及评审意见'}</dd></dl>
+      <div className="factory-create-next"><h3>创建后的下一步</h3><p>导入资料 → 启动生成 → 确认提纲 → 验收成稿</p></div>
+    </aside>
+    </div>
   );
 }
 
@@ -209,12 +232,23 @@ function TaskDetail({ task, refresh, onCreateTest }: {
     }
   }
 
+  const nextAction = {
+    ready: ['准备资料并启动', '可先导入需求或参考文档，再点击「开始流程」。流程会在提纲和成稿处等待你确认。'],
+    running: ['正在生成文档', '可以离开此页，任务会继续运行。需要暂时停止时，可点击「暂停流程」。'],
+    pausing: ['正在保存本轮结果', '当前步骤或并行组处理完后暂停，已完成的产物会保留。'],
+    paused: ['继续未完成的步骤', '点击「继续流程」后接着处理，已完成步骤无需重新生成。'],
+    waiting: ['请审核当前产物', '先阅读正文与评审意见，再到下方确认区选择通过或退回。退回时请写明修改要求。'],
+    failed: ['检查错误并重试', '下方显示本次失败原因。确认模型配置或网络后重试，已完成的分支会保留。'],
+    completed: ['文档已验收，可以交付', '可以导出 Word；测试任务还可以生成需求追踪表、记录用例结果并整理交付包。'],
+  }[task.status];
+
   return (
     <section className="factory-detail">
       <header className="factory-task-heading">
         <div><h2>{task.title}</h2><p>{task.template.name} · v{task.template.version}</p></div>
         <span className="factory-status" data-status={task.status}>{labels[task.status]}</span>
       </header>
+      <section className="factory-task-guidance"><h3>{nextAction[0]}</h3><p>{nextAction[1]}</p></section>
       <details className="factory-panel factory-task-flow">
         <summary>
           <strong>流程步骤</strong>
@@ -334,19 +368,26 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   );
 }
 
-export default function FactoryPage({ section }: { section: FactorySectionId }) {
+export default function FactoryPage({ section, onNavigate }: { section: FactorySectionId; onNavigate?: (section: SectionId) => void }) {
   const { showToast } = useToast();
   const [summaries, setSummaries] = useState<FactoryTaskSummary[]>([]);
   const [templates, setTemplates] = useState<FactoryTemplate[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [task, setTask] = useState<FactoryTask | null>(null);
   const [creating, setCreating] = useState(false);
+  const [initialTemplate, setInitialTemplate] = useState<FactoryTemplate>();
   const [designSource, setDesignSource] = useState<FactoryDesignSource | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [archiveQuery, setArchiveQuery] = useState('');
   const [bundledOnly, setBundledOnly] = useState(false);
   const [verifyView, setVerifyView] = useState(false);
+
+  useEffect(() => {
+    if (section !== 'factory-tasks') setCreating(false);
+    setSelected(null);
+    setVerifyView(false);
+  }, [section]);
 
   const refreshTemplates = useCallback(async () => setTemplates(await api().listTemplates()), []);
   useEffect(() => {
@@ -393,6 +434,20 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
     setSelected(null);
   }
 
+  function startTask(template?: FactoryTemplate) {
+    setInitialTemplate(template);
+    setDesignSource(null);
+    setSelected(null);
+    setCreating(true);
+    onNavigate?.('factory-tasks');
+  }
+
+  function goToTasks() {
+    setCreating(false);
+    setSelected(null);
+    onNavigate?.('factory-tasks');
+  }
+
   const archiveNeedle = archiveQuery.trim().toLocaleLowerCase();
   const visible = summaries.filter((item) => {
     if (section === 'factory-review') return item.status === 'waiting';
@@ -407,23 +462,31 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
   return (
     <div className="factory-page">
       <header className="factory-header">
-        <h1>{headings[section]}</h1>
+        <div><h1>{headings[section]}</h1><p className="factory-page-description">{{
+          'factory-tasks': '从需求资料到文档交付，逐步生成、审核与保留版本。',
+          'factory-templates': '选择适合交付目标的流程，也可以复制并调整团队的编制要求。',
+          'factory-review': '集中审核任务中的提纲与成稿，通过或退回修改后继续流程。',
+          'factory-archive': '查阅已验收文档，导出成稿、测试报告与证据交付包。',
+        }[section]}</p></div>
         {section === 'factory-archive' && (
-          <button type="button" className="factory-primary" onClick={() => setVerifyView(!verifyView)}>
+          <button type="button" onClick={() => setVerifyView(!verifyView)}>
             {verifyView ? '返回交付档案' : '校验交付包'}
           </button>
         )}
-        {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { setCreating(!creating); setDesignSource(null); setSelected(null); }}>{creating ? '取消新建' : '新建任务'}</button>}
+        {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { if (creating) setCreating(false); else startTask(); }}>{creating ? '取消新建' : '新建任务'}</button>}
       </header>
-      {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} actions={{
+      {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} onUse={startTask} actions={{
         loadVersions: loadTemplateVersions,
         copy: (input) => api().copyTemplate(input),
         publish: (input) => api().publishTemplate(input),
         refresh: refreshTemplates,
       }} /> : section === 'factory-archive' && verifyView ? (
         <FactoryBundleVerifierPanel verify={(expected) => api().verifyBundle(expected)} />
+      ) : loaded && !loadError && !creating && visible.length === 0 && !archiveQuery && !bundledOnly ? (
+        <FactoryGuide section={section} templates={templates} onStart={startTask} onTasks={goToTasks} onVerify={() => setVerifyView(true)} />
       ) : (
-        <div className="factory-workspace">
+        <div className={creating ? 'factory-workspace factory-workspace-creating' : 'factory-workspace'}>
+          {!creating && <>
           <nav className="factory-task-list factory-panel" aria-label={headings[section]}>
             {section === 'factory-archive' && (
               <div className="factory-archive-filter">
@@ -436,7 +499,7 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
                 </label>
               </div>
             )}
-            {loadError && <p role="alert" className="factory-error">{loadError}</p>}
+            {loadError && <div><p role="alert" className="factory-error">{loadError}</p><button type="button" onClick={() => void refresh().then(() => setLoadError('')).catch((error) => setLoadError(errorMessage(error)))}>重新加载</button></div>}
             {!loadError && !loaded && <p role="status">正在加载任务…</p>}
             {loaded && !loadError && visible.length === 0 && <p>{empty}</p>}
             {visible.map((item) => (
@@ -449,10 +512,12 @@ export default function FactoryPage({ section }: { section: FactorySectionId }) 
               </button>
             ))}
           </nav>
+          </>}
           <div className="factory-main">
             {creating && (
-              <CreateTask templates={templates} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
+              <CreateTask templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
             )}
+            {!selected && !creating && visible.length > 0 && <div className="factory-selection-guide"><ReaderIcon /><h2>选择一项{section === 'factory-review' ? '待确认任务' : section === 'factory-archive' ? '已验收文档' : '任务'}</h2><p>从左侧列表打开，查看产物、当前步骤和可执行操作。</p></div>}
             {selected && task?.id === selected && (
               <TaskDetail key={selected} task={task} refresh={refresh}
                 onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FactoryCopyTemplate, FactoryPublishTemplate, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
 import { useToast } from '../../shared/ui/ToastProvider';
 import { FactoryConditionSummary } from './FactoryConditionDetails';
+import { factoryGuides } from './FactoryGuide';
 import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryTemplateEditor, { type FactoryTemplateEditing } from './FactoryTemplateEditor';
 
@@ -39,7 +40,7 @@ interface TemplateActions {
   refresh: () => Promise<void>;
 }
 
-export default function FactoryTemplatePanel({ templates, actions }: { templates: FactoryTemplate[]; actions: TemplateActions }) {
+export default function FactoryTemplatePanel({ templates, actions, onUse }: { templates: FactoryTemplate[]; actions: TemplateActions; onUse?: (template: FactoryTemplate) => void }) {
   const { showToast } = useToast();
   const [selectedId, setSelectedId] = useState('');
   const [version, setVersion] = useState<number | null>(null);
@@ -55,6 +56,8 @@ export default function FactoryTemplatePanel({ templates, actions }: { templates
   const template = templates.find((item) => item.id === selectedId) || templates[0];
   const history = useTemplateVersions(template, actions.loadVersions);
   const viewed = history.find((item) => item.version === version) || history[0];
+
+  const guide = viewed && factoryGuides[viewed.originId || viewed.id];
 
   async function save(input: FactoryTemplateFields) {
     if (!editing) return;
@@ -101,7 +104,24 @@ export default function FactoryTemplatePanel({ templates, actions }: { templates
         {viewed.basedOnVersion && <p>基于 v{viewed.basedOnVersion} 发布</p>}
         {viewed.description && <p className="factory-prewrap">{viewed.description}</p>}
         {viewed.instructions && <p className="factory-prewrap">通用交付要求 · {viewed.instructions}</p>}
-        <FactoryFlowPreview key={viewed.id + ':' + viewed.version} stages={viewed.stages} />
+        <dl className="factory-template-outcome">
+          <dt>准备资料</dt><dd>{guide?.materials || '交付要求与相关参考资料'}</dd>
+          <dt>完成后得到</dt><dd>{guide?.result || '流程定义的交付文档与评审结果'}</dd>
+        </dl>
+        <div className="factory-template-launch">
+          <div><strong>{viewed.stages.length} 个步骤 · {viewed.stages.filter((stage) => stage.review).length} 次人工确认</strong>
+            <p>先确认提纲，再验收成稿；需要调整时可以退回修改。</p></div>
+          {onUse && <button type="button" className="factory-primary" onClick={() => onUse(viewed)}>使用此模板新建任务</button>}
+        </div>
+        <ol className="factory-template-overview" aria-label="流程概览">
+          {viewed.stages.map((stage) => <li key={stage.id} data-review={stage.review || undefined}>
+            <span>{stage.label}</span><small>{stage.review ? '由你确认' : 'AI 处理'}</small>
+          </li>)}
+        </ol>
+        <details className="factory-template-flow-details">
+          <summary>查看详细流程与返工规则</summary>
+          <FactoryFlowPreview key={viewed.id + ':' + viewed.version} stages={viewed.stages} />
+        </details>
         <details className="factory-template-summary">
           <summary>全部步骤说明</summary>
           <ol className="factory-template-steps">

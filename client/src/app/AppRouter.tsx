@@ -58,7 +58,7 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
     case 'factory-templates':
     case 'factory-review':
     case 'factory-archive':
-      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection} /> : null;
+      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection} onNavigate={onSectionChange} /> : null;
     case 'home':
       return getStoredUiAppearance() === 'modern'
         ? <ModernHomePage onNavigate={onSectionChange} featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />
