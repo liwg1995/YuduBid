@@ -277,7 +277,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
             </select>
           </div>
           {comparing && comparisonVersions.length > 1 && visibleVersion
-            ? <FactoryVersionCompare key={visibleVersion} versions={comparisonVersions} outputId={visibleVersion} outputs={task.outputs} />
+            ? <FactoryVersionCompare key={visibleVersion} versions={comparisonVersions} outputId={visibleVersion} outputs={task.outputs} history={task.history} stages={task.template.stages} />
             : <MarkdownRenderer allowRawHtml={false} enableMermaid={false} components={{ img: ({ alt }) => <span>{alt}</span> }}>
               {visibleVersion ? task.outputs[visibleVersion] || '' : ''}
             </MarkdownRenderer>}

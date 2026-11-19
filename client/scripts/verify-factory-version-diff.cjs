@@ -31,6 +31,26 @@ try {
   const large = Array.from({ length: 1600 }, (_, i) => '旧' + i).join('\n');
   assert.equal(check(large, large.replaceAll('旧', '新')).coarse, true);
   assert.equal(check(large, large + '\n新增').coarse, false);
+  const { factoryVersionReviews } = require('../src/features/factory/factoryVersionReviews.ts');
+  const stages = ['outline', 'outline-review', 'draft', 'extra', 'check', 'final-review'].map((id) => ({ id, label: id }));
+  const entry = (id, stage, extra = {}) => ({ id, stage, at: '2026-11-19T00:00:00Z', ...extra });
+  const history = [
+    entry('outline1', 'outline'), entry('draft1', 'draft'), entry('check1', 'check'),
+    entry('return1', 'final-review', { decision: 'return', target: 'draft', note: '修正接口', reportId: 'check1' }),
+    entry('draft2', 'draft'), entry('check2', 'check'),
+    entry('return2', 'final-review', { decision: 'return', target: 'outline', note: '补充范围', reportId: 'check2' }),
+    entry('outline2', 'outline'), entry('draft3', 'draft'),
+  ];
+  const reviews = factoryVersionReviews(history, stages, 'draft1', 'draft3');
+  assert.deepEqual(reviews.map((item) => [item.entry.id, item.beforeId, item.afterId]), [
+    ['return1', 'draft1', 'draft2'], ['return2', 'draft2', 'draft3'],
+  ]);
+  assert.deepEqual(factoryVersionReviews(history, stages, 'draft3', 'draft1'), reviews);
+  assert.deepEqual(factoryVersionReviews(history, stages, 'outline1', 'outline2').map((item) => item.entry.id), ['return2']);
+  assert.equal(factoryVersionReviews(history, stages, 'draft1', 'outline2').length, 0);
+  assert.equal(factoryVersionReviews(history, stages, 'missing', 'draft3').length, 0);
+  assert.equal(factoryVersionReviews(history, stages, 'draft1', 'draft1').length, 0);
+  console.log('退回关联：多轮返工、精确版本、影响范围、交换方向及相同时间戳验证通过。');
   console.log('版本对比：增删、重复行、空内容、换行、行号和长文档降级验证通过。');
 } finally {
   if (originalLoader) require.extensions['.ts'] = originalLoader;
