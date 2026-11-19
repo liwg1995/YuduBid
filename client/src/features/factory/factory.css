@@ -796,3 +796,48 @@
 .factory-page .factory-run-detail-nav [aria-pressed="true"] { color: var(--yb-primary); border-color: var(--yb-border); background: var(--yb-control-bg); }
 .factory-detail > .factory-actions { justify-content: start; }
 .factory-task-heading h2 { font-size: 20px; line-height: 28px; }
+
+/* 对照 LoopForge 的流程画布与节点属性分区。 */
+.factory-stage-canvas { display: grid; grid-template-rows: auto minmax(240px,1fr) auto; min-width: 0; min-height: 0; overflow: hidden; gap: 8px; }
+.factory-canvas-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 8px; border-block-end: 1px solid var(--yb-border); font-size: 12px; }
+.factory-canvas-tools > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.factory-page .factory-canvas-tools button { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; min-height: 32px; }
+.factory-canvas-tools [aria-live] { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+.factory-canvas-viewport { overflow: auto; min-height: 280px; max-height: 580px; overscroll-behavior: contain; background-color: var(--yb-surface); background-image: radial-gradient(var(--yb-border) 1px, transparent 1px); background-size: 20px 20px; }
+.factory-canvas-world { position: relative; transform-origin: top left; }
+.factory-canvas-edges { position: absolute; inset: 0; pointer-events: none; color: var(--yb-text-soft); }
+.factory-canvas-edges > path { fill: none; stroke: var(--yb-border); stroke-width: 2; }
+.factory-canvas-edges > path.factory-canvas-return { stroke: var(--yb-primary); stroke-dasharray: 6 4; }
+.factory-page button.factory-canvas-node { position: absolute; display: flex; align-items: center; gap: 12px; width: 220px; height: 88px; padding: 12px; text-align: start; background: var(--yb-card-bg); border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); }
+.factory-canvas-node strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 22px; font-weight: 500; }
+.factory-canvas-node small { display: block; font-size: 12px; line-height: 20px; color: var(--yb-text-soft); }
+.factory-canvas-node-icon { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 6px; background: var(--yb-control-bg); color: var(--yb-primary); }
+.factory-page button.factory-canvas-node[aria-pressed="true"] { border-color: var(--yb-primary); background: color-mix(in srgb, var(--yb-primary) 10%, var(--yb-card-bg)); }
+.factory-page button.factory-canvas-node[data-review] { border-inline-start: 3px solid var(--yb-primary); }
+.factory-page button.factory-canvas-node[data-state="skipped"] { border-style: dashed; color: var(--yb-text-soft); }
+.factory-stage-canvas > p { padding: 0 8px 8px; }
+.factory-template-editor-body { grid-template-columns: 200px minmax(280px,1fr) minmax(300px,.9fr); }
+.factory-template-editor .factory-stage-canvas { border-inline-end: 1px solid var(--yb-border); }
+@container factory-content (max-width: 1100px) {
+  .factory-template-editor-body { grid-template-columns: 190px minmax(0,1fr); overflow: auto; }
+  .factory-template-editor .factory-stage-canvas { grid-column: 2; grid-row: 1; }
+  .factory-template-editor .factory-template-inspector { grid-column: 1 / -1; border-block-start: 1px solid var(--yb-border); }
+}
+@container factory-content (max-width: 650px) {
+  .factory-template-editor-body { grid-template-columns: minmax(0,1fr); }
+  .factory-template-editor .factory-stage-canvas { grid-column: 1; grid-row: auto; }
+  .factory-template-editor .factory-template-step-nav { max-height: 160px; }
+}
+
+.factory-designer-view-switch { display: none; gap: 8px; }
+.factory-designer-view-switch [aria-pressed="true"] { border-color: var(--yb-primary); color: var(--yb-primary); }
+@container factory-content (max-width: 1100px) {
+  .factory-template-editor { grid-template-rows: auto auto minmax(0,1fr) auto; }
+  .factory-designer-view-switch { display: flex; }
+  .factory-template-editor-body[data-editor-view="canvas"] .factory-template-inspector { display: none; }
+  .factory-template-editor-body[data-editor-view="properties"] .factory-stage-canvas { display: none; }
+  .factory-template-editor .factory-template-inspector { grid-column: 2; grid-row: 1; border-block-start: 0; }
+}
+@container factory-content (max-width: 650px) {
+  .factory-template-editor .factory-template-inspector { grid-column: 1; grid-row: 2; }
+}

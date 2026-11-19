@@ -1,8 +1,9 @@
-import { ArrowDownIcon, CheckIcon, MinusIcon, PersonIcon, ResetIcon } from '@radix-ui/react-icons';
-import { useEffect, useRef, useState } from 'react';
+import { ResetIcon } from '@radix-ui/react-icons';
+import { useState } from 'react';
 import type { FactoryHistoryEntry, FactoryStage } from '../../shared/types/factory';
 import { FactoryConditionHistory, FactoryConditionSummary } from './FactoryConditionDetails';
 import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
+import FactoryStageCanvas from './FactoryStageCanvas';
 import { factoryRunSteps, type FactoryFlowRun } from './factoryRunFlow';
 
 interface ReturnPath {
@@ -39,13 +40,6 @@ function stepType(stage: FactoryStage) {
   return stage.optional ? '可选步骤' : '模型处理';
 }
 
-function returnMarker(path: ReturnPath | undefined, index: number) {
-  if (!path || index < path.toIndex || index > path.fromIndex) return undefined;
-  if (index === path.fromIndex) return 'source';
-  if (index === path.toIndex) return 'target';
-  return 'between';
-}
-
 export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
   stages: FactoryStage[];
   run?: FactoryFlowRun;
@@ -55,7 +49,6 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
   const results = run ? factoryRunSteps(stages, run) : undefined;
   const [selection, setSelection] = useState<string | null>(null);
   const [pathSelection, setPathSelection] = useState<string | null>();
-  const list = useRef<HTMLOListElement>(null);
   const path = pathSelection === undefined ? paths[0] : paths.find((item) => item.key === pathSelection);
   const currentIndex = results?.findIndex((step) => step.state === 'current') ?? -1;
   const defaultIndex = currentIndex === -1 ? Math.min(run?.cursor ?? 0, stages.length - 1) : currentIndex;
@@ -71,23 +64,6 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
   const labelsOf = (steps: FactoryStage[]) => steps.map((stage) => stage.label).join('、');
   const result = results?.[selectedIndex];
   const outputId = result?.outputId;
-
-  useEffect(() => {
-    const chart = list.current;
-    if (!chart) return;
-    const revealSelected = () => {
-      const row = chart.querySelectorAll('li')[selectedIndex];
-      if (!row || !chart.clientHeight) return;
-      const bounds = chart.getBoundingClientRect();
-      const target = row.getBoundingClientRect();
-      if (target.top < bounds.top) chart.scrollTop += target.top - bounds.top;
-      else if (target.bottom > bounds.bottom) chart.scrollTop += target.bottom - bounds.bottom;
-    };
-    revealSelected();
-    const observer = new ResizeObserver(revealSelected);
-    observer.observe(chart);
-    return () => observer.disconnect();
-  }, [selectedIndex]);
 
   function togglePath(item: ReturnPath) {
     if (path?.key === item.key && (!run || selectedIndex === item.fromIndex)) {
@@ -114,32 +90,7 @@ export default function FactoryFlowPreview({ stages, run, onOpenOutput }: {
         )}
       </div>
       <div className="factory-flow-layout">
-        <ol ref={list} className="factory-flow-chart" aria-label="流程执行顺序" tabIndex={0}>
-          {stages.map((stage, index) => {
-            const marker = returnMarker(path, index);
-            const step = results?.[index];
-            const hasPreviousBranch = Boolean(stage.parallelWith);
-            const hasNextBranch = stages[index + 1]?.parallelWith === stage.id;
-            const branch = hasPreviousBranch ? (hasNextBranch ? 'member' : 'end') : (hasNextBranch ? 'start' : undefined);
-            return (
-              <li key={stage.id} data-return={marker} data-state={step?.state} data-parallel={branch}>
-                <span className="factory-flow-index" aria-hidden="true">
-                  {step?.state === 'done' ? <span><CheckIcon /></span>
-                    : step?.state === 'skipped' ? <span><MinusIcon /></span>
-                    : <span>{index + 1}</span>}
-                  {index < stages.length - 1 && !hasNextBranch && <ArrowDownIcon />}
-                </span>
-                <button type="button" className="factory-flow-node" aria-pressed={index === selectedIndex}
-                  aria-current={currentIndex === index ? 'step' : undefined}
-                  data-review={stage.review || undefined} onClick={() => setSelection(stage.id)}>
-                  <span>{stage.label}</span>
-                  <small>{stage.review && <PersonIcon aria-hidden="true" />}{step?.label || stepType(stage)}</small>
-                </button>
-                <span className="factory-flow-return-arc" aria-hidden="true" />
-              </li>
-            );
-          })}
-        </ol>
+        <FactoryStageCanvas stages={stages} selectedId={active.id} onSelect={setSelection} run={run} returnPath={path} />
 
         <div className="factory-flow-inspector">
           <section aria-label="选中步骤">

@@ -6,6 +6,7 @@ import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import WorkspaceFormSection from '../../shared/ui/WorkspaceFormSection';
 import { createId } from '../../shared/utils/ids';
+import FactoryStageCanvas from './FactoryStageCanvas';
 import FactoryConditionEditor from './FactoryConditionEditor';
 import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { conditionGroup } from './factoryStageConditions';
@@ -85,6 +86,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const [initial] = useState(() => initialDraft(editing));
   const [draft, setDraft] = useState(initial);
   const [panel, setPanel] = useState(settingsPanel);
+  const [editorView, setEditorView] = useState('canvas');
   const [fieldIssue, setFieldIssue] = useState<FieldIssue>();
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -106,6 +108,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const groupEnd = parallelGroupEnd(draft.steps, stepIndex);
   const draggingStart = drag ? parallelGroupStart(draft.steps, drag.index) : -1;
   const draggingEnd = drag ? parallelGroupEnd(draft.steps, drag.index) : -1;
+  const returnTarget = draft.steps.find((stage) => stage.id === active?.returnTargets?.[0]);
   const conditionSources = active?.optional ? draft.steps.slice(0, groupStart).filter((step) => !step.review) : [];
 
   const canLeave = useCallback(async () => {
@@ -175,6 +178,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     });
     nextFocus.current = 'name';
     setPanel(id);
+    setEditorView('properties');
   }
 
   function reorder(index: number, boundary: number) {
@@ -252,6 +256,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     const issue = validate(draft);
     if (issue) {
       setPanel(issue.panel);
+      setEditorView('properties');
       setFieldIssue(issue);
       return;
     }
@@ -298,10 +303,14 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
         </button>
       </header>
 
-      <div className="factory-template-editor-body">
+      <div className="factory-designer-view-switch" role="group" aria-label="设计器视图">
+        <button type="button" aria-pressed={editorView === 'canvas'} onClick={() => setEditorView('canvas')}>流程画布</button>
+        <button type="button" aria-pressed={editorView === 'properties'} onClick={() => setEditorView('properties')}>节点属性</button>
+      </div>
+      <div className="factory-template-editor-body" data-editor-view={editorView}>
         <nav className="factory-template-step-nav" ref={navigation} aria-label="模板编辑导航">
           <button type="button" className="factory-template-step-link" aria-current={panel === settingsPanel ? 'true' : undefined}
-            disabled={busy} onClick={() => setPanel(settingsPanel)}>
+            disabled={busy} onClick={() => { setPanel(settingsPanel); setEditorView('properties'); }}>
             <strong>模板设置</strong>
           </button>
           <ol aria-label="流程执行顺序" onDragLeave={(event) => {
@@ -323,7 +332,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                   </span>
                 )}
                 <button type="button" className="factory-template-step-link" aria-current={panel === step.id ? 'step' : undefined}
-                  disabled={busy} onClick={() => setPanel(step.id)}>
+                  disabled={busy} onClick={() => { setPanel(step.id); setEditorView('properties'); }}>
                   <span className="factory-template-step-order" aria-hidden="true">{index + 1}</span>
                   <strong>{step.label.trim() || '未命名步骤'}</strong>
                   {(step.review || step.optional) && (
@@ -335,6 +344,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           </ol>
         </nav>
 
+        <FactoryStageCanvas stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
         <div className="factory-template-inspector" ref={inspector}>
           {active ? (
             <>
@@ -352,6 +362,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                   </div>
                 )}
               </div>
+              {active.review && <p className="factory-field-hint">允许退回至 {active.returnTargets?.map((id) => draft.steps.find((step) => step.id === id)?.label || id).join('、') || '无退回步骤'}</p>}
               <WorkspaceFormSection title={active.label.trim() || '未命名步骤'} disabled={busy}>
                 {active.optional && (
                   <label className="is-wide">步骤名称

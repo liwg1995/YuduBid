@@ -168,6 +168,14 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-task-link")');
     await evaluate('document.querySelector(".factory-task-link").click()');
     await uiWait('document.querySelector(".factory-task-heading")');
+
+    await uiWait('document.querySelector(".factory-canvas-node")');
+    assert.equal(await evaluate('document.querySelectorAll(".factory-canvas-node").length'),8);
+    await evaluate('document.querySelectorAll(".factory-canvas-node")[5].click()');
+    assert(await evaluate('document.querySelector(".factory-flow-inspector h3").textContent.includes("异常核对")'));
+    await evaluate('document.querySelector("[aria-label=放大画布]").click()');
+    assert(await evaluate('document.querySelector(".factory-canvas-tools").textContent.includes("110%")'));
+    await evaluate('document.querySelector("[aria-label=重置缩放]").click()');
     await button('开始流程');
     await waitFor(() => Boolean(releaseFirst), '首个模型请求');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent==="暂停流程")');
