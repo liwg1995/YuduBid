@@ -12,6 +12,7 @@ import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { conditionGroup } from './factoryStageConditions';
 import { connectFactoryStages } from './factoryStageConnections';
 import { useFactoryDraftHistory } from './useFactoryDraftHistory';
+import { planFactoryStageRemoval } from './factoryStageRemoval';
 import { moveFactoryStages } from './factoryStageOrder';
 
 export interface FactoryTemplateEditing {
@@ -96,6 +97,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const [drag, setDrag] = useState<StageDrag>();
   const [orderNotice, setOrderNotice] = useState<{ text: string; error?: boolean }>();
   const submitting = useRef(false);
+  const deleting = useRef(false);
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inspector = useRef<HTMLDivElement>(null);
@@ -115,7 +118,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const conditionSources = active?.optional ? draft.steps.slice(0, groupStart).filter((step) => !step.review) : [];
 
   const canLeave = useCallback(async () => {
-    if (submitting.current) return false;
+    if (submitting.current || deleting.current) return false;
     return !dirty || confirm({
       title: '模板尚未发布',
       description: '离开会丢弃这次编辑的草稿。',
@@ -153,7 +156,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   }, [fieldIssue, panel]);
 
   function restoreHistory(direction: 'undo' | 'redo') {
-    if (busy || submitting.current) return;
+    if (busy || submitting.current || deleting.current) return;
     if (direction === 'undo') undo();
     else redo();
     setHistoryRevision((value) => value + 1);
@@ -269,18 +272,42 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     setDrag(undefined);
   }
 
-  function removeStep() {
-    if (!active?.optional) return;
-    setOrderNotice(undefined);
+  async function removeStep() {
+    if (!active?.optional || busy || deleting.current) return;
+    const plan = planFactoryStageRemoval(draft.steps, active.id);
+    if (!plan) return;
+    if (plan.conditionChanges.length) {
+      deleting.current = true;
+      setConfirmingRemoval(true);
+      const effects = plan.conditionChanges.map((change) => change.remainingRules
+        ? '「' + change.label + '」移除 ' + change.removedRules + ' 条引用条件，保留 ' + change.remainingRules + ' 条，继续按原组合方式判定。'
+        : '「' + change.label + '」的条件将全部移除，改为始终执行。');
+      let accepted;
+      try {
+        accepted = await confirm({
+          title: '删除被引用的步骤',
+          description: '删除「' + active.label + '」会同时调整以下执行条件。' + effects.join('') + '并行组将自动重连。可以撤销恢复。',
+          confirmLabel: '删除并调整条件',
+          danger: true,
+        });
+      } finally {
+        deleting.current = false;
+        setConfirmingRemoval(false);
+      }
+      if (!accepted) return;
+    }
+    setOrderNotice({ text: '已删除「' + active.label + '」，相关连接已更新，可以撤销恢复。' });
     nextFocus.current = 'navigation';
-    setPanel(draft.steps[stepIndex + 1]?.id || settingsPanel);
-    setFieldIssue((issue) => issue?.panel === active.id ? undefined : issue);
-    setDraft((current) => ({ ...current, steps: current.steps.filter((step) => step.id !== active.id) }));
+    setPanel(draft.steps[stepIndex + 1]?.id || draft.steps[stepIndex - 1]?.id || settingsPanel);
+    setFieldIssue(undefined);
+    setSaveError('');
+    setDraft({ ...draft, steps: plan.steps });
+    setHistoryRevision((value) => value + 1);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || deleting.current) return;
     setOrderNotice(undefined);
     const issue = validate(draft);
     if (issue) {
@@ -332,6 +359,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
       event.preventDefault();
       if ((backward && canUndo) || (forward && canRedo)) restoreHistory(backward ? 'undo' : 'redo');
     }}>
+      <fieldset className="factory-editor-fields" disabled={confirmingRemoval}>
       <header className="factory-template-editor-header">
         <div>
           <h2 ref={heading} tabIndex={-1}>{mode === 'copy' ? '复制流程模板' : '编辑流程模板'}</h2>
@@ -477,6 +505,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           </div>
         </div>
       </footer>
+      </fieldset>
     </form>
   );
 }

@@ -71,6 +71,27 @@ try {
   assert.equal(history, unchanged);
   for (let i = 0; i < 120; i += 1) edit({ name: String(i), stages }, undefined, 2000 + i);
   assert.equal(history.past.length, 100);
+  const { planFactoryStageRemoval } = require('../src/features/factory/factoryStageRemoval.ts');
+  assert.equal(planFactoryStageRemoval(stages, 'analysis'), undefined);
+  const removedSource = planFactoryStageRemoval(stages, 'source');
+  assert.equal(removedSource.steps.find((step) => step.id === 'dependent').condition, undefined);
+  assert.deepEqual(removedSource.conditionChanges, [{ id: 'dependent', label: 'dependent', removedRules: 1, remainingRules: 0 }]);
+  const removedHead = planFactoryStageRemoval(stages, 'left');
+  assert.equal(removedHead.steps.find((step) => step.id === 'right').parallelWith, undefined);
+  const triple = [optional('head'), optional('middle', { parallelWith: 'head' }), optional('tail', { parallelWith: 'middle' })];
+  assert.equal(planFactoryStageRemoval(triple, 'middle').steps[1].parallelWith, 'head');
+  assert.equal(planFactoryStageRemoval(triple, 'tail').steps[1].parallelWith, 'head');
+  for (const match of ['all', 'any']) {
+    const withConditions = [...stages, optional('conditions', { condition: { match, rules: [
+      { sourceStepId: 'source', operator: 'has-output' }, { sourceStepId: 'analysis', operator: 'contains', keyword: '保留关键词' },
+    ] } })];
+    const plan = planFactoryStageRemoval(withConditions, 'source');
+    const condition = plan.steps.at(-1).condition;
+    assert.equal(condition.match, match);
+    assert.equal(condition.rules.length, 1);
+    assert.equal(condition.rules[0].keyword, '保留关键词');
+  }
+  assert.equal(JSON.stringify(stages), original);
   console.log('步骤排序：关键步骤保护、并行组整体移动、汇合边界、条件依赖、原草稿保护及撤销重做通过。');
 } finally {
   if (originalLoader) require.extensions['.ts'] = originalLoader;

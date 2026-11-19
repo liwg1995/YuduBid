@@ -846,3 +846,5 @@
 .factory-page button.factory-canvas-node[data-drop="target"] { border-style: dashed; border-color: var(--yb-primary); }
 .factory-page button.factory-canvas-node[data-drop="invalid"] { border-color: var(--yb-danger, var(--yb-text-soft)); }
 .factory-canvas-tools button[aria-pressed="true"] { border-color: var(--yb-primary); color: var(--yb-primary); }
+
+.factory-editor-fields { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
