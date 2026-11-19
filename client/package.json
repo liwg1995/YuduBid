@@ -20,6 +20,8 @@
     "build": "tsc --noEmit && vite build",
     "verify:factory-exports": "electron scripts/verify-factory-exports.cjs",
     "verify:factory-desktop": "node scripts/verify-factory-desktop.cjs",
+    "verify:factory-drafts": "node scripts/verify-factory-drafts.cjs",
+    "verify:factory-drafts-desktop": "node scripts/verify-factory-drafts-desktop.cjs",
     "verify:model-capabilities": "node scripts/verify-model-capabilities.cjs",
     "verify:agent-foundation": "node scripts/verify-agent-foundation.cjs",
     "verify:window-lifecycle": "node scripts/verify-main-window-lifecycle.cjs",

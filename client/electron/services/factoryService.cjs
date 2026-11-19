@@ -433,6 +433,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     list, get,
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
+    loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,
     copyTemplate: (input) => describeTemplateFlow(templates.copy(input)),
     publishTemplate: (input) => describeTemplateFlow(templates.publish(input)),
     create, importMaterial, start, pause, review, startTrace, exportWord, execution, reports,

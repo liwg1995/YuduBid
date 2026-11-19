@@ -11,6 +11,7 @@ import FactoryConditionEditor from './FactoryConditionEditor';
 import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { validateFactoryTemplate, factoryTemplateChanges, type FactoryTemplateDraft as Draft, type FactoryTemplateIssue as FieldIssue } from './factoryTemplateValidation';
 import { connectFactoryStages } from './factoryStageConnections';
+import { useFactoryDraftPersistence, type FactoryDraftStorage } from './useFactoryDraftPersistence';
 import { useFactoryDraftHistory } from './useFactoryDraftHistory';
 import { planFactoryStageRemoval } from './factoryStageRemoval';
 import { moveFactoryStages } from './factoryStageOrder';
@@ -19,6 +20,7 @@ export interface FactoryTemplateEditing {
   source: FactoryTemplate;
   mode: 'copy' | 'publish';
   latest: number;
+  savedDraft?: Draft;
 }
 
 interface StageDrag {
@@ -38,16 +40,17 @@ function initialDraft({ source, mode }: FactoryTemplateEditing): Draft {
   };
 }
 
-export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
+export default function FactoryTemplateEditor({ editing, onSave, onCancel, draftStorage }: {
   editing: FactoryTemplateEditing;
   onSave: (input: FactoryTemplateFields) => Promise<void>;
   onCancel: () => void;
+  draftStorage?: FactoryDraftStorage;
 }) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const [initial] = useState(() => initialDraft(editing));
   const [panel, setPanel] = useState(settingsPanel);
-  const { draft, setDraft, undo, redo, canUndo, canRedo, restoredSelection } = useFactoryDraftHistory(initial, panel);
+  const { draft, setDraft, undo, redo, canUndo, canRedo, restoredSelection } = useFactoryDraftHistory(editing.savedDraft || initial, panel);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [editorView, setEditorView] = useState('canvas');
   const [fieldIssue, setFieldIssue] = useState<FieldIssue>();
@@ -68,6 +71,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
 
   const issues = checked ? validateFactoryTemplate(draft, source.stages) : [];
   const changes = factoryTemplateChanges(initial, draft);
+  const persistence = useFactoryDraftPersistence(draft, draftStorage);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const stepIndex = draft.steps.findIndex((step) => step.id === panel);
   const active = draft.steps[stepIndex];
@@ -81,12 +85,16 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
 
   const canLeave = useCallback(async () => {
     if (submitting.current || deleting.current) return false;
+    if (draftStorage) {
+      try { await persistence.flush(); return true; }
+      catch { return confirm({ title: '草稿保存失败', description: '离开会丢失尚未保存的修改。', confirmLabel: '仍然离开' }); }
+    }
     return !dirty || confirm({
       title: '模板尚未发布',
       description: '离开会丢弃这次编辑的草稿。',
       confirmLabel: '放弃修改并离开',
     });
-  }, [confirm, dirty]);
+  }, [confirm, dirty, draftStorage, persistence.flush]);
 
   useEffect(() => registerNavigationBlocker(canLeave), [canLeave]);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -291,7 +299,9 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     submitting.current = true;
     setBusy(true);
     try {
+      const draftRevision = await persistence.flush();
       await onSave({
+        draftRevision,
         name: draft.name,
         description: draft.description,
         instructions: draft.instructions,
@@ -484,13 +494,18 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           </ul>
         </details>}
 
+        {draftStorage && <div className="factory-draft-status">
+          <small role="status">{{ idle: '修改后自动保存到本机', pending: '有修改待保存', saving: '正在保存草稿…', saved: '草稿已保存到本机', error: '草稿保存失败' }[persistence.status]}</small>
+          {persistence.error && <span role="alert" className="factory-error">{persistence.error}</span>}
+          <button type="button" disabled={busy || persistence.status === 'saving'} onClick={() => void persistence.flush(true).catch(() => undefined)}>保存草稿</button>
+        </div>}
         {saveError && <p role="alert" className="factory-error">{saveError}</p>}
         <div>
           <small role="status" data-order-error={Boolean(drag?.error || orderNotice?.error) || undefined}>
             {busy ? '正在发布…' : drag?.error || orderNotice?.text || (dirty ? '有未发布修改' : '发布时创建独立版本')}
           </small>
           <div className="factory-actions">
-            <button type="button" disabled={busy} onClick={() => void canLeave().then((leave) => { if (leave) onCancel(); })}>取消</button>
+            <button type="button" disabled={busy} onClick={() => void canLeave().then((leave) => { if (leave) onCancel(); })}>{draftStorage ? '保存并返回' : '取消'}</button>
             <button className="factory-primary" disabled={busy || (mode === 'publish' && source.version === latest && !dirty)}>
               {mode === 'copy' ? '创建副本 v1' : '发布 v' + (latest + 1)}
             </button>

@@ -57,6 +57,7 @@ export interface FactoryTemplate {
 }
 
 export interface FactoryTemplateFields {
+  draftRevision?: number;
   name: string;
   description?: string;
   instructions?: string;
@@ -259,4 +260,27 @@ export interface FactoryReview {
   decision: 'approve' | 'return';
   target?: string;
   note: string;
+}
+
+export interface FactoryTemplateDraftData {
+  name: string;
+  description: string;
+  instructions: string;
+  steps: FactoryStage[];
+}
+export interface FactoryDraftTarget {
+  sourceId: string;
+  sourceVersion: number;
+  mode: 'copy' | 'publish';
+}
+export interface FactoryDraftRecord {
+  target: FactoryDraftTarget;
+  revision: number;
+  updatedAt?: string;
+  data: FactoryTemplateDraftData | null;
+}
+export interface FactorySaveDraft {
+  target: FactoryDraftTarget;
+  expectedRevision: number;
+  data: FactoryTemplateDraftData;
 }

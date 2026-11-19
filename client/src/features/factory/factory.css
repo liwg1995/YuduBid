@@ -871,3 +871,6 @@
 }
 .factory-template-diff-pair > [data-label]::before { content: attr(data-label); display: block; color: var(--yb-text-soft); font-size: 12px; line-height: 20px; margin-block-end: 8px; }
 .factory-template-diff-pair .factory-prewrap { max-height: 320px; overflow: auto; }
+.factory-draft-status, .factory-draft-resume { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.factory-draft-status small { color: var(--yb-text-soft); }
+.factory-draft-status .factory-error { overflow-wrap: anywhere; }

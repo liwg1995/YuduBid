@@ -1,3 +1,4 @@
+import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft } from './factory';
 import type {
   FactoryBundleVerification, FactoryCaseTarget, FactoryCopyTemplate, FactoryCreateInput, FactoryPublishTemplate, FactoryReportDetail, FactoryReportTarget, FactoryReview,
   FactorySaveCaseResult, FactoryTask, FactoryTaskSummary, FactoryTemplate,
@@ -310,6 +311,9 @@ export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
 export interface YuDuBidBridge {
   factory: {
+    loadTemplateDraft(target: FactoryDraftTarget): Promise<FactoryDraftRecord>;
+    saveTemplateDraft(payload: FactorySaveDraft): Promise<FactoryDraftRecord>;
+    listTemplateDrafts(): Promise<Omit<FactoryDraftRecord, 'data'>[]>;
     list(): Promise<FactoryTaskSummary[]>;
     get(id: string): Promise<FactoryTask>;
     listTemplates(): Promise<FactoryTemplate[]>;
