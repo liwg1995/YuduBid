@@ -28,12 +28,13 @@ function layout(stages: FactoryStage[]) {
   return { nodes, edges, width, height: groups.length * 132 + 40 };
 }
 
-export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, returnPath, onMove, onConnect, disabled = false }: {
+export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, returnPath, onMove, onConnect, disabled = false, resetKey = 0 }: {
   stages: FactoryStage[];
   selectedId?: string;
   onSelect: (id: string) => void;
   run?: FactoryFlowRun;
   disabled?: boolean;
+  resetKey?: number;
   onMove?: (index: number, boundary: number) => void;
   onConnect?: (sourceId: string, targetId: string, relation: 'after' | 'parallel') => void;
   returnPath?: { from: FactoryStage; to: FactoryStage };
@@ -48,6 +49,13 @@ export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, 
   const [scale, setScale] = useState(1);
   const viewport = useRef<HTMLDivElement>(null);
   const marker = useId().replaceAll(':', '');
+  useEffect(() => {
+    setConnecting(false);
+    setConnectionSource(undefined);
+    setDrop(undefined);
+    dragged.current = undefined;
+  }, [resetKey]);
+
   const source = graph.nodes.find((node) => node.stage.id === returnPath?.from.id);
   const target = graph.nodes.find((node) => node.stage.id === returnPath?.to.id);
 

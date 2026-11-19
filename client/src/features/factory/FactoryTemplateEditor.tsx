@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, DragHandleDots2Icon, PlusIcon } from '@radix-ui/react-icons';
+import { ArrowDownIcon, ArrowUpIcon, DragHandleDots2Icon, PlusIcon, ResetIcon, ReloadIcon } from '@radix-ui/react-icons';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
 import type { FactoryStage, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
@@ -11,6 +11,7 @@ import FactoryConditionEditor from './FactoryConditionEditor';
 import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { conditionGroup } from './factoryStageConditions';
 import { connectFactoryStages } from './factoryStageConnections';
+import { useFactoryDraftHistory } from './useFactoryDraftHistory';
 import { moveFactoryStages } from './factoryStageOrder';
 
 export interface FactoryTemplateEditing {
@@ -85,8 +86,9 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const [initial] = useState(() => initialDraft(editing));
-  const [draft, setDraft] = useState(initial);
   const [panel, setPanel] = useState(settingsPanel);
+  const { draft, setDraft, undo, redo, canUndo, canRedo, restoredSelection } = useFactoryDraftHistory(initial, panel);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [editorView, setEditorView] = useState('canvas');
   const [fieldIssue, setFieldIssue] = useState<FieldIssue>();
   const [saveError, setSaveError] = useState('');
@@ -150,8 +152,25 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     if (fieldIssue?.panel === panel) form.current?.querySelector<HTMLElement>('[name="' + fieldIssue.field + '"]')?.focus();
   }, [fieldIssue, panel]);
 
+  function restoreHistory(direction: 'undo' | 'redo') {
+    if (busy || submitting.current) return;
+    if (direction === 'undo') undo();
+    else redo();
+    setHistoryRevision((value) => value + 1);
+    setDrag(undefined);
+    setFieldIssue(undefined);
+    setSaveError('');
+    setOrderNotice({ text: direction === 'undo' ? '已撤销上一步修改。' : '已重做修改。' });
+  }
+
+  useEffect(() => {
+    if (restoredSelection) {
+      setPanel(draft.steps.some((step) => step.id === restoredSelection) ? restoredSelection : settingsPanel);
+    }
+  }, [restoredSelection, draft]);
+
   function changeTemplate(key: 'name' | 'description' | 'instructions', value: string) {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => ({ ...current, [key]: value }), 'template:' + key);
     if (key === 'name') setFieldIssue((issue) => issue?.field === 'template-name' ? undefined : issue);
   }
 
@@ -159,7 +178,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     setDraft((current) => ({
       ...current,
       steps: current.steps.map((step) => step.id === panel ? { ...step, ...change } : step),
-    }));
+    }), 'condition' in change || 'parallelWith' in change ? undefined : panel + ':' + Object.keys(change).join(','));
     setFieldIssue((issue) => issue?.panel === panel
       && (('label' in change && issue.field === 'step-name')
         || ('instruction' in change && issue.field === 'step-text')
@@ -302,15 +321,27 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   }
 
   return (
-    <form ref={form} className="factory-panel factory-template-editor" onSubmit={submit} noValidate>
+    <form ref={form} className="factory-panel factory-template-editor" onSubmit={submit} noValidate onKeyDown={(event) => {
+      const target = event.target;
+      if (event.nativeEvent.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)
+        || (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]'))) return;
+      const key = event.key.toLowerCase();
+      const backward = key === 'z' && !event.shiftKey;
+      const forward = (key === 'z' && event.shiftKey) || key === 'y';
+      if (!backward && !forward) return;
+      event.preventDefault();
+      if ((backward && canUndo) || (forward && canRedo)) restoreHistory(backward ? 'undo' : 'redo');
+    }}>
       <header className="factory-template-editor-header">
         <div>
           <h2 ref={heading} tabIndex={-1}>{mode === 'copy' ? '复制流程模板' : '编辑流程模板'}</h2>
           <p>{source.name} · 基于 v{source.version}</p>
         </div>
-        <button type="button" disabled={busy} className="factory-step-action" onClick={addStep}>
-          <PlusIcon aria-hidden="true" />添加步骤
-        </button>
+        <div className="factory-actions">
+          <button type="button" disabled={busy || !canUndo} className="factory-step-action" title="撤销（Ctrl / ⌘ Z）" onClick={() => restoreHistory('undo')}><ResetIcon aria-hidden="true" />撤销</button>
+          <button type="button" disabled={busy || !canRedo} className="factory-step-action" title="重做（Ctrl / ⌘ Shift Z）" onClick={() => restoreHistory('redo')}><ReloadIcon aria-hidden="true" />重做</button>
+          <button type="button" disabled={busy} className="factory-step-action" onClick={addStep}><PlusIcon aria-hidden="true" />添加步骤</button>
+        </div>
       </header>
 
       <div className="factory-designer-view-switch" role="group" aria-label="设计器视图">
@@ -354,7 +385,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           </ol>
         </nav>
 
-        <FactoryStageCanvas disabled={busy} onMove={reorder} onConnect={connectStages} stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
+        <FactoryStageCanvas resetKey={historyRevision} disabled={busy} onMove={reorder} onConnect={connectStages} stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
         <div className="factory-template-inspector" ref={inspector}>
           {active ? (
             <>
