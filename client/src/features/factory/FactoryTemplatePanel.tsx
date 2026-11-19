@@ -4,6 +4,7 @@ import { useToast } from '../../shared/ui/ToastProvider';
 import { FactoryConditionSummary } from './FactoryConditionDetails';
 import { factoryGuides } from './FactoryGuide';
 import FactoryFlowPreview from './FactoryFlowPreview';
+import FactoryTemplateCompare from './FactoryTemplateCompare';
 import FactoryTemplateEditor, { type FactoryTemplateEditing } from './FactoryTemplateEditor';
 
 function errorMessage(error: unknown) {
@@ -44,6 +45,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
   const { showToast } = useToast();
   const [selectedId, setSelectedId] = useState('');
   const [catalog, setCatalog] = useState(true);
+  const [comparing, setComparing] = useState(false);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('all');
   const [version, setVersion] = useState<number | null>(null);
@@ -126,6 +128,13 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
 
   if (editing) return <FactoryTemplateEditor editing={editing} onSave={save} onCancel={() => setEditing(null)} />;
   if (!viewed) return <p role="status">正在加载流程模板…</p>;
+  if (comparing && history.length > 1) return (
+    <div className="factory-template-detail">
+      <div><button type="button" onClick={() => setComparing(false)}>返回模板详情</button></div>
+      <FactoryTemplateCompare headingRef={previewHeading} key={viewed.id + ':' + viewed.version} versions={history} selected={viewed.version}
+        onEdit={(template) => openEditor({ source: template, mode: template.builtIn ? 'copy' : 'publish', latest: history[0].version })} />
+    </div>
+  );
   return (
     <div className="factory-template-detail">
       <div><button type="button" onClick={() => setCatalog(true)}>返回模板目录</button></div>
@@ -141,6 +150,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
       <article className="factory-panel">
         <div className="factory-preview-header">
           <h2 ref={previewHeading} tabIndex={-1}>{viewed.name}</h2>
+          {history.length > 1 && <button type="button" onClick={() => setComparing(true)}>对比历史版本</button>}
           <label className="factory-version-label">版本历史
             <select value={viewed.version} onChange={(event) => setVersion(Number(event.target.value))}>
               {history.map((item) => <option key={item.version} value={item.version}>
