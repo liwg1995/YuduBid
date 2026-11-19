@@ -4,15 +4,16 @@ import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { factoryVersionReviews } from './factoryVersionReviews';
 import { factoryVersionDiff } from './factoryVersionDiff';
 
-export default function FactoryVersionCompare({ versions, outputId, outputs, history = [], stages = [] }: {
+export default function FactoryVersionCompare({ versions, outputId, outputs, history = [], stages = [], initialBeforeId }: {
   versions: FactoryHistoryEntry[];
   outputId: string;
   outputs: Record<string, string>;
   history?: FactoryHistoryEntry[];
   stages?: FactoryStage[];
+  initialBeforeId?: string;
 }) {
   const selectedIndex = versions.findIndex((entry) => entry.id === outputId);
-  const [leftId, setLeftId] = useState(versions[Math.max(0, selectedIndex - 1)].id);
+  const [leftId, setLeftId] = useState(versions.find((entry) => entry.id === initialBeforeId)?.id || versions[Math.max(0, selectedIndex - 1)].id);
   const [rightId, setRightId] = useState(selectedIndex === 0 ? versions[1].id : outputId);
   const [changesOnly, setChangesOnly] = useState(false);
   const before = outputs[leftId] || '';

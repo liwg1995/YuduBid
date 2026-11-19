@@ -684,3 +684,5 @@
 .factory-diff-reviews time { display: inline-block; margin-inline-start: 8px; font-size: 12px; color: var(--yb-text-soft); }
 .factory-diff-reviews summary { cursor: pointer; color: var(--yb-text-soft); }
 .factory-diff-review-report { max-height: 320px; overflow: auto; margin-block-start: 8px; }
+
+.factory-history-actions { display: flex; flex-wrap: wrap; gap: 8px; }

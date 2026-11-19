@@ -10,6 +10,7 @@ import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
+import { factoryReviewVersions } from './factoryVersionReviews';
 import FactoryVersionCompare from './FactoryVersionCompare';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
@@ -149,6 +150,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [comparisonRequest, setComparisonRequest] = useState<{ beforeId: string; sequence: number }>();
   const [preview, setPreview] = useState<string | null>(null);
   const previewPanel = useRef<HTMLElement>(null);
   const stageName = (id: string) => task.template.stages.find((stage) => stage.id === id)?.label || id;
@@ -167,7 +169,11 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const comparisonVersions = versions.filter((entry) => entry.stage === visibleEntry?.stage);
   const acceptedDesign = task.acceptedDesign;
   const skippedCount = Object.keys(task.skipped || {}).length;
-  useEffect(() => setPreview(null), [task.reviewId]);
+  useEffect(() => {
+    setPreview(null);
+    setComparing(false);
+    setComparisonRequest(undefined);
+  }, [task.reviewId]);
   const describe = (entry: FactoryHistoryEntry) => {
     if (entry.conditionCheck?.passed === false) return '已跳过';
     if (entry.decision === 'return') return '退回至' + stageName(entry.target || '');
@@ -178,6 +184,15 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   function showOutput(id: string) {
     if (!task.outputs[id]) return;
     setPreview(id);
+    setComparing(false);
+    setComparisonRequest(undefined);
+    previewPanel.current?.scrollIntoView({ block: 'start' });
+  }
+
+  function showReviewComparison(beforeId: string, afterId: string) {
+    setComparisonRequest((current) => ({ beforeId, sequence: (current?.sequence || 0) + 1 }));
+    setPreview(afterId);
+    setComparing(true);
     previewPanel.current?.scrollIntoView({ block: 'start' });
   }
 
@@ -268,16 +283,16 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           <div className="factory-preview-header">
             <h3>{visibleEntry ? stageName(visibleEntry.stage) : '产物预览'}</h3>
             {gate === 'final-review' && task.current.check &&
-              <button type="button" onClick={() => setPreview(task.current.check)}>查看本轮评审报告</button>}
-            {comparisonVersions.length > 1 && <button type="button" aria-pressed={comparing} onClick={() => setComparing(!comparing)}>{comparing ? '返回预览' : '对比版本'}</button>}
+              <button type="button" onClick={() => showOutput(task.current.check)}>查看本轮评审报告</button>}
+            {comparisonVersions.length > 1 && <button type="button" aria-pressed={comparing} onClick={() => { setComparing(!comparing); setComparisonRequest(undefined); }}>{comparing ? '返回预览' : '对比版本'}</button>}
             <label className="sr-only" htmlFor="factory-version">产物版本</label>
-            <select id="factory-version" value={preview || ''} onChange={(event) => setPreview(event.target.value || null)}>
+            <select id="factory-version" value={preview || ''} onChange={(event) => { setPreview(event.target.value || null); setComparisonRequest(undefined); }}>
               <option value="">当前产物</option>
               {[...versions].reverse().map((entry) => <option key={entry.id} value={entry.id}>{stageName(entry.stage)} · {date(entry.at)}</option>)}
             </select>
           </div>
           {comparing && comparisonVersions.length > 1 && visibleVersion
-            ? <FactoryVersionCompare key={visibleVersion} versions={comparisonVersions} outputId={visibleVersion} outputs={task.outputs} history={task.history} stages={task.template.stages} />
+            ? <FactoryVersionCompare key={visibleVersion + ':' + (comparisonRequest?.sequence || 0)} initialBeforeId={comparisonRequest?.beforeId} versions={comparisonVersions} outputId={visibleVersion} outputs={task.outputs} history={task.history} stages={task.template.stages} />
             : <MarkdownRenderer allowRawHtml={false} enableMermaid={false} components={{ img: ({ alt }) => <span>{alt}</span> }}>
               {visibleVersion ? task.outputs[visibleVersion] || '' : ''}
             </MarkdownRenderer>}
@@ -289,20 +304,29 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         <section className="factory-panel">
           <h3>运行记录</h3>
           <ol className="factory-history">
-            {[...task.history].reverse().map((entry) => (
+            {[...task.history].reverse().map((entry) => {
+              const pair = entry.decision === 'return' && entry.target
+                ? factoryReviewVersions(task.history, entry.id, entry.target) : undefined;
+              const canCompare = pair && task.outputs[pair.beforeId] && task.outputs[pair.afterId];
+              return (
               <li key={entry.id}>
                 <div><strong>{stageName(entry.stage)}</strong> · {describe(entry)} <time dateTime={entry.at}>{date(entry.at)}</time></div>
                 {entry.note && <p className="factory-prewrap">{entry.note}</p>}
                 {entry.conditionCheck && (
                   <FactoryConditionHistory check={entry.conditionCheck} onOpenOutput={showOutput} />
                 )}
-                {(task.outputs[entry.id] || entry.outputId) && <button onClick={() => setPreview(entry.outputId || entry.id)}>查看对应版本</button>}
-                {entry.reportId && <button onClick={() => setPreview(entry.reportId || null)}>查看对应评审报告</button>}
+                <div className="factory-history-actions">
+                  {canCompare && <button type="button" onClick={() => showReviewComparison(pair.beforeId, pair.afterId)}>对比此次返工</button>}
+                  {(task.outputs[entry.id] || entry.outputId) && <button type="button" onClick={() => showOutput(entry.outputId || entry.id)}>查看对应版本</button>}
+                  {entry.reportId && <button type="button" onClick={() => showOutput(entry.reportId || '')}>查看对应评审报告</button>}
+                </div>
+                {entry.decision === 'return' && !canCompare && <p className="factory-field-hint">此次返工的前后产物尚未齐备。</p>}
               </li>
-            ))}
+              );
+            })}
           </ol>
           {task.exports.length > 0 && <><h3>导出记录</h3><ul className="factory-history">{task.exports.map((item, index) => (
-            <li key={index}>{item.fileName} <time dateTime={item.at}>{date(item.at)}</time> <button onClick={() => setPreview(item.outputId)}>{item.kind === 'trace-csv' ? '查看追踪所用正文' : '查看导出版本'}</button></li>
+            <li key={index}>{item.fileName} <time dateTime={item.at}>{date(item.at)}</time> <button onClick={() => showOutput(item.outputId)}>{item.kind === 'trace-csv' ? '查看追踪所用正文' : '查看导出版本'}</button></li>
           ))}</ul></>}
         </section>
       )}
