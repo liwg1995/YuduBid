@@ -120,6 +120,7 @@ async function openTask() {
   await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
   await uiWait('document.querySelector(".factory-page")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
   if (taskId) {
     await uiWait('document.querySelector(".factory-task-link")');
     await evaluate('document.querySelector(".factory-task-link").click()');
@@ -202,13 +203,18 @@ async function openTask() {
     })()`);
     await button('退回修改');
     await waitFor(async () => { const value = await task(); return value.status === 'waiting' && value.current.draft !== firstDraft; }, '返工完成');
+    await button('运行记录');
     await uiWait('Array.from(document.querySelectorAll(".factory-history-actions button")).some(button=>button.textContent==="对比此次返工")');
     await button('对比此次返工');
     assert.equal(await evaluate('document.querySelectorAll(".factory-diff-controls select")[0].value'), firstDraft);
+    assert(await evaluate('document.querySelector(".factory-run-detail-nav [aria-pressed=true]").textContent==="产物与审核"'));
     assert(await evaluate('document.querySelector(".factory-diff-reviews").textContent.includes("补充异常边界")'));
     await button('确认通过');
     await uiWait('document.querySelector(".factory-status")?.textContent==="已验收"');
     assert.equal((await task()).status, 'completed');
+    await button('返回任务列表');
+    await uiWait('document.querySelector(".factory-run-table")');
+    assert(await evaluate('document.querySelector(".factory-run-table").textContent.includes("已验收")'));
     holdNext = true;
     taskId = await evaluate(`window.yibiao.factory.create({title:'中断恢复联调',brief:'验证运行中退出',templateId:'software-design'})`);
     await evaluate('window.yibiao.factory.start(' + JSON.stringify(taskId) + ')');

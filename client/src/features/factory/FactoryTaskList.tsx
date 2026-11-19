@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import type { FactoryStatus, FactoryTaskSummary } from '../../shared/types/factory';
+import type { FactorySectionId } from '../../shared/types/navigation';
+
+const statusNames: Record<FactoryStatus, string> = {
+  ready: '待运行', running: '运行中', pausing: '正在暂停', paused: '已暂停',
+  waiting: '待确认', failed: '运行中断', completed: '已验收',
+};
+
+export default function FactoryTaskList({ tasks, section, onOpen }: {
+  tasks: FactoryTaskSummary[];
+  section: FactorySectionId;
+  onOpen: (id: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('all');
+  const [bundledOnly, setBundledOnly] = useState(false);
+  const visible = tasks.filter((task) => task.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+    && (status === 'all' || task.status === status) && (!bundledOnly || Boolean(task.bundleExportCount)));
+  return (
+    <section className="factory-run-list">
+      <div className="factory-catalog-toolbar">
+        <div className="factory-run-filters">
+          <label><span className="sr-only">搜索任务</span><input placeholder="搜索任务名称" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          {section === 'factory-tasks' && <label><span className="sr-only">运行状态</span><select value={status} onChange={(event) => setStatus(event.target.value)}>
+            <option value="all">全部状态</option>
+            {Object.entries(statusNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>}
+          {section === 'factory-archive' && <label><input type="checkbox" checked={bundledOnly} onChange={(event) => setBundledOnly(event.target.checked)} />仅已导出交付包</label>}
+        </div>
+        <span className="factory-field-hint">{visible.length} 项{section === 'factory-review' ? '待确认' : '任务'}</span>
+      </div>
+      <div className="factory-run-table-scroll">
+        <table className="factory-run-table">
+          <thead><tr><th>任务</th><th>状态</th><th>{section === 'factory-review' ? '待确认步骤' : '当前步骤'}</th><th>最近更新</th><th><span className="sr-only">操作</span></th></tr></thead>
+          <tbody>{visible.map((task) => (
+            <tr key={task.id}>
+              <td><button type="button" className="factory-task-link" onClick={() => onOpen(task.id)}><strong>{task.title}</strong></button></td>
+              <td><span className="factory-status" data-status={task.status}>{statusNames[task.status]}</span></td>
+              <td>{task.stage || (task.status === 'completed' ? '流程已完成' : '等待启动')}</td>
+              <td><time dateTime={task.updatedAt}>{new Date(task.updatedAt).toLocaleString('zh-CN', { hour12: false })}</time></td>
+              <td><button type="button" onClick={() => onOpen(task.id)}>{section === 'factory-review' ? '查看并审核' : section === 'factory-archive' ? '查看交付物' : '查看运行'}</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {!visible.length && <div className="factory-catalog-empty"><h2>没有匹配的任务</h2><p>调整名称或状态筛选后重试。</p>
+        <button type="button" onClick={() => { setQuery(''); setStatus('all'); setBundledOnly(false); }}>清空筛选</button></div>}
+    </section>
+  );
+}

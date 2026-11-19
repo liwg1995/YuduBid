@@ -1,4 +1,3 @@
-import { ReaderIcon } from '@radix-ui/react-icons';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId, SectionId } from '../../shared/types/navigation';
@@ -14,6 +13,7 @@ import FactoryReportPanel from './FactoryReportPanel';
 import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
 import { factoryReviewVersions } from './factoryVersionReviews';
 import FactoryVersionCompare from './FactoryVersionCompare';
+import FactoryTaskList from './FactoryTaskList';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -165,13 +165,15 @@ function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promi
   );
 }
 
-function TaskDetail({ task, refresh, onCreateTest }: {
+function TaskDetail({ task, refresh, onCreateTest, onBack }: {
   task: FactoryTask;
   refresh: () => Promise<void>;
   onCreateTest?: (source: FactoryDesignSource) => void;
+  onBack: () => void;
 }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [detailView, setDetailView] = useState(task.status === 'waiting' ? 'artifacts' : 'overview');
   const [comparing, setComparing] = useState(false);
   const [comparisonRequest, setComparisonRequest] = useState<{ beforeId: string; sequence: number }>();
   const [preview, setPreview] = useState<string | null>(null);
@@ -194,6 +196,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
   const skippedCount = Object.keys(task.skipped || {}).length;
   useEffect(() => {
     setPreview(null);
+    if (task.status === 'waiting') setDetailView('artifacts');
     setComparing(false);
     setComparisonRequest(undefined);
   }, [task.reviewId]);
@@ -206,17 +209,19 @@ function TaskDetail({ task, refresh, onCreateTest }: {
 
   function showOutput(id: string) {
     if (!task.outputs[id]) return;
+    setDetailView('artifacts');
     setPreview(id);
     setComparing(false);
     setComparisonRequest(undefined);
-    previewPanel.current?.scrollIntoView({ block: 'start' });
+
   }
 
   function showReviewComparison(beforeId: string, afterId: string) {
+    setDetailView('artifacts');
     setComparisonRequest((current) => ({ beforeId, sequence: (current?.sequence || 0) + 1 }));
     setPreview(afterId);
     setComparing(true);
-    previewPanel.current?.scrollIntoView({ block: 'start' });
+
   }
 
   async function act(action: () => Promise<boolean | void>, success?: string) {
@@ -232,6 +237,10 @@ function TaskDetail({ task, refresh, onCreateTest }: {
     }
   }
 
+  useEffect(() => {
+    if (detailView === 'artifacts' && preview) previewPanel.current?.scrollIntoView({ block: 'start' });
+  }, [detailView, preview, comparisonRequest]);
+
   const nextAction = {
     ready: ['准备资料并启动', '可先导入需求或参考文档，再点击「开始流程」。流程会在提纲和成稿处等待你确认。'],
     running: ['正在生成文档', '可以离开此页，任务会继续运行。需要暂时停止时，可点击「暂停流程」。'],
@@ -244,12 +253,33 @@ function TaskDetail({ task, refresh, onCreateTest }: {
 
   return (
     <section className="factory-detail">
+      <div className="factory-run-back"><button type="button" onClick={onBack}>返回任务列表</button></div>
       <header className="factory-task-heading">
         <div><h2>{task.title}</h2><p>{task.template.name} · v{task.template.version}</p></div>
         <span className="factory-status" data-status={task.status}>{labels[task.status]}</span>
       </header>
+        <div className="factory-actions">
+          {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
+            <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
+          {(['ready', 'failed', 'paused'].includes(task.status)) &&
+            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
+          {task.status === 'running' && <button disabled={busy} onClick={() => void act(() => api().pause(task.id))}>暂停流程</button>}
+          {task.status === 'pausing' && <p role="status" className="factory-field-hint">等待当前步骤或并行组处理完后暂停。</p>}
+          {task.status === 'paused' && <p className="factory-field-hint">已保存完成结果，可继续未完成步骤。</p>}
+          {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
+          {acceptedDesign && onCreateTest && (
+            <button type="button" disabled={busy} onClick={() => onCreateTest(acceptedDesign)}>基于成稿新建测试任务</button>
+          )}
+        </div>
+      {task.error && <p role="alert" className="factory-error">{task.error}</p>}
+      <nav className="factory-run-detail-nav" aria-label="执行详情视图">
+        {[['overview', '执行概览'], ['artifacts', '产物与审核'], ['delivery', '测试与交付'], ['history', '运行记录']].map(([value, label]) => (
+          <button type="button" key={value} aria-pressed={detailView === value} onClick={() => setDetailView(value)}>{label}</button>
+        ))}
+      </nav>
+      <div hidden={detailView !== 'overview'} className="factory-detail-pane">
       <section className="factory-task-guidance"><h3>{nextAction[0]}</h3><p>{nextAction[1]}</p></section>
-      <details className="factory-panel factory-task-flow">
+      <details open className="factory-panel factory-task-flow">
         <summary>
           <strong>流程步骤</strong>
           {activeStage && <span>当前 · {parallel ? group.length + ' 个并行步骤' : activeStage.label}</span>}
@@ -270,21 +300,11 @@ function TaskDetail({ task, refresh, onCreateTest }: {
             ))}
           </ul>
         )}
-        <div className="factory-actions">
-          {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
-            <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
-          {(['ready', 'failed', 'paused'].includes(task.status)) &&
-            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
-          {task.status === 'running' && <button disabled={busy} onClick={() => void act(() => api().pause(task.id))}>暂停流程</button>}
-          {task.status === 'pausing' && <p role="status" className="factory-field-hint">等待当前步骤或并行组处理完后暂停。</p>}
-          {task.status === 'paused' && <p className="factory-field-hint">已保存完成结果，可继续未完成步骤。</p>}
-          {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
-          {acceptedDesign && onCreateTest && (
-            <button type="button" disabled={busy} onClick={() => onCreateTest(acceptedDesign)}>基于成稿新建测试任务</button>
-          )}
-        </div>
-        {task.error && <p role="alert" className="factory-error">{task.error}</p>}
+
       </div>
+      </div>
+      <div hidden={detailView !== 'delivery'} className="factory-detail-pane">
+      {!task.execution && !task.traceAvailable && <div className="factory-panel"><h3>测试与交付</h3><p>成稿验收后可在上方导出 Word。测试方案生成正文并进入验收后，可在此生成追踪表、记录执行结果和整理交付包。</p></div>}
       {task.execution && (
         <FactoryExecutionPanel key={task.execution.draftId} execution={task.execution} taskId={task.id} actions={{
           saveResult: (input) => api().saveCaseResult(input),
@@ -312,6 +332,9 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           return exported;
         }} />
       )}
+      </div>
+      <div hidden={detailView !== 'artifacts'} className="factory-detail-pane">
+      {!versions.length && <div className="factory-panel"><h3>暂无产物</h3><p>启动任务并完成模型处理步骤后，产物和历史版本会显示在这里。</p></div>}
       {versions.length > 0 && (
         <section className="factory-panel" ref={previewPanel}>
           <div className="factory-preview-header">
@@ -333,6 +356,9 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         </section>
       )}
       {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh} />}
+      </div>
+      <div hidden={detailView !== 'history'} className="factory-detail-pane">
+      {!task.history.length && !task.attempts?.length && <p className="factory-field-hint">任务启动后会记录步骤执行情况。</p>}
       {(task.attempts?.length ?? 0) > 0 && <FactoryAttemptsPanel attempts={task.attempts || []} stages={task.template.stages} onOpenOutput={showOutput} />}
       {task.history.length > 0 && (
         <section className="factory-panel">
@@ -364,6 +390,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
           ))}</ul></>}
         </section>
       )}
+      </div>
     </section>
   );
 }
@@ -379,8 +406,6 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
   const [designSource, setDesignSource] = useState<FactoryDesignSource | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [archiveQuery, setArchiveQuery] = useState('');
-  const [bundledOnly, setBundledOnly] = useState(false);
   const [verifyView, setVerifyView] = useState(false);
 
   useEffect(() => {
@@ -448,20 +473,15 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
     onNavigate?.('factory-tasks');
   }
 
-  const archiveNeedle = archiveQuery.trim().toLocaleLowerCase();
   const visible = summaries.filter((item) => {
     if (section === 'factory-review') return item.status === 'waiting';
-    if (section !== 'factory-archive') return true;
-    return item.status === 'completed' && item.title.toLocaleLowerCase().includes(archiveNeedle)
-      && (!bundledOnly || Boolean(item.bundleExportCount));
+    if (section === 'factory-archive') return item.status === 'completed';
+    return true;
   });
-  const empty = section === 'factory-review' ? '当前没有待确认的步骤。' : section === 'factory-archive'
-    ? (archiveNeedle || bundledOnly ? '没有符合条件的交付任务。' : '验收完成的交付任务将出现在这里。')
-    : '还没有任务。新建任务后即可开始准备资料。';
 
   return (
     <div className="factory-page">
-      <header className="factory-header">
+      {(!selected || creating) && <header className="factory-header">
         <div><h1>{headings[section]}</h1><p className="factory-page-description">{{
           'factory-tasks': '从需求资料到文档交付，逐步生成、审核与保留版本。',
           'factory-templates': '选择适合交付目标的流程，也可以复制并调整团队的编制要求。',
@@ -474,7 +494,7 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
           </button>
         )}
         {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { if (creating) setCreating(false); else startTask(); }}>{creating ? '取消新建' : '新建任务'}</button>}
-      </header>
+      </header>}
       {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} onUse={startTask} actions={{
         loadVersions: loadTemplateVersions,
         copy: (input) => api().copyTemplate(input),
@@ -482,48 +502,21 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
         refresh: refreshTemplates,
       }} /> : section === 'factory-archive' && verifyView ? (
         <FactoryBundleVerifierPanel verify={(expected) => api().verifyBundle(expected)} />
-      ) : loaded && !loadError && !creating && visible.length === 0 && !archiveQuery && !bundledOnly ? (
+      ) : loaded && !loadError && !creating && !selected && visible.length === 0 ? (
         <FactoryGuide section={section} templates={templates} onStart={startTask} onTasks={goToTasks} onVerify={() => setVerifyView(true)} />
       ) : (
-        <div className={creating ? 'factory-workspace factory-workspace-creating' : 'factory-workspace'}>
-          {!creating && <>
-          <nav className="factory-task-list factory-panel" aria-label={headings[section]}>
-            {section === 'factory-archive' && (
-              <div className="factory-archive-filter">
-                <label>查找交付任务
-                  <input value={archiveQuery} onChange={(event) => setArchiveQuery(event.target.value)} placeholder="任务名称" />
-                </label>
-                <label className="factory-trace-filter">
-                  <input type="checkbox" checked={bundledOnly} onChange={(event) => setBundledOnly(event.target.checked)} />
-                  仅已导出交付包
-                </label>
-              </div>
-            )}
-            {loadError && <div><p role="alert" className="factory-error">{loadError}</p><button type="button" onClick={() => void refresh().then(() => setLoadError('')).catch((error) => setLoadError(errorMessage(error)))}>重新加载</button></div>}
-            {!loadError && !loaded && <p role="status">正在加载任务…</p>}
-            {loaded && !loadError && visible.length === 0 && <p>{empty}</p>}
-            {visible.map((item) => (
-              <button key={item.id} className="factory-task-link" aria-current={item.id === selected ? 'true' : undefined}
-                onClick={() => { setSelected(item.id); setCreating(false); }}>
-                <strong>{item.title}</strong>
-                <small>{labels[item.status]}{item.stage && ' · ' + item.stage}
-                  {section === 'factory-archive' && Boolean(item.bundleExportCount) && ' · ZIP ' + item.bundleExportCount}
-                </small>
-              </button>
-            ))}
-          </nav>
-          </>}
-          <div className="factory-main">
-            {creating && (
-              <CreateTask templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
-            )}
-            {!selected && !creating && visible.length > 0 && <div className="factory-selection-guide"><ReaderIcon /><h2>选择一项{section === 'factory-review' ? '待确认任务' : section === 'factory-archive' ? '已验收文档' : '任务'}</h2><p>从左侧列表打开，查看产物、当前步骤和可执行操作。</p></div>}
-            {selected && task?.id === selected && (
-              <TaskDetail key={selected} task={task} refresh={refresh}
-                onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />
-            )}
-            {selected && task?.id !== selected && !loadError && <p role="status">正在加载任务详情…</p>}
-          </div>
+        <div className="factory-run-workspace">
+          {loadError && <div role="alert" className="factory-error">{loadError}<button type="button" onClick={() => void refresh().then(() => setLoadError('')).catch((error) => setLoadError(errorMessage(error)))}>重新加载</button></div>}
+          {!loaded && <p role="status">正在加载任务…</p>}
+          {creating ? (
+            <CreateTask templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
+          ) : selected ? (
+            task?.id === selected ? <TaskDetail key={selected} task={task} refresh={refresh} onBack={() => setSelected(null)}
+              onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />
+              : <p role="status">正在加载任务详情…</p>
+          ) : loaded && (
+            <FactoryTaskList key={section} tasks={visible} section={section} onOpen={setSelected} />
+          )}
         </div>
       )}
     </div>
