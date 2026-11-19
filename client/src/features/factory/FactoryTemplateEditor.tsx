@@ -10,6 +10,7 @@ import FactoryStageCanvas from './FactoryStageCanvas';
 import FactoryConditionEditor from './FactoryConditionEditor';
 import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { conditionGroup } from './factoryStageConditions';
+import { connectFactoryStages } from './factoryStageConnections';
 import { moveFactoryStages } from './factoryStageOrder';
 
 export interface FactoryTemplateEditing {
@@ -194,6 +195,15 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     setSaveError('');
   }
 
+  function connectStages(sourceId: string, targetId: string, relation: 'after' | 'parallel') {
+    const result = connectFactoryStages(draft.steps, sourceId, targetId, relation);
+    if ('error' in result) { setOrderNotice({ text: result.error, error: true }); return; }
+    setDraft({ ...draft, steps: result.steps });
+    setPanel(targetId);
+    setOrderNotice({ text: result.announcement });
+    setSaveError('');
+  }
+
   function moveStep(direction: -1 | 1) {
     if (!active?.optional) return;
     const boundary = direction === -1
@@ -344,7 +354,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           </ol>
         </nav>
 
-        <FactoryStageCanvas stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
+        <FactoryStageCanvas disabled={busy} onMove={reorder} onConnect={connectStages} stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
         <div className="factory-template-inspector" ref={inspector}>
           {active ? (
             <>

@@ -1,7 +1,8 @@
 import { PersonIcon, GearIcon, MinusIcon, PlusIcon, ResetIcon } from '@radix-ui/react-icons';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FactoryStage } from '../../shared/types/factory';
-import { parallelGroupEnd } from './factoryParallelStages';
+import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
+import { moveFactoryStages } from './factoryStageOrder';
 import { factoryRunSteps, type FactoryFlowRun } from './factoryRunFlow';
 
 interface CanvasNode {
@@ -27,15 +28,23 @@ function layout(stages: FactoryStage[]) {
   return { nodes, edges, width, height: groups.length * 132 + 40 };
 }
 
-export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, returnPath }: {
+export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, returnPath, onMove, onConnect, disabled = false }: {
   stages: FactoryStage[];
   selectedId?: string;
   onSelect: (id: string) => void;
   run?: FactoryFlowRun;
+  disabled?: boolean;
+  onMove?: (index: number, boundary: number) => void;
+  onConnect?: (sourceId: string, targetId: string, relation: 'after' | 'parallel') => void;
   returnPath?: { from: FactoryStage; to: FactoryStage };
 }) {
   const graph = useMemo(() => layout(stages), [stages]);
   const results = run ? factoryRunSteps(stages, run) : undefined;
+  const [connecting, setConnecting] = useState(false);
+  const [connectionSource, setConnectionSource] = useState<string>();
+  const [relation, setRelation] = useState<'after' | 'parallel'>('after');
+  const [drop, setDrop] = useState<{ id: string; boundary: number; error?: string }>();
+  const dragged = useRef<number | undefined>(undefined);
   const [scale, setScale] = useState(1);
   const viewport = useRef<HTMLDivElement>(null);
   const marker = useId().replaceAll(':', '');
@@ -62,9 +71,17 @@ export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, 
   }, [graph, selectedId, scale]);
 
   return (
-    <section className="factory-stage-canvas" aria-label="节点流程画布">
+    <section className="factory-stage-canvas" aria-label="节点流程画布" onKeyDown={(event) => {
+      if (event.key === 'Escape') { setConnecting(false); setConnectionSource(undefined); setDrop(undefined); dragged.current = undefined; }
+    }}>
       <div className="factory-canvas-tools">
         <span>流程画布</span>
+        {onConnect && <div role="group" aria-label="连线编辑">
+          <button type="button" disabled={disabled} aria-pressed={connecting} onClick={() => { setConnecting(!connecting); setConnectionSource(undefined); }}>连接节点</button>
+          {connecting && <select aria-label="连接关系" disabled={disabled} value={relation} onChange={(event) => setRelation(event.target.value as 'after' | 'parallel')}>
+            <option value="after">串行后续</option><option value="parallel">并行分支</option>
+          </select>}
+        </div>}
         <div role="group" aria-label="画布缩放">
           <button type="button" aria-label="缩小画布" disabled={scale <= .5} onClick={() => setScale((value) => Math.max(.5, value - .1))}><MinusIcon /></button>
           <span aria-live="polite">{Math.round(scale * 100)}%</span>
@@ -89,7 +106,41 @@ export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, 
               return (
                 <button type="button" key={stage.id} className="factory-canvas-node"
                   data-review={stage.review || undefined} data-state={result?.state}
-                  aria-pressed={selectedId === stage.id} onClick={() => onSelect(stage.id)}
+                  disabled={disabled} draggable={Boolean(onMove && stage.optional && !connecting && !disabled)}
+                  data-connect-source={connectionSource === stage.id || undefined}
+                  data-drop={drop?.id === stage.id ? (drop.error ? 'invalid' : 'target') : undefined}
+                  aria-pressed={selectedId === stage.id} onClick={() => {
+                    if (!connecting || !onConnect) { onSelect(stage.id); return; }
+                    if (!connectionSource) setConnectionSource(stage.id);
+                    else { onConnect(connectionSource, stage.id, relation); setConnectionSource(undefined); }
+                  }}
+                  onDragStart={(event) => {
+                    dragged.current = index;
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', stage.label);
+                  }}
+                  onDragOver={(event) => {
+                    if (!onMove || dragged.current === undefined || disabled) return;
+                    event.preventDefault();
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    const boundary = event.clientY < bounds.top + bounds.height / 2
+                      ? parallelGroupStart(stages, index) : parallelGroupEnd(stages, index);
+                    const result = moveFactoryStages(stages, dragged.current, boundary);
+                    const error = result && 'error' in result ? result.error : undefined;
+                    event.dataTransfer.dropEffect = result && !error ? 'move' : 'none';
+                    setDrop({ id: stage.id, boundary, error });
+                  }}
+                  onDrop={(event) => {
+                    if (!onMove || dragged.current === undefined || disabled) return;
+                    event.preventDefault();
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    const boundary = event.clientY < bounds.top + bounds.height / 2
+                      ? parallelGroupStart(stages, index) : parallelGroupEnd(stages, index);
+                    onMove(dragged.current, boundary);
+                    dragged.current = undefined;
+                    setDrop(undefined);
+                  }}
+                  onDragEnd={() => { dragged.current = undefined; setDrop(undefined); }}
                   style={{ left: x, top: y }}>
                   <span className="factory-canvas-node-icon">{stage.review ? <PersonIcon /> : <GearIcon />}</span>
                   <span><strong>{stage.label || '未命名步骤'}</strong>
@@ -100,7 +151,9 @@ export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, 
           </div>
         </div>
       </div>
-      <p className="factory-field-hint">点击节点查看属性。并行分支横向排列，全部处理后汇合。</p>
+      <p className="factory-field-hint" role="status">{drop?.error || (connecting
+        ? (connectionSource ? '请选择目标节点，Esc 取消连线。' : '先选择起点，再选择要连接的可选步骤。')
+        : onMove ? '拖动可选节点调整顺序，并行组整体移动；点击节点编辑属性。' : '点击节点查看属性。并行分支横向排列，全部处理后汇合。')}</p>
     </section>
   );
 }

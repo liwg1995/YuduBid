@@ -37,6 +37,18 @@ try {
   const groupDependency = stages.map((stage) => stage.id === 'right'
     ? { ...stage, condition: { match: 'all', rules: [{ sourceStepId: 'source', operator: 'has-output' }] } } : stage);
   assert.match(moveFactoryStages(groupDependency, 5, 2).error, /right.*source.*先执行/);
+  const { connectFactoryStages } = require('../src/features/factory/factoryStageConnections.ts');
+  const linked = connectFactoryStages(stages, 'source', 'left', 'parallel');
+  assert(!('error' in linked));
+  assert.equal(linked.steps[4].parallelWith, 'source');
+  assert.equal(linked.steps[5].parallelWith, 'left');
+  assert.equal(JSON.stringify(stages), original);
+  assert.match(connectFactoryStages(stages, 'source', 'dependent', 'parallel').error, /条件来源/);
+  assert.match(connectFactoryStages(stages, 'left', 'right', 'parallel').error, /同一执行组/);
+  assert.match(connectFactoryStages(stages, 'source', 'outline', 'after').error, /关键步骤/);
+  assert.match(connectFactoryStages(stages, 'analysis', 'left', 'parallel').error, /两个可选/);
+  const sequential = connectFactoryStages(stages, 'analysis', 'left', 'after');
+  assert.deepEqual(sequential.steps.slice(0, 3).map((step) => step.id), ['analysis', 'left', 'right']);
   console.log('步骤排序：关键步骤保护、并行组整体移动、汇合边界、条件依赖与原草稿保护通过。');
 } finally {
   if (originalLoader) require.extensions['.ts'] = originalLoader;

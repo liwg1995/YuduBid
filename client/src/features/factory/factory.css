@@ -841,3 +841,8 @@
 @container factory-content (max-width: 650px) {
   .factory-template-editor .factory-template-inspector { grid-column: 1; grid-row: 2; }
 }
+.factory-page button.factory-canvas-node[draggable="true"] { cursor: grab; }
+.factory-page button.factory-canvas-node[data-connect-source] { outline: 2px solid var(--yb-primary); outline-offset: 3px; }
+.factory-page button.factory-canvas-node[data-drop="target"] { border-style: dashed; border-color: var(--yb-primary); }
+.factory-page button.factory-canvas-node[data-drop="invalid"] { border-color: var(--yb-danger, var(--yb-text-soft)); }
+.factory-canvas-tools button[aria-pressed="true"] { border-color: var(--yb-primary); color: var(--yb-primary); }
