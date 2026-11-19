@@ -1,5 +1,5 @@
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from '@radix-ui/react-icons';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, DragHandleDots2Icon, PlusIcon } from '@radix-ui/react-icons';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
 import type { FactoryStage, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
@@ -7,8 +7,9 @@ import { useToast } from '../../shared/ui/ToastProvider';
 import WorkspaceFormSection from '../../shared/ui/WorkspaceFormSection';
 import { createId } from '../../shared/utils/ids';
 import FactoryConditionEditor from './FactoryConditionEditor';
-import { parallelGroupStart } from './factoryParallelStages';
+import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
 import { conditionGroup } from './factoryStageConditions';
+import { moveFactoryStages } from './factoryStageOrder';
 
 export interface FactoryTemplateEditing {
   source: FactoryTemplate;
@@ -27,6 +28,12 @@ interface FieldIssue {
   panel: string;
   field: string;
   message: string;
+}
+
+interface StageDrag {
+  index: number;
+  boundary?: number;
+  error?: string;
 }
 
 const settingsPanel = 'settings';
@@ -81,6 +88,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const [fieldIssue, setFieldIssue] = useState<FieldIssue>();
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState<StageDrag>();
+  const [orderNotice, setOrderNotice] = useState<{ text: string; error?: boolean }>();
   const submitting = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -94,6 +103,9 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const active = draft.steps[stepIndex];
   const previous = draft.steps[stepIndex - 1];
   const groupStart = parallelGroupStart(draft.steps, stepIndex);
+  const groupEnd = parallelGroupEnd(draft.steps, stepIndex);
+  const draggingStart = drag ? parallelGroupStart(draft.steps, drag.index) : -1;
+  const draggingEnd = drag ? parallelGroupEnd(draft.steps, drag.index) : -1;
   const conditionSources = active?.optional ? draft.steps.slice(0, groupStart).filter((step) => !step.review) : [];
 
   const canLeave = useCallback(async () => {
@@ -152,11 +164,12 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   }
 
   function addStep() {
+    setOrderNotice(undefined);
     const id = createId('optional');
     setDraft((current) => {
       const final = current.steps.length - 1;
       const selected = current.steps.findIndex((step) => step.id === panel);
-      const index = selected < 0 ? final : Math.min(final, selected + 1);
+      const index = selected < 0 ? final : Math.min(final, parallelGroupEnd(current.steps, selected));
       const step: FactoryStage = { id, label: '可选步骤', instruction: '', optional: true };
       return { ...current, steps: [...current.steps.slice(0, index), step, ...current.steps.slice(index)] };
     });
@@ -164,20 +177,68 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     setPanel(id);
   }
 
-  function moveStep(delta: number) {
+  function reorder(index: number, boundary: number) {
+    const result = moveFactoryStages(draft.steps, index, boundary);
+    if (!result) return;
+    if ('error' in result) {
+      setOrderNotice({ text: result.error, error: true });
+      return;
+    }
+    setDraft({ ...draft, steps: result.steps });
+    setPanel(draft.steps[index].id);
+    setOrderNotice({ text: result.announcement });
+    setSaveError('');
+  }
+
+  function moveStep(direction: -1 | 1) {
     if (!active?.optional) return;
-    const target = stepIndex + delta;
-    if (target < 0 || target >= draft.steps.length - 1) return;
-    setDraft((current) => {
-      const steps = [...current.steps];
-      steps.splice(stepIndex, 1);
-      steps.splice(target, 0, active);
-      return { ...current, steps };
-    });
+    const boundary = direction === -1
+      ? parallelGroupStart(draft.steps, groupStart - 1)
+      : parallelGroupEnd(draft.steps, groupEnd);
+    reorder(stepIndex, boundary);
+  }
+
+  function startDrag(event: DragEvent<HTMLElement>, index: number) {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draft.steps[index].label);
+    setOrderNotice(undefined);
+    setDrag({ index });
+  }
+
+  function dragBoundary(event: DragEvent<HTMLLIElement>, index: number) {
+    const list = event.currentTarget.parentElement;
+    const first = parallelGroupStart(draft.steps, index);
+    const last = parallelGroupEnd(draft.steps, index);
+    const top = list?.children[first].getBoundingClientRect().top ?? 0;
+    const bottom = list?.children[last - 1].getBoundingClientRect().bottom ?? 0;
+    return event.clientY < (top + bottom) / 2 ? first : last;
+  }
+
+  function dragOver(event: DragEvent<HTMLLIElement>, index: number) {
+    if (!drag || busy) return;
+    event.preventDefault();
+    const boundary = dragBoundary(event, index);
+    const result = moveFactoryStages(draft.steps, drag.index, boundary);
+    event.dataTransfer.dropEffect = result && !('error' in result) ? 'move' : 'none';
+    const error = result && 'error' in result ? result.error : undefined;
+    const nextBoundary = result ? boundary : undefined;
+    if (nextBoundary !== drag.boundary || error !== drag.error) setDrag({ index: drag.index, boundary: nextBoundary, error });
+  }
+
+  function dropStep(event: DragEvent<HTMLLIElement>, index: number) {
+    if (!drag || busy) return;
+    event.preventDefault();
+    reorder(drag.index, dragBoundary(event, index));
+    setDrag(undefined);
   }
 
   function removeStep() {
     if (!active?.optional) return;
+    setOrderNotice(undefined);
     nextFocus.current = 'navigation';
     setPanel(draft.steps[stepIndex + 1]?.id || settingsPanel);
     setFieldIssue((issue) => issue?.panel === active.id ? undefined : issue);
@@ -187,6 +248,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
+    setOrderNotice(undefined);
     const issue = validate(draft);
     if (issue) {
       setPanel(issue.panel);
@@ -242,9 +304,24 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
             disabled={busy} onClick={() => setPanel(settingsPanel)}>
             <strong>模板设置</strong>
           </button>
-          <ol aria-label="流程执行顺序">
+          <ol aria-label="流程执行顺序" onDragLeave={(event) => {
+            if (drag && (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))) {
+              setDrag({ index: drag.index });
+            }
+          }}>
             {draft.steps.map((step, index) => (
-              <li key={step.id}>
+              <li key={step.id} className="factory-template-step-row"
+                data-dragging={index >= draggingStart && index < draggingEnd ? 'true' : undefined}
+                data-drop={drag?.boundary === index ? 'before' : drag?.boundary === index + 1 && index === draft.steps.length - 1 ? 'after' : undefined}
+                data-drop-error={Boolean(drag?.error) || undefined}
+                onDragOver={(event) => dragOver(event, index)} onDrop={(event) => dropStep(event, index)}>
+                {step.optional && (
+                  <span className="factory-template-step-grip" draggable={!busy}
+                    title={step.parallelWith || draft.steps[index + 1]?.parallelWith === step.id ? '拖动并行组' : '拖动步骤'}
+                    aria-hidden="true" onDragStart={(event) => startDrag(event, index)} onDragEnd={() => setDrag(undefined)}>
+                    <DragHandleDots2Icon />
+                  </span>
+                )}
                 <button type="button" className="factory-template-step-link" aria-current={panel === step.id ? 'step' : undefined}
                   disabled={busy} onClick={() => setPanel(step.id)}>
                   <span className="factory-template-step-order" aria-hidden="true">{index + 1}</span>
@@ -265,11 +342,11 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                 <p>{active.review ? '人工确认' : active.optional ? '可选步骤 · 模型处理' : '关键步骤 · 模型处理'}</p>
                 {active.optional && (
                   <div className="factory-actions">
-                    <button type="button" className="factory-step-action" disabled={busy || stepIndex === 0} onClick={() => moveStep(-1)}>
-                      <ArrowUpIcon aria-hidden="true" />上移
+                    <button type="button" className="factory-step-action" disabled={busy || groupStart === 0} onClick={() => moveStep(-1)}>
+                      <ArrowUpIcon aria-hidden="true" />{groupEnd - groupStart > 1 ? '上移并行组' : '上移'}
                     </button>
-                    <button type="button" className="factory-step-action" disabled={busy || stepIndex >= draft.steps.length - 2} onClick={() => moveStep(1)}>
-                      <ArrowDownIcon aria-hidden="true" />下移
+                    <button type="button" className="factory-step-action" disabled={busy || groupEnd >= draft.steps.length - 1} onClick={() => moveStep(1)}>
+                      <ArrowDownIcon aria-hidden="true" />{groupEnd - groupStart > 1 ? '下移并行组' : '下移'}
                     </button>
                     <button type="button" disabled={busy} onClick={removeStep}>移除步骤</button>
                   </div>
@@ -337,7 +414,9 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
       <footer className="factory-template-editor-footer">
         {saveError && <p role="alert" className="factory-error">{saveError}</p>}
         <div>
-          <small role="status">{busy ? '正在发布…' : dirty ? '有未发布修改' : '发布时创建独立版本'}</small>
+          <small role="status" data-order-error={Boolean(drag?.error || orderNotice?.error) || undefined}>
+            {busy ? '正在发布…' : drag?.error || orderNotice?.text || (dirty ? '有未发布修改' : '发布时创建独立版本')}
+          </small>
           <div className="factory-actions">
             <button type="button" disabled={busy} onClick={() => void canLeave().then((leave) => { if (leave) onCancel(); })}>取消</button>
             <button className="factory-primary" disabled={busy || (mode === 'publish' && source.version === latest && !dirty)}>
