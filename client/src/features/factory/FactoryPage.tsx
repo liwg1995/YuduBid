@@ -3,6 +3,7 @@ import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTa
 import type { FactorySectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryAttemptsPanel from './FactoryAttemptsPanel';
 import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
 import { FactoryConditionHistory } from './FactoryConditionDetails';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
@@ -277,6 +278,7 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         </section>
       )}
       {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh} />}
+      {(task.attempts?.length ?? 0) > 0 && <FactoryAttemptsPanel attempts={task.attempts || []} stages={task.template.stages} onOpenOutput={showOutput} />}
       {task.history.length > 0 && (
         <section className="factory-panel">
           <h3>运行记录</h3>

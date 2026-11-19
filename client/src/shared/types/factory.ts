@@ -83,6 +83,17 @@ export interface FactoryTaskSummary {
   bundleExportCount?: number;
 }
 
+export interface FactoryStepAttempt {
+  id: string;
+  stage: string;
+  status: 'running' | 'completed' | 'skipped' | 'failed' | 'interrupted';
+  startedAt: string;
+  finishedAt?: string;
+  durationMs?: number;
+  outputId?: string;
+  error?: string;
+}
+
 export interface FactoryHistoryEntry {
   id: string;
   stage: string;
@@ -237,6 +248,7 @@ export interface FactoryTask extends FactoryTaskSummary {
   current: Record<string, string>;
   skipped?: Record<string, string>;
   history: FactoryHistoryEntry[];
+  attempts?: FactoryStepAttempt[];
   outputs: Record<string, string>;
   exports: { fileName: string; at: string; outputId: string; kind?: 'trace-csv' }[];
 }

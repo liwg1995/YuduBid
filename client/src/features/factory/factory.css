@@ -648,3 +648,13 @@
 
 .factory-flow-chart li[data-parallel="start"] .factory-flow-index::before { inset-block-start: 10px; }
 .factory-flow-chart li[data-parallel="end"] .factory-flow-index::before { inset-block-end: 10px; }
+
+.factory-attempts > summary { cursor: pointer; font-size: 16px; line-height: 24px; font-weight: 500; }
+.factory-attempts > summary small { color: var(--yb-text-soft); font-size: 12px; font-weight: 400; }
+.factory-attempts[open] > summary { margin-block-end: 16px; }
+.factory-attempt-filters, .factory-attempt-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.factory-attempt-filters { margin-block-end: 16px; }
+.factory-attempt-filters label { display: flex; align-items: center; gap: 8px; }
+.factory-attempt-heading small { color: var(--yb-text-soft); font-size: 12px; }
+.factory-attempt-heading [data-attempt-status="failed"],
+.factory-attempt-heading [data-attempt-status="interrupted"] { color: var(--yb-danger, var(--yb-text)); }

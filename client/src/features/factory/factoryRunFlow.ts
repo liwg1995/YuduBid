@@ -1,7 +1,7 @@
 import type { FactoryHistoryEntry, FactoryStage, FactoryStatus, FactoryTask } from '../../shared/types/factory';
 import { parallelGroupEnd } from './factoryParallelStages';
 
-export type FactoryFlowRun = Pick<FactoryTask, 'cursor' | 'status' | 'history' | 'skipped' | 'current'>;
+export type FactoryFlowRun = Pick<FactoryTask, 'cursor' | 'status' | 'history' | 'skipped' | 'current' | 'attempts'>;
 
 interface FactoryFlowStep {
   state: 'done' | 'skipped' | 'current' | 'pending' | 'replay';
@@ -56,6 +56,8 @@ export function factoryRunSteps(stages: FactoryStage[], run: FactoryFlowRun): Fa
       if (entry && run.status === 'ready') label = stage.review ? '待复审' : '待重跑';
       if (entry && run.status === 'waiting') label = '待复审';
       if (inParallelGroup && run.status === 'failed') label = '待重试';
+      const attempt = run.attempts?.findLast((item) => item.stage === stage.id);
+      if (attempt?.status === 'failed' && ['running', 'pausing', 'failed'].includes(run.status)) label = '执行失败';
       return { state: 'current', label };
     }
 

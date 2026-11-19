@@ -36,6 +36,7 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
     assert.throws(() => service.pause(id), /未在运行/);
     service.start(id);
     await waitFor(() => requests.length === 2);
+    assert.equal(service.get(id).attempts.filter((attempt) => attempt.status === 'running').length, 2);
     service.pause(id);
     service.pause(id);
     assert.equal(service.get(id).status, 'pausing');
@@ -47,6 +48,9 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
     requests[0].resolve('左分支产物');
     const paused = await waitFor((task) => task.status === 'paused');
     assert.equal(paused.cursor, 2);
+    assert.equal(paused.attempts.length, 2);
+    assert(paused.attempts.every((attempt) => attempt.status === 'completed' && attempt.outputId
+      && attempt.finishedAt && Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0));
     assert.equal(requests.length, 2);
 
     service = createFactoryService(deps);
@@ -65,10 +69,15 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
     requests[3].reject(new Error('模拟失败'));
     const failed = await waitFor((task) => task.status === 'failed');
     assert.match(failed.error, /模拟失败/);
+    assert.equal(failed.attempts.at(-1).status, 'failed');
+    assert.match(failed.attempts.at(-1).error, /模拟失败/);
     service.start(id);
     await waitFor(() => requests.length === 5);
     requests[4].resolve('设计提纲');
     const waiting = await waitFor((task) => task.status === 'waiting');
+    const retries = waiting.attempts.filter((attempt) => attempt.stage === 'outline');
+    assert.deepEqual(retries.map((attempt) => attempt.status), ['failed', 'completed']);
+    assert.notEqual(retries[0].id, retries[1].id);
     assert.equal(waiting.template.stages[waiting.cursor].id, 'outline-review');
     assert.throws(() => service.pause(id), /未在运行/);
 
@@ -76,9 +85,14 @@ const { createFactoryService } = require('../electron/services/factoryService.cj
     const file = path.join(root, 'workspace', 'factory', id, 'task.json');
     const persisted = JSON.parse(fs.readFileSync(file, 'utf-8'));
     persisted.status = 'pausing';
+    persisted.attempts.push({ id: 'interrupted-attempt', stage: 'check', status: 'running', startedAt: new Date().toISOString() });
     fs.writeFileSync(file, JSON.stringify(persisted), 'utf-8');
     service = createFactoryService(deps);
     assert.equal(service.get(id).status, 'paused');
+    const interrupted = service.get(id).attempts.at(-1);
+    assert.equal(interrupted.status, 'interrupted');
+    assert.equal(interrupted.durationMs, undefined);
+    assert.match(interrupted.error, /尚未完成/);
     assert.equal(service.get(id).current.optional_pause_right, paused.current.optional_pause_right);
     console.log('暂停幂等、并行组等待、串行边界、落盘恢复、失败重试及人工确认保护通过。');
   } finally {
