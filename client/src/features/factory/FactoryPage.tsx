@@ -500,7 +500,7 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
         copy: (input) => api().copyTemplate(input),
         publish: (input) => api().publishTemplate(input),
         refresh: refreshTemplates,
-        drafts: { load: (target) => api().loadTemplateDraft(target), save: (input) => api().saveTemplateDraft(input), list: () => api().listTemplateDrafts() },
+        drafts: { discard: (input) => api().discardTemplateDraft(input), load: (target) => api().loadTemplateDraft(target), save: (input) => api().saveTemplateDraft(input), list: () => api().listTemplateDrafts() },
       }} /> : section === 'factory-archive' && verifyView ? (
         <FactoryBundleVerifierPanel verify={(expected) => api().verifyBundle(expected)} />
       ) : loaded && !loadError && !creating && !selected && visible.length === 0 ? (

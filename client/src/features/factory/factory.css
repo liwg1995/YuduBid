@@ -874,3 +874,11 @@
 .factory-draft-status, .factory-draft-resume { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .factory-draft-status small { color: var(--yb-text-soft); }
 .factory-draft-status .factory-error { overflow-wrap: anywhere; }
+
+.factory-draft-resume { padding-block: 16px; border-bottom: 1px solid var(--yb-border); }
+.factory-draft-resume:last-child { border-bottom: 0; padding-bottom: 0; }
+.factory-draft-summary { display: grid; min-width: 0; gap: 8px; flex: 1 1 260px; overflow-wrap: anywhere; }
+.factory-draft-summary strong { font-size: 14px; line-height: 22px; font-weight: 500; }
+.factory-draft-summary small { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
+.factory-draft-recovery { flex: 1 0 100%; display: grid; gap: 8px; padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md, 8px); background: var(--yb-surface); }
+.factory-draft-recovery p { margin: 0; }

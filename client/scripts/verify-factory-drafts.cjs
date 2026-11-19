@@ -44,7 +44,21 @@ try {
   assert.equal(restarted.loadTemplateDraft(target).data.name, '新一轮编辑');
   assert.throws(() => restarted.loadTemplateDraft({ ...target, sourceId: '../../outside' }), /不存在/);
   assert.throws(() => restarted.saveTemplateDraft({ target, expectedRevision: fresh.revision, data: { ...data, steps: [null] } }), /无效/);
-  console.log('草稿本地保存、重启恢复、修订冲突、发布失败保留、发布清理及迟到写入拦截通过。');
+  assert.throws(() => restarted.discardTemplateDraft({ target, expectedRevision: 0 }), /其他窗口/);
+  const removed = restarted.discardTemplateDraft({ target, expectedRevision: fresh.revision });
+  assert.equal(removed.data, null);
+  assert.throws(() => restarted.saveTemplateDraft({ target, expectedRevision: fresh.revision, data }), /其他窗口/);
+  assert.equal(createFactoryService(dependencies).loadTemplateDraft(target).data, null);
+  const forkTarget = { ...target, draftId: 'conflict-copy' };
+  const fork = restarted.saveTemplateDraft({ target: forkTarget, expectedRevision: 0, data: { ...data, name: '冲突保留副本' } });
+  assert.equal(restarted.listTemplateDrafts()[0].name, '冲突保留副本');
+  assert.equal(restarted.loadTemplateDraft(target).data, null);
+  assert.throws(() => restarted.copyTemplate({ ...fields, name: '错误来源', draftRevision: fork.revision, draftTarget: { ...forkTarget, mode: 'publish' } }), /不一致/);
+  restarted.copyTemplate({ ...fields, name: '独立副本', draftRevision: fork.revision, draftTarget: forkTarget });
+  assert.equal(restarted.loadTemplateDraft(forkTarget).data, null);
+  assert.equal(restarted.listTemplateDrafts().length, 0);
+  assert.throws(() => restarted.loadTemplateDraft({ ...target, draftId: '../outside' }), /编号/);
+  console.log('草稿保存、重启恢复、修订冲突、发布保留与清理、放弃草稿、迟到写入拦截及独立副本发布通过。');
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

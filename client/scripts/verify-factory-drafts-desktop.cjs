@@ -147,7 +147,58 @@ async function openTask() {
     assert.equal((await read()).data, null);
     assert.equal(await evaluate('window.yibiao.factory.listTemplateDrafts().then(items=>items.length)'),0);
     assert(await evaluate('window.yibiao.factory.listTemplates().then(items=>items.some(item=>item.name==="离开立即保存"))'));
-    console.log('模板草稿桌面联调通过 · 真实 IPC、输入自动保存、关闭重启恢复、离开立即保存、目录继续编辑及发布清理。');
+    async function otherWindow(value) {
+      await evaluate(`(async () => {
+        const api=window.yibiao.factory;
+        const target=${JSON.stringify(target)};
+        const record=await api.loadTemplateDraft(target);
+        const base=(await api.listTemplateVersions(target.sourceId))[0];
+        await api.saveTemplateDraft({target, expectedRevision:record.revision, data:{name:${JSON.stringify(value)},description:'',instructions:base.instructions,steps:base.stages}});
+      })()`);
+    }
+    async function dialog(label) {
+      await uiWait('document.querySelector("[role=dialog]")');
+      await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()===' + JSON.stringify(label) + ').click()');
+      await uiWait('!document.querySelector("[role=dialog]")');
+    }
+    await button('返回模板目录');
+    await button('查看流程');
+    await button('复制此版本');
+    await uiWait('document.querySelector("input[name=template-name]")');
+    await otherWindow('另一窗口较新版');
+    await name('当前窗口冲突副本');
+    await uiWait('document.querySelector(".factory-draft-recovery")');
+    await button('另存副本草稿');
+    await uiWait('!document.querySelector(".factory-draft-recovery")');
+    assert.equal((await read()).data.name,'另一窗口较新版');
+    assert.equal(await evaluate('window.yibiao.factory.listTemplateDrafts().then(items=>items.length)'),2);
+    assert.equal(await evaluate('document.querySelector("input[name=template-name]").value'),'当前窗口冲突副本');
+    await button('创建副本 v1');
+    await uiWait('!document.querySelector("input[name=template-name]")');
+    assert.equal(await evaluate('window.yibiao.factory.listTemplateDrafts().then(items=>items.length)'),1);
+    assert.equal((await read()).data.name,'另一窗口较新版');
+    await button('返回模板目录');
+    await button('继续编辑');
+    await uiWait('document.querySelector("input[name=template-name]")');
+    await otherWindow('本机最新恢复内容');
+    await name('待替换的当前修改');
+    await uiWait('document.querySelector(".factory-draft-recovery")');
+    await button('加载本机草稿');
+    await dialog('取消');
+    assert.equal(await evaluate('document.querySelector("input[name=template-name]").value'),'待替换的当前修改');
+    await button('加载本机草稿');
+    await dialog('加载本机草稿');
+    await uiWait('document.querySelector("input[name=template-name]")?.value === "本机最新恢复内容"');
+    await button('保存并返回');
+    await button('返回模板目录');
+    await button('放弃草稿');
+    await dialog('取消');
+    assert.equal((await read()).data.name,'本机最新恢复内容');
+    await button('放弃草稿');
+    await dialog('放弃草稿');
+    await uiWait('!document.querySelector(".factory-draft-resume")');
+    assert.equal((await read()).data,null);
+    console.log('模板草稿桌面联调通过 · 自动保存、重启恢复、发布清理、冲突另存副本并发布、加载本机版本、放弃草稿及取消确认。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

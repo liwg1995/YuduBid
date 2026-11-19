@@ -83,6 +83,18 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel, draft
   const returnTarget = draft.steps.find((stage) => stage.id === active?.returnTargets?.[0]);
   const conditionSources = active?.optional ? draft.steps.slice(0, groupStart).filter((step) => !step.review) : [];
 
+  async function resolveDraft(kind: 'recover' | 'fork') {
+    if (!draftStorage || busy) return;
+    setBusy(true);
+    try {
+      if (kind === 'recover') {
+        if (!await confirm({ title: '加载本机草稿？', description: '当前窗口尚未保存的修改会被替换。如需保留，请先另存副本草稿。', confirmLabel: '加载本机草稿' })) return;
+        await draftStorage.recover();
+      } else await draftStorage.fork(draft);
+    } catch (error) { showToast(error instanceof Error ? error.message : String(error), 'error'); }
+    finally { setBusy(false); }
+  }
+
   const canLeave = useCallback(async () => {
     if (submitting.current || deleting.current) return false;
     if (draftStorage) {
@@ -496,7 +508,11 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel, draft
 
         {draftStorage && <div className="factory-draft-status">
           <small role="status">{{ idle: '修改后自动保存到本机', pending: '有修改待保存', saving: '正在保存草稿…', saved: '草稿已保存到本机', error: '草稿保存失败' }[persistence.status]}</small>
-          {persistence.error && <span role="alert" className="factory-error">{persistence.error}</span>}
+          {persistence.error && <div className="factory-draft-recovery">
+            <p role="alert" className="factory-error">{persistence.error}</p>
+            <p className="factory-field-hint">当前修改仍保留在窗口中。可重试保存，或另存副本后继续编辑。</p>
+            <div className="factory-actions"><button type="button" disabled={busy} onClick={() => void resolveDraft('fork')}>另存副本草稿</button><button type="button" disabled={busy} onClick={() => void resolveDraft('recover')}>加载本机草稿</button></div>
+          </div>}
           <button type="button" disabled={busy || persistence.status === 'saving'} onClick={() => void persistence.flush(true).catch(() => undefined)}>保存草稿</button>
         </div>}
         {saveError && <p role="alert" className="factory-error">{saveError}</p>}

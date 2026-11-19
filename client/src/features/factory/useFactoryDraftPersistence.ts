@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FactoryDraftRecord, FactoryTemplateDraftData } from '../../shared/types/factory';
 
 export interface FactoryDraftStorage {
+  recover: () => Promise<void>;
+  fork: (data: FactoryTemplateDraftData) => Promise<void>;
   revision: number;
   restored: boolean;
   save: (data: FactoryTemplateDraftData, expectedRevision: number) => Promise<FactoryDraftRecord>;
@@ -37,7 +39,7 @@ export function useFactoryDraftPersistence(draft: FactoryTemplateDraftData, stor
       if (mounted.current) { setStatus(revision.current > 0 ? 'saved' : 'idle'); setError(''); }
       return revision.current;
     } catch (cause) {
-      if (mounted.current) { setStatus('error'); setError(cause instanceof Error ? cause.message : String(cause)); }
+      if (mounted.current) { setStatus('error'); setError((cause instanceof Error ? cause.message : String(cause)).replace(/^Error invoking remote method '[^']+': Error: /, '')); }
       throw cause;
     }
   }

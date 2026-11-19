@@ -58,6 +58,7 @@ export interface FactoryTemplate {
 
 export interface FactoryTemplateFields {
   draftRevision?: number;
+  draftTarget?: FactoryDraftTarget;
   name: string;
   description?: string;
   instructions?: string;
@@ -269,11 +270,13 @@ export interface FactoryTemplateDraftData {
   steps: FactoryStage[];
 }
 export interface FactoryDraftTarget {
+  draftId?: string;
   sourceId: string;
   sourceVersion: number;
   mode: 'copy' | 'publish';
 }
 export interface FactoryDraftRecord {
+  name?: string;
   target: FactoryDraftTarget;
   revision: number;
   updatedAt?: string;

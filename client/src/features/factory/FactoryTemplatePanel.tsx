@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft, FactoryCopyTemplate, FactoryPublishTemplate, FactoryTemplate, FactoryTemplateFields } from '../../shared/types/factory';
+import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft, FactoryCopyTemplate, FactoryPublishTemplate, FactoryTemplate, FactoryTemplateFields, FactoryTemplateDraftData } from '../../shared/types/factory';
+import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import { FactoryConditionSummary } from './FactoryConditionDetails';
 import { factoryGuides } from './FactoryGuide';
@@ -40,6 +41,7 @@ interface TemplateActions {
   publish: (input: FactoryPublishTemplate) => Promise<FactoryTemplate>;
   refresh: () => Promise<void>;
   drafts?: {
+    discard: (input: { target: FactoryDraftTarget; expectedRevision: number }) => Promise<FactoryDraftRecord>;
     load: (target: FactoryDraftTarget) => Promise<FactoryDraftRecord>;
     save: (input: FactorySaveDraft) => Promise<FactoryDraftRecord>;
     list: () => Promise<Omit<FactoryDraftRecord, 'data'>[]>;
@@ -48,6 +50,9 @@ interface TemplateActions {
 
 export default function FactoryTemplatePanel({ templates, actions, onUse }: { templates: FactoryTemplate[]; actions: TemplateActions; onUse?: (template: FactoryTemplate) => void }) {
   const { showToast } = useToast();
+  const { confirm } = useAppDialog();
+  const [editorSession, setEditorSession] = useState(0);
+  const [discarding, setDiscarding] = useState(false);
   const [draftRecord, setDraftRecord] = useState<FactoryDraftRecord>();
   const [savedDrafts, setSavedDrafts] = useState<Omit<FactoryDraftRecord, 'data'>[]>([]);
   const opening = useRef(false);
@@ -77,6 +82,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
 
   async function save(input: FactoryTemplateFields) {
     if (!editing) return;
+    input = { ...input, draftTarget: draftRecord?.target };
     const saved = editing.mode === 'copy'
       ? await actions.copy({ ...input, sourceId: editing.source.id, sourceVersion: editing.source.version })
       : await actions.publish({
@@ -89,13 +95,14 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
     showToast('已发布「' + saved.name + '」v' + saved.version, 'success');
   }
 
-  async function openEditor(context: FactoryTemplateEditing) {
+  async function openEditor(context: FactoryTemplateEditing, restoredTarget?: FactoryDraftTarget) {
     if (opening.current) return;
     opening.current = true;
     try {
-      const target: FactoryDraftTarget = { sourceId: context.source.id, sourceVersion: context.source.version, mode: context.mode };
+      const target: FactoryDraftTarget = restoredTarget || { sourceId: context.source.id, sourceVersion: context.source.version, mode: context.mode };
       const record = await actions.drafts?.load(target);
       setDraftRecord(record);
+      setEditorSession((value) => value + 1);
       returnFocus.current = true;
       setEditing({ ...context, savedDraft: record?.data || undefined });
     } catch (error) { showToast(errorMessage(error), 'error'); }
@@ -110,8 +117,33 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
       setCatalog(false);
       setSelectedId(source.id);
       setVersion(source.version);
-      await openEditor({ source, mode: target.mode, latest: history[0].version });
+      await openEditor({ source, mode: target.mode, latest: history[0].version }, target);
     } catch (error) { showToast(errorMessage(error), 'error'); }
+  }
+
+  async function discardDraft(item: Omit<FactoryDraftRecord, 'data'>) {
+    if (!actions.drafts || discarding) return;
+    setDiscarding(true);
+    try {
+      if (!await confirm({ title: '放弃未发布草稿？', description: '仅移除这份草稿，已发布的模板和任务不受影响。放弃后无法恢复。', confirmLabel: '放弃草稿', danger: true })) return;
+      await actions.drafts.discard({ target: item.target, expectedRevision: item.revision });
+      showToast('已放弃草稿', 'success');
+    } catch (error) { showToast(errorMessage(error), 'error'); }
+    finally {
+      try { setSavedDrafts(await actions.drafts.list()); }
+      catch (error) { showToast(errorMessage(error), 'error'); }
+      setDiscarding(false);
+    }
+  }
+
+  async function forkDraft(data: FactoryTemplateDraftData) {
+    if (!actions.drafts || !editing) return;
+    const target: FactoryDraftTarget = { sourceId: editing.source.id, sourceVersion: editing.source.version, mode: 'copy', draftId: crypto.randomUUID() };
+    const record = await actions.drafts.save({ target, expectedRevision: 0, data });
+    setDraftRecord(record);
+    setEditorSession((value) => value + 1);
+    setEditing({ ...editing, mode: 'copy', savedDraft: data });
+    showToast('当前修改已另存为副本草稿，原草稿已保留', 'success');
   }
 
   if (catalog) {
@@ -120,9 +152,9 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
     return (
       <section className="factory-template-catalog" aria-label="流程模板目录">
         {savedDrafts.length > 0 && <section className="factory-panel"><h2>继续未发布的草稿</h2>
-          {savedDrafts.map((item) => <div className="factory-draft-resume" key={item.target.mode + item.target.sourceId + item.target.sourceVersion}>
-            <span>{templates.find((template) => template.id === item.target.sourceId)?.name || '流程模板'} · 基于 v{item.target.sourceVersion} · {item.target.mode === 'copy' ? '副本草稿' : '编辑草稿'}{item.updatedAt && <small> · 保存于 {date(item.updatedAt)}</small>}</span>
-            <button type="button" onClick={() => void restoreDraft(item.target)}>继续编辑</button>
+          {savedDrafts.map((item) => <div className="factory-draft-resume" key={JSON.stringify(item.target)}>
+            <span className="factory-draft-summary"><strong>{item.name || '未命名草稿'}</strong><small>{templates.find((template) => template.id === item.target.sourceId)?.name || '流程模板'} · 基于 v{item.target.sourceVersion} · {item.target.mode === 'copy' ? '副本草稿' : '编辑草稿'}{item.updatedAt && <> · 保存于 {date(item.updatedAt)}</>}</small></span>
+            <div className="factory-actions"><button type="button" disabled={discarding} onClick={() => void restoreDraft(item.target)}>继续编辑</button><button type="button" disabled={discarding} onClick={() => void discardDraft(item)}>放弃草稿</button></div>
           </div>)}
         </section>}
         <div className="factory-catalog-toolbar">
@@ -163,7 +195,8 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
     );
   }
 
-  if (editing) return <FactoryTemplateEditor editing={editing} draftStorage={actions.drafts && draftRecord ? {
+  if (editing) return <FactoryTemplateEditor key={editorSession} editing={editing} draftStorage={actions.drafts && draftRecord ? {
+    recover: () => openEditor(editing, draftRecord.target), fork: forkDraft,
     revision: draftRecord.revision, restored: Boolean(draftRecord.data),
     save: (data, expectedRevision) => actions.drafts!.save({ target: draftRecord.target, data, expectedRevision }),
   } : undefined} onSave={save} onCancel={() => setEditing(null)} />;

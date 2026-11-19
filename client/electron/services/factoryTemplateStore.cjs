@@ -118,8 +118,9 @@ function createFactoryTemplateStore({ root, writeJson, now }) {
   }
   function draftIdentity(target) {
     if (!target || !['copy', 'publish'].includes(target.mode) || !Number.isInteger(target.sourceVersion)) throw new Error('草稿来源无效。');
+    if (target.draftId !== undefined && !/^[a-zA-Z0-9-]{1,80}$/.test(target.draftId)) throw new Error('草稿编号无效。');
     find(versions(target.sourceId), target.sourceVersion);
-    return createHash('sha256').update(JSON.stringify([target.mode, target.sourceId, target.sourceVersion])).digest('hex');
+    return createHash('sha256').update(JSON.stringify([target.mode, target.sourceId, target.sourceVersion, ...(target.draftId ? [target.draftId] : [])])).digest('hex');
   }
   function loadDraft(target) {
     const key = draftIdentity(target);
@@ -142,19 +143,30 @@ function createFactoryTemplateStore({ root, writeJson, now }) {
     writeJson(path.join(directory, key + '.json'), record);
     return record;
   }
+  function discardDraft({ target, expectedRevision }) {
+    const key = draftIdentity(target);
+    const current = loadDraft(target);
+    if (current.revision !== expectedRevision) throw new Error('草稿已被其他窗口更新，请刷新目录后再放弃。');
+    const record = { target, revision: current.revision + 1, updatedAt: now(), data: null };
+    fs.mkdirSync(path.join(root, 'template-drafts'), { recursive: true });
+    writeJson(path.join(root, 'template-drafts', key + '.json'), record);
+    return record;
+  }
   function listDrafts() {
     const directory = path.join(root, 'template-drafts');
     if (!fs.existsSync(directory)) return [];
     return fs.readdirSync(directory).filter((file) => /^[a-f0-9]{64}\.json$/.test(file)).flatMap((file) => {
       const record = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf-8'));
       const latest = loadDraft(record.target);
-      return latest.data ? [{ target: latest.target, revision: latest.revision, updatedAt: latest.updatedAt }] : [];
+      return latest.data ? [{ name: latest.data.name, target: latest.target, revision: latest.revision, updatedAt: latest.updatedAt }] : [];
     }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
   function draftOrigin(input, target) {
     if (input.draftRevision === undefined) return undefined;
-    const key = draftIdentity(target);
-    if (loadDraft(target).revision !== input.draftRevision) throw new Error('草稿已被其他窗口更新，请重新打开后再发布。');
+    const actual = input.draftTarget || target;
+    if (actual.mode !== target.mode || actual.sourceId !== target.sourceId || actual.sourceVersion !== target.sourceVersion) throw new Error('发布来源与草稿不一致。');
+    const key = draftIdentity(actual);
+    if (loadDraft(actual).revision !== input.draftRevision) throw new Error('草稿已被其他窗口更新，请重新打开后再发布。');
     return { key, revision: input.draftRevision };
   }
   function copy(input) {
@@ -183,7 +195,7 @@ function createFactoryTemplateStore({ root, writeJson, now }) {
     return template;
   }
 
-  return { list, versions, loadDraft, saveDraft, listDrafts, get: (id, version) => find(versions(id), version), copy, publish };
+  return { list, versions, loadDraft, saveDraft, discardDraft, listDrafts, get: (id, version) => find(versions(id), version), copy, publish };
 }
 
 module.exports = { createFactoryTemplateStore, templateOrigin };

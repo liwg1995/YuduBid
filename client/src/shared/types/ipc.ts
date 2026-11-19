@@ -313,6 +313,7 @@ export interface YuDuBidBridge {
   factory: {
     loadTemplateDraft(target: FactoryDraftTarget): Promise<FactoryDraftRecord>;
     saveTemplateDraft(payload: FactorySaveDraft): Promise<FactoryDraftRecord>;
+    discardTemplateDraft(payload: { target: FactoryDraftTarget; expectedRevision: number }): Promise<FactoryDraftRecord>;
     listTemplateDrafts(): Promise<Omit<FactoryDraftRecord, 'data'>[]>;
     list(): Promise<FactoryTaskSummary[]>;
     get(id: string): Promise<FactoryTask>;

@@ -41,6 +41,7 @@ const bridge = {
     copyTemplate: (payload) => invoke('factory:copy-template', payload),
     loadTemplateDraft: (target) => invoke('factory:load-template-draft', target),
     saveTemplateDraft: (payload) => invoke('factory:save-template-draft', payload),
+    discardTemplateDraft: (payload) => invoke('factory:discard-template-draft', payload),
     listTemplateDrafts: () => invoke('factory:list-template-drafts'),
     create: (payload) => invoke('factory:create', payload),
     importMaterial: (id) => invoke('factory:import', id),

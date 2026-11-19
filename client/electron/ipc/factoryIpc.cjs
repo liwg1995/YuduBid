@@ -9,6 +9,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:copy-template', (_event, payload) => service.copyTemplate(payload));
   ipcMain.handle('factory:load-template-draft', (_event, target) => service.loadTemplateDraft(target));
   ipcMain.handle('factory:save-template-draft', (_event, payload) => service.saveTemplateDraft(payload));
+  ipcMain.handle('factory:discard-template-draft', (_event, payload) => service.discardTemplateDraft(payload));
   ipcMain.handle('factory:list-template-drafts', () => service.listTemplateDrafts());
   ipcMain.handle('factory:create', (_event, payload) => service.create(payload));
   ipcMain.handle('factory:import', (_event, id) => service.importMaterial(id));
