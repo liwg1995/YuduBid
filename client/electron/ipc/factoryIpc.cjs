@@ -9,6 +9,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:copy-template', (_event, payload) => service.copyTemplate(payload));
   ipcMain.handle('factory:create', (_event, payload) => service.create(payload));
   ipcMain.handle('factory:import', (_event, id) => service.importMaterial(id));
+  ipcMain.handle('factory:pause', (_event, id) => service.pause(id));
   ipcMain.handle('factory:start', (_event, id) => service.start(id));
   ipcMain.handle('factory:review', (_event, payload) => service.review(payload));
   ipcMain.handle('factory:start-trace', (_event, id) => service.startTrace(id));

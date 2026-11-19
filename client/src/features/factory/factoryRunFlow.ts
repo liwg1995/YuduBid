@@ -14,6 +14,8 @@ interface FactoryFlowStep {
 const currentLabels: Record<FactoryStatus, string> = {
   ready: '待运行',
   running: '运行中',
+  pausing: '正在暂停',
+  paused: '已暂停',
   waiting: '待确认',
   failed: '运行中断',
   completed: '已完成',

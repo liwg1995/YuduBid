@@ -16,6 +16,8 @@ import './factory.css';
 const labels: Record<FactoryStatus, string> = {
   ready: '待运行',
   running: '运行中',
+  pausing: '正在暂停',
+  paused: '已暂停',
   waiting: '待确认',
   failed: '运行中断',
   completed: '已验收',
@@ -218,8 +220,11 @@ function TaskDetail({ task, refresh, onCreateTest }: {
         <div className="factory-actions">
           {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
             <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
-          {(task.status === 'ready' || task.status === 'failed') &&
-            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : '开始流程'}</button>}
+          {(['ready', 'failed', 'paused'].includes(task.status)) &&
+            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
+          {task.status === 'running' && <button disabled={busy} onClick={() => void act(() => api().pause(task.id))}>暂停流程</button>}
+          {task.status === 'pausing' && <p role="status" className="factory-field-hint">等待当前步骤或并行组处理完后暂停。</p>}
+          {task.status === 'paused' && <p className="factory-field-hint">已保存完成结果，可继续未完成步骤。</p>}
           {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
           {acceptedDesign && onCreateTest && (
             <button type="button" disabled={busy} onClick={() => onCreateTest(acceptedDesign)}>基于成稿新建测试任务</button>

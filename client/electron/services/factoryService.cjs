@@ -35,6 +35,7 @@ function stageGroupEnd(stages, start) {
 function createFactoryService({ app, aiService, fileService, exportService, dialog, shell }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory');
   const active = new Set();
+  const pauseRequests = new Set();
   const importing = new Set();
   const exporting = new Set();
   const generatingTrace = new Set();
@@ -45,15 +46,17 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     return path.join(root, id);
   }
   function save(task) {
+    if (task.status === 'running' && pauseRequests.has(task.id)) task.status = 'pausing';
     task.updatedAt = now();
     writeJson(path.join(directory(task.id), 'task.json'), task);
   }
   function read(id) {
     const task = JSON.parse(fs.readFileSync(path.join(directory(id), 'task.json'), 'utf-8'));
     let interrupted = false;
-    if (task.status === 'running' && !active.has(id)) {
-      task.status = 'failed';
-      task.error = '上次运行已中断，可从当前步骤继续。';
+    if (['running', 'pausing'].includes(task.status) && !active.has(id)) {
+      const requestedPause = task.status === 'pausing';
+      task.status = requestedPause ? 'paused' : 'failed';
+      if (!requestedPause) task.error = '上次运行已中断，可从当前步骤继续。';
       interrupted = true;
     }
     if (task.trace?.status === 'running' && !generatingTrace.has(task.trace.draftId)) {
@@ -226,6 +229,11 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     const { stages } = task.template;
     try {
       while (task.cursor < stages.length) {
+        if (pauseRequests.has(task.id)) {
+          task.status = 'paused';
+          save(task);
+          return;
+        }
         const stage = stages[task.cursor];
         if (stage.review) {
           task.status = 'waiting';
@@ -268,11 +276,12 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       save(task);
     } finally {
       active.delete(task.id);
+      pauseRequests.delete(task.id);
     }
   }
   function start(id) {
     const task = read(id);
-    if (!['ready', 'failed'].includes(task.status) || importing.has(id) || active.has(id)) {
+    if (!['ready', 'failed', 'paused'].includes(task.status) || importing.has(id) || active.has(id)) {
       throw new Error('当前状态无法启动。');
     }
     task.status = 'running';
@@ -280,6 +289,19 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     save(task);
     active.add(id);
     void run(task).catch((error) => console.error('交付任务状态保存失败', error));
+  }
+  function pause(id) {
+    const task = read(id);
+    if (task.status === 'pausing' || task.status === 'paused') return;
+    if (task.status !== 'running' || !active.has(id)) throw new Error('当前任务未在运行。');
+    pauseRequests.add(id);
+    try {
+      task.status = 'pausing';
+      save(task);
+    } catch (error) {
+      pauseRequests.delete(id);
+      throw error;
+    }
   }
   function review({ id, reviewId, decision, target, note }) {
     const task = read(id);
@@ -386,7 +408,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     copyTemplate: (input) => describeTemplateFlow(templates.copy(input)),
     publishTemplate: (input) => describeTemplateFlow(templates.publish(input)),
-    create, importMaterial, start, review, startTrace, exportWord, execution, reports,
+    create, importMaterial, start, pause, review, startTrace, exportWord, execution, reports,
     verifyBundle: createFactoryBundleVerifier({ dialog }),
   };
 }

@@ -1,4 +1,4 @@
-export type FactoryStatus = 'ready' | 'running' | 'waiting' | 'failed' | 'completed';
+export type FactoryStatus = 'ready' | 'running' | 'pausing' | 'paused' | 'waiting' | 'failed' | 'completed';
 
 export type FactoryConditionOperator = 'has-output' | 'contains' | 'not-contains';
 

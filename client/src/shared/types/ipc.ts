@@ -319,6 +319,7 @@ export interface YuDuBidBridge {
     create(payload: FactoryCreateInput): Promise<string>;
     importMaterial(id: string): Promise<boolean>;
     start(id: string): Promise<void>;
+    pause(id: string): Promise<void>;
     review(payload: FactoryReview): Promise<void>;
     startTrace(id: string): Promise<void>;
     saveCaseResult(payload: FactorySaveCaseResult): Promise<number>;
