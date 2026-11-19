@@ -28,13 +28,14 @@ function layout(stages: FactoryStage[]) {
   return { nodes, edges, width, height: groups.length * 132 + 40 };
 }
 
-export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, returnPath, onMove, onConnect, disabled = false, resetKey = 0 }: {
+export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, returnPath, onMove, onConnect, disabled = false, resetKey = 0, invalidStageIds = [] }: {
   stages: FactoryStage[];
   selectedId?: string;
   onSelect: (id: string) => void;
   run?: FactoryFlowRun;
   disabled?: boolean;
   resetKey?: number;
+  invalidStageIds?: string[];
   onMove?: (index: number, boundary: number) => void;
   onConnect?: (sourceId: string, targetId: string, relation: 'after' | 'parallel') => void;
   returnPath?: { from: FactoryStage; to: FactoryStage };
@@ -113,7 +114,7 @@ export default function FactoryStageCanvas({ stages, selectedId, onSelect, run, 
               const result = results?.[index];
               return (
                 <button type="button" key={stage.id} className="factory-canvas-node"
-                  data-review={stage.review || undefined} data-state={result?.state}
+                  data-review={stage.review || undefined} data-invalid={invalidStageIds.includes(stage.id) || undefined} data-state={result?.state}
                   disabled={disabled} draggable={Boolean(onMove && stage.optional && !connecting && !disabled)}
                   data-connect-source={connectionSource === stage.id || undefined}
                   data-drop={drop?.id === stage.id ? (drop.error ? 'invalid' : 'target') : undefined}

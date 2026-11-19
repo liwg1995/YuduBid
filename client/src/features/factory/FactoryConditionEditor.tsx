@@ -57,7 +57,7 @@ export default function FactoryConditionEditor({ condition, sources, busy, issue
               </select>
             </label>
           ) : <p className="factory-field-hint">{rules.length ? '条件满足时执行。' : '当前步骤始终执行。'}</p>}
-          <button type="button" className="factory-step-action" data-add-condition disabled={!sources.length} onClick={addRule}>
+          <button type="button" className="factory-step-action" data-add-condition name="condition-add" disabled={!sources.length} onClick={addRule}>
             <PlusIcon aria-hidden="true" />添加条件
           </button>
         </div>
@@ -85,7 +85,7 @@ export default function FactoryConditionEditor({ condition, sources, busy, issue
                       {sourceError && <small className="factory-error" id={fieldId + '-source'}>{sourceError}</small>}
                     </label>
                     <label>判断方式
-                      <select value={rule.operator} onChange={(event) => {
+                      <select name={'condition-operator-' + index} aria-invalid={Boolean(issueFor('condition-operator-' + index))} value={rule.operator} onChange={(event) => {
                         const operator = event.target.value as FactoryConditionOperator;
                         updateRule(index, { ...rule, operator, keyword: operator === 'has-output' ? undefined : rule.keyword || '' });
                       }}>

@@ -92,6 +92,22 @@ try {
     assert.equal(condition.rules[0].keyword, '保留关键词');
   }
   assert.equal(JSON.stringify(stages), original);
+  const { validateFactoryTemplate, factoryTemplateChanges } = require('../src/features/factory/factoryTemplateValidation.ts');
+  const base = { name: '模板', description: '', instructions: '', steps: [
+    { id: 'analysis', label: '分析', instruction: '分析内容' }, { id: 'final-review', label: '验收', review: true },
+  ] };
+  assert.equal(validateFactoryTemplate(base, base.steps).length, 0);
+  const invalid = { ...base, name: '', steps: [base.steps[0], {
+    id: 'optional_test_invalid', optional: true, label: '', instruction: '',
+    condition: { sourceStepId: 'missing', operator: 'contains', keyword: '' },
+  }, base.steps[1]] };
+  const problems = validateFactoryTemplate(invalid, base.steps);
+  assert.deepEqual(problems.map((issue) => issue.field), ['template-name','step-name','step-text','condition-source-0','condition-keyword-0']);
+  const changeSummary = factoryTemplateChanges(base, invalid);
+  assert.equal(changeSummary.added.length, 1);
+  assert.equal(changeSummary.settingsChanged, true);
+  assert.equal(changeSummary.orderChanged, false);
+  assert.equal(factoryTemplateChanges(base, base).modified.length, 0);
   console.log('步骤排序：关键步骤保护、并行组整体移动、汇合边界、条件依赖、原草稿保护及撤销重做通过。');
 } finally {
   if (originalLoader) require.extensions['.ts'] = originalLoader;

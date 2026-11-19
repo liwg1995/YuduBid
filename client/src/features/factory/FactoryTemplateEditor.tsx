@@ -9,7 +9,7 @@ import { createId } from '../../shared/utils/ids';
 import FactoryStageCanvas from './FactoryStageCanvas';
 import FactoryConditionEditor from './FactoryConditionEditor';
 import { parallelGroupEnd, parallelGroupStart } from './factoryParallelStages';
-import { conditionGroup } from './factoryStageConditions';
+import { validateFactoryTemplate, factoryTemplateChanges, type FactoryTemplateDraft as Draft, type FactoryTemplateIssue as FieldIssue } from './factoryTemplateValidation';
 import { connectFactoryStages } from './factoryStageConnections';
 import { useFactoryDraftHistory } from './useFactoryDraftHistory';
 import { planFactoryStageRemoval } from './factoryStageRemoval';
@@ -19,19 +19,6 @@ export interface FactoryTemplateEditing {
   source: FactoryTemplate;
   mode: 'copy' | 'publish';
   latest: number;
-}
-
-interface Draft {
-  name: string;
-  description: string;
-  instructions: string;
-  steps: FactoryStage[];
-}
-
-interface FieldIssue {
-  panel: string;
-  field: string;
-  message: string;
 }
 
 interface StageDrag {
@@ -51,34 +38,6 @@ function initialDraft({ source, mode }: FactoryTemplateEditing): Draft {
   };
 }
 
-function validate(draft: Draft): FieldIssue | undefined {
-  if (!draft.name.trim()) return { panel: settingsPanel, field: 'template-name', message: '请输入模板名称。' };
-  const preceding = new Map<string, FactoryStage>();
-  for (const [stepIndex, step] of draft.steps.entries()) {
-    const previous = draft.steps[stepIndex - 1];
-    if (step.optional && !step.label.trim()) return { panel: step.id, field: 'step-name', message: '请输入可选步骤名称。' };
-    if (!step.review && !step.instruction?.trim()) return { panel: step.id, field: 'step-text', message: '请输入步骤说明。' };
-    if (step.parallelWith && (!previous?.optional || previous.id !== step.parallelWith)) {
-      return { panel: step.id, field: 'step-parallel', message: '原并行步骤已移位或移除，请重新设置。' };
-    }
-    if (step.condition) {
-      const { rules } = conditionGroup(step.condition);
-      const groupStart = parallelGroupStart(draft.steps, stepIndex);
-      for (const [index, rule] of rules.entries()) {
-        const source = preceding.get(rule.sourceStepId);
-        const sourceIndex = draft.steps.findIndex((item) => item.id === rule.sourceStepId);
-        if (!source || source.review || sourceIndex >= groupStart) {
-          return { panel: step.id, field: 'condition-source-' + index, message: '执行条件须引用本步骤或并行组开始前的产物。' };
-        }
-        if (rule.operator !== 'has-output' && !rule.keyword?.trim()) {
-          return { panel: step.id, field: 'condition-keyword-' + index, message: '请输入需要匹配的关键词。' };
-        }
-      }
-    }
-    preceding.set(step.id, step);
-  }
-}
-
 export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   editing: FactoryTemplateEditing;
   onSave: (input: FactoryTemplateFields) => Promise<void>;
@@ -92,6 +51,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const [historyRevision, setHistoryRevision] = useState(0);
   const [editorView, setEditorView] = useState('canvas');
   const [fieldIssue, setFieldIssue] = useState<FieldIssue>();
+  const [checked, setChecked] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState<StageDrag>();
@@ -106,6 +66,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   const nextFocus = useRef<'name' | 'navigation' | undefined>(undefined);
   const { source, mode, latest } = editing;
 
+  const issues = checked ? validateFactoryTemplate(draft, source.stages) : [];
+  const changes = factoryTemplateChanges(initial, draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const stepIndex = draft.steps.findIndex((step) => step.id === panel);
   const active = draft.steps[stepIndex];
@@ -152,7 +114,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     }
   }, [panel]);
   useEffect(() => {
-    if (fieldIssue?.panel === panel) form.current?.querySelector<HTMLElement>('[name="' + fieldIssue.field + '"]')?.focus();
+    if (fieldIssue?.panel === panel) (form.current?.querySelector<HTMLElement>('[name="' + fieldIssue.field + '"]') || inspector.current)?.focus();
   }, [fieldIssue, panel]);
 
   function restoreHistory(direction: 'undo' | 'redo') {
@@ -305,17 +267,25 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
     setHistoryRevision((value) => value + 1);
   }
 
+  function locateIssue(issue: FieldIssue) {
+    setPanel(issue.panel);
+    setEditorView('properties');
+    setFieldIssue({ ...issue });
+  }
+
+  function checkDraft() {
+    setChecked(true);
+    const found = validateFactoryTemplate(draft, source.stages);
+    if (found.length) locateIssue(found[0]);
+    else setOrderNotice({ text: '流程校验通过，可以发布。' });
+    return found;
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || deleting.current) return;
     setOrderNotice(undefined);
-    const issue = validate(draft);
-    if (issue) {
-      setPanel(issue.panel);
-      setEditorView('properties');
-      setFieldIssue(issue);
-      return;
-    }
+    if (checkDraft().length) return;
     setFieldIssue(undefined);
     setSaveError('');
     submitting.current = true;
@@ -344,7 +314,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
   }
 
   function issueFor(field: string) {
-    return fieldIssue?.panel === panel && fieldIssue.field === field ? fieldIssue.message : undefined;
+    const issue = issues.find((item) => item.panel === panel && item.field === field);
+    return issue?.message;
   }
 
   return (
@@ -366,6 +337,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           <p>{source.name} · 基于 v{source.version}</p>
         </div>
         <div className="factory-actions">
+          <button type="button" disabled={busy} onClick={checkDraft}>检查流程</button>
           <button type="button" disabled={busy || !canUndo} className="factory-step-action" title="撤销（Ctrl / ⌘ Z）" onClick={() => restoreHistory('undo')}><ResetIcon aria-hidden="true" />撤销</button>
           <button type="button" disabled={busy || !canRedo} className="factory-step-action" title="重做（Ctrl / ⌘ Shift Z）" onClick={() => restoreHistory('redo')}><ReloadIcon aria-hidden="true" />重做</button>
           <button type="button" disabled={busy} className="factory-step-action" onClick={addStep}><PlusIcon aria-hidden="true" />添加步骤</button>
@@ -404,6 +376,7 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
                   disabled={busy} onClick={() => { setPanel(step.id); setEditorView('properties'); }}>
                   <span className="factory-template-step-order" aria-hidden="true">{index + 1}</span>
                   <strong>{step.label.trim() || '未命名步骤'}</strong>
+                  {issues.some((issue) => issue.panel === step.id) && <small className="factory-error" aria-label="此节点有待修正问题">待修正</small>}
                   {(step.review || step.optional) && (
                     <small className="factory-template-step-kind">{step.review ? '人工确认' : step.parallelWith ? '并行' : step.condition ? '有条件' : '可选'}</small>
                   )}
@@ -413,8 +386,8 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
           </ol>
         </nav>
 
-        <FactoryStageCanvas resetKey={historyRevision} disabled={busy} onMove={reorder} onConnect={connectStages} stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
-        <div className="factory-template-inspector" ref={inspector}>
+        <FactoryStageCanvas invalidStageIds={issues.map((issue) => issue.panel)} resetKey={historyRevision} disabled={busy} onMove={reorder} onConnect={connectStages} stages={draft.steps} selectedId={active?.id} onSelect={(id) => { setPanel(id); setEditorView('properties'); }} returnPath={active && returnTarget ? { from: active, to: returnTarget } : undefined} />
+        <div className="factory-template-inspector" ref={inspector} tabIndex={-1}>
           {active ? (
             <>
               <div className="factory-template-inspector-tools">
@@ -492,6 +465,25 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel }: {
       </div>
 
       <footer className="factory-template-editor-footer">
+        {checked && <details className="factory-validation-results" open={issues.length > 0}>
+          <summary>{issues.length ? '有 ' + issues.length + ' 项问题需要修正' : '流程校验通过'}</summary>
+          {issues.length > 0 && <ul>{issues.map((issue, index) => <li key={issue.panel + ':' + issue.field + ':' + index}>
+            <button type="button" disabled={busy} onClick={() => locateIssue(issue)}>
+              <strong>{issue.panel === settingsPanel ? '模板设置' : draft.steps.find((step) => step.id === issue.panel)?.label || '未命名步骤'}</strong>
+              <span>{issue.message}</span>
+            </button>
+          </li>)}</ul>}
+        </details>}
+        {dirty && <details className="factory-change-summary"><summary>本次发布改动</summary>
+          <ul>
+            {changes.settingsChanged && <li>更新模板名称、简介或通用要求。</li>}
+            {changes.added.length > 0 && <li>新增步骤 · {changes.added.map((step) => step.label || '未命名步骤').join('、')}</li>}
+            {changes.removed.length > 0 && <li>移除步骤 · {changes.removed.map((step) => step.label).join('、')}</li>}
+            {changes.modified.length > 0 && <li>修改属性、条件或连接 · {changes.modified.map((step) => step.label).join('、')}</li>}
+            {changes.orderChanged && <li>调整步骤执行顺序。</li>}
+          </ul>
+        </details>}
+
         {saveError && <p role="alert" className="factory-error">{saveError}</p>}
         <div>
           <small role="status" data-order-error={Boolean(drag?.error || orderNotice?.error) || undefined}>
