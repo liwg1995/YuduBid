@@ -9,6 +9,8 @@ const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const client = path.resolve(__dirname, '..');
+const vitePort = Number(process.env.FACTORY_VERIFY_PORT || 5173);
+const rendererUrl = 'http://127.0.0.1:' + vitePort;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '软件工程桌面联调-'));
 let vite;
 let electron;
@@ -85,7 +87,7 @@ async function connect(debugPort) {
   let page;
   await waitFor(async () => {
     try {
-      page = (await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json()).find((item) => item.type === 'page' && item.url.startsWith('http://127.0.0.1:5173'));
+      page = (await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json()).find((item) => item.type === 'page' && item.url.startsWith(rendererUrl));
       return Boolean(page);
     } catch { return false; }
   }, '桌面页面');
@@ -133,19 +135,19 @@ async function openTask() {
     const portCheck = net.createServer();
     await new Promise((resolve, reject) => {
       portCheck.once('error', reject);
-      portCheck.listen(5173, '127.0.0.1', resolve);
+      portCheck.listen(vitePort, '127.0.0.1', resolve);
     });
     await new Promise((resolve) => portCheck.close(resolve));
     model.listen(0, '127.0.0.1');
     await once(model, 'listening');
     const debugPort = await freePort();
-    vite = child(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5173', '--strictPort']);
+    vite = child(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(vitePort), '--strictPort']);
     await waitFor(async () => {
       if (vite.exitCode !== null) throw Error('Vite 启动失败');
-      try { return (await fetch('http://127.0.0.1:5173')).ok; } catch { return false; }
+      try { return (await fetch(rendererUrl)).ok; } catch { return false; }
     }, '开发服务');
     const launch = () => child(require('electron'), ['--remote-debugging-port=' + debugPort, '.'], {
-      ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173', YIBIAO_USER_DATA_DIR: root,
+      ELECTRON_RENDERER_URL: rendererUrl, YIBIAO_USER_DATA_DIR: root,
     });
     electron = launch();
     await connect(debugPort);
@@ -176,9 +178,11 @@ async function openTask() {
     await evaluate('document.querySelector("[aria-label=放大画布]").click()');
     assert(await evaluate('document.querySelector(".factory-canvas-tools").textContent.includes("110%")'));
     await evaluate('document.querySelector("[aria-label=重置缩放]").click()');
+    assert(await evaluate('document.querySelector(".factory-task-next").textContent.includes("准备好资料")'));
     await button('开始流程');
     await waitFor(() => Boolean(releaseFirst), '首个模型请求');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent==="暂停流程")');
+    await uiWait('document.querySelector(".factory-task-next").textContent.includes("正在处理")');
     await button('暂停流程');
     await waitFor(async () => (await task()).status === 'pausing', '暂停请求');
     releaseFirst();
@@ -211,6 +215,19 @@ async function openTask() {
     })()`);
     await button('退回修改');
     await waitFor(async () => { const value = await task(); return value.status === 'waiting' && value.current.draft !== firstDraft; }, '返工完成');
+    await uiWait('document.querySelector(".factory-task-next").textContent.includes("轮到你验收")');
+    await evaluate(`(() => { const select=document.querySelector('#factory-version'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(firstDraft)}); select.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+    await uiWait('document.querySelector(".factory-review-version-notice")');
+    assert(await evaluate('Array.from(document.querySelectorAll(".factory-form button")).find(button=>button.textContent==="确认通过").disabled'));
+    await button('返回本轮待审产物');
+    await uiWait('!document.querySelector(".factory-review-version-notice")');
+    assert.equal(await evaluate('Array.from(document.querySelectorAll(".factory-form button")).find(button=>button.textContent==="确认通过").disabled'),false);
+    for (const theme of ['classic','aurora','dark']) {
+      await evaluate('document.documentElement.setAttribute("data-ui-theme",' + JSON.stringify(theme) + ')');
+      const style=await evaluate('(() => { const element=document.querySelector(".factory-task-next"); const style=getComputedStyle(element); return {color:style.color,background:style.backgroundColor,width:element.clientWidth,scroll:element.scrollWidth}; })()');
+      assert(style.color && style.background);
+      assert(style.scroll <= style.width + 1);
+    }
     await button('运行记录');
     await uiWait('Array.from(document.querySelectorAll(".factory-history-actions button")).some(button=>button.textContent==="对比此次返工")');
     await button('对比此次返工');
@@ -220,6 +237,10 @@ async function openTask() {
     await button('确认通过');
     await uiWait('document.querySelector(".factory-status")?.textContent==="已验收"');
     assert.equal((await task()).status, 'completed');
+    assert(await evaluate('document.querySelector(".factory-task-next").textContent.includes("已验收，准备导出交付")'));
+    await button('查看交付清单');
+    assert(await evaluate('!document.querySelector(".factory-delivery-checklist").closest("[hidden]")'));
+    assert(await evaluate('document.querySelector(".factory-delivery-checklist").textContent.includes("导出 Word")'));
     await button('返回任务列表');
     await uiWait('document.querySelector(".factory-run-table")');
     assert(await evaluate('document.querySelector(".factory-run-table").textContent.includes("已验收")'));

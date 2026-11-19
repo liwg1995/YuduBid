@@ -14,6 +14,8 @@ import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePane
 import { factoryReviewVersions } from './factoryVersionReviews';
 import FactoryVersionCompare from './FactoryVersionCompare';
 import FactoryTaskList from './FactoryTaskList';
+import FactoryDeliveryChecklist from './FactoryDeliveryChecklist';
+import FactoryTaskGuidance, { type FactoryDetailView } from './FactoryTaskGuidance';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -123,7 +125,7 @@ function CreateTask({ templates, source, initialTemplate, onCreate }: {
   );
 }
 
-function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promise<void> }) {
+function ReviewForm({ task, refresh, reviewingCurrent, onCurrent }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void }) {
   const { showToast } = useToast();
   const gate = task.template.stages[task.cursor];
   const targets = (gate.returnTargets || []).flatMap((id) => task.template.stages.filter((stage) => stage.id === id));
@@ -132,7 +134,7 @@ function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promi
   const [busy, setBusy] = useState(false);
 
   async function decide(decision: 'approve' | 'return') {
-    if (!task.reviewId) return;
+    if (!task.reviewId || !reviewingCurrent) return;
     setBusy(true);
     try {
       await api().review({ id: task.id, reviewId: task.reviewId, decision, target, note });
@@ -147,17 +149,19 @@ function ReviewForm({ task, refresh }: { task: FactoryTask; refresh: () => Promi
   return (
     <div className="factory-panel factory-form">
       <h3>{gate.label}</h3>
+      {!reviewingCurrent && <div className="factory-review-version-notice" role="status"><p>当前正在查看历史产物。请先返回本轮产物，再提交审核结论。</p><button type="button" onClick={onCurrent}>返回本轮待审产物</button></div>}
+      <p className="factory-field-hint">{gate.id === 'outline-review' ? '确认通过后，流程会继续编写正文。' : '确认通过后，成稿进入交付档案，可导出 Word。'}退回时，所选步骤及后续步骤将重新执行。</p>
       {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
       <label>审核意见<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
       <div className="factory-actions">
-        <button type="button" className="factory-primary" disabled={busy} onClick={() => void decide('approve')}>确认通过</button>
+        <button type="button" className="factory-primary" disabled={busy || !reviewingCurrent} onClick={() => void decide('approve')}>确认通过</button>
         {targets.length > 0 && (
           <>
-            <label className="sr-only" htmlFor="factory-return-target">退回步骤</label>
-            <select id="factory-return-target" value={target} disabled={busy} onChange={(event) => setTarget(event.target.value)}>
+            <label htmlFor="factory-return-target">退回到</label>
+            <select id="factory-return-target" value={target} disabled={busy || !reviewingCurrent} onChange={(event) => setTarget(event.target.value)}>
               {targets.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
             </select>
-            <button type="button" disabled={busy || !note.trim()} onClick={() => void decide('return')}>退回修改</button>
+            <button type="button" disabled={busy || !reviewingCurrent || !note.trim()} onClick={() => void decide('return')}>退回修改</button>
           </>
         )}
       </div>
@@ -173,7 +177,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
 }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
-  const [detailView, setDetailView] = useState(task.status === 'waiting' ? 'artifacts' : 'overview');
+  const [detailView, setDetailView] = useState<FactoryDetailView>(task.status === 'waiting' ? 'artifacts' : 'overview');
   const [comparing, setComparing] = useState(false);
   const [comparisonRequest, setComparisonRequest] = useState<{ beforeId: string; sequence: number }>();
   const [preview, setPreview] = useState<string | null>(null);
@@ -241,15 +245,6 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
     if (detailView === 'artifacts' && preview) previewPanel.current?.scrollIntoView({ block: 'start' });
   }, [detailView, preview, comparisonRequest]);
 
-  const nextAction = {
-    ready: ['准备资料并启动', '可先导入需求或参考文档，再点击「开始流程」。流程会在提纲和成稿处等待你确认。'],
-    running: ['正在生成文档', '可以离开此页，任务会继续运行。需要暂时停止时，可点击「暂停流程」。'],
-    pausing: ['正在保存本轮结果', '当前步骤或并行组处理完后暂停，已完成的产物会保留。'],
-    paused: ['继续未完成的步骤', '点击「继续流程」后接着处理，已完成步骤无需重新生成。'],
-    waiting: ['请审核当前产物', '先阅读正文与评审意见，再到下方确认区选择通过或退回。退回时请写明修改要求。'],
-    failed: ['检查错误并重试', '下方显示本次失败原因。确认模型配置或网络后重试，已完成的分支会保留。'],
-    completed: ['文档已验收，可以交付', '可以导出 Word；测试任务还可以生成需求追踪表、记录用例结果并整理交付包。'],
-  }[task.status];
 
   return (
     <section className="factory-detail">
@@ -272,13 +267,16 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
           )}
         </div>
       {task.error && <p role="alert" className="factory-error">{task.error}</p>}
+      <FactoryTaskGuidance task={task} onView={(view) => {
+        setDetailView(view);
+        if (view === 'artifacts') { setPreview(null); setComparing(false); setComparisonRequest(undefined); }
+      }} />
       <nav className="factory-run-detail-nav" aria-label="执行详情视图">
         {[['overview', '执行概览'], ['artifacts', '产物与审核'], ['delivery', '测试与交付'], ['history', '运行记录']].map(([value, label]) => (
-          <button type="button" key={value} aria-pressed={detailView === value} onClick={() => setDetailView(value)}>{label}</button>
+          <button type="button" key={value} aria-pressed={detailView === value} onClick={() => setDetailView(value as FactoryDetailView)}>{label}</button>
         ))}
       </nav>
       <div hidden={detailView !== 'overview'} className="factory-detail-pane">
-      <section className="factory-task-guidance"><h3>{nextAction[0]}</h3><p>{nextAction[1]}</p></section>
       <details open className="factory-panel factory-task-flow">
         <summary>
           <strong>流程步骤</strong>
@@ -304,7 +302,8 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
       </div>
       </div>
       <div hidden={detailView !== 'delivery'} className="factory-detail-pane">
-      {!task.execution && !task.traceAvailable && <div className="factory-panel"><h3>测试与交付</h3><p>成稿验收后可在上方导出 Word。测试方案生成正文并进入验收后，可在此生成追踪表、记录执行结果和整理交付包。</p></div>}
+      {task.status === 'completed' && <FactoryDeliveryChecklist task={task} />}
+      {task.status !== 'completed' && !task.execution && !task.traceAvailable && <div className="factory-panel"><h3>测试与交付</h3><p>成稿验收后可在上方导出 Word。测试方案生成正文并进入验收后，可在此生成追踪表、记录执行结果和整理交付包。</p></div>}
       {task.execution && (
         <FactoryExecutionPanel key={task.execution.draftId} execution={task.execution} taskId={task.id} actions={{
           saveResult: (input) => api().saveCaseResult(input),
@@ -355,7 +354,9 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
             </MarkdownRenderer>}
         </section>
       )}
-      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh} />}
+      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh}
+        reviewingCurrent={!preview || [defaultPreview, ...(gate === 'final-review' ? [task.current.check] : [])].includes(preview)}
+        onCurrent={() => { setPreview(null); setComparing(false); setComparisonRequest(undefined); }} />}
       </div>
       <div hidden={detailView !== 'history'} className="factory-detail-pane">
       {!task.history.length && !task.attempts?.length && <p className="factory-field-hint">任务启动后会记录步骤执行情况。</p>}

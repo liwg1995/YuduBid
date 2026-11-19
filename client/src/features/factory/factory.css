@@ -882,3 +882,22 @@
 .factory-draft-summary small { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
 .factory-draft-recovery { flex: 1 0 100%; display: grid; gap: 8px; padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md, 8px); background: var(--yb-surface); }
 .factory-draft-recovery p { margin: 0; }
+
+.factory-task-next { display: grid; gap: 16px; }
+.factory-task-milestones { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
+.factory-task-milestones li { display: flex; align-items: center; gap: 8px; color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
+.factory-task-milestones li[aria-current] { color: var(--yb-primary); font-weight: 600; }
+.factory-task-milestones li > span { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid var(--yb-border); border-radius: 50%; }
+.factory-task-milestones li[aria-current] > span { border-color: currentColor; }
+.factory-task-next-content { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.factory-task-next-content > div { flex: 1 1 320px; min-width: 0; }
+.factory-task-next-content button { display: inline-flex; align-items: center; gap: 8px; }
+.factory-review-version-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); background: var(--yb-bg); }
+.factory-review-version-notice p { margin: 0; flex: 1 1 240px; }
+
+.factory-delivery-checklist ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.factory-delivery-checklist li { display: grid; align-content: start; gap: 8px; padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); }
+.factory-delivery-checklist li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.factory-delivery-checklist li span { font-size: 12px; line-height: 20px; color: var(--yb-text-soft); }
+.factory-delivery-checklist li[data-done] span { color: var(--yb-primary); }
+.factory-delivery-checklist li p { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }

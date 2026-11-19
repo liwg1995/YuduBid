@@ -39,7 +39,7 @@ export default function FactoryTaskList({ tasks, section, onOpen }: {
               <td><span className="factory-status" data-status={task.status}>{statusNames[task.status]}</span></td>
               <td>{task.stage || (task.status === 'completed' ? '流程已完成' : '等待启动')}</td>
               <td><time dateTime={task.updatedAt}>{new Date(task.updatedAt).toLocaleString('zh-CN', { hour12: false })}</time></td>
-              <td><button type="button" onClick={() => onOpen(task.id)}>{section === 'factory-review' ? '查看并审核' : section === 'factory-archive' ? '查看交付物' : '查看运行'}</button></td>
+              <td><button type="button" onClick={() => onOpen(task.id)}>{task.status === 'waiting' ? '查看并审核' : task.status === 'completed' ? '查看交付物' : task.status === 'ready' ? '准备并启动' : task.status === 'failed' ? '查看并重试' : task.status === 'paused' ? '查看并继续' : '查看运行'}</button></td>
             </tr>
           ))}</tbody>
         </table>
