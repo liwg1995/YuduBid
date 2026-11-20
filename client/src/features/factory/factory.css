@@ -922,3 +922,6 @@
 .factory-import-result small { color: var(--yb-text-soft); }
 .factory-recovery ol, .factory-preparation-tips { margin: 0; padding-left: 24px; }
 .factory-recovery li, .factory-preparation-tips li { margin-block: 8px; }
+
+.factory-review-draft-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.factory-review-draft-status .factory-error { flex-basis: 100%; }

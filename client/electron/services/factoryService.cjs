@@ -374,12 +374,24 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       throw error;
     }
   }
-  function review({ id, reviewId, decision, target, note }) {
+  function saveReviewDraft({ id, reviewId, expectedRevision, note, target }) {
+    const task = read(id);
+    const gate = task.template.stages[task.cursor];
+    if (task.status !== 'waiting' || task.reviewId !== reviewId || !gate?.review) throw new Error('审核节点已更新，请重新查看。');
+    const revision = task.reviewDraft?.reviewId === reviewId ? task.reviewDraft.revision : 0;
+    if (revision !== expectedRevision) throw new Error('审核草稿已被其他窗口更新，当前意见仍保留，请重新打开任务后核对。');
+    if (typeof note !== 'string' || note.length > 4000 || !reviewReturnTargets(gate.id).includes(target)) throw new Error('审核意见或退回步骤无效。');
+    task.reviewDraft = { reviewId, revision: revision + 1, note, target, updatedAt: now() };
+    save(task);
+    return task.reviewDraft;
+  }
+  function review({ id, reviewId, decision, target, note, draftRevision }) {
     const task = read(id);
     const gate = task.template.stages[task.cursor];
     if (task.status !== 'waiting' || !reviewId || task.reviewId !== reviewId || !gate?.review) {
       throw new Error('审核节点已更新，请重新查看。');
     }
+    if (draftRevision !== undefined && (task.reviewDraft?.reviewId === reviewId ? task.reviewDraft.revision : 0) !== draftRevision) throw new Error('审核草稿已被其他窗口更新，请重新打开任务后核对。');
     if (!['approve', 'return'].includes(decision)) throw new Error('请选择审核处理方式。');
     const targets = reviewReturnTargets(gate.id);
     if (decision === 'return' && !targets.includes(target)) throw new Error('请选择有效的退回步骤。');
@@ -393,6 +405,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       at: now(),
     });
     delete task.reviewId;
+    delete task.reviewDraft;
     if (decision === 'return') {
       delete task.trace;
       task.cursor = task.template.stages.findIndex((stage) => stage.id === target);
@@ -480,7 +493,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,
     copyTemplate: (input) => describeTemplateFlow(templates.copy(input)),
     publishTemplate: (input) => describeTemplateFlow(templates.publish(input)),
-    create, updateTask, copyTask, importMaterial, getMaterial, removeMaterial, start, pause, review, startTrace, exportWord, execution, reports,
+    create, updateTask, copyTask, importMaterial, getMaterial, removeMaterial, start, pause, review, saveReviewDraft, startTrace, exportWord, execution, reports,
     verifyBundle: createFactoryBundleVerifier({ dialog }),
   };
 }

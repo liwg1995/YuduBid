@@ -234,7 +234,15 @@ export interface FactoryReportSummary {
   bundleExports?: FactoryBundleExport[];
 }
 
+export interface FactoryReviewDraft {
+  reviewId: string;
+  revision: number;
+  note: string;
+  target: string;
+  updatedAt: string;
+}
 export interface FactoryTask extends FactoryTaskSummary {
+  reviewDraft?: FactoryReviewDraft;
   importResult?: { status: 'success' | 'failed'; name?: string; message: string; at: string };
   template: FactoryTemplate;
   brief: string;
@@ -257,6 +265,7 @@ export interface FactoryTask extends FactoryTaskSummary {
 }
 
 export interface FactoryReview {
+  draftRevision?: number;
   id: string;
   reviewId: string;
   decision: 'approve' | 'return';

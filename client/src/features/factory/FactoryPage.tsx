@@ -21,6 +21,8 @@ import FactoryTaskPreparation from './FactoryTaskPreparation';
 import { loadFactoryModelConfig, factoryModelIssues, factoryTaskExamples } from './factoryPreparationChecks';
 import FactoryMaterialsPanel from './FactoryMaterialsPanel';
 import FactoryTaskBrief from './FactoryTaskBrief';
+import { registerNavigationBlocker } from '../../shared/navigationBlocker';
+import { useFactoryReviewDraft } from './useFactoryReviewDraft';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -136,19 +138,34 @@ function CreateTask({ templates, source, initialTemplate, onCreate }: {
   );
 }
 
-function ReviewForm({ task, refresh, reviewingCurrent, onCurrent }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void }) {
+function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void; leaveRef: { current: (() => Promise<boolean>) | null } }) {
   const { showToast } = useToast();
   const gate = task.template.stages[task.cursor];
   const targets = (gate.returnTargets || []).flatMap((id) => task.template.stages.filter((stage) => stage.id === id));
-  const [note, setNote] = useState('');
-  const [target, setTarget] = useState(targets.at(-1)?.id || '');
+  const initialDraft = task.reviewDraft?.reviewId === task.reviewId ? task.reviewDraft : undefined;
+  const [note, setNote] = useState(initialDraft?.note || '');
+  const [target, setTarget] = useState(initialDraft?.target || targets.at(-1)?.id || '');
   const [busy, setBusy] = useState(false);
+
+  const { confirm } = useAppDialog();
+  const draft = useFactoryReviewDraft(task, note, target);
+  useEffect(() => {
+    const leave = async () => {
+      if (busy) return false;
+      try { await draft.flush(); return true; }
+      catch { return confirm({ title: '审核意见未保存', description: '离开将丢失本窗口尚未保存的修改。', confirmLabel: '仍然离开' }); }
+    };
+    leaveRef.current = leave;
+    const unregister = registerNavigationBlocker(leave);
+    return () => { if (leaveRef.current === leave) leaveRef.current = null; unregister(); };
+  }, [draft.flush, busy, confirm, leaveRef]);
 
   async function decide(decision: 'approve' | 'return') {
     if (!task.reviewId || !reviewingCurrent) return;
     setBusy(true);
     try {
-      await api().review({ id: task.id, reviewId: task.reviewId, decision, target, note });
+      const draftRevision = await draft.flush();
+      await api().review({ draftRevision, id: task.id, reviewId: task.reviewId, decision, target, note });
       await refresh();
     } catch (error) {
       showToast(errorMessage(error), 'error');
@@ -163,7 +180,8 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent }: { task: Fact
       {!reviewingCurrent && <div className="factory-review-version-notice" role="status"><p>当前正在查看历史产物。请先返回本轮产物，再提交审核结论。</p><button type="button" onClick={onCurrent}>返回本轮待审产物</button></div>}
       <p className="factory-field-hint">{gate.id === 'outline-review' ? '确认通过后，流程会继续编写正文。' : '确认通过后，成稿进入交付档案，可导出 Word。'}退回时，所选步骤及后续步骤将重新执行。</p>
       {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
-      <label>审核意见<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
+      <label>审核意见<textarea value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
+      <div className="factory-review-draft-status"><p role="status" className="factory-field-hint">{draft.status}</p>{draft.error && <p role="alert" className="factory-error">{draft.error}</p>}<button type="button" disabled={busy} onClick={() => void draft.flush().catch(() => undefined)}>保存审核意见</button></div>
       <div className="factory-actions">
         <button type="button" className="factory-primary" disabled={busy || !reviewingCurrent} onClick={() => void decide('approve')}>确认通过</button>
         {targets.length > 0 && (
@@ -187,6 +205,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
   onBack: () => void;
   onCopy: (id: string) => void;
 }) {
+  const reviewLeave = useRef<(() => Promise<boolean>) | null>(null);
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const [editingBrief, setEditingBrief] = useState(false);
@@ -262,7 +281,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
 
   return (
     <section className="factory-detail">
-      <div className="factory-run-back"><button type="button" onClick={() => { void (async () => { if (!editingBrief || await confirm({ title: '交付要求正在编辑', description: '返回列表会丢弃尚未保存的编辑。', confirmLabel: '放弃编辑并返回' })) onBack(); })(); }}>返回任务列表</button></div>
+      <div className="factory-run-back"><button type="button" onClick={() => { void (async () => { if (reviewLeave.current && !await reviewLeave.current()) return; if (!editingBrief || await confirm({ title: '交付要求正在编辑', description: '返回列表会丢弃尚未保存的编辑。', confirmLabel: '放弃编辑并返回' })) onBack(); })(); }}>返回任务列表</button></div>
       <header className="factory-task-heading">
         <div><h2>{task.title}</h2><p>{task.template.name} · v{task.template.version}</p></div>
         <span className="factory-status" data-status={task.status}>{labels[task.status]}</span>
@@ -361,7 +380,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
             </MarkdownRenderer>}
         </section>
       )}
-      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} task={task} refresh={refresh}
+      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} leaveRef={reviewLeave} task={task} refresh={refresh}
         reviewingCurrent={!preview || [defaultPreview, ...(gate === 'final-review' ? [task.current.check] : [])].includes(preview)}
         onCurrent={() => { setPreview(null); setComparing(false); setComparisonRequest(undefined); }} />}
       </div>
@@ -429,13 +448,16 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
     }
   }, [section, refreshTemplates, showToast]);
 
+  const currentPage = useRef({ selected, section });
+  currentPage.current = { selected, section };
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async () => {
-    setSummaries(await api().list());
-    if (selected) {
-      const next = await api().get(selected);
-      setTask(next);
-    }
-  }, [selected]);
+    const sequence = ++refreshSequence.current;
+    const [items, next] = await Promise.all([api().list(), selected ? api().get(selected) : Promise.resolve(null)]);
+    if (sequence !== refreshSequence.current || currentPage.current.selected !== selected || currentPage.current.section !== section) return;
+    setSummaries(items);
+    setTask(next);
+  }, [selected, section]);
 
   useEffect(() => {
     if (section === 'factory-templates') return;

@@ -51,6 +51,7 @@ const bridge = {
     importMaterial: (id) => invoke('factory:import', id),
     start: (id) => invoke('factory:start', id),
     pause: (id) => invoke('factory:pause', id),
+    saveReviewDraft: (payload) => invoke('factory:save-review-draft', payload),
     review: (payload) => invoke('factory:review', payload),
     startTrace: (id) => invoke('factory:start-trace', id),
     saveCaseResult: (payload) => invoke('factory:save-case-result', payload),

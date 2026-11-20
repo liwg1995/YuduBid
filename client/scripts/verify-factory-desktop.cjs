@@ -253,6 +253,16 @@ async function openTask() {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,'补充异常边界');
       textarea.dispatchEvent(new Event('input',{bubbles:true}));
     })()`);
+    await button('保存审核意见');
+    await waitFor(async () => (await task()).reviewDraft?.note === '补充异常边界', '审核意见落盘');
+    const savedReviewId=(await task()).reviewId;
+    socket.close();
+    await stop(electron);
+    electron=launch();
+    await connect(debugPort);
+    await openTask();
+    await uiWait('document.querySelector(".factory-form textarea")?.value === "补充异常边界"');
+    assert.equal((await task()).reviewId,savedReviewId);
     await button('退回修改');
     await waitFor(async () => { const value = await task(); return value.status === 'waiting' && value.current.draft !== firstDraft; }, '返工完成');
     await uiWait('document.querySelector(".factory-task-next").textContent.includes("轮到你验收")');
@@ -310,7 +320,7 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-task-summary")');
     await evaluate('Array.from(document.querySelectorAll(".factory-task-summary button")).find(button=>button.textContent.includes("待我确认")).click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-run-table tbody .factory-status")).every(item=>item.textContent==="待确认")');
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务及状态筛选。');
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选及审核草稿重启恢复。');
   } catch (error) {
     console.error(error);
     console.error(processLog);
