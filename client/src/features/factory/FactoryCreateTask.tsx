@@ -78,7 +78,7 @@ export default function FactoryCreateTask({ templates, source, initialTemplate, 
       <h2>{source ? (fromRequirements ? '基于需求规格新建设计任务' : '新建测试任务') : '新建交付任务'}</h2>
       {!source && origin === 'software-design' && <div className="factory-requirements-entry"><p>还没有确认需求？建议先形成可导出的需求规格，再以验收版本开展设计。</p><button type="button" disabled={submitting || !templates.some((item) => item.id === 'requirements-spec')} onClick={() => void (async () => { if (!leaveRef.current || await leaveRef.current()) onRequirements(); })()}>先编制需求规格</button></div>}
       {source && <p>引用已验收的「{source.title}」的固定验收版本作为依据，后续保留需求编号与来源。</p>}
-      <label>任务名称<input name="title" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} disabled={submitting} placeholder="例如 库存管理系统设计说明" /></label>
+      <label>任务名称<input name="title" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} disabled={submitting} placeholder={'例如 ' + (example?.title || '项目交付文档')} /></label>
       <fieldset className="factory-template-choices" disabled={submitting}>
         <legend>这次要交付什么</legend>
         {availableTemplates.map((template) => (
