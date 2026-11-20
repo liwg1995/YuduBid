@@ -18,6 +18,8 @@ export default function FactoryMaterialsPanel({ task, refresh }: { task: Factory
   }
   return <section className="factory-panel factory-material-manager" aria-label="参考资料管理">
     <div><h3>参考资料</h3><p className="factory-field-hint">{task.materials.length} 份 · 已解析 {total.toLocaleString()} / 80,000 字符。运行使用解析正文，请核对内容是否完整。</p></div>
+    {task.importing && <p role="status">正在解析资料，请稍候。离开页面后导入仍会继续。</p>}
+    {task.importResult && <div className="factory-import-result" data-status={task.importResult.status} role="status"><strong>{task.importResult.status === 'success' ? '上次导入完成' : '上次导入失败'}</strong><p>{task.importResult.name && task.importResult.name + ' · '}{task.importResult.message}</p><small>{new Date(task.importResult.at).toLocaleString('zh-CN', { hour12: false })}</small></div>}
     {!task.materials.length && <p>尚未导入资料。可通过上方「导入资料」添加，也可仅使用交付要求启动。</p>}
     {task.materials.map((item) => <div className="factory-material-row" key={item.ref}><div><strong>{item.name}</strong><p className="factory-field-hint">{item.length.toLocaleString()} 字符{item.source && ' · 引用已验收设计说明'}</p></div><div className="factory-actions">
       <button type="button" disabled={busy} onClick={() => void act(async () => { if (!window.yibiao) return; const value = await window.yibiao.factory.getMaterial({ taskId: task.id, ref: item.ref }); setPreview({ ref: item.ref, ...value }); })}>预览正文</button>

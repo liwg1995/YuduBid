@@ -14,11 +14,13 @@ export default function FactoryTaskList({ tasks, section, onOpen }: {
 }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
+  const [sort, setSort] = useState('updated');
   const [bundledOnly, setBundledOnly] = useState(false);
   const visible = tasks.filter((task) => task.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-    && (status === 'all' || task.status === status) && (!bundledOnly || Boolean(task.bundleExportCount)));
+    && (status === 'all' || task.status === status || (status === 'running' && task.status === 'pausing')) && (!bundledOnly || Boolean(task.bundleExportCount))).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : b.updatedAt.localeCompare(a.updatedAt));
   return (
     <section className="factory-run-list">
+      {section === 'factory-tasks' && <div className="factory-task-summary" aria-label="任务状态概览">{[['all', '全部任务'], ['waiting', '待我确认'], ['running', '运行中'], ['failed', '需要处理'], ['completed', '已验收']].map(([value, label]) => <button type="button" key={value} aria-pressed={status === value} onClick={() => setStatus(value)}><span>{label}</span><strong>{tasks.filter((task) => value === 'all' || task.status === value || (value === 'running' && task.status === 'pausing')).length}</strong></button>)}</div>}
       <div className="factory-catalog-toolbar">
         <div className="factory-run-filters">
           <label><span className="sr-only">搜索任务</span><input placeholder="搜索任务名称" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -28,6 +30,7 @@ export default function FactoryTaskList({ tasks, section, onOpen }: {
           </select></label>}
           {section === 'factory-archive' && <label><input type="checkbox" checked={bundledOnly} onChange={(event) => setBundledOnly(event.target.checked)} />仅已导出交付包</label>}
         </div>
+        <label>排序<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="updated">最近更新</option><option value="title">任务名称</option></select></label>
         <span className="factory-field-hint">{visible.length} 项{section === 'factory-review' ? '待确认' : '任务'}</span>
       </div>
       <div className="factory-run-table-scroll">

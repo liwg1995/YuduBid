@@ -235,6 +235,7 @@ export interface FactoryReportSummary {
 }
 
 export interface FactoryTask extends FactoryTaskSummary {
+  importResult?: { status: 'success' | 'failed'; name?: string; message: string; at: string };
   template: FactoryTemplate;
   brief: string;
   cursor: number;

@@ -171,10 +171,39 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       }
       const ref = writeText(id, content);
       task.materials.push({ ref, name: result.file_name, length: content.length });
+      task.importResult = { status: 'success', name: result.file_name, message: '已解析并加入任务资料', at: now() };
       save(task);
       return true;
+    } catch (error) {
+      const latest = read(id);
+      latest.importResult = { status: 'failed', message: error.message || String(error), at: now() };
+      save(latest);
+      throw error;
     } finally {
       importing.delete(id);
+    }
+  }
+  function updateTask({ id, title, brief }) {
+    const task = read(id);
+    if (!['ready', 'failed'].includes(task.status) || task.history.length || active.has(id) || importing.has(id)) throw new Error('仅首次生成产物前可以修改任务要求。');
+    title = required(title, 100, '任务名称');
+    brief = required(brief, 12000, '交付要求');
+    fs.writeFileSync(path.join(directory(id), 'brief.md'), brief, 'utf-8');
+    task.title = title;
+    save(task);
+  }
+  function copyTask(id) {
+    const source = read(id);
+    if (importing.has(id)) throw new Error('请等待资料导入完成后再复制任务。');
+    const copyId = create({ title: source.title.slice(0, 97) + ' 副本', brief: readText(id, 'brief'), templateId: source.template.id, templateVersion: source.template.version });
+    try {
+      const task = read(copyId);
+      task.materials = source.materials.map((item) => ({ ...item, ref: writeText(copyId, readText(id, item.ref)) }));
+      save(task);
+      return copyId;
+    } catch (error) {
+      fs.rmSync(directory(copyId), { recursive: true, force: true });
+      throw error;
     }
   }
   function getMaterial({ taskId, ref }) {
@@ -451,7 +480,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,
     copyTemplate: (input) => describeTemplateFlow(templates.copy(input)),
     publishTemplate: (input) => describeTemplateFlow(templates.publish(input)),
-    create, importMaterial, getMaterial, removeMaterial, start, pause, review, startTrace, exportWord, execution, reports,
+    create, updateTask, copyTask, importMaterial, getMaterial, removeMaterial, start, pause, review, startTrace, exportWord, execution, reports,
     verifyBundle: createFactoryBundleVerifier({ dialog }),
   };
 }

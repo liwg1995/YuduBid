@@ -322,6 +322,8 @@ export interface YuDuBidBridge {
     copyTemplate(payload: FactoryCopyTemplate): Promise<FactoryTemplate>;
     publishTemplate(payload: FactoryPublishTemplate): Promise<FactoryTemplate>;
     create(payload: FactoryCreateInput): Promise<string>;
+    updateTask(payload: { id: string; title: string; brief: string }): Promise<void>;
+    copyTask(id: string): Promise<string>;
     getMaterial(payload: { taskId: string; ref: string }): Promise<{ name: string; content: string }>;
     removeMaterial(payload: { taskId: string; ref: string }): Promise<void>;
     importMaterial(id: string): Promise<boolean>;

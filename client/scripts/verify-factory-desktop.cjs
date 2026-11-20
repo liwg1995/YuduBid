@@ -197,6 +197,13 @@ async function openTask() {
     await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="移除资料").click()');
     await uiWait('!document.querySelector(".factory-material-row")');
     assert.equal((await task()).materials.length,0);
+    await button('编辑要求');
+    await uiWait('document.querySelector("section[aria-label=交付要求] textarea")');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).find(button=>button.textContent==="开始流程").disabled');
+    await evaluate(`(() => { const field=document.querySelector('section[aria-label="交付要求"] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'库存系统的修正验收要求'); field.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await button('保存要求');
+    await uiWait('!document.querySelector("section[aria-label=交付要求] textarea")');
+    assert.equal((await task()).brief,'库存系统的修正验收要求');
     await uiWait('document.querySelector(".factory-canvas-node")');
     assert.equal(await evaluate('document.querySelectorAll(".factory-canvas-node").length'),8);
     await evaluate('document.querySelectorAll(".factory-canvas-node")[5].click()');
@@ -294,7 +301,16 @@ async function openTask() {
     await button('重试当前步骤');
     await uiWait('document.querySelector(".factory-status")?.textContent==="待确认"');
     assert.deepEqual((await task()).attempts.filter(attempt=>attempt.stage==='analysis').map(attempt=>attempt.status), ['interrupted','completed']);
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比及最终验收。');
+    await button('复制为新任务');
+    await uiWait('document.querySelector("[role=dialog]")');
+    await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="创建任务副本").click()');
+    await uiWait('document.querySelector(".factory-task-heading h2")?.textContent.endsWith("副本")');
+    await uiWait('document.querySelector(".factory-status")?.textContent === "待运行"');
+    await button('返回任务列表');
+    await uiWait('document.querySelector(".factory-task-summary")');
+    await evaluate('Array.from(document.querySelectorAll(".factory-task-summary button")).find(button=>button.textContent.includes("待我确认")).click()');
+    await uiWait('Array.from(document.querySelectorAll(".factory-run-table tbody .factory-status")).every(item=>item.textContent==="待确认")');
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务及状态筛选。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

@@ -913,3 +913,12 @@
 .factory-material-row > div:first-child { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
 .factory-material-preview { display: grid; gap: 16px; min-width: 0; }
 .factory-material-preview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 360px; overflow: auto; padding: 16px; background: var(--yb-bg); border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); }
+
+.factory-task-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; }
+.factory-task-summary button { display: grid; gap: 8px; text-align: start; padding: 16px; }
+.factory-task-summary button[aria-pressed=true] { border-color: var(--yb-primary); color: var(--yb-primary); }
+.factory-task-summary strong { font-size: 20px; line-height: 28px; }
+.factory-import-result { padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); background: var(--yb-bg); overflow-wrap: anywhere; }
+.factory-import-result small { color: var(--yb-text-soft); }
+.factory-recovery ol, .factory-preparation-tips { margin: 0; padding-left: 24px; }
+.factory-recovery li, .factory-preparation-tips li { margin-block: 8px; }

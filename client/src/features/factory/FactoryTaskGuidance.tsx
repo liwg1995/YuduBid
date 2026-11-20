@@ -8,6 +8,9 @@ export default function FactoryTaskGuidance({ task, onView }: {
   onView: (view: FactoryDetailView) => void;
 }) {
   const stage = task.template.stages[task.cursor];
+  const runningAttempts = (task.attempts || []).filter((attempt) => attempt.status === 'running');
+  const started = runningAttempts.map((attempt) => Date.parse(attempt.startedAt)).filter(Number.isFinite);
+  const elapsed = started.length ? Math.max(0, Math.floor((Date.now() - Math.min(...started)) / 1000)) : 0;
   const waitingForOutline = stage?.id === 'outline-review';
   const guidance = {
     ready: { title: '准备好资料后，开始流程', description: '可先导入需求与参考文档。点击「开始流程」后生成产物，遇到人工确认步骤会自动等待。', view: 'overview', action: '查看交付要求与资料' },
@@ -29,6 +32,7 @@ export default function FactoryTaskGuidance({ task, onView }: {
       <div className="factory-task-next-content"><div><h3>{guidance.title}</h3><p>{guidance.description}</p></div>
         <button type="button" onClick={() => onView(guidance.view as FactoryDetailView)}>{guidance.action}<ArrowRightIcon aria-hidden="true" /></button>
       </div>
+      {['running', 'pausing'].includes(task.status) && runningAttempts.length > 0 && <p className="factory-field-hint">正在处理 {runningAttempts.length} 个步骤 · 本轮已等待 {elapsed >= 60 ? Math.floor(elapsed / 60) + ' 分 ' : ''}{elapsed % 60} 秒。耗时取决于模型和资料量，完成后会自动更新。</p>}
       {task.status === 'completed' && <p className="factory-field-hint">{task.exports.some((item) => !item.kind && item.outputId === task.current.draft) ? '已记录 Word 导出，可在运行记录中查看对应版本。' : '尚无 Word 导出记录。导出完成后可在运行记录中核对。'}</p>}
     </section>
   );

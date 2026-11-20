@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId, SectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import FactoryGuide, { factoryGuides } from './FactoryGuide';
 import FactoryAttemptsPanel from './FactoryAttemptsPanel';
@@ -19,6 +20,7 @@ import FactoryTaskGuidance, { type FactoryDetailView } from './FactoryTaskGuidan
 import FactoryTaskPreparation from './FactoryTaskPreparation';
 import { loadFactoryModelConfig, factoryModelIssues, factoryTaskExamples } from './factoryPreparationChecks';
 import FactoryMaterialsPanel from './FactoryMaterialsPanel';
+import FactoryTaskBrief from './FactoryTaskBrief';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -178,13 +180,16 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent }: { task: Fact
   );
 }
 
-function TaskDetail({ task, refresh, onCreateTest, onBack }: {
+function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
   task: FactoryTask;
   refresh: () => Promise<void>;
   onCreateTest?: (source: FactoryDesignSource) => void;
   onBack: () => void;
+  onCopy: (id: string) => void;
 }) {
   const { showToast } = useToast();
+  const { confirm } = useAppDialog();
+  const [editingBrief, setEditingBrief] = useState(false);
   const [busy, setBusy] = useState(false);
   const [detailView, setDetailView] = useState<FactoryDetailView>(task.status === 'waiting' ? 'artifacts' : 'overview');
   const [comparing, setComparing] = useState(false);
@@ -257,25 +262,30 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
 
   return (
     <section className="factory-detail">
-      <div className="factory-run-back"><button type="button" onClick={onBack}>返回任务列表</button></div>
+      <div className="factory-run-back"><button type="button" onClick={() => { void (async () => { if (!editingBrief || await confirm({ title: '交付要求正在编辑', description: '返回列表会丢弃尚未保存的编辑。', confirmLabel: '放弃编辑并返回' })) onBack(); })(); }}>返回任务列表</button></div>
       <header className="factory-task-heading">
         <div><h2>{task.title}</h2><p>{task.template.name} · v{task.template.version}</p></div>
         <span className="factory-status" data-status={task.status}>{labels[task.status]}</span>
       </header>
         <div className="factory-actions">
           {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
-            <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
+            <button disabled={busy || task.importing || editingBrief} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
           {(['ready', 'failed', 'paused'].includes(task.status)) &&
-            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(async () => { const issues = factoryModelIssues(await loadFactoryModelConfig()); if (issues.length) throw new Error(issues.join('；') + '。请在设置中完善文本模型配置后重试。'); await api().start(task.id); })}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
+            <button className="factory-primary" disabled={busy || task.importing || editingBrief} onClick={() => void act(async () => { const issues = factoryModelIssues(await loadFactoryModelConfig()); if (issues.length) throw new Error(issues.join('；') + '。请在设置中完善文本模型配置后重试。'); await api().start(task.id); })}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
           {task.status === 'running' && <button disabled={busy} onClick={() => void act(() => api().pause(task.id))}>暂停流程</button>}
           {task.status === 'pausing' && <p role="status" className="factory-field-hint">等待当前步骤或并行组处理完后暂停。</p>}
           {task.status === 'paused' && <p className="factory-field-hint">已保存完成结果，可继续未完成步骤。</p>}
           {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
+          <button type="button" disabled={busy || task.importing || editingBrief} onClick={() => void act(async () => {
+            if (!await confirm({ title: '复制为新任务？', description: '复制交付要求、模板版本及参考资料；运行产物、审核和导出记录不会带入新任务。', confirmLabel: '创建任务副本' })) return;
+            onCopy(await api().copyTask(task.id));
+          })}>复制为新任务</button>
           {acceptedDesign && onCreateTest && (
             <button type="button" disabled={busy} onClick={() => onCreateTest(acceptedDesign)}>基于成稿新建测试任务</button>
           )}
         </div>
-      {task.error && <p role="alert" className="factory-error">{task.error}</p>}
+      {editingBrief && <p role="status" className="factory-field-hint">正在编辑交付要求，请先保存或放弃编辑再启动。<button type="button" onClick={() => setDetailView('overview')}>返回编辑区</button></p>}
+      {task.error && <section className="factory-panel factory-recovery" aria-label="失败恢复"><h3>本次运行未完成</h3><p role="alert" className="factory-error">{task.error}</p><ol><li>在「运行记录」中查看失败步骤与已完成分支。</li><li>若提示密钥、模型或额度问题，先核对文本模型配置；若为网络错误，确认服务可访问。</li><li>使用上方重试按钮继续当前步骤，已完成的并行分支会保留。</li></ol><div className="factory-actions"><button type="button" onClick={() => setDetailView('history')}>定位失败记录</button><button type="button" onClick={() => setDetailView('overview')}>检查资料与配置</button></div></section>}
       <FactoryTaskGuidance task={task} onView={(view) => {
         setDetailView(view);
         if (view === 'artifacts') { setPreview(null); setComparing(false); setComparisonRequest(undefined); }
@@ -295,11 +305,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
         </summary>
         <FactoryFlowPreview stages={task.template.stages} run={task} onOpenOutput={showOutput} />
       </details>
-      <div className="factory-panel">
-        <h3>交付要求与资料</h3>
-        <p className="factory-prewrap">{task.brief}</p>
-
-      </div>
+      <FactoryTaskBrief task={task} refresh={refresh} onEditing={setEditingBrief} />
       <FactoryMaterialsPanel task={task} refresh={refresh} />
       </div>
       <div hidden={detailView !== 'delivery'} className="factory-detail-pane">
@@ -515,7 +521,7 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
             <CreateTask templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
           ) : selected ? (
             task?.id === selected ? <TaskDetail key={selected} task={task} refresh={refresh} onBack={() => setSelected(null)}
-              onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />
+              onCopy={(id) => { setSelected(id); setTask(null); }} onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />
               : <p role="status">正在加载任务详情…</p>
           ) : loaded && (
             <FactoryTaskList key={section} tasks={visible} section={section} onOpen={setSelected} />
