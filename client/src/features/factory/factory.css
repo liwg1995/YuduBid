@@ -908,3 +908,8 @@
 .factory-preparation dl > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; }
 .factory-preparation dt { color: var(--yb-text-soft); }
 .factory-preparation dd { margin: 0; overflow-wrap: anywhere; }
+
+.factory-material-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-block: 8px; border-bottom: 1px solid var(--yb-border); }
+.factory-material-row > div:first-child { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.factory-material-preview { display: grid; gap: 16px; min-width: 0; }
+.factory-material-preview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 360px; overflow: auto; padding: 16px; background: var(--yb-bg); border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); }

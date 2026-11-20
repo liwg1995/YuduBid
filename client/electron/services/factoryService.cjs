@@ -164,6 +164,8 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
         throw new Error(result.message);
       }
       const content = result.file_content;
+      if (typeof content !== 'string' || !content.trim()) throw new Error('未解析到可用正文，请检查文件内容或更换文档。');
+      if (task.materials.some((item) => readText(id, item.ref) === content)) throw new Error('相同正文的资料已经导入，无需重复添加。');
       if (task.materials.reduce((size, item) => size + item.length, 0) + content.length > maxMaterialsLength) {
         throw new Error('资料总量超过 8 万字符，请拆分任务或精简资料。');
       }
@@ -174,6 +176,19 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     } finally {
       importing.delete(id);
     }
+  }
+  function getMaterial({ taskId, ref }) {
+    const task = read(taskId);
+    const material = task.materials.find((item) => item.ref === ref);
+    if (!material || !uuid.test(ref)) throw new Error('资料不存在或已移除。');
+    return { name: material.name, content: readText(taskId, material.ref) };
+  }
+  function removeMaterial({ taskId, ref }) {
+    const task = read(taskId);
+    if (!['ready', 'failed'].includes(task.status) || task.history.length || importing.has(taskId) || active.has(taskId)) throw new Error('仅首次运行前可以移除资料。');
+    if (!task.materials.some((item) => item.ref === ref)) throw new Error('资料不存在或已移除。');
+    task.materials = task.materials.filter((item) => item.ref !== ref);
+    save(task);
   }
   function outputById(task, outputId) {
     const attempt = task.history.find((item) => item.id === outputId);
@@ -436,7 +451,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,
     copyTemplate: (input) => describeTemplateFlow(templates.copy(input)),
     publishTemplate: (input) => describeTemplateFlow(templates.publish(input)),
-    create, importMaterial, start, pause, review, startTrace, exportWord, execution, reports,
+    create, importMaterial, getMaterial, removeMaterial, start, pause, review, startTrace, exportWord, execution, reports,
     verifyBundle: createFactoryBundleVerifier({ dialog }),
   };
 }

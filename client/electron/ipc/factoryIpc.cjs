@@ -12,6 +12,8 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:discard-template-draft', (_event, payload) => service.discardTemplateDraft(payload));
   ipcMain.handle('factory:list-template-drafts', () => service.listTemplateDrafts());
   ipcMain.handle('factory:create', (_event, payload) => service.create(payload));
+  ipcMain.handle('factory:get-material', (_event, payload) => service.getMaterial(payload));
+  ipcMain.handle('factory:remove-material', (_event, payload) => service.removeMaterial(payload));
   ipcMain.handle('factory:import', (_event, id) => service.importMaterial(id));
   ipcMain.handle('factory:pause', (_event, id) => service.pause(id));
   ipcMain.handle('factory:start', (_event, id) => service.start(id));

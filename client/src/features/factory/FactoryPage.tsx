@@ -18,6 +18,7 @@ import FactoryDeliveryChecklist from './FactoryDeliveryChecklist';
 import FactoryTaskGuidance, { type FactoryDetailView } from './FactoryTaskGuidance';
 import FactoryTaskPreparation from './FactoryTaskPreparation';
 import { loadFactoryModelConfig, factoryModelIssues, factoryTaskExamples } from './factoryPreparationChecks';
+import FactoryMaterialsPanel from './FactoryMaterialsPanel';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -297,18 +298,9 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
       <div className="factory-panel">
         <h3>交付要求与资料</h3>
         <p className="factory-prewrap">{task.brief}</p>
-        {task.materials.length > 0 && (
-          <ul className="factory-materials">
-            {task.materials.map((item) => (
-              <li key={item.ref}>
-                {item.name}
-                {item.source && <small title={item.source.outputId}> · 验收版本 {item.source.outputId.slice(0, 8)}</small>}
-              </li>
-            ))}
-          </ul>
-        )}
 
       </div>
+      <FactoryMaterialsPanel task={task} refresh={refresh} />
       </div>
       <div hidden={detailView !== 'delivery'} className="factory-detail-pane">
       {task.status === 'completed' && <FactoryDeliveryChecklist task={task} />}
