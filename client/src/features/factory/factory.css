@@ -949,3 +949,9 @@
 .factory-requirements-entry p { flex: 1 1 260px; color: var(--yb-text-soft); }
 
 .factory-phase-label { display: block; color: var(--yb-primary); font-size: 12px; line-height: 20px; margin-bottom: 8px; }
+
+.factory-document-quality details ol, .factory-document-quality details ul { margin-block: 16px; padding-left: 24px; }
+.factory-document-quality li { margin-block: 8px; }
+.factory-document-quality details a { display: inline-block; margin-inline-end: 16px; color: var(--yb-primary); overflow-wrap: anywhere; }
+.factory-document-findings { margin: 0; padding-left: 24px; max-height: 280px; overflow: auto; }
+.factory-document-findings p { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }

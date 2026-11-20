@@ -104,6 +104,12 @@ app.whenReady().then(async () => {
       report.checks.positiveQuantity = /正整数|大于\s*0|大于零|quantity\s*>\s*0/.test(revised);
       assert(report.checks.queryInterface && report.checks.transactionDetails && report.checks.positiveQuantity,'返工内容未覆盖指定修订项。');
     }
+    const structure = task.documentQualities?.[task.current.draft];
+    if (structure) {
+      report.documentQuality = structure;
+      report.checks.documentStructure = structure.passed;
+      assert(structure.passed, '当前正文未满足项目文档规范的基础章节检查。');
+    }
     report.contentQuality = '仅完成基础覆盖检查，模型评审意见和正文仍需人工复核，流程通过不代表文档无缺陷。';
     service.review({ id, reviewId:task.reviewId,decision:'approve',note:'流程验收样例：基础内容检查通过，生成质量待人工复核。' });
     assert.equal(service.get(id).status,'completed');

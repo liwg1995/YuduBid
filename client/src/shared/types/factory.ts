@@ -245,6 +245,9 @@ export interface FactoryReviewDraft {
   updatedAt: string;
 }
 export interface FactoryTask extends FactoryTaskSummary {
+  documentProfile?: FactoryDocumentProfile;
+  documentProfilePinned?: boolean;
+  documentQualities?: Record<string, FactoryDocumentQuality>;
   reviewDraft?: FactoryReviewDraft;
   importResult?: { status: 'success' | 'failed'; name?: string; message: string; at: string };
   template: FactoryTemplate;
@@ -314,4 +317,23 @@ export interface FactoryTaskDraft {
   revision: number;
   updatedAt?: string;
   data: FactoryTaskDraftData | null;
+}
+
+export interface FactoryDocumentProfile {
+  id: string;
+  name: string;
+  version: number;
+  references: { title: string; url: string }[];
+  sections: { id: string; title: string; aliases: string[] }[];
+  guidance: string[];
+}
+export interface FactoryDocumentQuality {
+  ruleVersion: number;
+  outputId: string;
+  profileId: string;
+  profileVersion: number;
+  checks: { id: string; label: string; passed: boolean }[];
+  findings: { id: string; severity: 'error' | 'warning'; message: string; suggestion: string }[];
+  passed: boolean;
+  scope: string;
 }

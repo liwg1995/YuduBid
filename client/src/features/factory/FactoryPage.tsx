@@ -4,6 +4,7 @@ import type { FactorySectionId, SectionId } from '../../shared/types/navigation'
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
+import FactoryDocumentQualityPanel from './FactoryDocumentQualityPanel';
 import FactoryGuide from './FactoryGuide';
 import FactoryAttemptsPanel from './FactoryAttemptsPanel';
 import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
@@ -54,7 +55,7 @@ const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12
 const errorMessage = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(error);
 
 
-function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void; leaveRef: { current: (() => Promise<boolean>) | null } }) {
+function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef, suggestion }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void; leaveRef: { current: (() => Promise<boolean>) | null }; suggestion?: { sequence: number; reviewId: string; text: string } }) {
   const { showToast } = useToast();
   const gate = task.template.stages[task.cursor];
   const isRequirements = (task.template.originId || task.template.id) === 'requirements-spec';
@@ -77,6 +78,18 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { 
     return () => { if (leaveRef.current === leave) leaveRef.current = null; unregister(); };
   }, [draft.flush, busy, confirm, leaveRef]);
 
+  const appliedSuggestion = useRef(0);
+  const reviewTextarea = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!suggestion || suggestion.reviewId !== task.reviewId || suggestion.sequence === appliedSuggestion.current) return;
+    appliedSuggestion.current = suggestion.sequence;
+    if (note.includes(suggestion.text)) { reviewTextarea.current?.focus(); return; }
+    const combined = note.trim() ? note + '\n\n' + suggestion.text : suggestion.text;
+    if (combined.length > 4000) { showToast('原审核意见与规范缺项合计超过4000字，请先精简意见后再填入。', 'info'); return; }
+    setNote(combined);
+    reviewTextarea.current?.focus();
+  }, [suggestion, task.reviewId, note, showToast]);
+
   async function decide(decision: 'approve' | 'return') {
     if (!task.reviewId || !reviewingCurrent) return;
     setBusy(true);
@@ -98,7 +111,7 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { 
       <p className="factory-field-hint">{gate.id === 'outline-review' ? (isRequirements ? '确认范围和提纲后，将编制正式需求规格说明。' : '确认通过后，流程会继续编写正文。') : (isRequirements ? '验收后可导出需求规格说明书，并引用确定版本新建设计任务。' : '确认通过后，成稿进入交付档案，可导出 Word。')}退回时，所选步骤及后续步骤将重新执行。</p>
       <p className="factory-field-hint">模型评审意见需要对照原文核实。对不成立的建议，可在审核意见中注明不采纳的依据；验收结论由你决定。</p>
       {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
-      <label>审核意见<textarea value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
+      <label>审核意见<textarea ref={reviewTextarea} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
       <div className="factory-review-draft-status"><p role="status" className="factory-field-hint">{draft.status}</p>{draft.error && <p role="alert" className="factory-error">{draft.error}</p>}<button type="button" disabled={busy} onClick={() => void draft.flush().catch(() => undefined)}>保存审核意见</button></div>
       <div className="factory-actions">
         <button type="button" className="factory-primary" disabled={busy || !reviewingCurrent} onClick={() => void decide('approve')}>确认通过</button>
@@ -129,6 +142,7 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
   const [editingBrief, setEditingBrief] = useState(false);
   const [busy, setBusy] = useState(false);
   const [detailView, setDetailView] = useState<FactoryDetailView>(task.status === 'waiting' ? 'artifacts' : 'overview');
+  const [reviewSuggestion, setReviewSuggestion] = useState<{ sequence: number; reviewId: string; text: string }>();
   const [comparing, setComparing] = useState(false);
   const [comparisonRequest, setComparisonRequest] = useState<{ beforeId: string; sequence: number }>();
   const [preview, setPreview] = useState<string | null>(null);
@@ -146,12 +160,15 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
     : task.current.draft || (lastOutputStage && task.current[lastOutputStage.id]);
   const visibleVersion = preview || defaultPreview;
   const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
+  const qualityOutput = visibleEntry?.stage === 'draft' ? visibleVersion : task.current.draft;
+  const quality = qualityOutput ? task.documentQualities?.[qualityOutput] : undefined;
   const comparisonVersions = versions.filter((entry) => entry.stage === visibleEntry?.stage);
   const acceptedDesign = task.acceptedDesign;
   const acceptedRequirements = task.acceptedRequirements;
   const skippedCount = Object.keys(task.skipped || {}).length;
   useEffect(() => {
     setPreview(null);
+    setReviewSuggestion(undefined);
     if (task.status === 'waiting') setDetailView('artifacts');
     setComparing(false);
     setComparisonRequest(undefined);
@@ -280,6 +297,11 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
       )}
       </div>
       <div hidden={detailView !== 'artifacts'} className="factory-detail-pane">
+      <FactoryDocumentQualityPanel pinned={task.documentProfilePinned} profile={task.documentProfile} quality={quality} canSuggest={Boolean(task.status === 'waiting' && gate === 'final-review' && quality?.outputId === task.current.draft && (!preview || preview === task.current.draft || preview === task.current.check))} onSuggest={(text) => {
+        if (!task.reviewId) return;
+        setPreview(null); setComparing(false); setComparisonRequest(undefined);
+        setReviewSuggestion((current) => ({ sequence: (current?.sequence || 0) + 1, reviewId: task.reviewId!, text }));
+      }} />
       {!versions.length && <div className="factory-panel"><h3>暂无产物</h3><p>启动任务并完成模型处理步骤后，产物和历史版本会显示在这里。</p></div>}
       {versions.length > 0 && (
         <section className="factory-panel" ref={previewPanel}>
@@ -301,7 +323,7 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
             </MarkdownRenderer>}
         </section>
       )}
-      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} leaveRef={reviewLeave} task={task} refresh={refresh}
+      {task.status === 'waiting' && task.reviewId && <ReviewForm key={task.reviewId} suggestion={reviewSuggestion} leaveRef={reviewLeave} task={task} refresh={refresh}
         reviewingCurrent={!preview || [defaultPreview, ...(gate === 'final-review' ? [task.current.check] : [])].includes(preview)}
         onCurrent={() => { setPreview(null); setComparing(false); setComparisonRequest(undefined); }} />}
       </div>

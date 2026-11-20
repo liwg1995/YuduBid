@@ -15,6 +15,8 @@ const { createFactoryTaskDraftStore } = require('./factoryTaskDraftStore.cjs');
 
 const { factoryStagePrompt } = require('./factoryPrompts.cjs');
 
+const { documentProfileFor, inspectDocument } = require('./factoryDocumentProfiles.cjs');
+
 const maxMaterialsLength = 80_000;
 
 function writeJson(file, data) {
@@ -106,9 +108,14 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   }
   function get(id) {
     const task = read(id);
+    const profile = task.documentProfile || documentProfileFor(templateOrigin(task.template));
+    const outputs = Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)]));
     return {
       ...task,
       template: describeTemplateFlow(task.template),
+      documentProfile: profile,
+      documentProfilePinned: Boolean(task.documentProfile),
+      documentQualities: Object.fromEntries(task.history.filter((item) => item.stage === 'draft' && item.ref).map((item) => [item.id, inspectDocument(profile, outputs[item.id], item.id)])),
       brief: readText(id, 'brief'),
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),
@@ -116,7 +123,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       traceAvailable: canGenerateTrace(task),
       execution: executionView(task, canGenerateTrace(task)),
       reports: task.reports || [],
-      outputs: Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)])),
+      outputs,
     };
   }
   function list() {
@@ -159,7 +166,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     try {
       const materials = source ? [designMaterial(id, source, template)] : [];
       fs.writeFileSync(path.join(directory(id), 'brief.md'), brief, 'utf-8');
-      save({ id, title, template, cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [], ...(draftId && { originDraft: { id: draftId, revision: draftRevision } }) });
+      save({ id, title, template, documentProfile: documentProfileFor(templateOrigin(template)), cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [], ...(draftId && { originDraft: { id: draftId, revision: draftRevision } }) });
     } catch (error) {
       fs.rmSync(directory(id), { recursive: true, force: true });
       throw error;
@@ -213,6 +220,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     const copyId = create({ title: source.title.slice(0, 97) + ' 副本', brief: readText(id, 'brief'), templateId: source.template.id, templateVersion: source.template.version });
     try {
       const task = read(copyId);
+      if (source.documentProfile) task.documentProfile = source.documentProfile;
       task.materials = source.materials.map((item) => ({ ...item, ref: writeText(copyId, readText(id, item.ref)) }));
       save(task);
       return copyId;
