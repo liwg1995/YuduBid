@@ -901,3 +901,10 @@
 .factory-delivery-checklist li span { font-size: 12px; line-height: 20px; color: var(--yb-text-soft); }
 .factory-delivery-checklist li[data-done] span { color: var(--yb-primary); }
 .factory-delivery-checklist li p { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
+
+.factory-example { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); background: var(--yb-bg); }
+.factory-example details p { margin-top: 8px; }
+.factory-preparation dl { display: grid; gap: 16px; margin: 0; }
+.factory-preparation dl > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; }
+.factory-preparation dt { color: var(--yb-text-soft); }
+.factory-preparation dd { margin: 0; overflow-wrap: anywhere; }

@@ -16,6 +16,8 @@ import FactoryVersionCompare from './FactoryVersionCompare';
 import FactoryTaskList from './FactoryTaskList';
 import FactoryDeliveryChecklist from './FactoryDeliveryChecklist';
 import FactoryTaskGuidance, { type FactoryDetailView } from './FactoryTaskGuidance';
+import FactoryTaskPreparation from './FactoryTaskPreparation';
+import { loadFactoryModelConfig, factoryModelIssues, factoryTaskExamples } from './factoryPreparationChecks';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
 import './factory.css';
@@ -54,6 +56,8 @@ function CreateTask({ templates, source, initialTemplate, onCreate }: {
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState('');
+  const [title, setTitle] = useState(source ? source.title.slice(0, 93) + ' · 测试方案' : '');
+  const [brief, setBrief] = useState(source ? '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。' : '');
   const [templateId, setTemplateId] = useState(initialTemplate?.id || '');
   const [templateVersion, setTemplateVersion] = useState<number | null>(initialTemplate?.version || null);
   const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === 'test-design') : templates;
@@ -64,6 +68,7 @@ function CreateTask({ templates, source, initialTemplate, onCreate }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    if (!title.trim() || !brief.trim()) { setCreateError('请填写任务名称和交付要求，不能只填写空格。'); return; }
     setSubmitting(true);
     setCreateError('');
     try {
@@ -82,13 +87,15 @@ function CreateTask({ templates, source, initialTemplate, onCreate }: {
     }
   }
 
-  const guide = factoryGuides[selectedTemplate?.originId || selectedTemplate?.id || ''];
+  const origin = selectedTemplate?.originId || selectedTemplate?.id || '';
+  const guide = factoryGuides[origin];
+  const example = factoryTaskExamples[origin];
   return (
     <div className="factory-create-layout">
     <form className="factory-panel factory-form" onSubmit={submit}>
       <h2>{source ? '新建测试任务' : '新建交付任务'}</h2>
       {source && <p>引用已验收的「{source.title}」作为参考资料。</p>}
-      <label>任务名称<input name="title" required maxLength={100} defaultValue={source ? source.title.slice(0, 93) + ' · 测试方案' : ''} placeholder="例如 库存管理系统设计说明" /></label>
+      <label>任务名称<input name="title" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} disabled={submitting} placeholder="例如 库存管理系统设计说明" /></label>
       <fieldset className="factory-template-choices" disabled={submitting}>
         <legend>这次要交付什么</legend>
         {availableTemplates.map((template) => (
@@ -108,8 +115,9 @@ function CreateTask({ templates, source, initialTemplate, onCreate }: {
         </label>
       </details>
       <label>交付要求<textarea name="brief" rows={5} required maxLength={12000}
-        defaultValue={source ? '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。' : ''}
+        value={brief} onChange={(event) => setBrief(event.target.value)} disabled={submitting}
         placeholder="填写系统范围、需覆盖的功能和验收条件。创建后可导入需求文档或现有设计资料。" /></label>
+      {example && <div className="factory-example"><div className="factory-preview-header"><strong>不知道怎么填写？</strong><button type="button" disabled={submitting || Boolean(title.trim() && brief.trim())} onClick={() => { if (!title.trim()) setTitle(example.title); if (!brief.trim()) setBrief(example.brief); }}>用示例填入空白项</button></div><p className="factory-field-hint">示例用于参考，请按实际项目修改范围、验收条件和待确认项。已填写内容会保留。</p><details><summary>查看交付要求示例</summary><p className="factory-prewrap">{example.brief}</p></details></div>}
       <p className="factory-field-hint">创建后先准备资料，由你点击「开始流程」后调用已配置的文本模型。</p>
       {createError && <p role="alert" className="factory-error">{createError}</p>}
       <button className="factory-primary" disabled={submitting || !version}>{submitting ? '正在创建…' : '创建任务'}</button>
@@ -257,7 +265,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
           {['ready', 'failed'].includes(task.status) && task.history.length === 0 &&
             <button disabled={busy || task.importing} onClick={() => void act(() => api().importMaterial(task.id), '资料已导入')}>{task.importing ? '正在导入' : '导入资料'}</button>}
           {(['ready', 'failed', 'paused'].includes(task.status)) &&
-            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(() => api().start(task.id))}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
+            <button className="factory-primary" disabled={busy || task.importing} onClick={() => void act(async () => { const issues = factoryModelIssues(await loadFactoryModelConfig()); if (issues.length) throw new Error(issues.join('；') + '。请在设置中完善文本模型配置后重试。'); await api().start(task.id); })}>{task.status === 'failed' ? (parallel ? '重试未完成分支' : '重试当前步骤') : task.status === 'paused' ? '继续流程' : '开始流程'}</button>}
           {task.status === 'running' && <button disabled={busy} onClick={() => void act(() => api().pause(task.id))}>暂停流程</button>}
           {task.status === 'pausing' && <p role="status" className="factory-field-hint">等待当前步骤或并行组处理完后暂停。</p>}
           {task.status === 'paused' && <p className="factory-field-hint">已保存完成结果，可继续未完成步骤。</p>}
@@ -277,6 +285,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack }: {
         ))}
       </nav>
       <div hidden={detailView !== 'overview'} className="factory-detail-pane">
+      {['ready', 'failed', 'paused'].includes(task.status) && <FactoryTaskPreparation task={task} />}
       <details open className="factory-panel factory-task-flow">
         <summary>
           <strong>流程步骤</strong>

@@ -152,6 +152,13 @@ async function openTask() {
     electron = launch();
     await connect(debugPort);
     await openTask();
+    await button('新建任务');
+    await uiWait('document.querySelector("input[name=title]")');
+    await evaluate(`(() => { const input=document.querySelector('input[name="title"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'保留我的任务名称'); input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await button('用示例填入空白项');
+    assert.equal(await evaluate('document.querySelector("input[name=title]").value'),'保留我的任务名称');
+    assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("验收重点")'));
+    await button('取消新建');
     taskId = await evaluate(`(async () => {
       const config=await window.yibiao.config.load();
       const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:4};
@@ -179,6 +186,13 @@ async function openTask() {
     assert(await evaluate('document.querySelector(".factory-canvas-tools").textContent.includes("110%")'));
     await evaluate('document.querySelector("[aria-label=重置缩放]").click()');
     assert(await evaluate('document.querySelector(".factory-task-next").textContent.includes("准备好资料")'));
+    await uiWait('document.querySelector(".factory-preparation")');
+    await evaluate('window.yibiao.config.load().then(config=>window.yibiao.config.save({...config,api_key:"",text_model_profiles:{...config.text_model_profiles,custom:{...config.text_model_profiles.custom,api_key:""}}}))');
+    await button('开始流程');
+    await uiWait('document.body.textContent.includes("尚未填写文本模型密钥")');
+    assert.equal((await task()).status,'ready');
+    assert.equal(calls.length,0);
+    await evaluate('window.yibiao.config.load().then(config=>window.yibiao.config.save({...config,api_key:"local-check",text_model_profiles:{...config.text_model_profiles,custom:{...config.text_model_profiles.custom,api_key:"local-check"}}}))');
     await button('开始流程');
     await waitFor(() => Boolean(releaseFirst), '首个模型请求');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent==="暂停流程")');
