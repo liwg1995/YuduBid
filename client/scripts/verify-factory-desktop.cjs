@@ -379,7 +379,16 @@ async function openTask() {
     await button('创建任务');
     await uiWait('document.querySelector(".factory-material-manager")?.textContent.includes("引用已验收需求规格")');
     assert(await evaluate('document.querySelector(".factory-task-heading h2").textContent.includes("软件设计")'));
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复。');
+    taskId = await evaluate('(async()=>{const items=await window.yibiao.factory.list();return items.find(item=>item.title.includes("软件设计")).id;})()');
+    await evaluate('window.yibiao.factory.start(' + JSON.stringify(taskId) + ')');
+    await waitFor(async ()=>(await task()).status==='waiting','设计提纲确认');
+    await openTask();
+    await button('确认通过');
+    await waitFor(async ()=>{const value=await task();return value.status==='waiting' && value.template.stages[value.cursor].id==='final-review';},'设计来源核对');
+    await button('产物与审核');
+    await uiWait('document.querySelector(".factory-document-quality")?.textContent.includes("来源编号核对")');
+    assert(await evaluate('document.querySelector(".factory-document-quality").textContent.includes("编号出现不代表")'));
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

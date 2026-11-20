@@ -122,4 +122,4 @@ function inspectDocument(profile, content, outputId) {
   if (profile.id === 'test-plan' && !/\b(?:TC|TEST)[-_]\d+\b/i.test(visible)) findings.push({ id: 'case-ids', severity: 'warning', message: '未识别到常见用例编号，请人工核对。', suggestion: '为用例分配稳定编号，并连接需求、步骤和预期结果。' });
   return { ruleVersion: 1, outputId, profileId: profile.id, profileVersion: profile.version, checks, findings, passed: !findings.some((item) => item.severity === 'error'), scope: '仅检查章节结构、非空内容和常见编号，不验证业务正确性或标准符合性。' };
 }
-module.exports = { documentProfileFor, profilePrompt, inspectDocument };
+module.exports = { documentProfileFor, profilePrompt, inspectDocument, plainMarkdown };

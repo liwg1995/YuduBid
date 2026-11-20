@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const { inspectSourceTrace, traceFindings } = require('../electron/services/factoryDocumentTrace.cjs');
+const materials = [{ name: '需求基线', source: { taskId: 'source', outputId: 'accepted', kind: 'requirements' }, content: 'REQ-001 REQ-002 FR-003 req-001\n```text\nREQ-999\n```\n<!-- REQ-998 -->' }, { name: '手动资料', content: 'REQ-777' }];
+assert.equal(inspectSourceTrace([], 'REQ-001', 'draft'), undefined);
+const trace = inspectSourceTrace(materials, 'req-001 REQ-004\n~~~md\nREQ-002\n~~~\n<!-- FR-003 -->', 'draft');
+assert.equal(trace.outputId, 'draft');
+assert.equal(trace.sources.length, 1);
+assert.deepEqual(trace.sources[0].ids, ['FR-003','REQ-001','REQ-002']);
+assert.deepEqual(trace.sources[0].referenced, ['REQ-001']);
+assert.deepEqual(trace.sources[0].missing, ['FR-003','REQ-002']);
+assert.deepEqual(trace.currentOnly, ['REQ-004']);
+assert.equal(traceFindings(trace).length, 2);
+assert.equal(traceFindings(inspectSourceTrace([{...materials[0],content:'自定义编号 需求甲'}], '', 'new'))[0].id, 'source-ids-0');
+assert.equal(traceFindings(inspectSourceTrace(materials, 'REQ-001 REQ-002 FR-003', 'next')).length, 0);
+assert.deepEqual(trace.sources[0].missing, ['FR-003','REQ-002']);
+console.log('来源快照编号核对、去重、未引用与新增编号、代码/注释排除、自定义编号提醒、历史版本隔离通过。');

@@ -1,3 +1,4 @@
+const { inspectSourceTrace, traceFindings } = require('./factoryDocumentTrace.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -106,16 +107,23 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     const atFinalReview = task.status === 'waiting' && task.template.stages[task.cursor]?.id === 'final-review';
     return Boolean(isTestTemplate && task.current.draft && (atFinalReview || task.status === 'completed'));
   }
+  function documentQuality(profile, content, outputId, materials) {
+    const quality = inspectDocument(profile, content, outputId);
+    if (!quality) return undefined;
+    const sourceTrace = inspectSourceTrace(materials, content, outputId);
+    return { ...quality, sourceTrace, findings: [...quality.findings, ...traceFindings(sourceTrace)] };
+  }
   function get(id) {
     const task = read(id);
     const profile = task.documentProfile || documentProfileFor(templateOrigin(task.template));
     const outputs = Object.fromEntries(task.history.filter((item) => item.ref).map((item) => [item.id, readText(id, item.ref)]));
+    const sourceMaterials = (task.materials || []).filter((item) => item.source).map((item) => ({ ...item, content: readText(id, item.ref) }));
     return {
       ...task,
       template: describeTemplateFlow(task.template),
       documentProfile: profile,
       documentProfilePinned: Boolean(task.documentProfile),
-      documentQualities: Object.fromEntries(task.history.filter((item) => item.stage === 'draft' && item.ref).map((item) => [item.id, inspectDocument(profile, outputs[item.id], item.id)])),
+      documentQualities: Object.fromEntries(task.history.filter((item) => item.stage === 'draft' && item.ref).map((item) => [item.id, documentQuality(profile, outputs[item.id], item.id, sourceMaterials)])),
       brief: readText(id, 'brief'),
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),

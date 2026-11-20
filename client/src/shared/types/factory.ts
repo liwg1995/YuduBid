@@ -328,6 +328,12 @@ export interface FactoryDocumentProfile {
   guidance: string[];
 }
 export interface FactoryDocumentQuality {
+  sourceTrace?: {
+    outputId: string;
+    sources: { title: string; taskId: string; outputId: string; kind: string; ids: string[]; referenced: string[]; missing: string[] }[];
+    currentOnly: string[];
+    scope: string;
+  };
   ruleVersion: number;
   outputId: string;
   profileId: string;
