@@ -16,7 +16,8 @@ const { createFactoryProjects } = require('../electron/services/factoryProjects.
   async function wait(runId, timeout=180000) { const start=Date.now(); while(Date.now()-start<timeout) { const run=service.get(project.id).runs.find(item=>item.id===runId); if(!['running','stopping'].includes(run.status)) return run; await delay(500); } service.stop({id:project.id,runId}); throw Error('执行超时，已发送停止请求'); }
   try {
     const before = await wait(service.start({id:project.id,script:'test',packageHash:project.packageHash})); assert.equal(before.status,'failed');
-    activeRun=service.startCoding({id:project.id,request:'修复 sum.cjs 中的加法错误，保持 CommonJS，不修改测试文件，不新增依赖，运行 npm test。不要访问其他目录。最终简要说明修复和实际测试结果。'});
+    if(!(await service.codingStatus('codex')).available)throw Error('Codex检测未通过');
+    activeRun=service.startCoding({id:project.id,executor:'codex',model:process.env.FACTORY_CODING_MODEL || undefined,request:'修复 sum.cjs 中的加法错误，保持 CommonJS，不修改测试文件，不新增依赖，运行 npm test。不要访问其他目录。最终简要说明修复和实际测试结果。'});
     const coding=await wait(activeRun); activeRun=undefined;
     const after=await wait(service.start({id:project.id,script:'test',packageHash:service.get(project.id).packageHash}));
     const report={root,executor:'Codex CLI',before:before.status,coding:coding.status,after:after.status,exitCode:after.exitCode,hasResult:Boolean(coding.result)};

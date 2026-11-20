@@ -76,6 +76,15 @@ const model = http.createServer(async (request, response) => {
       response.end(JSON.stringify({ error: { message: '联调模拟分支失败' } }));
       return;
     }
+    if (instruction.includes('你通过以下JSON工具操作实际项目')) {
+      const actions=body.messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content));
+      const last=JSON.parse(body.messages.at(-1).content);let action;
+      if(instruction.includes('当前为独立只读评审'))action=actions.length?{action:'finish',summary:'评审完成',decision:'approve',issues:[]}:{action:'read',path:'sum.cjs'};
+      else if(!actions.length)action={action:'read',path:'sum.cjs'};
+      else if(actions.at(-1).action==='read')action={action:'write',path:'sum.cjs',content:'module.exports=(a,b)=>a+b;',expectedHash:last.toolResult.hash};
+      else action={action:'finish',summary:'已实际保存样例代码'};
+      response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(action)},finish_reason:'stop'}]}));return;
+    }
     response.writeHead(200, { 'Content-Type': 'application/json' });
     const finishReason = truncateNext ? 'length' : 'stop';
     truncateNext = false;
@@ -418,6 +427,26 @@ async function openTask() {
     await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="运行脚本").click()');
     await waitFor(async()=>{const value=await evaluate('window.yibiao.factory.projectGet('+JSON.stringify(projectId)+')');return value.runs.at(-1)?.status==='passed';},'真实项目测试通过');
     await uiWait('document.querySelector(".factory-project-editor")?.textContent.includes("退出码 0")');
+    await button('编码 Agent');
+    assert.equal(await evaluate('document.querySelector("select[aria-label=执行方式]").value'),'model');
+    assert.deepEqual(await evaluate('Array.from(document.querySelector("select[aria-label=执行方式]").options).map(item=>item.value)'),['model','codex','claude','gemini','opencode','qwen']);
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'qwen');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('document.querySelector(".factory-project-editor").textContent.includes("请先检测")');
+    assert(await evaluate('document.querySelector(".factory-project-editor a").href.includes("qwen")'));
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+
+    assert(await evaluate('document.querySelector(".factory-project-editor").textContent.includes("无需安装或登录")'));
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发任务"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'检查并修复加法实现');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await evaluate('document.querySelector(".factory-project-editor input[type=checkbox]").click()');
+    await uiWait('document.querySelector("select[aria-label=验收检查脚本]")');
+    await button('启动开发交付流程');
+    await uiWait('document.querySelector("[role=dialog]")');
+    await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="启动流程").click()');
+    await waitFor(async()=>{const value=await evaluate('window.yibiao.factory.projectGet('+JSON.stringify(projectId)+')');return value.delivery?.status==='waiting';},'交付流程人工验收');
+    await uiWait('document.querySelector("[aria-label=开发交付流程]")?.textContent.includes("等待你验收")');
+    await button('确认验收当前源码');await uiWait('document.querySelector("[role=dialog]")');
+    await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="确认验收").click()');
+    await uiWait('document.querySelector("[aria-label=开发交付流程]")?.textContent.includes("已验收")');
     const screenshots=fs.mkdtempSync(path.join(os.tmpdir(),'开发工作区主题检查-'));
     for(const theme of ['classic','aurora','dark']) {
       await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');
@@ -425,7 +454,7 @@ async function openTask() {
       assert.notEqual(colors.background,colors.text); assert.equal(colors.overflow,false);
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(screenshots,theme+'.png'),Buffer.from(shot.data,'base64'));
     }
-    console.log('开发工作区桌面验证通过：代码实际写入、真实npm测试与退出码、三主题排版。截图：'+screenshots);
+    console.log('开发工作区桌面验证通过：代码实际写入、真实npm测试与退出码、已配置文本模型工具流程及源码验收、三主题排版。截图：'+screenshots);
     console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
   } catch (error) {
     console.error(error);

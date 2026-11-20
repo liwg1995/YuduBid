@@ -520,7 +520,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
   const reports = createFactoryReports({ app, dialog, exportService, read, save, readText, writeText, directory, now, canGenerateTrace });
   return {
-    list, get, taskDrafts, projects: createFactoryProjects({ app, dialog }),
+    list, get, taskDrafts, projects: createFactoryProjects({ app, dialog, aiService }),
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,

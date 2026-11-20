@@ -1,13 +1,25 @@
+export type FactoryCodingExecutor = 'model' | 'codex' | 'claude' | 'gemini' | 'opencode' | 'qwen';
+export interface FactoryCliExecutor { id: Exclude<FactoryCodingExecutor, 'model'>; name: string; installUrl: string }
+export interface FactoryCliDetection { executor: string; available: boolean; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string }
 export interface FactoryProjectSummary { id: string; name: string; root: string }
 export interface FactoryCommandRun {
+  executor?: FactoryCodingExecutor; model?: string; review?: boolean; deliveryId?: string; diagnostic?: { code: string; message: string; suggestion: string };
   kind?: 'coding'; request?: string; result?: string;
   id: string; script: string; command: string;
   status: 'running' | 'stopping' | 'passed' | 'failed' | 'stopped' | 'interrupted';
   startedAt: string; finishedAt?: string; exitCode?: number | null; output: string; truncated: boolean; error?: string;
 }
 export interface FactoryProject extends FactoryProjectSummary {
+  delivery?: FactoryCodingDelivery; deliveryHistory?: FactoryCodingDelivery[];
   createdAt: string; packageHash?: string; scripts: { name: string; command: string }[]; runs: FactoryCommandRun[];
 }
 export interface FactoryProjectFile { file: string; content: string; hash: string }
 export interface FactoryProjectFiles { items: { name: string; path: string; directory: boolean }[]; truncated: boolean }
 export interface FactoryProjectGit { available: boolean; reason?: string; status?: string; diff?: string; staged?: string }
+
+export interface FactoryCodingDelivery {
+  id: string; request: string; model?: string; executor?: FactoryCodingExecutor; script: string; packageHash: string;
+  status: 'running' | 'waiting' | 'completed' | 'failed' | 'stopped' | 'interrupted';
+  stage: 'coding' | 'review' | 'test' | 'accept'; attempt: number; maxAttempts: number; runIds: string[];
+  createdAt: string; finishedAt?: string; reviewDecision?: string; sourceHash?: string; note?: string; error?: string;
+}

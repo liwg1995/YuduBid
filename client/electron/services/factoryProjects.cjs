@@ -1,18 +1,25 @@
+const { executors, executorInfo, executorArgs, executorResult } = require('./factoryCodingExecutors.cjs');
+const { runFactoryModelCoding } = require('./factoryModelCoding.cjs');
+const { createFactoryCodingDelivery } = require('./factoryCodingDelivery.cjs');
+const { codingDiagnostic } = require('./factoryCodingDiagnostics.cjs');
 const { factoryCodingPrompt } = require('./factoryCodingPrompt.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const execute = promisify(execFile);
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
-const ignored = new Set(['.git', 'node_modules', 'dist', 'build', 'release', 'archive', '.env', '.ssh', '.aws']);
+const ignored = new Set(['.git', 'node_modules', 'dist', 'build', 'release', 'archive', 'coverage', '.next', '.cache', '.turbo', '.env', '.ssh', '.aws']);
 const hash = (text) => createHash('sha256').update(text).digest('hex');
 const now = () => new Date().toISOString();
 const limit = 256 * 1024;
-function createFactoryProjects({ app, dialog, codingExecutable, codingArguments }) {
+function createFactoryProjects({ app, dialog, codingExecutable, codingArguments, aiService }) {
   const store = path.join(app.getPath('userData'), 'workspace', 'factory-projects');
   const active = new Map();
+  const activeDeliveries = new Set();
+  const detections = new Map();
   function location(id) { if (!uuid.test(String(id))) throw Error('项目编号无效。'); return path.join(store, id + '.json'); }
   function save(project) {
     fs.mkdirSync(store, { recursive: true });
@@ -25,6 +32,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments 
     for (const run of project.runs) if (['running', 'stopping'].includes(run.status) && !active.has(run.id)) {
       run.status = 'interrupted'; run.finishedAt = now(); run.error = '上次执行中断，请核对项目状态后重新运行。'; changed = true;
     }
+    if (project.delivery?.status === 'running' && !activeDeliveries.has(project.delivery.id)) { project.delivery.status = 'interrupted'; project.delivery.error = '上次开发流程已中断，请核对代码后重新开始。'; changed = true; }
     if (changed) save(project);
     return project;
   }
@@ -80,6 +88,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments 
   }
   function writeFile({ id, file, content, expectedHash }) {
     const project = read(id);
+    if (['running', 'waiting'].includes(project.delivery?.status)) throw Error('请先停止开发流程再手动保存代码。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('请先停止当前项目命令再保存代码。');
     if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过 256 KB。');
     const old = readFile({ id, file });
@@ -100,41 +109,119 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments 
     } catch (error) { return { available: false, reason: '无法读取 Git 状态：' + (error.message || String(error)).slice(0, 500) }; }
   }
   function stopProcess(child) {
+    if (child?.controller) { child.controller.abort(); return; }
     if (!child?.pid) return;
     if (process.platform === 'win32') { const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); killer.on('error', () => child.kill()); }
     else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } }
   }
-  function start({ id, script, packageHash }) {
+  function start({ id, script, packageHash, deliveryId }) {
     const project = read(id); const info = packageInfo(project);
+    if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('该项目已有命令正在执行。');
     const selected = info.scripts.find((item) => item.name === script);
     if (!selected || info.packageHash !== packageHash) throw Error('项目脚本已变化，请刷新并重新确认。');
-    const run = { id: randomUUID(), script, command: selected.command, status: 'running', startedAt: now(), output: '', truncated: false };
+    const run = { id: randomUUID(), deliveryId, script, command: selected.command, status: 'running', startedAt: now(), output: '', truncated: false };
     return launch(project, run, process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'npm', process.platform === 'win32' ? ['/d', '/s', '/c', 'npm.cmd run ' + script] : ['run', script]);
   }
   function environment() {
-    return { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1', PATH: [process.env.PATH, ...(process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])].filter(Boolean).join(path.delimiter) };
+    return { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1', PATH: [process.env.PATH, ...(process.platform === 'win32' ? [process.env.APPDATA && path.join(process.env.APPDATA, 'npm'), path.join(os.homedir(), '.local', 'bin')] : ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.bun', 'bin'), path.join(os.homedir(), '.opencode', 'bin')])].filter(Boolean).join(path.delimiter) };
   }
-  function codingCommand() {
-    if (codingExecutable) return { command: codingExecutable, args: codingArguments || [] };
-    const args = ['exec', '--sandbox', 'workspace-write', '--json', '--skip-git-repo-check', '-'];
-    return process.platform === 'win32' ? { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', 'codex.cmd ' + args.join(' ')] } : { command: 'codex', args };
+  function codingCommand(model, review = false, executor = 'codex') {
+    let schema;
+    if (review && process.platform !== 'win32') {
+      fs.mkdirSync(store, { recursive: true }); schema = path.join(store, 'review-schema.json');
+      fs.writeFileSync(schema, JSON.stringify({ type: 'object', properties: { decision: { type: 'string', enum: ['approve', 'changes', 'blocked'] }, issues: { type: 'array', items: { type: 'string' } } }, required: ['decision', 'issues'], additionalProperties: false }), 'utf8');
+    }
+    const detected = detections.get(executor);
+    if (!detected || Date.now() - detected.time > 10 * 60 * 1000) throw Error('请先检测所选CLI，检测通过后才能执行（检测10分钟内有效）。');
+    if (codingExecutable) return { command: codingExecutable, args: [...(codingArguments || []), ...(model ? ['--model', model] : []), ...(review ? ['--read-only'] : [])] };
+    const stat = fs.statSync(detected.path);
+    if (stat.mtimeMs !== detected.mtime || stat.size !== detected.size) throw Error('CLI安装已变化，请重新检测。');
+    return cliCommand(detected.path, executorArgs(executor, { model, review, schema: executor === 'codex' ? schema : undefined }));
   }
-  async function codingStatus() {
+  function cliCommand(executable, args) {
+    if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(executable)) {
+      if (/["%&|<>^!]/.test(executable)) throw Error('CLI路径包含当前无法处理的字符，请调整安装路径。');
+      return { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', '""' + executable + '" ' + args.map((arg) => /[\s]/.test(arg) ? '"' + arg + '"' : arg).join(' ') + '"'] };
+    }
+    return { command: executable, args };
+  }
+  async function codingStatus(executor = 'codex') {
+    const info = executorInfo(executor); detections.delete(executor);
     try {
-      const command = codingCommand();
-      const args = codingExecutable ? [...(codingArguments || []), '--version'] : process.platform === 'win32' ? ['/d', '/s', '/c', 'codex.cmd --version'] : ['--version'];
-      const result = await execute(command.command, args, { env: environment(), encoding: 'utf8', timeout: 10000, maxBuffer: 16000, windowsHide: true });
-      return { available: true, version: result.stdout.trim() };
-    } catch { return { available: false, reason: '未找到可运行的 Codex CLI。请先在本机安装并完成登录，确保桌面应用能访问 codex 命令。' }; }
+      let executable = codingExecutable;
+      if (!executable) {
+        const extensions = process.platform === 'win32' ? ['.exe', '.cmd', '.bat'] : [''];
+        for (const folder of environment().PATH.split(path.delimiter)) {
+          for (const extension of extensions) {
+            const candidate = path.join(folder, info.command + extension);
+            try { fs.accessSync(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK); if (fs.statSync(candidate).isFile()) { executable = fs.realpathSync(candidate); break; } } catch { /* 继续查找PATH */ }
+          }
+          if (executable) break;
+        }
+      }
+      if (!executable) throw Error('not-found');
+      const invoke = async (args) => { const cmd = cliCommand(executable, codingExecutable ? [...(codingArguments || []), ...args] : args); return execute(cmd.command, cmd.args, { env: environment(), encoding: 'utf8', timeout: 10000, maxBuffer: 100000, windowsHide: true }); };
+      const version = await invoke(['--version']);
+      if (!version.stdout.trim()) throw Error('empty-version');
+      if (!codingExecutable) { const help = await invoke(info.help); if (info.flags.some((flag) => !help.stdout.includes(flag))) return { executor, available: false, version: version.stdout.trim().slice(0, 300), installUrl: info.installUrl, reason: info.name + '存在，但当前版本缺少所需非交互参数，请升级后重试。' }; }
+      const stat = fs.statSync(executable); detections.set(executor, { path: executable, time: Date.now(), mtime: stat.mtimeMs, size: stat.size });
+      return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now() };
+    } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ id, request }) {
+  function startCoding({ id, request, model, review = false, deliveryId, executor = codingExecutable ? 'codex' : 'model' }) {
     const project = read(id);
+    if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('该项目已有命令正在执行。');
     if (typeof request !== 'string' || !request.trim() || request.length > 12000) throw Error('请填写 12000 字以内的开发任务。');
-    const run = { id: randomUUID(), kind: 'coding', script: 'Codex 开发任务', command: 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
-    const command = codingCommand();
-    return launch(project, run, command.command, command.args, factoryCodingPrompt(run.request));
+    if (model !== undefined && (typeof model !== 'string' || (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)))) throw Error('模型标识格式无效。');
+    if (executor !== 'model' && !executors.some((item) => item.id === executor)) throw Error('编码执行方式无效。');
+    const run = { id: randomUUID(), executor, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
+    if (executor === 'model') return launchModel(project, run);
+    const command = codingCommand(model, review, executor);
+    run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
+    return launch(project, run, command.command, command.args, review ? run.request : factoryCodingPrompt(run.request));
+  }
+  function launchModel(project, run) {
+    const id = project.id;
+    run.script = run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
+    project.runs.push(run); save(project);
+    const controller = new AbortController(); const execution = { controller, factoryRun: run };
+    active.set(run.id, execution);
+    function persist() { const latest = read(id); const index = latest.runs.findIndex((item) => item.id === run.id); latest.runs[index] = run; save(latest); }
+    function newTarget(relative) {
+      if (typeof relative !== 'string' || path.isAbsolute(relative) || relative.includes('\\') || relative.includes('\0')) throw Error('新路径无效。');
+      const pieces = relative.split('/'); const name = pieces.pop();
+      if (!name || ignored.has(name) || name.startsWith('.env') || /\.(pem|key|p12|pfx)$/i.test(name) || ['.', '..'].includes(name)) throw Error('新路径无效。');
+      return path.join(fileOf(read(id), pieces.join('/')), name);
+    }
+    execution.promise = (async () => {
+      try {
+        run.result = await runFactoryModelCoding({ aiService, request: run.request, review: run.review, signal: controller.signal,
+          onStep: (step) => { run.output += JSON.stringify(step) + '\n'; persist(); },
+          tools: {
+            mkdir: (relative) => { if (controller.signal.aborted || run.review) throw Error('当前不能创建目录。'); fs.mkdirSync(newTarget(relative)); return { created: relative }; },
+            list: (directory) => files({ id, directory }), read: (file) => readFile({ id, file }),
+            write: ({ path: relative, content, expectedHash }) => {
+              if (controller.signal.aborted || run.review) throw Error('当前不能写入文件。');
+              if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过256KB。');
+              let target;
+              if (expectedHash === null) {
+                target = newTarget(relative);
+                fs.writeFileSync(target, content, { encoding: 'utf8', flag: 'wx' });
+              } else {
+                const old = readFile({ id, file: relative }); if (old.hash !== expectedHash) throw Error('文件已变化，请重新读取后修订。');
+                target = fileOf(read(id), relative); fs.writeFileSync(target, content, 'utf8');
+              }
+              return readFile({ id, file: relative });
+            },
+          },
+        });
+        run.status = controller.signal.aborted ? 'stopped' : 'passed';
+      } catch (error) { run.status = controller.signal.aborted ? 'stopped' : 'failed'; run.error = error.message || String(error); }
+      finally { run.finishedAt = now(); persist(); active.delete(run.id); }
+    })();
+    return run.id;
   }
   function launch(project, run, command, args, input) {
     const id = project.id;
@@ -160,14 +247,12 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments 
       run.status = run.status === 'stopping' ? 'stopped' : !error && code === 0 ? 'passed' : 'failed';
       run.exitCode = code; run.finishedAt = now(); if (error) run.error = error;
       if (run.kind === 'coding') {
-        for (const line of run.output.split(/\r?\n/)) {
-          try {
-            const event = JSON.parse(line);
-            if (event.type === 'item.completed' && event.item?.type === 'agent_message') run.result = event.item.text;
-            if (event.type === 'turn.failed') { run.status = run.status === 'stopped' ? 'stopped' : 'failed'; run.error = event.error?.message || '编码执行器报告失败。'; }
-          } catch { /* stderr和被截断的JSON行只作日志保留 */ }
-        }
-        if (run.error?.includes('ENOENT')) run.error = '无法启动 Codex CLI，请检查本机安装与 PATH。';
+        const parsed = executorResult(run.executor || 'codex', run.output);
+        if (parsed.result) run.result = parsed.result;
+        if (run.status === 'passed' && (!parsed.result || typeof parsed.result !== 'string')) { run.status = 'failed'; run.error = '所选CLI未返回可识别的最终结果，请核对版本及输出协议。'; }
+        if (parsed.error) { run.status = run.status === 'stopped' ? 'stopped' : 'failed'; run.error = parsed.error; }
+        if (run.status === 'failed') run.diagnostic = codingDiagnostic(run.output, run.error);
+        if (run.error?.includes('ENOENT')) run.error = '无法启动所选CLI，请重新检测安装与PATH。';
       }
       persist(); active.delete(run.id);
     }
@@ -184,9 +269,16 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments 
     const project = read(id); const run = project.runs.find((item) => item.id === runId); const child = active.get(runId);
     if (!run || !child || !['running', 'stopping'].includes(run.status)) throw Error('该命令已经结束。');
     child.factoryRun.status = 'stopping'; run.status = 'stopping'; save(project); stopProcess(child);
-    if (process.platform !== 'win32') { const timer = setTimeout(() => { if (active.has(runId)) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已退出 */ } } }, 3000); timer.unref(); }
+    if (!child.controller && process.platform !== 'win32') { const timer = setTimeout(() => { if (active.has(runId)) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已退出 */ } } }, 3000); timer.unref(); }
   }
   app.once?.('before-quit', () => { for (const child of active.values()) stopProcess(child); });
-  return { list, get, open, files, readFile, writeFile, git, start, stop, codingStatus, startCoding };
+  async function waitRun(id, runId) {
+    const child = active.get(runId);
+    if (child?.promise) { await child.promise; return read(id).runs.find((run) => run.id === runId); }
+    if (child) await new Promise((resolve) => { child.once('close', resolve); child.once('error', resolve); });
+    return read(id).runs.find((run) => run.id === runId);
+  }
+  const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo });
+  return { list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
 }
 module.exports = { createFactoryProjects };

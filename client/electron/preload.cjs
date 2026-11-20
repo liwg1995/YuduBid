@@ -33,7 +33,11 @@ function invoke(channel, ...args) {
 
 const bridge = {
   factory: {
-    projectCodingStatus: () => invoke('factory:project-coding-status'),
+    projectExecutors: () => invoke('factory:project-executors'),
+    projectStartDelivery: (payload) => invoke('factory:project-start-delivery', payload),
+    projectStopDelivery: (payload) => invoke('factory:project-stop-delivery', payload),
+    projectReviewDelivery: (payload) => invoke('factory:project-review-delivery', payload),
+    projectCodingStatus: (executor) => invoke('factory:project-coding-status', executor),
     projectStartCoding: (payload) => invoke('factory:project-start-coding', payload),
     projectList: () => invoke('factory:project-list'),
     projectGet: (id) => invoke('factory:project-get', id),
