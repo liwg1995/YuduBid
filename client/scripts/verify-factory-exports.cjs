@@ -16,6 +16,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(proof1, 'proof A', 'utf-8');
     fs.writeFileSync(proof2, 'proof B', 'utf-8');
     const designBody = '# 库存模块\nREQ-001 查询库存';
+    const requirementsBody = '# 需求规格说明书\nREQ-001 查询库存，来源：原始需求。\n验收：普通用户只能查询，越权调整返回403。';
     const testBody = '# 库存测试\nTC-001 查询库存 → REQ-001';
     const payload = {
         requirements: [{ id: 'REQ-001', title: '查询库存', sourceId: 'material-1', quote: 'REQ-001 查询库存' }],
@@ -45,7 +46,7 @@ app.whenReady().then(async () => {
             showSaveDialog: saveDialog,
         },
         aiService: {
-            chat: async ({ progressLabel }) => progressLabel === '撰写设计说明' ? designBody : progressLabel === '编制测试方案和用例' ? testBody : '步骤结果',
+            chat: async ({ progressLabel }) => progressLabel === '编制需求规格说明' ? requirementsBody : progressLabel === '撰写设计说明' ? designBody : progressLabel === '编制测试方案和用例' ? testBody : '步骤结果',
             collectJsonResponse: async ({ normalizer }) => normalizer(payload),
         },
     };
@@ -88,6 +89,17 @@ app.whenReady().then(async () => {
         return wait(id, task => task.status === 'completed');
     }
     try {
+        const requirementsId = service.create({title:'库存需求规格说明书',brief:'形成正式需求规格',templateId:'requirements-spec'});
+        const requirements = await finish(requirementsId);
+        assert.equal(requirements.acceptedRequirements.kind,'requirements');
+        exportKind='docx'; outputPath=path.join(root,'需求规格说明书.docx');
+        assert(await service.exportWord(requirementsId));
+        const requirementsWord = new AdmZip(outputPath).readAsText('word/document.xml');
+        assert(requirementsWord.includes('REQ-001') && requirementsWord.includes('需求规格说明书'));
+        const derivedDesign = service.create({title:'需求规格派生设计',brief:'沿用需求编号',templateId:'software-design',source:requirements.acceptedRequirements});
+        const linkedRequirements=service.get(derivedDesign).materials[0];
+        assert.equal(service.getMaterial({taskId:derivedDesign,ref:linkedRequirements.ref}).content,requirementsBody);
+        exportKind='zip';
         const designId = service.create({ title: '库存设计说明', brief: '库存查询', templateId: 'software-design' });
         const design = await finish(designId);
         const taskId = service.create({ title: '库存测试方案', brief: '测试库存查询', templateId: 'test-design', source: design.acceptedDesign });

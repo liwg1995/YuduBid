@@ -77,6 +77,21 @@ const testDesign = {
   ],
 };
 
+const requirementsSpec = {
+  id: 'requirements-spec', version: 1,
+  name: '需求规格说明与评审',
+  description: '将原始需求整理成有编号、可验证、可追踪的需求规格说明，验收后作为软件设计依据。',
+  instructions: '需求规格描述系统应当满足的行为和约束；技术实现方案、数据库和框架选型不属于已确认需求，除非原始资料明确规定。沿用已有需求编号，新增编号保持稳定。',
+  stages: [
+    { id: 'analysis', label: '梳理原始需求', instruction: '从交付要求和资料中识别目标、范围、参与角色、业务规则、外部依赖和约束。为需求保留或分配稳定编号，标注可定位的来源。区分明确事实、冲突和待确认项，不将推测写成已确认需求。' },
+    { id: 'outline', label: '编制需求规格提纲', instruction: '按范围与术语、角色权限、功能需求、外部接口需求、数据要求、质量属性、业务规则、验收条件和待确认问题组织需求规格提纲。列出章节与需求编号映射，不省略异常和边界需求。' },
+    { id: 'outline-review', label: '确认需求范围与提纲', review: true },
+    { id: 'draft', label: '编制需求规格说明', instruction: '编写正式中文需求规格说明书（SRS），沿用确认的提纲及稳定需求编号。每条功能需求写明来源、角色、触发条件、前置条件、正常行为、输入输出、异常分支和可判定的验收条件。覆盖角色权限矩阵、外部接口与数据要求、业务规则、边界及状态转换。质量要求使用资料中已有的可测指标；缺失指标标为待确认，不擅自给出已确认数值。给出需求来源与验收追踪表、冲突和待确认清单。区分用户需求与设计假设，不以技术实现替代需求，不虚构测试结果。' },
+    { id: 'check', label: '评审需求规格说明', instruction: '以 priorOutputs.draft 的需求规格正文为评审对象，对照原始要求、资料和已确认范围。核对编号唯一且沿用、来源可定位、需求完整且不矛盾、权限和异常边界明确、验收条件可判定、未知指标未被编造。每条问题引用原文及需求编号，给出严重程度和可操作修订建议。缺乏依据的建议标为待确认，不将设计偏好强加为业务需求。' },
+    { id: 'final-review', label: '验收需求规格说明', review: true },
+  ],
+};
+
 function reviewReturnTargets(stageId) {
   if (stageId === 'outline-review') return ['outline'];
   if (stageId === 'final-review') return ['outline', 'draft'];
@@ -91,6 +106,6 @@ function describeTemplateFlow(template) {
 }
 
 module.exports = {
-  builtInTemplates: [softwareDesign, testDesign, proposal], softwareDesign, testDesign,
+  builtInTemplates: [softwareDesign, testDesign, proposal, requirementsSpec], softwareDesign, testDesign, requirementsSpec,
   describeTemplateFlow, reviewReturnTargets,
 };

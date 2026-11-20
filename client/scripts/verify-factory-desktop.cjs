@@ -354,7 +354,22 @@ async function openTask() {
     assert.equal(truncated.attempts.at(-1).status,'failed');
     await openTask();
     await uiWait('document.querySelector(".factory-truncation-help")?.textContent.includes("提高输出上限")');
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库。');
+    taskId = await evaluate(`window.yibiao.factory.create({title:'需求规格联调',brief:'普通用户只能查询库存，沿用REQ-001编号',templateId:'requirements-spec'})`);
+    await evaluate('window.yibiao.factory.start(' + JSON.stringify(taskId) + ')');
+    await waitFor(async ()=>(await task()).status==='waiting','需求范围确认');
+    await openTask();
+    await button('确认通过');
+    await waitFor(async ()=>{const value=await task();return value.status==='waiting' && value.template.stages[value.cursor].id==='final-review';},'需求规格验收');
+    await uiWait('document.querySelector(".factory-detail-pane:not([hidden]) .factory-form h3")?.textContent === "验收需求规格说明"');
+    await button('确认通过');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent==="基于需求规格新建设计任务")');
+    await button('基于需求规格新建设计任务');
+    await uiWait('document.querySelector("textarea[name=brief]")?.value.includes("沿用需求编号")');
+    assert(await evaluate('document.querySelector(".factory-create-layout").textContent.includes("固定验收版本")'));
+    await button('创建任务');
+    await uiWait('document.querySelector(".factory-material-manager")?.textContent.includes("引用已验收需求规格")');
+    assert(await evaluate('document.querySelector(".factory-task-heading h2").textContent.includes("软件设计")'));
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

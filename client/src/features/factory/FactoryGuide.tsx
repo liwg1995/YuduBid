@@ -3,6 +3,7 @@ import type { FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId } from '../../shared/types/navigation';
 
 export const factoryGuides: Record<string, { title: string; description: string; materials: string; result: string }> = {
+  'requirements-spec': { title: '编制需求规格说明', description: '把原始需求整理成可确认、可验证的规格，验收后作为设计依据。', materials: '原始需求、业务规则、访谈记录与约束条件', result: '需求规格说明书、独立评审意见，可导出 Word 并引用验收版本新建设计任务' },
   'software-design': {
     title: '编制软件设计说明',
     description: '把需求整理成可评审的设计，明确模块、接口、数据与异常处理。',
@@ -47,7 +48,7 @@ export default function FactoryGuide({ section, templates, onStart, onTasks, onV
         <div><h2>从一份交付文档开始</h2><p>选择要编制的内容，填写交付要求。创建后可以导入资料，再启动生成流程。</p></div>
       </div>
       <div className="factory-start-options">
-        {templates.filter((template) => template.builtIn).map((template) => {
+        {templates.filter((template) => template.builtIn).sort((a, b) => Number(b.id === 'requirements-spec') - Number(a.id === 'requirements-spec')).map((template) => {
           const guide = factoryGuides[template.id];
           if (!guide) return null;
           return (

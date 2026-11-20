@@ -6,7 +6,7 @@ export default function FactoryDeliveryChecklist({ task }: { task: FactoryTask }
   const recorded = execution ? execution.cases.length - execution.counts['not-run'] : 0;
   const reports = task.reports.filter((item) => item.draftId === task.current.draft);
   const rows = [
-    { label: '验收成稿', done: true, detail: '本轮成稿已确认，正文和评审意见保留在「产物与审核」。' },
+    { label: task.acceptedRequirements ? '需求规格已确认' : '验收成稿', done: true, detail: task.acceptedRequirements ? '可导出正式需求规格说明书，或通过上方入口引用本轮验收版本新建设计任务。' : '本轮成稿已确认，正文和评审意见保留在「产物与审核」。' },
     { label: '导出 Word', done: word, detail: word ? '已记录本轮成稿的 Word 导出，可在运行记录中核对。' : '点击页面上方「导出 Word」，选择文件保存位置。' },
     ...(task.traceAvailable ? [
       { label: '需求追踪', done: task.trace?.status === 'completed', detail: task.trace?.status === 'completed' ? `已整理 ${task.trace.table.caseCount} 条用例，未覆盖需求 ${task.trace.table.uncoveredCount} 项，请检查下方追踪表。` : '在下方生成追踪表，核对需求、设计与测试用例的覆盖关系。' },

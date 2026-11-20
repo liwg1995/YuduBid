@@ -110,6 +110,7 @@ export interface FactoryHistoryEntry {
 }
 
 export interface FactoryDesignSource {
+  kind?: 'requirements' | 'design';
   taskId: string;
   title: string;
   outputId: string;
@@ -253,6 +254,7 @@ export interface FactoryTask extends FactoryTaskSummary {
   error?: string;
   importing: boolean;
   acceptedDesign?: FactoryDesignSource;
+  acceptedRequirements?: FactoryDesignSource;
   traceAvailable: boolean;
   trace?: FactoryTrace;
   execution?: FactoryExecution;

@@ -37,7 +37,7 @@ function createFactoryTaskDraftStore({ root, writeJson, now, templates }) {
     templates.get(data.templateId, data.templateVersion);
     if (!Number.isInteger(data.templateVersion)) throw new Error('请选择任务模板版本。');
     if (data.source && (typeof data.source.taskId !== 'string' || typeof data.source.outputId !== 'string' || typeof data.source.title !== 'string')) throw new Error('草稿引用资料无效。');
-    return write(id, expectedRevision, { title: data.title, brief: data.brief, templateId: data.templateId, templateVersion: data.templateVersion, ...(data.source && {source:{taskId:data.source.taskId,outputId:data.source.outputId,title:data.source.title}}) });
+    return write(id, expectedRevision, { title: data.title, brief: data.brief, templateId: data.templateId, templateVersion: data.templateVersion, ...(data.source && {source:{taskId:data.source.taskId,outputId:data.source.outputId,title:data.source.title,...(data.source.kind === 'requirements' && {kind:'requirements'})}}) });
   }
   function discard({ id, expectedRevision }) { return write(id, expectedRevision, null); }
   function list() {

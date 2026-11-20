@@ -57,6 +57,7 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message.
 function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void; leaveRef: { current: (() => Promise<boolean>) | null } }) {
   const { showToast } = useToast();
   const gate = task.template.stages[task.cursor];
+  const isRequirements = (task.template.originId || task.template.id) === 'requirements-spec';
   const targets = (gate.returnTargets || []).flatMap((id) => task.template.stages.filter((stage) => stage.id === id));
   const initialDraft = task.reviewDraft?.reviewId === task.reviewId ? task.reviewDraft : undefined;
   const [note, setNote] = useState(initialDraft?.note || '');
@@ -94,7 +95,7 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { 
     <div className="factory-panel factory-form">
       <h3>{gate.label}</h3>
       {!reviewingCurrent && <div className="factory-review-version-notice" role="status"><p>当前正在查看历史产物。请先返回本轮产物，再提交审核结论。</p><button type="button" onClick={onCurrent}>返回本轮待审产物</button></div>}
-      <p className="factory-field-hint">{gate.id === 'outline-review' ? '确认通过后，流程会继续编写正文。' : '确认通过后，成稿进入交付档案，可导出 Word。'}退回时，所选步骤及后续步骤将重新执行。</p>
+      <p className="factory-field-hint">{gate.id === 'outline-review' ? (isRequirements ? '确认范围和提纲后，将编制正式需求规格说明。' : '确认通过后，流程会继续编写正文。') : (isRequirements ? '验收后可导出需求规格说明书，并引用确定版本新建设计任务。' : '确认通过后，成稿进入交付档案，可导出 Word。')}退回时，所选步骤及后续步骤将重新执行。</p>
       <p className="factory-field-hint">模型评审意见需要对照原文核实。对不成立的建议，可在审核意见中注明不采纳的依据；验收结论由你决定。</p>
       {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
       <label>审核意见<textarea value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
@@ -115,10 +116,10 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { 
   );
 }
 
-function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
+function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
   task: FactoryTask;
   refresh: () => Promise<void>;
-  onCreateTest?: (source: FactoryDesignSource) => void;
+  onCreateFollowup?: (source: FactoryDesignSource) => void;
   onBack: () => void;
   onCopy: (id: string) => void;
 }) {
@@ -147,6 +148,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
   const visibleEntry = versions.find((entry) => entry.id === visibleVersion);
   const comparisonVersions = versions.filter((entry) => entry.stage === visibleEntry?.stage);
   const acceptedDesign = task.acceptedDesign;
+  const acceptedRequirements = task.acceptedRequirements;
   const skippedCount = Object.keys(task.skipped || {}).length;
   useEffect(() => {
     setPreview(null);
@@ -216,8 +218,9 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
             if (!await confirm({ title: '复制为新任务？', description: '复制交付要求、模板版本及参考资料；运行产物、审核和导出记录不会带入新任务。', confirmLabel: '创建任务副本' })) return;
             onCopy(await api().copyTask(task.id));
           })}>复制为新任务</button>
-          {acceptedDesign && onCreateTest && (
-            <button type="button" disabled={busy} onClick={() => onCreateTest(acceptedDesign)}>基于成稿新建测试任务</button>
+          {acceptedRequirements && onCreateFollowup && <button type="button" disabled={busy} onClick={() => onCreateFollowup(acceptedRequirements)}>基于需求规格新建设计任务</button>}
+          {acceptedDesign && onCreateFollowup && (
+            <button type="button" disabled={busy} onClick={() => onCreateFollowup(acceptedDesign)}>基于成稿新建测试任务</button>
           )}
         </div>
       {editingBrief && <p role="status" className="factory-field-hint">正在编辑交付要求，请先保存或放弃编辑再启动。<button type="button" onClick={() => setDetailView('overview')}>返回编辑区</button></p>}
@@ -423,7 +426,9 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
     };
   }, [section, refresh]);
 
-  function createTestFromDesign(source: FactoryDesignSource) {
+  function createFromAcceptedDoc(source: FactoryDesignSource) {
+    setInitialTemplate(undefined);
+    onNavigate?.('factory-tasks');
     setRestoredDraft(undefined);
     setDesignSource(source);
     setCreating(true);
@@ -483,10 +488,10 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
           {loadError && <div role="alert" className="factory-error">{loadError}<button type="button" onClick={() => void refresh().then(() => setLoadError('')).catch((error) => setLoadError(errorMessage(error)))}>重新加载</button></div>}
           {!loaded && <p role="status">正在加载任务…</p>}
           {creating ? (
-            <FactoryCreateTask key={restoredDraft?.id || 'new'} restored={restoredDraft} leaveRef={createLeave} templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
+            <FactoryCreateTask key={restoredDraft?.id || initialTemplate?.id || 'new'} restored={restoredDraft} leaveRef={createLeave} onRequirements={() => startTask(templates.find((item) => item.id === 'requirements-spec'))} templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
           ) : selected ? (
             task?.id === selected ? <TaskDetail key={selected} task={task} refresh={refresh} onBack={() => setSelected(null)}
-              onCopy={(id) => { setSelected(id); setTask(null); }} onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />
+              onCopy={(id) => { setSelected(id); setTask(null); }} onCreateFollowup={createFromAcceptedDoc} />
               : <p role="status">正在加载任务详情…</p>
           ) : loaded && (
             <FactoryTaskList key={section} tasks={visible} section={section} onOpen={setSelected} />

@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-const { describeTemplateFlow, reviewReturnTargets, softwareDesign, testDesign } = require('./factoryTemplates.cjs');
+const { describeTemplateFlow, reviewReturnTargets, softwareDesign, testDesign, requirementsSpec } = require('./factoryTemplates.cjs');
 
 const { createFactoryBundleVerifier } = require('./factoryBundleVerifier.cjs');
 const { createFactoryExecution, executionView } = require('./factoryExecution.cjs');
@@ -93,6 +93,12 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     if (!approval?.outputId || approval.outputId !== task.current.draft) return undefined;
     return { taskId: task.id, title: task.title, outputId: approval.outputId };
   }
+  function acceptedRequirements(task) {
+    if (task.status !== 'completed' || templateOrigin(task.template) !== requirementsSpec.id) return undefined;
+    const approval = task.history.findLast((item) => item.stage === 'final-review' && item.decision === 'approve');
+    if (!approval?.outputId || approval.outputId !== task.current.draft) return undefined;
+    return { taskId: task.id, title: task.title, outputId: approval.outputId, kind: 'requirements' };
+  }
   function canGenerateTrace(task) {
     const isTestTemplate = templateOrigin(task.template) === testDesign.id;
     const atFinalReview = task.status === 'waiting' && task.template.stages[task.cursor]?.id === 'final-review';
@@ -106,6 +112,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       brief: readText(id, 'brief'),
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),
+      acceptedRequirements: acceptedRequirements(task),
       traceAvailable: canGenerateTrace(task),
       execution: executionView(task, canGenerateTrace(task)),
       reports: task.reports || [],
@@ -131,13 +138,15 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const templates = createFactoryTemplateStore({ root, writeJson, now });
   const taskDrafts = createFactoryTaskDraftStore({ root, writeJson, now, templates });
   function designMaterial(id, source, template) {
-    if (templateOrigin(template) !== testDesign.id) throw new Error('已验收设计说明需通过测试方案与用例评审模板引用。');
     const sourceTask = read(source.taskId);
-    const accepted = acceptedDesign(sourceTask);
-    if (!accepted || accepted.outputId !== source.outputId) throw new Error('找不到指定的已验收设计版本。');
+    const requirements = acceptedRequirements(sourceTask);
+    const accepted = requirements || acceptedDesign(sourceTask);
+    if (!accepted || accepted.outputId !== source.outputId) throw new Error('找不到指定的已验收来源版本。');
+    if (requirements && templateOrigin(template) !== softwareDesign.id) throw new Error('已验收需求规格需通过软件设计模板引用。');
+    if (!requirements && templateOrigin(template) !== testDesign.id) throw new Error('已验收设计说明需通过测试方案与用例评审模板引用。');
     const content = outputById(sourceTask, accepted.outputId);
-    if (!content) throw new Error('已验收设计说明缺少正文。');
-    if (content.length > maxMaterialsLength) throw new Error('设计说明超过 8 万字符，请精简后作为资料导入。');
+    if (!content) throw new Error('已验收来源文档缺少正文。');
+    if (content.length > maxMaterialsLength) throw new Error('来源文档超过 8 万字符，请精简后作为资料导入。');
     return { name: accepted.title, ref: writeText(id, content), length: content.length, source: accepted };
   }
   function create({ title, brief, templateId, templateVersion, source, draftId, draftRevision }) {
@@ -327,7 +336,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
         const getContext = () => context ||= {
           title: task.title, brief: readText(task.id, 'brief'), requirements: task.template.instructions,
           reviewCriteria: stages.slice(end).find((item) => item.review)?.criteria || undefined,
-          materials: task.materials.map((item) => ({ name: item.name, text: readText(task.id, item.ref) })),
+          materials: task.materials.map((item) => ({ name: item.name, text: readText(task.id, item.ref), ...(item.source && { acceptedSource: item.source }) })),
           priorOutputs: Object.fromEntries(stages.slice(0, task.cursor)
             .filter((item) => task.current[item.id]).map((item) => [item.id, output(task, item.id)])),
         };

@@ -10,22 +10,24 @@ import { useFactoryCreateDraft } from './useFactoryCreateDraft';
 function api() { if (!window.yibiao?.factory) throw new Error('请在桌面客户端中使用软件工程。'); return window.yibiao.factory; }
 const loadTemplateVersions = (id: string) => api().listTemplateVersions(id);
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': Error: /, '');
-export default function FactoryCreateTask({ templates, source, initialTemplate, onCreate, restored, leaveRef }: {
+export default function FactoryCreateTask({ templates, source, initialTemplate, onCreate, restored, leaveRef, onRequirements }: {
   templates: FactoryTemplate[];
   source: FactoryDesignSource | null;
   initialTemplate?: FactoryTemplate;
   onCreate: (id: string) => void;
   restored?: FactoryTaskDraft;
+  onRequirements: () => void;
   leaveRef: { current: (() => Promise<boolean>) | null };
 }) {
+  const fromRequirements = source?.kind === 'requirements';
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState('');
-  const [title, setTitle] = useState(restored?.data?.title ?? (source ? source.title.slice(0, 93) + ' · 测试方案' : ''));
-  const [brief, setBrief] = useState(restored?.data?.brief ?? (source ? '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。' : ''));
+  const [title, setTitle] = useState(restored?.data?.title ?? (source ? source.title.slice(0, 93) + (fromRequirements ? ' · 软件设计' : ' · 测试方案') : ''));
+  const [brief, setBrief] = useState(restored?.data?.brief ?? (source ? (fromRequirements ? '基于已验收需求规格编制软件设计说明，沿用需求编号，覆盖模块、接口、数据、权限和异常边界；需求变更与待确认事项单独列出。' : '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。') : ''));
   const [templateId, setTemplateId] = useState(restored?.data?.templateId || initialTemplate?.id || '');
   const [templateVersion, setTemplateVersion] = useState<number | null>(restored?.data?.templateVersion || initialTemplate?.version || null);
-  const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === 'test-design') : templates;
+  const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === (fromRequirements ? 'software-design' : 'test-design')) : templates;
   const selectedTemplate = availableTemplates.find((template) => template.id === templateId) || availableTemplates[0];
   const versions = useTemplateVersions(selectedTemplate?.id === initialTemplate?.id ? initialTemplate : selectedTemplate, loadTemplateVersions);
   const version = templateVersion === null ? versions[0] : versions.find((item) => item.version === templateVersion);
@@ -73,8 +75,9 @@ export default function FactoryCreateTask({ templates, source, initialTemplate, 
   return (
     <div className="factory-create-layout">
     <form className="factory-panel factory-form" onSubmit={submit}>
-      <h2>{source ? '新建测试任务' : '新建交付任务'}</h2>
-      {source && <p>引用已验收的「{source.title}」作为参考资料。</p>}
+      <h2>{source ? (fromRequirements ? '基于需求规格新建设计任务' : '新建测试任务') : '新建交付任务'}</h2>
+      {!source && origin === 'software-design' && <div className="factory-requirements-entry"><p>还没有确认需求？建议先形成可导出的需求规格，再以验收版本开展设计。</p><button type="button" disabled={submitting || !templates.some((item) => item.id === 'requirements-spec')} onClick={() => void (async () => { if (!leaveRef.current || await leaveRef.current()) onRequirements(); })()}>先编制需求规格</button></div>}
+      {source && <p>引用已验收的「{source.title}」的固定验收版本作为依据，后续保留需求编号与来源。</p>}
       <label>任务名称<input name="title" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} disabled={submitting} placeholder="例如 库存管理系统设计说明" /></label>
       <fieldset className="factory-template-choices" disabled={submitting}>
         <legend>这次要交付什么</legend>
