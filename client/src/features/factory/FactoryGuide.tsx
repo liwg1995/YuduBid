@@ -1,4 +1,5 @@
 import { ArrowRightIcon, CheckCircledIcon, FileTextIcon, ReaderIcon, LayersIcon } from '@radix-ui/react-icons';
+import { orderFactoryTemplates, factoryPhaseLabels } from './factoryTemplateOrder';
 import type { FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId } from '../../shared/types/navigation';
 
@@ -27,10 +28,10 @@ export const factoryGuides: Record<string, { title: string; description: string;
 export function FactoryJourney() {
   return (
     <ol className="factory-journey" aria-label="文档交付流程">
-      <li><FileTextIcon /><div><strong>准备资料</strong><p>填写目标，导入需求和参考文档</p></div></li>
-      <li><LayersIcon /><div><strong>生成与评审</strong><p>AI 分析资料，编写提纲和正文</p></div></li>
-      <li><ReaderIcon /><div><strong>人工确认</strong><p>审核提纲与成稿，提出返工意见</p></div></li>
-      <li><CheckCircledIcon /><div><strong>验收交付</strong><p>保留版本，导出已验收文档</p></div></li>
+      <li><FileTextIcon /><div><strong>1. 需求规格</strong><p>确认范围、需求编号与验收条件</p></div></li>
+      <li><LayersIcon /><div><strong>2. 软件设计</strong><p>引用已验收规格，落实模块与接口</p></div></li>
+      <li><ReaderIcon /><div><strong>3. 测试验证</strong><p>基于设计编制用例，记录执行结果</p></div></li>
+      <li><CheckCircledIcon /><div><strong>4. 归档交付</strong><p>导出验收文档、报告及证据</p></div></li>
     </ol>
   );
 }
@@ -48,12 +49,12 @@ export default function FactoryGuide({ section, templates, onStart, onTasks, onV
         <div><h2>从一份交付文档开始</h2><p>选择要编制的内容，填写交付要求。创建后可以导入资料，再启动生成流程。</p></div>
       </div>
       <div className="factory-start-options">
-        {templates.filter((template) => template.builtIn).sort((a, b) => Number(b.id === 'requirements-spec') - Number(a.id === 'requirements-spec')).map((template) => {
+        {orderFactoryTemplates(templates.filter((template) => template.builtIn)).map((template) => {
           const guide = factoryGuides[template.id];
           if (!guide) return null;
           return (
             <button type="button" key={template.id} className="factory-start-option" onClick={() => onStart(template)}>
-              <div><h3>{guide.title}</h3><p>{guide.description}</p>
+              <div><small className="factory-phase-label">{factoryPhaseLabels[template.id]}</small><h3>{guide.title}</h3><p>{guide.description}</p>
                 <small>准备资料 · {guide.materials}</small></div>
               <span className="factory-start-action">开始编制<ArrowRightIcon /></span>
             </button>

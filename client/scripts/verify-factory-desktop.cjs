@@ -159,15 +159,16 @@ async function openTask() {
     await button('新建任务');
     await uiWait('document.querySelector("input[name=title]")');
     await evaluate(`(() => { const input=document.querySelector('input[name="title"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'保留我的任务名称'); input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    assert.equal(await evaluate('document.querySelector("input[name=template]:checked").value'),'requirements-spec');
     await button('用示例填入空白项');
     assert.equal(await evaluate('document.querySelector("input[name=title]").value'),'保留我的任务名称');
-    assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("验收重点")'));
+    assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("需求规格")'));
     await button('保存并返回');
     await uiWait('document.querySelector(".factory-task-drafts")');
     socket.close(); await stop(electron); electron=launch(); await connect(debugPort); await openTask();
     await button('继续填写');
     await uiWait('document.querySelector("input[name=title]")?.value === "保留我的任务名称"');
-    assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("验收重点")'));
+    assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("需求规格")'));
     for (const theme of ['classic', 'aurora', 'dark']) {
       await evaluate('document.documentElement.setAttribute("data-ui-theme",' + JSON.stringify(theme) + ')');
       for (const width of [1024,1440]) {

@@ -3,6 +3,7 @@ import type { FactoryDesignSource, FactoryTemplate, FactoryTaskDraft } from '../
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
+import { orderFactoryTemplates, factoryPhaseLabels } from './factoryTemplateOrder';
 import { factoryGuides } from './FactoryGuide';
 import { factoryTaskExamples } from './factoryPreparationChecks';
 import { useTemplateVersions } from './FactoryTemplatePanel';
@@ -27,7 +28,7 @@ export default function FactoryCreateTask({ templates, source, initialTemplate, 
   const [brief, setBrief] = useState(restored?.data?.brief ?? (source ? (fromRequirements ? '基于已验收需求规格编制软件设计说明，沿用需求编号，覆盖模块、接口、数据、权限和异常边界；需求变更与待确认事项单独列出。' : '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。') : ''));
   const [templateId, setTemplateId] = useState(restored?.data?.templateId || initialTemplate?.id || '');
   const [templateVersion, setTemplateVersion] = useState<number | null>(restored?.data?.templateVersion || initialTemplate?.version || null);
-  const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === (fromRequirements ? 'software-design' : 'test-design')) : templates;
+  const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === (fromRequirements ? 'software-design' : 'test-design')) : orderFactoryTemplates(templates);
   const selectedTemplate = availableTemplates.find((template) => template.id === templateId) || availableTemplates[0];
   const versions = useTemplateVersions(selectedTemplate?.id === initialTemplate?.id ? initialTemplate : selectedTemplate, loadTemplateVersions);
   const version = templateVersion === null ? versions[0] : versions.find((item) => item.version === templateVersion);
@@ -80,12 +81,12 @@ export default function FactoryCreateTask({ templates, source, initialTemplate, 
       {source && <p>引用已验收的「{source.title}」的固定验收版本作为依据，后续保留需求编号与来源。</p>}
       <label>任务名称<input name="title" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} disabled={submitting} placeholder={'例如 ' + (example?.title || '项目交付文档')} /></label>
       <fieldset className="factory-template-choices" disabled={submitting}>
-        <legend>这次要交付什么</legend>
+        <legend>选择交付阶段（默认从需求规格开始）</legend>
         {availableTemplates.map((template) => (
           <label key={template.id}>
             <input type="radio" name="template" value={template.id} checked={selectedTemplate?.id === template.id}
               onChange={() => { setTemplateId(template.id); setTemplateVersion(null); }} />
-            <span><strong>{template.name}</strong><small>{factoryGuides[template.originId || template.id]?.description || template.description}</small></span>
+            <span><small>{factoryPhaseLabels[template.originId || template.id]}</small><strong>{template.name}</strong><small>{factoryGuides[template.originId || template.id]?.description || template.description}</small></span>
           </label>
         ))}
       </fieldset>
@@ -113,7 +114,7 @@ export default function FactoryCreateTask({ templates, source, initialTemplate, 
         <dt>交付要求</dt><dd>说明系统范围、重点章节和验收条件。尚未确定的内容可以注明待确认。</dd>
         <dt>本次产物</dt><dd>{guide?.result || '按所选流程生成的交付文档及评审意见'}</dd></dl>
       {version && <ol className="factory-create-stages">{version.stages.map((stage) => <li key={stage.id}><strong>{stage.label}</strong><small>{stage.review ? '由你确认' : '模型处理'}</small></li>)}</ol>}
-      <div className="factory-create-next"><h3>创建后的下一步</h3><p>导入资料 → 启动生成 → 确认提纲 → 验收成稿</p></div>
+      <div className="factory-create-next"><h3>创建后的下一步</h3><p>{origin === 'requirements-spec' ? '分析需求 → 确认范围 → 编制规格 → 验收后进入设计' : origin === 'software-design' ? '引用已确认需求 → 编制设计 → 验收后进入测试' : origin === 'test-design' ? '明确测试依据 → 编制用例 → 验收后记录执行结果' : '导入资料 → 启动生成 → 确认提纲 → 验收成稿'}</p></div>
     </aside>
     </div>
   );

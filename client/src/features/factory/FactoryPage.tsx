@@ -460,7 +460,7 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
     <div className="factory-page">
       {(!selected || creating) && <header className="factory-header">
         <div><h1>{headings[section]}</h1><p className="factory-page-description">{{
-          'factory-tasks': '从需求资料到文档交付，逐步生成、审核与保留版本。',
+          'factory-tasks': '先形成需求规格，再推进软件设计、测试验证与归档交付。',
           'factory-templates': '选择适合交付目标的流程，也可以复制并调整团队的编制要求。',
           'factory-review': '集中审核任务中的提纲与成稿，通过或退回修改后继续流程。',
           'factory-archive': '查阅已验收文档，导出成稿、测试报告与证据交付包。',

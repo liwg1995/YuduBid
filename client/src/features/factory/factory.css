@@ -947,3 +947,5 @@
 
 .factory-requirements-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-md); background: var(--yb-bg); }
 .factory-requirements-entry p { flex: 1 1 260px; color: var(--yb-text-soft); }
+
+.factory-phase-label { display: block; color: var(--yb-primary); font-size: 12px; line-height: 20px; margin-bottom: 8px; }

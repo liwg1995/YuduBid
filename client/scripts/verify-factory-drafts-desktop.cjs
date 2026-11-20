@@ -120,7 +120,8 @@ async function openTask() {
     const target = {sourceId:'software-design',sourceVersion:1,mode:'copy'};
     const read = () => evaluate('window.yibiao.factory.loadTemplateDraft(' + JSON.stringify(target) + ')');
     await templates();
-    await button('查看流程');
+    await uiWait('Array.from(document.querySelectorAll(".factory-catalog-card")).some(card=>card.textContent.includes("软件设计说明与评审"))');
+    await evaluate('Array.from(document.querySelectorAll(".factory-catalog-card")).find(card=>card.textContent.includes("软件设计说明与评审")).querySelector("button").click()');
     await button('复制此版本');
     await uiWait('document.querySelector("input[name=template-name]")');
     await button('保存草稿');
@@ -162,7 +163,8 @@ async function openTask() {
       await uiWait('!document.querySelector("[role=dialog]")');
     }
     await button('返回模板目录');
-    await button('查看流程');
+    await uiWait('Array.from(document.querySelectorAll(".factory-catalog-card")).some(card=>card.textContent.includes("软件设计说明与评审"))');
+    await evaluate('Array.from(document.querySelectorAll(".factory-catalog-card")).find(card=>card.textContent.includes("软件设计说明与评审")).querySelector("button").click()');
     await button('复制此版本');
     await uiWait('document.querySelector("input[name=template-name]")');
     await otherWindow('另一窗口较新版');

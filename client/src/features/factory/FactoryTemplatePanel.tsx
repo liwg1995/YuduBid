@@ -3,6 +3,7 @@ import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft, FactoryC
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
 import { FactoryConditionSummary } from './FactoryConditionDetails';
+import { orderFactoryTemplates, factoryPhaseLabels } from './factoryTemplateOrder';
 import { factoryGuides } from './FactoryGuide';
 import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryTemplateCompare from './FactoryTemplateCompare';
@@ -147,7 +148,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
   }
 
   if (catalog) {
-    const visible = templates.filter((item) => item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+    const visible = orderFactoryTemplates(templates).filter((item) => item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
       && (scope === 'all' || (scope === 'built-in' ? item.builtIn : !item.builtIn)));
     return (
       <section className="factory-template-catalog" aria-label="流程模板目录">
@@ -172,7 +173,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
             return (
               <article key={item.id} className="factory-panel factory-catalog-card">
                 <div className="factory-catalog-card-meta"><span>{item.builtIn ? '内置模板' : '我的模板'}</span><span>v{item.version}</span></div>
-                <h2>{item.name}</h2>
+                <p className="factory-phase-label">{factoryPhaseLabels[item.originId || item.id]}</p><h2>{item.name}</h2>
                 <p>{item.description || guide?.description || '使用已定义的步骤编制和评审交付文档。'}</p>
                 <dl className="factory-catalog-card-stats">
                   <div><dt>流程步骤</dt><dd>{item.stages.length}</dd></div>
