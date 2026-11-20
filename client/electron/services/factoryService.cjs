@@ -281,6 +281,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
           { role: 'system', content: factoryStagePrompt(task, stage) },
           { role: 'user', content: JSON.stringify({ ...getContext(), revision }) },
         ],
+        reject_truncated_output: true,
         temperature: 0.3,
         progressLabel: stage.label,
         logTitle: '软件工程 · ' + stage.label,

@@ -95,6 +95,7 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { 
       <h3>{gate.label}</h3>
       {!reviewingCurrent && <div className="factory-review-version-notice" role="status"><p>当前正在查看历史产物。请先返回本轮产物，再提交审核结论。</p><button type="button" onClick={onCurrent}>返回本轮待审产物</button></div>}
       <p className="factory-field-hint">{gate.id === 'outline-review' ? '确认通过后，流程会继续编写正文。' : '确认通过后，成稿进入交付档案，可导出 Word。'}退回时，所选步骤及后续步骤将重新执行。</p>
+      <p className="factory-field-hint">模型评审意见需要对照原文核实。对不成立的建议，可在审核意见中注明不采纳的依据；验收结论由你决定。</p>
       {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
       <label>审核意见<textarea value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
       <div className="factory-review-draft-status"><p role="status" className="factory-field-hint">{draft.status}</p>{draft.error && <p role="alert" className="factory-error">{draft.error}</p>}<button type="button" disabled={busy} onClick={() => void draft.flush().catch(() => undefined)}>保存审核意见</button></div>
@@ -220,7 +221,7 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
           )}
         </div>
       {editingBrief && <p role="status" className="factory-field-hint">正在编辑交付要求，请先保存或放弃编辑再启动。<button type="button" onClick={() => setDetailView('overview')}>返回编辑区</button></p>}
-      {task.error && <section className="factory-panel factory-recovery" aria-label="失败恢复"><h3>本次运行未完成</h3><p role="alert" className="factory-error">{task.error}</p><ol><li>在「运行记录」中查看失败步骤与已完成分支。</li><li>若提示密钥、模型或额度问题，先核对文本模型配置；若为网络错误，确认服务可访问。</li><li>使用上方重试按钮继续当前步骤，已完成的并行分支会保留。</li></ol><div className="factory-actions"><button type="button" onClick={() => setDetailView('history')}>定位失败记录</button><button type="button" onClick={() => setDetailView('overview')}>检查资料与配置</button></div></section>}
+      {task.error && <section className="factory-panel factory-recovery" aria-label="失败恢复"><h3>本次运行未完成</h3><p role="alert" className="factory-error">{task.error}</p>{task.error.includes('Token 上限被截断') && <p className="factory-truncation-help">当前不完整响应没有保存为产物。请在文本模型设置中提高输出上限，再重试当前步骤；此前完成的产物会保留。</p>}<ol><li>在「运行记录」中查看失败步骤与已完成分支。</li><li>若提示密钥、模型或额度问题，先核对文本模型配置；若为网络错误，确认服务可访问。</li><li>使用上方重试按钮继续当前步骤，已完成的并行分支会保留。</li></ol><div className="factory-actions"><button type="button" onClick={() => setDetailView('history')}>定位失败记录</button><button type="button" onClick={() => setDetailView('overview')}>检查资料与配置</button></div></section>}
       <FactoryTaskGuidance task={task} onView={(view) => {
         setDetailView(view);
         if (view === 'artifacts') { setPreview(null); setComparing(false); setComparisonRequest(undefined); }

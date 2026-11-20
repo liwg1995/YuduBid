@@ -21,6 +21,7 @@ let taskId;
 let releaseFirst;
 let failedBranch = false;
 let holdNext = false;
+let truncateNext = false;
 let releaseInterrupted;
 const calls = [];
 let processLog = '';
@@ -76,7 +77,9 @@ const model = http.createServer(async (request, response) => {
       return;
     }
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ choices: [{ message: { content: '# 联调产物\n第 ' + calls.length + ' 次请求\n' + instruction.slice(-80) }, finish_reason: 'stop' }] }));
+    const finishReason = truncateNext ? 'length' : 'stop';
+    truncateNext = false;
+    response.end(JSON.stringify({ choices: [{ message: { content: '# 联调产物\n第 ' + calls.length + ' 次请求\n' + instruction.slice(-80) }, finish_reason: finishReason }] }));
   } catch (error) {
     response.writeHead(500);
     response.end(String(error));
@@ -341,7 +344,17 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-task-summary")');
     await evaluate('Array.from(document.querySelectorAll(".factory-task-summary button")).find(button=>button.textContent.includes("待我确认")).click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-run-table tbody .factory-status")).every(item=>item.textContent==="待确认")');
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复。');
+    truncateNext = true;
+    taskId = await evaluate(`window.yibiao.factory.create({title:'截断结果拦截验收',brief:'检查输出完整性',templateId:'software-design'})`);
+    await evaluate('window.yibiao.factory.start(' + JSON.stringify(taskId) + ')');
+    await waitFor(async () => (await task()).status === 'failed','截断响应拦截');
+    const truncated = await task();
+    assert(truncated.error.includes('截断'));
+    assert.equal(Object.keys(truncated.outputs).length,0);
+    assert.equal(truncated.attempts.at(-1).status,'failed');
+    await openTask();
+    await uiWait('document.querySelector(".factory-truncation-help")?.textContent.includes("提高输出上限")');
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

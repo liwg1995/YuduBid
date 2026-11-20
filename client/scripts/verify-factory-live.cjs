@@ -10,10 +10,13 @@ const { createAiService } = require('../electron/services/aiService.cjs');
 const { createFactoryService } = require('../electron/services/factoryService.cjs');
 const { createExportService } = require('../electron/services/exportService.cjs');
 app.setName(require('../package.json').name);
-const root = fs.mkdtempSync(path.join(os.tmpdir(), '软件工程真实验收-'));
+const root = process.env.FACTORY_LIVE_OUTPUT || fs.mkdtempSync(path.join(os.tmpdir(), '软件工程真实验收-'));
+if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('软件工程真实验收-')) throw new Error('真实验收仅允许使用独立临时目录。');
+app.on('window-all-closed', () => {});
 app.setPath('userData', root);
 const sourceConfig = process.env.FACTORY_LIVE_CONFIG;
-const report = { mode: '真实模型验收', status: 'running', startedAt: new Date().toISOString(), stages: [], checks: {}, outputDirectory: root };
+if (sourceConfig && fs.existsSync(sourceConfig) && fs.existsSync(path.join(root, 'user_config.json')) && fs.realpathSync(sourceConfig) === fs.realpathSync(path.join(root, 'user_config.json'))) throw new Error('配置来源不能与验收副本位于同一位置。');
+const report = { mode: '真实模型验收', status: 'running', phase: '启动配置检查', startedAt: new Date().toISOString(), stages: [], checks: {}, outputDirectory: root };
 let hardStop;
 let credential = '';
 function diagnostic(error) {
@@ -40,7 +43,7 @@ app.whenReady().then(async () => {
         report.phase=request.progressLabel;
         const started = Date.now();
         console.log('正在生成 · ' + request.progressLabel);
-        const result = await ai.chat({ ...request, output_token_limit: 4096 });
+        const result = await ai.chat({ ...request, output_token_limit: 8192, timeout_ms: 120000, max_request_attempts: 1 });
         report.stages.push({ label: request.progressLabel, chars: result.length, durationMs: Date.now() - started });
         console.log('已完成 · ' + request.progressLabel + ' · ' + result.length + ' 字符');
         return result;
@@ -77,7 +80,7 @@ app.whenReady().then(async () => {
     report.checks.scopeTerms = ['库存','requestId','权限','接口'].every(term=>body.includes(term));
     assert(report.checks.nonEmptyBody && report.checks.nonEmptyReview && report.checks.scopeTerms, '生成内容未达到基础检查要求。');
     const firstDraft = task.current.draft;
-    service.review({ id, reviewId:task.reviewId, decision:'return', target:'draft', note:'请逐项核对评审意见并修订：补全库存查询 GET 接口的参数、鉴权和返回结构；明确库存变更与幂等结果状态在同一事务中提交，写清回滚后记录是否保留；补充相同 requestId 但不同参数、已失败及处理中的重复请求语义；校验扣减数量为正整数。原需求未明确的业务选择标为待确认。不要把静态验收场景写为已执行测试。' });
+    service.review({ id, reviewId:task.reviewId, decision:'return', target:'draft', note:'请逐项核对评审意见并修订：补全库存查询 GET 接口的参数、鉴权和返回结构；明确库存变更与幂等结果状态在同一事务中提交，写清回滚后记录是否保留；补充相同 requestId 但不同参数、已失败及处理中的重复请求语义；校验扣减数量为正整数；数据表必须列出流程所用 SKU、参数指纹和重放结果字段；明确唯一索引并发插入冲突后的读取/等待分支；用状态表区分不可重试业务失败与可重试技术失败，独立审计日志不得占用幂等标识；先校验参数再判断状态。附修订对照表并列出未解决项。原需求未明确的业务选择标为待确认。不要把静态验收场景写为已执行测试。' });
     task = await waitForReview();
     assert.equal(task.template.stages[task.cursor].id,'final-review');
     assert.notEqual(task.current.draft, firstDraft);

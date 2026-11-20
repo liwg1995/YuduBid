@@ -18,7 +18,7 @@
   "scripts": {
     "dev": "concurrently -k -n vite,electron -c blue,magenta \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
     "build": "tsc --noEmit && vite build",
-    "verify:factory-live": "electron scripts/verify-factory-live.cjs",
+    "verify:factory-live": "node scripts/verify-factory-live-runner.cjs",
     "verify:factory": "npm run build && npm run verify:ipc-contract && npm run verify:factory-task-drafts && npm run verify:factory-drafts && npm run verify:factory-review-drafts && npm run verify:factory-materials && node scripts/verify-factory-template-flow.cjs && node scripts/verify-factory-stage-order.cjs && node scripts/verify-factory-stage-conditions.cjs && node scripts/verify-factory-parallel-flow.cjs && node scripts/verify-factory-version-diff.cjs && npm run verify:factory-exports",
     "verify:factory-task-drafts": "node scripts/verify-factory-task-drafts.cjs",
     "verify:factory-review-drafts": "node scripts/verify-factory-review-drafts.cjs",
