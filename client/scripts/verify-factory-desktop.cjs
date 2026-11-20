@@ -124,6 +124,8 @@ async function openTask() {
   await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
   await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
+  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="任务工作台")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
   await uiWait('document.querySelector(".factory-page")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
   if (taskId) {
@@ -392,6 +394,38 @@ async function openTask() {
     await evaluate('Array.from(document.querySelectorAll(".factory-reference-evidence summary")).find(item=>item.textContent.includes("REQ-001")).click()');
     assert(await evaluate('document.querySelector(".factory-reference-evidence").textContent.includes("来源快照依据") && document.querySelector(".factory-reference-evidence").textContent.includes("同一行用例候选：TC-001")'));
 
+    const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
+    fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
+    fs.writeFileSync(path.join(projectRoot,'sum.cjs'),'module.exports=(a,b)=>a-b;\n','utf8');
+    fs.writeFileSync(path.join(projectRoot,'sum.test.cjs'),"const assert=require('node:assert/strict');require('node:test')('sum',()=>assert.equal(require('./sum.cjs')(2,3),5));",'utf8');
+    const projectId=require('node:crypto').randomUUID();
+    const projectStore=path.join(root,'workspace','factory-projects'); fs.mkdirSync(projectStore,{recursive:true});
+    fs.writeFileSync(path.join(projectStore,projectId+'.json'),JSON.stringify({id:projectId,name:'中文开发项目',root:fs.realpathSync(projectRoot),createdAt:new Date().toISOString(),runs:[]}),'utf8');
+    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="开发工作区").click()');
+    await uiWait('document.querySelector(".factory-project-welcome button")');
+    await evaluate('document.querySelector(".factory-project-welcome button").click()');
+    await uiWait('document.querySelector(".factory-project-file-list")');
+    await button('sum.cjs');
+    await uiWait('document.querySelector("textarea[aria-label=代码内容]")');
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="代码内容"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'module.exports=(a,b)=>a+b;');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await uiWait('!Array.from(document.querySelectorAll(".factory-page button")).find(button=>button.textContent.includes("保存代码")).disabled');
+    await button('保存代码 *');
+    await waitFor(()=>fs.readFileSync(path.join(projectRoot,'sum.cjs'),'utf8').includes('a+b'),'实际代码保存');
+    await button('构建与测试');
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="项目脚本"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'test');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await button('运行脚本');
+    await uiWait('document.querySelector("[role=dialog]")');
+    await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="运行脚本").click()');
+    await waitFor(async()=>{const value=await evaluate('window.yibiao.factory.projectGet('+JSON.stringify(projectId)+')');return value.runs.at(-1)?.status==='passed';},'真实项目测试通过');
+    await uiWait('document.querySelector(".factory-project-editor")?.textContent.includes("退出码 0")');
+    const screenshots=fs.mkdtempSync(path.join(os.tmpdir(),'开发工作区主题检查-'));
+    for(const theme of ['classic','aurora','dark']) {
+      await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');
+      const colors=await evaluate('(()=>{const node=document.querySelector(".factory-project-editor");const style=getComputedStyle(node);return {background:style.backgroundColor,text:style.color,overflow:document.querySelector(".factory-project-page").scrollWidth>document.querySelector(".factory-project-page").clientWidth};})()');
+      assert.notEqual(colors.background,colors.text); assert.equal(colors.overflow,false);
+      const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(screenshots,theme+'.png'),Buffer.from(shot.data,'base64'));
+    }
+    console.log('开发工作区桌面验证通过：代码实际写入、真实npm测试与退出码、三主题排版。截图：'+screenshots);
     console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
   } catch (error) {
     console.error(error);

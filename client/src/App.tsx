@@ -17,6 +17,7 @@ import './styles/startupUpdateNotice.css';
 const MODERN_WELCOME_STORAGE_KEY = 'yudubid-modern-welcome-v2';
 
 const sectionIds = new Set<SectionId>([
+  'factory-workspace',
   'factory-tasks',
   'factory-templates',
   'factory-review',

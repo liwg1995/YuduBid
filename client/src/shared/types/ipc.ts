@@ -312,6 +312,17 @@ export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
 export interface YuDuBidBridge {
   factory: {
+    projectCodingStatus(): Promise<{ available: boolean; version?: string; reason?: string }>;
+    projectStartCoding(payload: { id: string; request: string }): Promise<string>;
+    projectList(): Promise<import('./factoryProjects').FactoryProjectSummary[]>;
+    projectGet(id: string): Promise<import('./factoryProjects').FactoryProject>;
+    projectOpen(): Promise<import('./factoryProjects').FactoryProject | null>;
+    projectFiles(payload: { id: string; directory?: string }): Promise<import('./factoryProjects').FactoryProjectFiles>;
+    projectReadFile(payload: { id: string; file: string }): Promise<import('./factoryProjects').FactoryProjectFile>;
+    projectWriteFile(payload: { id: string; file: string; content: string; expectedHash: string }): Promise<import('./factoryProjects').FactoryProjectFile>;
+    projectGit(payload: { id: string }): Promise<import('./factoryProjects').FactoryProjectGit>;
+    projectStart(payload: { id: string; script: string; packageHash: string }): Promise<string>;
+    projectStop(payload: { id: string; runId: string }): Promise<void>;
     loadTemplateDraft(target: FactoryDraftTarget): Promise<FactoryDraftRecord>;
     saveTemplateDraft(payload: FactorySaveDraft): Promise<FactoryDraftRecord>;
     discardTemplateDraft(payload: { target: FactoryDraftTarget; expectedRevision: number }): Promise<FactoryDraftRecord>;

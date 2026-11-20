@@ -85,6 +85,8 @@ async function openTask() {
   await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
   await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
+  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="任务工作台")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
   await uiWait('document.querySelector(".factory-page")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
 

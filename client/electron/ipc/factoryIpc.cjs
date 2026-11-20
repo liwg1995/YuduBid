@@ -1,6 +1,17 @@
 const { ipcMain } = require('electron');
 
 function registerFactoryIpc(service) {
+  ipcMain.handle('factory:project-coding-status', () => service.projects.codingStatus());
+  ipcMain.handle('factory:project-start-coding', (_event, payload) => service.projects.startCoding(payload));
+  ipcMain.handle('factory:project-list', () => service.projects.list());
+  ipcMain.handle('factory:project-get', (_event, id) => service.projects.get(id));
+  ipcMain.handle('factory:project-open', () => service.projects.open());
+  ipcMain.handle('factory:project-files', (_event, payload) => service.projects.files(payload));
+  ipcMain.handle('factory:project-read-file', (_event, payload) => service.projects.readFile(payload));
+  ipcMain.handle('factory:project-write-file', (_event, payload) => service.projects.writeFile(payload));
+  ipcMain.handle('factory:project-git', (_event, payload) => service.projects.git(payload));
+  ipcMain.handle('factory:project-start', (_event, payload) => service.projects.start(payload));
+  ipcMain.handle('factory:project-stop', (_event, payload) => service.projects.stop(payload));
   ipcMain.handle('factory:list', () => service.list());
   ipcMain.handle('factory:get', (_event, id) => service.get(id));
   ipcMain.handle('factory:list-templates', () => service.listTemplates());

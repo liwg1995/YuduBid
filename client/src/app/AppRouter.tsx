@@ -11,6 +11,7 @@ import ModernHomePage from '../features/home/pages/ModernHomePage';
 import { getStoredUiAppearance } from '../shared/uiAppearance';
 
 const FactoryPage = lazy(() => import('../features/factory/FactoryPage'));
+const FactoryProjectPage = lazy(() => import('../features/factory/FactoryProjectPage'));
 const BidOpportunityPage = lazy(() => import('../features/bid-opportunity/pages/BidOpportunityPage'));
 const BidTemplateManagementPage = lazy(() => import('../features/export-format/pages/BidTemplateManagementPage'));
 const CodeGenerationPage = lazy(() => import('../features/code-generation/pages/CodeGenerationPage'));
@@ -54,6 +55,8 @@ interface AppRouterProps {
 
 function AppRouteContent({ activeSection, developerMode, featureModuleSettings, pluginNavigationTarget, onSectionChange, onRevealModule, onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: AppRouterProps) {
   switch (activeSection) {
+    case 'factory-workspace':
+      return getStoredUiAppearance() === 'modern' ? <FactoryProjectPage /> : null;
     case 'factory-tasks':
     case 'factory-templates':
     case 'factory-review':

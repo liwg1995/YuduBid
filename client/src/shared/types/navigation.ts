@@ -2,6 +2,7 @@ export type FactorySectionId = 'factory-tasks' | 'factory-templates' | 'factory-
 
 export type SectionId =
   | FactorySectionId
+  | 'factory-workspace'
   | 'home'
   | 'presales-projects'
   | 'presales-workbench'

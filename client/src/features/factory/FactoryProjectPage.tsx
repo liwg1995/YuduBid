@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+import { CodeIcon, FileIcon, PlayIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons';
+import type { FactoryProject, FactoryProjectSummary, FactoryProjectFiles, FactoryProjectFile, FactoryProjectGit } from '../../shared/types/factoryProjects';
+import { useToast } from '../../shared/ui/ToastProvider';
+import { useAppDialog } from '../../shared/ui/AppDialogProvider';
+import { registerNavigationBlocker } from '../../shared/navigationBlocker';
+import './factory.css';
+
+const api = () => { if (!window.yibiao?.factory) throw new Error('请在桌面客户端打开开发工作区。'); return window.yibiao.factory; };
+const statusLabels = { running: '运行中', stopping: '正在停止', passed: '执行成功', failed: '执行失败', stopped: '已停止', interrupted: '执行中断' };
+export default function FactoryProjectPage() {
+  const { showToast } = useToast();
+  const { confirm } = useAppDialog();
+  const [projects, setProjects] = useState<FactoryProjectSummary[]>([]);
+  const [project, setProject] = useState<FactoryProject>();
+  const [files, setFiles] = useState<FactoryProjectFiles>();
+  const [directory, setDirectory] = useState('');
+  const [file, setFile] = useState<FactoryProjectFile>();
+  const [text, setText] = useState('');
+  const [git, setGit] = useState<FactoryProjectGit>();
+  const [tab, setTab] = useState<'code' | 'diff' | 'commands' | 'agent'>('code');
+  const [busy, setBusy] = useState(false);
+  const [runId, setRunId] = useState('');
+  const [script, setScript] = useState('');
+  const [request, setRequest] = useState('');
+  const [executor, setExecutor] = useState<{ available: boolean; version?: string; reason?: string }>();
+  const dirty = Boolean(file && file.content !== text);
+  const running = project?.runs.some((run) => ['running', 'stopping'].includes(run.status));
+  const run = project?.runs.find((item) => item.id === runId) || project?.runs.at(-1);
+  const leave = useRef<() => Promise<boolean>>(async () => true);
+  leave.current = async () => (!dirty && !request.trim()) || await confirm({ title: '仍有未保存内容', description: '离开会丢弃当前代码编辑或尚未提交的开发任务。可以取消并先保存或提交。', confirmLabel: '放弃编辑' });
+  useEffect(() => registerNavigationBlocker(() => leave.current()), []);
+  async function act(action: () => Promise<void>) {
+    setBusy(true);
+    try { await action(); } catch (error) { showToast(error instanceof Error ? error.message : String(error), 'error'); }
+    finally { setBusy(false); }
+  }
+  async function select(value: FactoryProjectSummary, discardChecked = false) {
+    if (!discardChecked && !await leave.current()) return;
+    const next = await api().projectGet(value.id);
+    const nextFiles = await api().projectFiles({ id: value.id });
+    setProject(next); setFiles(nextFiles); setDirectory(''); setFile(undefined); setText(''); setGit(undefined); setRunId(''); setScript(''); setRequest(''); setTab('code');
+  }
+  useEffect(() => { let disposed = false; void api().projectList().then((items) => { if (!disposed) setProjects(items); }).catch((error) => showToast(String(error), 'error')); return () => { disposed = true; }; }, [showToast]);
+  useEffect(() => {
+    if (!project || !running) return;
+    let disposed = false;
+    const timer = setInterval(() => { void api().projectGet(project.id).then((next) => { if (!disposed) setProject(next); }).catch((error) => { if (!disposed) { clearInterval(timer); showToast(String(error), 'error'); } }); }, 1500);
+    return () => { disposed = true; clearInterval(timer); };
+  }, [project?.id, running, showToast]);
+  async function folder(value: string) {
+    if (!project) return;
+    setFiles(await api().projectFiles({ id: project.id, directory: value })); setDirectory(value);
+  }
+  async function openFile(value: string) {
+    if (!project || !await leave.current()) return;
+    const next = await api().projectReadFile({ id: project.id, file: value }); setFile(next); setText(next.content); setTab('code');
+  }
+  async function start() {
+    if (!project || !script || !project.packageHash) return;
+    if (dirty) { showToast('请先保存代码，再运行项目脚本。', 'info'); return; }
+    const selected = project.scripts.find((item) => item.name === script);
+    if (!selected) return;
+    const hooks = project.scripts.filter((item) => item.name === 'pre' + script || item.name === 'post' + script);
+    if (!await confirm({ title: '在本机运行项目脚本？', description: '目录：' + project.root + '\n命令：npm run ' + script + '\n脚本：' + selected.command + (hooks.length ? '\n关联脚本：' + hooks.map((item) => item.name + ': ' + item.command).join('\n') : '') + '\n脚本将使用本机环境，可能修改项目文件。', confirmLabel: '运行脚本' })) return;
+    const nextRun = await api().projectStart({ id: project.id, script, packageHash: project.packageHash });
+    setRunId(nextRun); setProject(await api().projectGet(project.id)); setTab('commands');
+  }
+  async function startCoding() {
+    if (!project || !request.trim()) return;
+    if (dirty) { showToast('请先保存代码，再提交开发任务。', 'info'); return; }
+    if (!await confirm({ title: '交给 Codex 执行开发任务？', description: '项目：' + project.root + '\n使用本机 Codex CLI 的登录与模型配置，以工作区写入模式执行。它会读取项目并修改代码，也可能执行检查命令。完成后请查看 Git 差异和真实检查结果。', confirmLabel: '开始开发' })) return;
+    const nextRun = await api().projectStartCoding({ id: project.id, request });
+    setRunId(nextRun); setRequest(''); setProject(await api().projectGet(project.id)); setTab('commands');
+  }
+  return <section className="factory-page factory-project-page">
+    <header className="factory-header"><div><h1>开发工作区</h1><p className="factory-field-hint">在本地项目中查看和编辑代码，执行真实构建、测试，保留运行结果。</p></div><button className="factory-primary" disabled={busy} onClick={() => void act(async () => { if (!await leave.current()) return; const next = await api().projectOpen(); if (next) { setProjects(await api().projectList()); await select(next, true); } })}>打开本地项目</button></header>
+    {!project ? <section className="factory-panel factory-project-welcome"><CodeIcon width={32} height={32} /><h2>从你的代码项目开始</h2><p>打开已有项目目录，先浏览代码，再选择项目脚本运行。项目保留在原目录中，执行记录保存在本机。</p><ol><li>打开项目，查看文件与已有脚本。</li><li>编辑并保存代码，在 Git 改动中核对差异。</li><li>运行构建或测试，查看真实退出码与日志。</li></ol><p className="factory-field-hint">支持 UTF-8 文本编辑、package.json 脚本执行，以及通过本机 Codex CLI 提交开发任务。</p>{projects.map((item) => <button key={item.id} disabled={busy} onClick={() => void act(() => select(item))}>{item.name} · {item.root}</button>)}</section> : <>
+      <div className="factory-project-bar"><label>当前项目 <select aria-label="当前项目" disabled={busy} value={project.id} onChange={(event) => { const next = projects.find((item) => item.id === event.target.value); if (next) void act(() => select(next)); }}>{projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><span className="factory-field-hint">{project.root}</span><button disabled={busy} onClick={() => void act(async () => { setProject(await api().projectGet(project.id)); await folder(directory); if (tab === 'diff') setGit(await api().projectGit({ id: project.id })); })}><ReloadIcon />刷新项目</button></div>
+      <div className="factory-project-layout"><aside className="factory-panel factory-project-files"><div className="factory-preview-header"><h2>项目文件</h2>{directory && <button disabled={busy} onClick={() => void act(() => folder(directory.split('/').slice(0, -1).join('/')))}>上级目录</button>}</div><small>{directory || '项目根目录'}</small><div className="factory-project-file-list">{files?.items.map((item) => <button key={item.path} disabled={busy} aria-current={file?.file === item.path ? 'true' : undefined} onClick={() => void act(() => item.directory ? folder(item.path) : openFile(item.path))}><FileIcon /><span>{item.directory ? item.name + '/' : item.name}</span></button>)}{files?.truncated && <p>本目录仅展示前 500 项。</p>}</div><p className="factory-field-hint">已隐藏依赖、构建目录、环境密钥及符号链接。</p></aside>
+      <section className="factory-panel factory-project-editor"><nav className="factory-run-detail-nav" aria-label="开发视图"><button aria-pressed={tab === 'code'} onClick={() => setTab('code')}>代码编辑</button><button disabled={busy} aria-pressed={tab === 'diff'} onClick={() => void act(async () => { setGit(await api().projectGit({ id: project.id })); setTab('diff'); })}>Git 改动</button><button aria-pressed={tab === 'agent'} onClick={() => setTab('agent')}>编码 Agent</button><button aria-pressed={tab === 'commands'} onClick={() => setTab('commands')}>构建与测试{running ? ' · 运行中' : ''}</button></nav>
+        {tab === 'code' && <><div className="factory-preview-header"><h2>{file?.file || '选择文件开始查看'}</h2>{file && <button className="factory-primary" disabled={busy || !dirty || running} onClick={() => void act(async () => { const saved = await api().projectWriteFile({ id: project.id, file: file.file, content: text, expectedHash: file.hash }); setFile(saved); setText(saved.content); showToast('代码文件已保存', 'success'); })}>保存代码{dirty ? ' *' : ''}</button>}</div>{file ? <textarea className="factory-code-editor" aria-label="代码内容" spellCheck={false} value={text} onChange={(event) => setText(event.target.value)} /> : <p className="factory-field-hint">从左侧选择文件。编辑不会自动写入磁盘；保存时会核对文件是否被外部修改。</p>}</>}
+        {tab === 'diff' && <><h2>Git 改动</h2><p className="factory-field-hint">展示磁盘中已保存的变更。未跟踪文件列在状态中，内容可从左侧打开。</p>{git?.available ? <><pre className="factory-project-log">{git.status || '工作区没有改动'}</pre><h3>未暂存差异</h3><pre className="factory-project-log">{git.diff || '无未暂存差异'}</pre><h3>已暂存差异</h3><pre className="factory-project-log">{git.staged || '无已暂存差异'}</pre></> : <p>{git?.reason}</p>}</>}
+        {tab === 'agent' && <><div className="factory-preview-header"><h2>编码 Agent · Codex</h2><button disabled={busy} onClick={() => void act(async () => setExecutor(await api().projectCodingStatus()))}>检测执行器</button></div><p className="factory-field-hint">把具体开发要求交给本机编码执行器。完成后查看 Git 改动，再运行构建或测试验收。</p><p role="status">{executor ? executor.available ? '可用 · ' + executor.version : executor.reason : '请先检测本机 Codex CLI。检测仅确认程序可启动；登录和模型是否可用，以实际执行结果为准。'}</p><label>开发任务<textarea aria-label="开发任务" rows={7} maxLength={12000} value={request} placeholder="例如：修复登录表单的校验问题，补充边界测试并运行现有测试。" onChange={(event) => setRequest(event.target.value)} /></label><div className="factory-actions"><p className="factory-field-hint">会直接修改当前项目，请在验收时核对改动。退出码为 0 只表示 Agent 执行结束，不代表软件测试通过。</p><button className="factory-primary" disabled={busy || running || dirty || !request.trim() || !executor?.available} onClick={() => void act(startCoding)}>开始开发</button></div></>}
+        {tab === 'commands' && <><h2>构建与测试</h2><p className="factory-field-hint">从项目的 package.json 读取脚本。点击运行前会展示真实命令；执行由后台管理，切换页面不会停止。</p>{project.scripts.length ? <><div className="factory-actions"><label>项目脚本 <select aria-label="项目脚本" value={script} disabled={busy || running} onChange={(event) => setScript(event.target.value)}><option value="">请选择</option>{project.scripts.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label><button className="factory-primary" disabled={busy || running || !script || dirty} onClick={() => void act(start)}><PlayIcon />运行脚本</button></div>{script && <pre className="factory-project-log">{project.scripts.find((item) => item.name === script)?.command}</pre>}</> : <p>项目根目录没有可用的 package.json 脚本。当前尚未支持其他语言的命令配置。</p>}
+          {project.runs.length > 0 && <><label>执行记录 <select aria-label="执行记录" value={run?.id || ''} onChange={(event) => setRunId(event.target.value)}>{[...project.runs].reverse().map((item) => <option key={item.id} value={item.id}>{item.script} · {statusLabels[item.status]} · {new Date(item.startedAt).toLocaleString('zh-CN')}</option>)}</select></label>{run && <><div className="factory-preview-header"><p role="status">{statusLabels[run.status]}{run.exitCode !== undefined && run.exitCode !== null ? ' · 退出码 ' + run.exitCode : ''}</p>{['running', 'stopping'].includes(run.status) && <button disabled={busy || run.status === 'stopping'} onClick={() => void act(async () => { await api().projectStop({ id: project.id, runId: run.id }); setProject(await api().projectGet(project.id)); })}><StopIcon />停止命令</button>}</div><p className="factory-field-hint">{run.kind === 'coding' ? '编码任务' : 'npm run ' + run.script} · {run.command}</p>{run.request && <details><summary>本次开发要求</summary><pre className="factory-project-log">{run.request}</pre></details>}{run.result && <section className="factory-panel"><h3>Agent 完成说明</h3><pre className="factory-project-log">{run.result}</pre><p className="factory-field-hint">请查看 Git 差异并执行独立构建或测试，核实完成说明。</p></section>}{run.error && <p className="factory-error">{run.error}</p>}{run.truncated && <p>日志较长，仅保留末尾约 256 KB。</p>}<pre className="factory-project-log" aria-label="命令日志">{run.output || '等待命令输出…'}</pre></>}</>}
+        </>}
+      </section></div>
+    </>}
+  </section>;
+}
