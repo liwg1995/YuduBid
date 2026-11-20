@@ -327,10 +327,16 @@ export interface FactoryDocumentProfile {
   sections: { id: string; title: string; aliases: string[] }[];
   guidance: string[];
 }
+export interface FactoryReferenceEvidence {
+  id: string;
+  occurrences: number;
+  evidence: { line: number; section: string; excerpt: string; caseIds: string[] }[];
+}
 export interface FactoryDocumentQuality {
   sourceTrace?: {
+    ruleVersion: number;
     outputId: string;
-    sources: { title: string; taskId: string; outputId: string; kind: string; ids: string[]; referenced: string[]; missing: string[] }[];
+    sources: { title: string; taskId: string; outputId: string; kind: string; mappings: { id: string; source: FactoryReferenceEvidence; current?: FactoryReferenceEvidence }[]; ids: string[]; referenced: string[]; missing: string[] }[];
     currentOnly: string[];
     scope: string;
   };

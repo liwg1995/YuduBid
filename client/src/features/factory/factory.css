@@ -955,3 +955,8 @@
 .factory-document-quality details a { display: inline-block; margin-inline-end: 16px; color: var(--yb-primary); overflow-wrap: anywhere; }
 .factory-document-findings { margin: 0; padding-left: 24px; max-height: 280px; overflow: auto; }
 .factory-document-findings p { color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
+
+.factory-reference-evidence { min-width: 0; overflow-wrap: anywhere; }
+.factory-reference-evidence blockquote { margin: 8px 0; padding: 4px 12px; border-left: 2px solid var(--yb-border); }
+.factory-reference-evidence h5 { margin: 12px 0 4px; font-size: inherit; }
+.factory-reference-evidence input:not([type="checkbox"]) { width: 180px; max-width: 100%; }

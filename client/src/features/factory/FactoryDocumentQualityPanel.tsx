@@ -1,3 +1,4 @@
+import FactoryReferenceEvidencePanel from './FactoryReferenceEvidencePanel';
 import type { FactoryDocumentProfile, FactoryDocumentQuality } from '../../shared/types/factory';
 
 export default function FactoryDocumentQualityPanel({ profile, quality, pinned, canSuggest, onSuggest }: {
@@ -18,7 +19,7 @@ export default function FactoryDocumentQualityPanel({ profile, quality, pinned, 
       <p role="status">{quality.passed ? '基础章节检查通过，仍需核对内容与业务依据。' : '发现文档结构缺项，建议修订后再验收。'}</p>
       {quality.sourceTrace && <details><summary>来源编号核对 · {quality.sourceTrace.sources.length} 份已验收快照</summary>
         <p className="factory-field-hint">{quality.sourceTrace.scope}</p>
-        {quality.sourceTrace.sources.map((source) => <div key={source.taskId + source.outputId}><h4>{source.title}</h4><p className="factory-field-hint">来源版本 {source.outputId.slice(0, 8)} · 当前正文版本 {quality.outputId.slice(0, 8)}</p><p>识别 {source.ids.length} 个编号，当前正文引用 {source.referenced.length} 个，未引用 {source.missing.length} 个。</p>{source.missing.length > 0 && <p>未引用：{source.missing.join('、')}</p>}</div>)}
+        {quality.sourceTrace.sources.map((source) => <div key={source.taskId + source.outputId}><h4>{source.title}</h4><p className="factory-field-hint">来源版本 {source.outputId.slice(0, 8)} · 当前正文版本 {quality.outputId.slice(0, 8)}</p><p>识别 {source.ids.length} 个编号，当前正文引用 {source.referenced.length} 个，未引用 {source.missing.length} 个。</p><FactoryReferenceEvidencePanel key={quality.outputId + source.outputId} source={source} /></div>)}
         {quality.sourceTrace.currentOnly.length > 0 && <p>仅当前正文出现：{quality.sourceTrace.currentOnly.join('、')}</p>}
       </details>}
       {issues.length > 0 && <ul className="factory-document-findings">{issues.map((item) => <li key={item.id}><strong>{item.severity === 'error' ? '缺项' : '人工核对'} · {item.message}</strong><p>{item.suggestion}</p></li>)}</ul>}

@@ -79,7 +79,7 @@ const model = http.createServer(async (request, response) => {
     response.writeHead(200, { 'Content-Type': 'application/json' });
     const finishReason = truncateNext ? 'length' : 'stop';
     truncateNext = false;
-    response.end(JSON.stringify({ choices: [{ message: { content: '# 联调产物\n第 ' + calls.length + ' 次请求\n' + instruction.slice(-80) }, finish_reason: finishReason }] }));
+    response.end(JSON.stringify({ choices: [{ message: { content: '# 联调产物\n第 ' + calls.length + ' 次请求\n' + instruction.slice(-80) + '\n## 权限设计\nREQ-001 普通用户禁止修改库存；TC-001 验证拒绝访问。' }, finish_reason: finishReason }] }));
   } catch (error) {
     response.writeHead(500);
     response.end(String(error));
@@ -388,6 +388,10 @@ async function openTask() {
     await button('产物与审核');
     await uiWait('document.querySelector(".factory-document-quality")?.textContent.includes("来源编号核对")');
     assert(await evaluate('document.querySelector(".factory-document-quality").textContent.includes("编号出现不代表")'));
+    await uiWait('document.querySelector(".factory-reference-evidence")?.textContent.includes("REQ-001")');
+    await evaluate('Array.from(document.querySelectorAll(".factory-reference-evidence summary")).find(item=>item.textContent.includes("REQ-001")).click()');
+    assert(await evaluate('document.querySelector(".factory-reference-evidence").textContent.includes("来源快照依据") && document.querySelector(".factory-reference-evidence").textContent.includes("同一行用例候选：TC-001")'));
+
     console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
   } catch (error) {
     console.error(error);

@@ -14,3 +14,16 @@ assert.equal(traceFindings(inspectSourceTrace([{...materials[0],content:'自定�
 assert.equal(traceFindings(inspectSourceTrace(materials, 'REQ-001 REQ-002 FR-003', 'next')).length, 0);
 assert.deepEqual(trace.sources[0].missing, ['FR-003','REQ-002']);
 console.log('来源快照编号核对、去重、未引用与新增编号、代码/注释排除、自定义编号提醒、历史版本隔离通过。');
+
+const detailed=inspectSourceTrace(materials, '# 模块设计\n## 库存接口\n| REQ-001 | TC-001 | 权限校验 |\n## 追踪表\nREQ-001 需要人工核实\n', 'detail');
+const mapping=detailed.sources[0].mappings.find((item)=>item.id==='REQ-001');
+assert.equal(mapping.current.occurrences,2);
+assert.equal(mapping.current.evidence[0].line,3);
+assert.equal(mapping.current.evidence[0].section,'模块设计 / 库存接口');
+assert.deepEqual(mapping.current.evidence[0].caseIds,['TC-001']);
+assert.equal(mapping.source.evidence[0].line,1);
+assert.equal(detailed.sources[0].mappings.find((item)=>item.id==='REQ-002').current,undefined);
+const bounded=inspectSourceTrace(materials, Array(10).fill('REQ-001').join('\n'), 'many');
+assert.equal(bounded.sources[0].mappings.find((item)=>item.id==='REQ-001').current.evidence.length,5);
+assert.equal(bounded.sources[0].mappings.find((item)=>item.id==='REQ-001').current.occurrences,10);
+console.log('原文行号、章节路径、来源与正文双向依据、用例候选和长文展示上限通过。');
