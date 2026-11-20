@@ -1,30 +1,31 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTemplate } from '../../shared/types/factory';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTaskDraft, FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId, SectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
-import FactoryGuide, { factoryGuides } from './FactoryGuide';
+import FactoryGuide from './FactoryGuide';
 import FactoryAttemptsPanel from './FactoryAttemptsPanel';
 import FactoryBundleVerifierPanel from './FactoryBundleVerifierPanel';
 import { FactoryConditionHistory } from './FactoryConditionDetails';
 import FactoryExecutionPanel from './FactoryExecutionPanel';
 import FactoryFlowPreview from './FactoryFlowPreview';
 import FactoryReportPanel from './FactoryReportPanel';
-import FactoryTemplatePanel, { useTemplateVersions } from './FactoryTemplatePanel';
+import FactoryTemplatePanel from './FactoryTemplatePanel';
 import { factoryReviewVersions } from './factoryVersionReviews';
 import FactoryVersionCompare from './FactoryVersionCompare';
 import FactoryTaskList from './FactoryTaskList';
 import FactoryDeliveryChecklist from './FactoryDeliveryChecklist';
 import FactoryTaskGuidance, { type FactoryDetailView } from './FactoryTaskGuidance';
 import FactoryTaskPreparation from './FactoryTaskPreparation';
-import { loadFactoryModelConfig, factoryModelIssues, factoryTaskExamples } from './factoryPreparationChecks';
+import { loadFactoryModelConfig, factoryModelIssues } from './factoryPreparationChecks';
 import FactoryMaterialsPanel from './FactoryMaterialsPanel';
 import FactoryTaskBrief from './FactoryTaskBrief';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
 import { useFactoryReviewDraft } from './useFactoryReviewDraft';
 import FactoryTracePanel from './FactoryTracePanel';
 import { parallelGroupEnd } from './factoryParallelStages';
+import FactoryCreateTask from './FactoryCreateTask';
 import './factory.css';
 
 const labels: Record<FactoryStatus, string> = {
@@ -52,91 +53,6 @@ const loadTemplateVersions = async (id: string) => api().listTemplateVersions(id
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false });
 const errorMessage = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(error);
 
-function CreateTask({ templates, source, initialTemplate, onCreate }: {
-  templates: FactoryTemplate[];
-  source: FactoryDesignSource | null;
-  initialTemplate?: FactoryTemplate;
-  onCreate: (id: string) => void;
-}) {
-  const { showToast } = useToast();
-  const [submitting, setSubmitting] = useState(false);
-  const [createError, setCreateError] = useState('');
-  const [title, setTitle] = useState(source ? source.title.slice(0, 93) + ' · 测试方案' : '');
-  const [brief, setBrief] = useState(source ? '基于已验收设计说明编制测试方案与用例，覆盖关键流程、边界和异常场景。' : '');
-  const [templateId, setTemplateId] = useState(initialTemplate?.id || '');
-  const [templateVersion, setTemplateVersion] = useState<number | null>(initialTemplate?.version || null);
-  const availableTemplates = source ? templates.filter((template) => (template.originId || template.id) === 'test-design') : templates;
-  const selectedTemplate = availableTemplates.find((template) => template.id === templateId) || availableTemplates[0];
-  const versions = useTemplateVersions(selectedTemplate?.id === initialTemplate?.id ? initialTemplate : selectedTemplate, loadTemplateVersions);
-  const version = versions.find((item) => item.version === templateVersion) || versions[0];
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (!title.trim() || !brief.trim()) { setCreateError('请填写任务名称和交付要求，不能只填写空格。'); return; }
-    setSubmitting(true);
-    setCreateError('');
-    try {
-      onCreate(await api().create({
-        title: String(data.get('title')),
-        brief: String(data.get('brief')),
-        templateId: String(data.get('template')),
-        templateVersion: Number(data.get('template-version')),
-        ...(source && { source: { taskId: source.taskId, outputId: source.outputId } }),
-      }));
-    } catch (error) {
-      setCreateError(errorMessage(error));
-      showToast(errorMessage(error), 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const origin = selectedTemplate?.originId || selectedTemplate?.id || '';
-  const guide = factoryGuides[origin];
-  const example = factoryTaskExamples[origin];
-  return (
-    <div className="factory-create-layout">
-    <form className="factory-panel factory-form" onSubmit={submit}>
-      <h2>{source ? '新建测试任务' : '新建交付任务'}</h2>
-      {source && <p>引用已验收的「{source.title}」作为参考资料。</p>}
-      <label>任务名称<input name="title" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} disabled={submitting} placeholder="例如 库存管理系统设计说明" /></label>
-      <fieldset className="factory-template-choices" disabled={submitting}>
-        <legend>这次要交付什么</legend>
-        {availableTemplates.map((template) => (
-          <label key={template.id}>
-            <input type="radio" name="template" value={template.id} checked={selectedTemplate?.id === template.id}
-              onChange={() => { setTemplateId(template.id); setTemplateVersion(null); }} />
-            <span><strong>{template.name}</strong><small>{factoryGuides[template.originId || template.id]?.description || template.description}</small></span>
-          </label>
-        ))}
-      </fieldset>
-      <details className="factory-template-version-settings">
-        <summary>模板版本 · v{version?.version || '—'}</summary>
-        <label>选择版本
-          <select name="template-version" value={version?.version || ''} onChange={(event) => setTemplateVersion(Number(event.target.value))}>
-            {versions.map((item) => <option key={item.version} value={item.version}>v{item.version}{item.version === versions[0].version ? ' · 最新' : ''}</option>)}
-          </select>
-        </label>
-      </details>
-      <label>交付要求<textarea name="brief" rows={5} required maxLength={12000}
-        value={brief} onChange={(event) => setBrief(event.target.value)} disabled={submitting}
-        placeholder="填写系统范围、需覆盖的功能和验收条件。创建后可导入需求文档或现有设计资料。" /></label>
-      {example && <div className="factory-example"><div className="factory-preview-header"><strong>不知道怎么填写？</strong><button type="button" disabled={submitting || Boolean(title.trim() && brief.trim())} onClick={() => { if (!title.trim()) setTitle(example.title); if (!brief.trim()) setBrief(example.brief); }}>用示例填入空白项</button></div><p className="factory-field-hint">示例用于参考，请按实际项目修改范围、验收条件和待确认项。已填写内容会保留。</p><details><summary>查看交付要求示例</summary><p className="factory-prewrap">{example.brief}</p></details></div>}
-      <p className="factory-field-hint">创建后先准备资料，由你点击「开始流程」后调用已配置的文本模型。</p>
-      {createError && <p role="alert" className="factory-error">{createError}</p>}
-      <button className="factory-primary" disabled={submitting || !version}>{submitting ? '正在创建…' : '创建任务'}</button>
-    </form>
-    <aside className="factory-create-guide">
-      <h3>开始前准备好这些</h3>
-      <dl><dt>参考资料</dt><dd>{guide?.materials || '与交付目标相关的需求及参考文档'}</dd>
-        <dt>交付要求</dt><dd>说明系统范围、重点章节和验收条件。尚未确定的内容可以注明待确认。</dd>
-        <dt>本次产物</dt><dd>{guide?.result || '按所选流程生成的交付文档及评审意见'}</dd></dl>
-      <div className="factory-create-next"><h3>创建后的下一步</h3><p>导入资料 → 启动生成 → 确认提纲 → 验收成稿</p></div>
-    </aside>
-    </div>
-  );
-}
 
 function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef }: { task: FactoryTask; refresh: () => Promise<void>; reviewingCurrent: boolean; onCurrent: () => void; leaveRef: { current: (() => Promise<boolean>) | null } }) {
   const { showToast } = useToast();
@@ -315,7 +231,10 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
         ))}
       </nav>
       <div hidden={detailView !== 'overview'} className="factory-detail-pane">
-      {['ready', 'failed', 'paused'].includes(task.status) && <FactoryTaskPreparation task={task} />}
+      <div className="factory-preparation-layout">
+        <div className="factory-preparation-inputs"><FactoryTaskBrief task={task} refresh={refresh} onEditing={setEditingBrief} /><FactoryMaterialsPanel task={task} refresh={refresh} /></div>
+        {['ready', 'failed', 'paused'].includes(task.status) && <FactoryTaskPreparation task={task} />}
+      </div>
       <details open className="factory-panel factory-task-flow">
         <summary>
           <strong>流程步骤</strong>
@@ -324,8 +243,6 @@ function TaskDetail({ task, refresh, onCreateTest, onBack, onCopy }: {
         </summary>
         <FactoryFlowPreview stages={task.template.stages} run={task} onOpenOutput={showOutput} />
       </details>
-      <FactoryTaskBrief task={task} refresh={refresh} onEditing={setEditingBrief} />
-      <FactoryMaterialsPanel task={task} refresh={refresh} />
       </div>
       <div hidden={detailView !== 'delivery'} className="factory-detail-pane">
       {task.status === 'completed' && <FactoryDeliveryChecklist task={task} />}
@@ -430,6 +347,10 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
   const [task, setTask] = useState<FactoryTask | null>(null);
   const [creating, setCreating] = useState(false);
   const [initialTemplate, setInitialTemplate] = useState<FactoryTemplate>();
+  const createLeave = useRef<(() => Promise<boolean>) | null>(null);
+  const [restoredDraft, setRestoredDraft] = useState<FactoryTaskDraft>();
+  const [taskDrafts, setTaskDrafts] = useState<FactoryTaskDraft[]>([]);
+  const { confirm } = useAppDialog();
   const [designSource, setDesignSource] = useState<FactoryDesignSource | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -441,6 +362,24 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
     setVerifyView(false);
   }, [section]);
 
+  useEffect(() => {
+    if (section !== 'factory-tasks' || creating) return;
+    let disposed = false;
+    void api().listTaskDrafts().then((items) => { if (!disposed) setTaskDrafts(items); }).catch((error) => showToast(errorMessage(error), 'error'));
+    return () => { disposed = true; };
+  }, [section, creating, showToast]);
+  async function restoreTaskDraft(id: string) {
+    try {
+      const record = await api().loadTaskDraft(id);
+      if (!record.data) { setTaskDrafts(await api().listTaskDrafts()); throw new Error('这份草稿已创建任务或已放弃，请刷新查看。'); }
+      setRestoredDraft(record); setDesignSource(record.data.source || null); setInitialTemplate(undefined); setCreating(true); setSelected(null);
+    } catch (error) { showToast(errorMessage(error), 'error'); }
+  }
+  async function discardTaskDraft(record: FactoryTaskDraft) {
+    if (!await confirm({ title: '放弃任务草稿？', description: '尚未创建任务的填写内容将被清除，已创建的任务不受影响。', confirmLabel: '放弃草稿', danger: true })) return;
+    try { await api().discardTaskDraft({ id: record.id, expectedRevision: record.revision }); setTaskDrafts(await api().listTaskDrafts()); }
+    catch (error) { showToast(errorMessage(error), 'error'); }
+  }
   const refreshTemplates = useCallback(async () => setTemplates(await api().listTemplates()), []);
   useEffect(() => {
     if (section === 'factory-templates' || section === 'factory-tasks') {
@@ -484,12 +423,14 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
   }, [section, refresh]);
 
   function createTestFromDesign(source: FactoryDesignSource) {
+    setRestoredDraft(undefined);
     setDesignSource(source);
     setCreating(true);
     setSelected(null);
   }
 
   function startTask(template?: FactoryTemplate) {
+    setRestoredDraft(undefined);
     setInitialTemplate(template);
     setDesignSource(null);
     setSelected(null);
@@ -523,8 +464,9 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
             {verifyView ? '返回交付档案' : '校验交付包'}
           </button>
         )}
-        {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { if (creating) setCreating(false); else startTask(); }}>{creating ? '取消新建' : '新建任务'}</button>}
+        {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { if (creating) void (async () => { if (!createLeave.current || await createLeave.current()) setCreating(false); })(); else startTask(); }}>{creating ? '保存并返回' : '新建任务'}</button>}
       </header>}
+      {section === 'factory-tasks' && !creating && !selected && taskDrafts.length > 0 && <section className="factory-panel factory-task-drafts" aria-label="未完成任务草稿"><h2>继续填写任务</h2>{taskDrafts.map((record) => <div key={record.id} className="factory-draft-resume"><div className="factory-draft-summary"><strong>{record.data?.title || '未命名任务'}</strong><small>{templates.find((item) => item.id === record.data?.templateId)?.name || '流程模板'} · v{record.data?.templateVersion} · {record.updatedAt && date(record.updatedAt)}</small></div><div className="factory-actions"><button type="button" onClick={() => void restoreTaskDraft(record.id)}>继续填写</button><button type="button" onClick={() => void discardTaskDraft(record)}>放弃草稿</button></div></div>)}</section>}
       {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} onUse={startTask} actions={{
         loadVersions: loadTemplateVersions,
         copy: (input) => api().copyTemplate(input),
@@ -540,7 +482,7 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
           {loadError && <div role="alert" className="factory-error">{loadError}<button type="button" onClick={() => void refresh().then(() => setLoadError('')).catch((error) => setLoadError(errorMessage(error)))}>重新加载</button></div>}
           {!loaded && <p role="status">正在加载任务…</p>}
           {creating ? (
-            <CreateTask templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
+            <FactoryCreateTask key={restoredDraft?.id || 'new'} restored={restoredDraft} leaveRef={createLeave} templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
           ) : selected ? (
             task?.id === selected ? <TaskDetail key={selected} task={task} refresh={refresh} onBack={() => setSelected(null)}
               onCopy={(id) => { setSelected(id); setTask(null); }} onCreateTest={section === 'factory-tasks' ? createTestFromDesign : undefined} />

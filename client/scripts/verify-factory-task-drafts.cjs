@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const {randomUUID}=require('node:crypto');
+const {createFactoryService}=require('../electron/services/factoryService.cjs');
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'任务草稿验收-'));
+try {
+ const deps={app:{getPath:()=>root}};
+ const api=createFactoryService(deps);
+ const id=randomUUID();
+ const data={title:'',brief:'',templateId:'software-design',templateVersion:1};
+ const saved=api.taskDrafts.save({id,expectedRevision:0,data});
+ assert.equal(saved.revision,1);
+ const restored=createFactoryService(deps);
+ assert.equal(restored.taskDrafts.list().length,1);
+ assert.equal(restored.taskDrafts.load(id).data.title,'');
+ assert.throws(()=>restored.taskDrafts.save({id,expectedRevision:0,data}),/已更新/);
+ assert.throws(()=>restored.create({...data,draftId:id,draftRevision:1}),/须填写/);
+ assert.equal(restored.taskDrafts.load(id).revision,1);
+ const fields={...data,title:'任务草稿恢复',brief:'覆盖库存流程'};
+ const current=restored.taskDrafts.save({id,expectedRevision:1,data:fields});
+ const taskId=restored.create({...fields,draftId:id,draftRevision:current.revision});
+ assert.equal(restored.get(taskId).brief,fields.brief);
+ assert.equal(restored.taskDrafts.list().length,0);
+ assert.throws(()=>restored.create({...fields,draftId:id,draftRevision:current.revision}),/已更新/);
+ assert.throws(()=>restored.taskDrafts.save({id,expectedRevision:current.revision,data:fields}),/已更新/);
+ const other=randomUUID();
+ restored.taskDrafts.save({id:other,expectedRevision:0,data:fields});
+ restored.taskDrafts.discard({id:other,expectedRevision:1});
+ assert.equal(restored.taskDrafts.list().length,0);
+ assert.throws(()=>restored.taskDrafts.save({id:other,expectedRevision:1,data:fields}),/已更新/);
+ assert.throws(()=>restored.taskDrafts.load('../../outside'),/编号/);
+ console.log('任务草稿不完整内容保存、重启恢复、修订冲突、创建失败保留、成功消费、防重复创建、放弃及迟到写入拦截通过。');
+} finally {fs.rmSync(root,{recursive:true,force:true});}

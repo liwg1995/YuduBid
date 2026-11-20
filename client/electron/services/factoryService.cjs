@@ -11,6 +11,8 @@ const { checkCondition, checkConditionSet } = require('./factoryStageConditions.
 const { createFactoryTemplateStore, templateOrigin } = require('./factoryTemplateStore.cjs');
 const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
 
+const { createFactoryTaskDraftStore } = require('./factoryTaskDraftStore.cjs');
+
 const maxMaterialsLength = 80_000;
 
 function writeJson(file, data) {
@@ -125,6 +127,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   }
   const templates = createFactoryTemplateStore({ root, writeJson, now });
+  const taskDrafts = createFactoryTaskDraftStore({ root, writeJson, now, templates });
   function designMaterial(id, source, template) {
     if (templateOrigin(template) !== testDesign.id) throw new Error('已验收设计说明需通过测试方案与用例评审模板引用。');
     const sourceTask = read(source.taskId);
@@ -135,16 +138,17 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     if (content.length > maxMaterialsLength) throw new Error('设计说明超过 8 万字符，请精简后作为资料导入。');
     return { name: accepted.title, ref: writeText(id, content), length: content.length, source: accepted };
   }
-  function create({ title, brief, templateId, templateVersion, source }) {
+  function create({ title, brief, templateId, templateVersion, source, draftId, draftRevision }) {
     const template = templates.get(templateId, templateVersion);
     title = required(title, 100, '任务名称');
     brief = required(brief, 12000, '交付要求');
+    if (draftId !== undefined) taskDrafts.check(draftId, draftRevision);
     const id = randomUUID();
     fs.mkdirSync(directory(id), { recursive: true });
     try {
       const materials = source ? [designMaterial(id, source, template)] : [];
       fs.writeFileSync(path.join(directory(id), 'brief.md'), brief, 'utf-8');
-      save({ id, title, template, cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [] });
+      save({ id, title, template, cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [], ...(draftId && { originDraft: { id: draftId, revision: draftRevision } }) });
     } catch (error) {
       fs.rmSync(directory(id), { recursive: true, force: true });
       throw error;
@@ -487,7 +491,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
   const reports = createFactoryReports({ app, dialog, exportService, read, save, readText, writeText, directory, now, canGenerateTrace });
   return {
-    list, get,
+    list, get, taskDrafts,
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,

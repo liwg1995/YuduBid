@@ -124,9 +124,10 @@ async function openTask() {
   await uiWait('document.querySelector(".factory-page")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
   if (taskId) {
-    await uiWait('document.querySelector(".factory-task-link")');
-    await evaluate('document.querySelector(".factory-task-link").click()');
-    await uiWait('document.querySelector(".factory-task-heading")');
+    const expectedTitle = (await task()).title;
+    await uiWait('Array.from(document.querySelectorAll(".factory-task-link")).some(button=>button.textContent.trim()===' + JSON.stringify(expectedTitle) + ')');
+    await evaluate('Array.from(document.querySelectorAll(".factory-task-link")).find(button=>button.textContent.trim()===' + JSON.stringify(expectedTitle) + ').click()');
+    await uiWait('document.querySelector(".factory-task-heading h2")?.textContent === ' + JSON.stringify(expectedTitle));
   }
 }
 
@@ -158,7 +159,26 @@ async function openTask() {
     await button('用示例填入空白项');
     assert.equal(await evaluate('document.querySelector("input[name=title]").value'),'保留我的任务名称');
     assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("验收重点")'));
-    await button('取消新建');
+    await button('保存并返回');
+    await uiWait('document.querySelector(".factory-task-drafts")');
+    socket.close(); await stop(electron); electron=launch(); await connect(debugPort); await openTask();
+    await button('继续填写');
+    await uiWait('document.querySelector("input[name=title]")?.value === "保留我的任务名称"');
+    assert(await evaluate('document.querySelector("textarea[name=brief]").value.includes("验收重点")'));
+    for (const theme of ['classic', 'aurora', 'dark']) {
+      await evaluate('document.documentElement.setAttribute("data-ui-theme",' + JSON.stringify(theme) + ')');
+      for (const width of [1024,1440]) {
+        await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+        assert(await evaluate('(() => { const layout=document.querySelector(".factory-create-layout"); return layout.scrollWidth<=layout.clientWidth+1; })()'));
+        assert(await evaluate('(() => { const element=document.querySelector(".factory-create-guide"); return getComputedStyle(element).color.length>0; })()'));
+      }
+    }
+    await send('Emulation.clearDeviceMetricsOverride');
+    await button('创建任务');
+    await uiWait('document.querySelector(".factory-task-heading")');
+    assert.equal(await evaluate('window.yibiao.factory.listTaskDrafts().then(items=>items.length)'),0);
+    await button('返回任务列表');
+
     taskId = await evaluate(`(async () => {
       const config=await window.yibiao.config.load();
       const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:4};
@@ -181,9 +201,10 @@ async function openTask() {
     materialTask.materials.push({ref:materialRef,name:'桌面资料核对.md',length:8});
     fs.writeFileSync(path.join(taskDirectory,materialRef+'.md'),'桌面核对正文内容','utf-8');
     fs.writeFileSync(taskFile,JSON.stringify(materialTask),'utf-8');
-    await uiWait('document.querySelector(".factory-task-link")');
-    await evaluate('document.querySelector(".factory-task-link").click()');
-    await uiWait('document.querySelector(".factory-task-heading")');
+    const expectedTitle = (await task()).title;
+    await uiWait('Array.from(document.querySelectorAll(".factory-task-link")).some(button=>button.textContent.trim()===' + JSON.stringify(expectedTitle) + ')');
+    await evaluate('Array.from(document.querySelectorAll(".factory-task-link")).find(button=>button.textContent.trim()===' + JSON.stringify(expectedTitle) + ').click()');
+    await uiWait('document.querySelector(".factory-task-heading h2")?.textContent === ' + JSON.stringify(expectedTitle));
 
     await uiWait('document.querySelector(".factory-material-row")');
     await button('预览正文');
@@ -320,7 +341,7 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-task-summary")');
     await evaluate('Array.from(document.querySelectorAll(".factory-task-summary button")).find(button=>button.textContent.includes("待我确认")).click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-run-table tbody .factory-status")).every(item=>item.textContent==="待确认")');
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选及审核草稿重启恢复。');
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

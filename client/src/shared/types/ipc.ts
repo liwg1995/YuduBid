@@ -1,3 +1,4 @@
+import type { FactoryTaskDraft, FactoryTaskDraftData } from './factory';
 import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft } from './factory';
 import type {
   FactoryBundleVerification, FactoryCaseTarget, FactoryCopyTemplate, FactoryCreateInput, FactoryPublishTemplate, FactoryReportDetail, FactoryReportTarget, FactoryReview,
@@ -322,6 +323,10 @@ export interface YuDuBidBridge {
     copyTemplate(payload: FactoryCopyTemplate): Promise<FactoryTemplate>;
     publishTemplate(payload: FactoryPublishTemplate): Promise<FactoryTemplate>;
     create(payload: FactoryCreateInput): Promise<string>;
+    listTaskDrafts(): Promise<FactoryTaskDraft[]>;
+    loadTaskDraft(id: string): Promise<FactoryTaskDraft>;
+    saveTaskDraft(payload: { id: string; expectedRevision: number; data: FactoryTaskDraftData }): Promise<FactoryTaskDraft>;
+    discardTaskDraft(payload: { id: string; expectedRevision: number }): Promise<FactoryTaskDraft>;
     updateTask(payload: { id: string; title: string; brief: string }): Promise<void>;
     copyTask(id: string): Promise<string>;
     getMaterial(payload: { taskId: string; ref: string }): Promise<{ name: string; content: string }>;

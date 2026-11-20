@@ -116,6 +116,8 @@ export interface FactoryDesignSource {
 }
 
 export interface FactoryCreateInput {
+  draftId?: string;
+  draftRevision?: number;
   title: string;
   brief: string;
   templateId: string;
@@ -296,4 +298,18 @@ export interface FactorySaveDraft {
   target: FactoryDraftTarget;
   expectedRevision: number;
   data: FactoryTemplateDraftData;
+}
+
+export interface FactoryTaskDraftData {
+  title: string;
+  brief: string;
+  templateId: string;
+  templateVersion: number;
+  source?: FactoryDesignSource;
+}
+export interface FactoryTaskDraft {
+  id: string;
+  revision: number;
+  updatedAt?: string;
+  data: FactoryTaskDraftData | null;
 }

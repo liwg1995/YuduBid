@@ -13,6 +13,10 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:list-template-drafts', () => service.listTemplateDrafts());
   ipcMain.handle('factory:update-task', (_event, payload) => service.updateTask(payload));
   ipcMain.handle('factory:copy-task', (_event, id) => service.copyTask(id));
+  ipcMain.handle('factory:list-task-drafts', () => service.taskDrafts.list());
+  ipcMain.handle('factory:load-task-draft', (_event, id) => service.taskDrafts.load(id));
+  ipcMain.handle('factory:save-task-draft', (_event, payload) => service.taskDrafts.save(payload));
+  ipcMain.handle('factory:discard-task-draft', (_event, payload) => service.taskDrafts.discard(payload));
   ipcMain.handle('factory:create', (_event, payload) => service.create(payload));
   ipcMain.handle('factory:get-material', (_event, payload) => service.getMaterial(payload));
   ipcMain.handle('factory:remove-material', (_event, payload) => service.removeMaterial(payload));
