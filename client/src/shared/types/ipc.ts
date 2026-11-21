@@ -312,6 +312,16 @@ export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
 export interface YuDuBidBridge {
   factory: {
+    requirementList(): Promise<import('./factoryRequirements').FactoryRequirementSummary[]>;
+    requirementGet(id: string): Promise<import('./factoryRequirements').FactoryRequirement>;
+    requirementWorkflows(): Promise<import('./factoryRequirements').FactoryRequirementWorkflow[]>;
+    requirementCreate(payload: import('./factoryRequirements').FactoryRequirementInput): Promise<string>;
+    requirementStart(payload: { id: string; target?: string }): Promise<void>;
+    requirementStop(payload: { id: string }): Promise<void>;
+    requirementReview(payload: { id: string; decision: 'approve' | 'return'; note?: string }): Promise<void>;
+    codingModelGet(): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
+    codingModelSave(payload: import('./factoryProjects').FactoryCodingModelInput): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
+    codingModelTest(): Promise<{ success: boolean; message: string; revision: number }>;
     projectStartDelivery(payload: { id: string; request: string; model?: string; executor?: import('./factoryProjects').FactoryCodingExecutor; script: string; packageHash: string }): Promise<string>;
     projectStopDelivery(payload: { id: string; deliveryId: string }): Promise<void>;
     projectReviewDelivery(payload: { id: string; deliveryId: string; decision: 'approve' | 'return'; note?: string }): Promise<void>;

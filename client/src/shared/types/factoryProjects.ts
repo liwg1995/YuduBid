@@ -1,8 +1,9 @@
 export type FactoryCodingExecutor = 'model' | 'codex' | 'claude' | 'gemini' | 'opencode' | 'qwen';
 export interface FactoryCliExecutor { id: Exclude<FactoryCodingExecutor, 'model'>; name: string; installUrl: string }
 export interface FactoryCliDetection { executor: string; available: boolean; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string }
-export interface FactoryProjectSummary { id: string; name: string; root: string }
+export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
 export interface FactoryCommandRun {
+  codingModel?: { mode: 'global' | 'custom'; revision: number; modelName?: string };
   executor?: FactoryCodingExecutor; model?: string; review?: boolean; deliveryId?: string; diagnostic?: { code: string; message: string; suggestion: string };
   kind?: 'coding'; request?: string; result?: string;
   id: string; script: string; command: string;
@@ -11,6 +12,7 @@ export interface FactoryCommandRun {
 }
 export interface FactoryProject extends FactoryProjectSummary {
   delivery?: FactoryCodingDelivery; deliveryHistory?: FactoryCodingDelivery[];
+  sopOwner?: string;
   createdAt: string; packageHash?: string; scripts: { name: string; command: string }[]; runs: FactoryCommandRun[];
 }
 export interface FactoryProjectFile { file: string; content: string; hash: string }
@@ -23,3 +25,8 @@ export interface FactoryCodingDelivery {
   stage: 'coding' | 'review' | 'test' | 'accept'; attempt: number; maxAttempts: number; runIds: string[];
   createdAt: string; finishedAt?: string; reviewDecision?: string; sourceHash?: string; note?: string; error?: string;
 }
+
+export interface FactoryCodingModelConfig {
+  mode: 'global' | 'custom'; revision: number; provider: 'custom' | 'ollama'; baseUrl: string; modelName: string; hasApiKey: boolean; outputLimit: number; requestMode: 'normal' | 'stream';
+}
+export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 'revision' | 'hasApiKey'> { expectedRevision: number; apiKey?: string; clearApiKey?: boolean }

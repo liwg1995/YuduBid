@@ -1,3 +1,4 @@
+const { createFactoryCodingModelConfig } = require('./factoryCodingModelConfig.cjs');
 const { executors, executorInfo, executorArgs, executorResult } = require('./factoryCodingExecutors.cjs');
 const { runFactoryModelCoding } = require('./factoryModelCoding.cjs');
 const { createFactoryCodingDelivery } = require('./factoryCodingDelivery.cjs');
@@ -15,11 +16,13 @@ const ignored = new Set(['.git', 'node_modules', 'dist', 'build', 'release', 'ar
 const hash = (text) => createHash('sha256').update(text).digest('hex');
 const now = () => new Date().toISOString();
 const limit = 256 * 1024;
-function createFactoryProjects({ app, dialog, codingExecutable, codingArguments, aiService }) {
+function createFactoryProjects({ app, dialog, codingExecutable, codingArguments, aiService, modelStoreOptions }) {
   const store = path.join(app.getPath('userData'), 'workspace', 'factory-projects');
   const active = new Map();
   const activeDeliveries = new Set();
   const detections = new Map();
+  const sopOwners = new Map();
+  const codingModel = createFactoryCodingModelConfig({ app, aiService, storageOptions: modelStoreOptions });
   function location(id) { if (!uuid.test(String(id))) throw Error('项目编号无效。'); return path.join(store, id + '.json'); }
   function save(project) {
     fs.mkdirSync(store, { recursive: true });
@@ -51,26 +54,34 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   function packageInfo(project) {
     try {
-      const target = fileOf(project, 'package.json');
+      const target = fileOf(project, project.scriptDirectory ? project.scriptDirectory + '/package.json' : 'package.json');
       if (fs.statSync(target).size > limit) return { scripts: [] };
       const raw = fs.readFileSync(target, 'utf8');
       const pkg = JSON.parse(raw);
       return { packageHash: hash(raw), scripts: Object.entries(pkg.scripts || {}).filter(([name, command]) => /^[a-z\d:_-]+$/i.test(name) && typeof command === 'string').map(([name, command]) => ({ name, command })) };
     } catch { return { scripts: [] }; }
   }
-  function get(id) { const project = read(id); rootOf(project); return { ...project, ...packageInfo(project) }; }
+  function get(id) { const project = read(id); rootOf(project); return { ...project, sopOwner: sopOwners.get(id), ...packageInfo(project) }; }
   function list() {
     if (!fs.existsSync(store)) return [];
-    return fs.readdirSync(store).filter((name) => uuid.test(name.replace(/\.json$/, '')) && name.endsWith('.json')).map((name) => { const project = read(name.slice(0, -5)); return { id: project.id, name: project.name, root: project.root }; });
+    return fs.readdirSync(store).filter((name) => uuid.test(name.replace(/\.json$/, '')) && name.endsWith('.json')).map((name) => { const project = read(name.slice(0, -5)); return { id: project.id, name: project.name, root: project.root, managedWorkspace: Boolean(project.requirementPrepared) }; });
   }
-  async function open() {
-    const result = await dialog.showOpenDialog({ title: '打开本地开发项目', properties: ['openDirectory'] });
-    if (result.canceled || !result.filePaths[0]) return null;
-    const root = fs.realpathSync(result.filePaths[0]);
+  function register(root) {
+    root = fs.realpathSync(root);
     const existing = list().find((item) => item.root === root);
     if (existing) return get(existing.id);
     const project = { id: randomUUID(), name: path.basename(root), root, createdAt: now(), runs: [] };
     save(project); return get(project.id);
+  }
+  function createRequirementWorkspace(requirementId) {
+    if (!uuid.test(requirementId)) throw Error('需求编号无效。');
+    const root = path.join(app.getPath('userData'), 'workspace', 'factory-code', requirementId);
+    fs.mkdirSync(root, { recursive: true }); return register(root);
+  }
+  async function open() {
+    const result = await dialog.showOpenDialog({ title: '打开本地开发项目', properties: ['openDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return register(result.filePaths[0]);
   }
   function files({ id, directory = '' }) {
     const project = read(id); const folder = fileOf(project, directory);
@@ -88,6 +99,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   function writeFile({ id, file, content, expectedHash }) {
     const project = read(id);
+    if (sopOwners.has(id)) throw Error('该项目属于需求SOP运行，请先停止流程再手动修改。');
     if (['running', 'waiting'].includes(project.delivery?.status)) throw Error('请先停止开发流程再手动保存代码。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('请先停止当前项目命令再保存代码。');
     if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过 256 KB。');
@@ -114,13 +126,14 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (process.platform === 'win32') { const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); killer.on('error', () => child.kill()); }
     else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } }
   }
-  function start({ id, script, packageHash, deliveryId }) {
+  function start({ id, script, packageHash, deliveryId, parentRunId }) {
     const project = read(id); const info = packageInfo(project);
+    if (sopOwners.has(id) && (!parentRunId || active.get(parentRunId)?.factoryRun?.sopOwner !== sopOwners.get(id))) throw Error('该项目正在运行需求SOP。');
     if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
-    if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('该项目已有命令正在执行。');
+    if (project.runs.some((run) => ['running', 'stopping'].includes(run.status) && run.id !== parentRunId)) throw Error('该项目已有命令正在执行。');
     const selected = info.scripts.find((item) => item.name === script);
     if (!selected || info.packageHash !== packageHash) throw Error('项目脚本已变化，请刷新并重新确认。');
-    const run = { id: randomUUID(), deliveryId, script, command: selected.command, status: 'running', startedAt: now(), output: '', truncated: false };
+    const run = { id: randomUUID(), deliveryId, parentRunId, script, command: selected.command, status: 'running', startedAt: now(), output: '', truncated: false };
     return launch(project, run, process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'npm', process.platform === 'win32' ? ['/d', '/s', '/c', 'npm.cmd run ' + script] : ['run', script]);
   }
   function environment() {
@@ -169,20 +182,21 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now() };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ id, request, model, review = false, deliveryId, executor = codingExecutable ? 'codex' : 'model' }) {
+  function startCoding({ id, request, model, review = false, deliveryId, codingModelSelection, artifactPath, allowScripts = false, artifactOnly = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     const project = read(id);
+    if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求SOP。');
     if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('该项目已有命令正在执行。');
     if (typeof request !== 'string' || !request.trim() || request.length > 12000) throw Error('请填写 12000 字以内的开发任务。');
     if (model !== undefined && (typeof model !== 'string' || (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)))) throw Error('模型标识格式无效。');
     if (executor !== 'model' && !executors.some((item) => item.id === executor)) throw Error('编码执行方式无效。');
-    const run = { id: randomUUID(), executor, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
-    if (executor === 'model') return launchModel(project, run);
+    const run = { id: randomUUID(), executor, sopOwner, artifactPath, allowScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
+    if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     const command = codingCommand(model, review, executor);
     run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
     return launch(project, run, command.command, command.args, review ? run.request : factoryCodingPrompt(run.request));
   }
-  function launchModel(project, run) {
+  function launchModel(project, run, selectedAiService) {
     const id = project.id;
     run.script = run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
     project.runs.push(run); save(project);
@@ -197,13 +211,20 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     }
     execution.promise = (async () => {
       try {
-        run.result = await runFactoryModelCoding({ aiService, request: run.request, review: run.review, signal: controller.signal,
+        run.result = await runFactoryModelCoding({ aiService: selectedAiService, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, signal: controller.signal,
           onStep: (step) => { run.output += JSON.stringify(step) + '\n'; persist(); },
           tools: {
-            mkdir: (relative) => { if (controller.signal.aborted || run.review) throw Error('当前不能创建目录。'); fs.mkdirSync(newTarget(relative)); return { created: relative }; },
+            run: async (script) => {
+              if (controller.signal.aborted || !run.allowScripts) throw Error('当前节点不允许运行项目脚本。');
+              const current = get(id); const childId = start({ id, script, packageHash: current.packageHash, parentRunId: run.id });
+              (run.scriptRuns ||= []).push(childId); persist();
+              const result = await waitRun(id, childId);
+              return { script, status: result.status, exitCode: result.exitCode, output: result.output.slice(-12000), error: result.error };
+            },
+            mkdir: (relative) => { if (controller.signal.aborted || run.review || run.artifactOnly) throw Error('当前节点不能创建源码目录。'); fs.mkdirSync(newTarget(relative)); return { created: relative }; },
             list: (directory) => files({ id, directory }), read: (file) => readFile({ id, file }),
             write: ({ path: relative, content, expectedHash }) => {
-              if (controller.signal.aborted || run.review) throw Error('当前不能写入文件。');
+              if (controller.signal.aborted || ((run.review || run.artifactOnly) && relative !== run.artifactPath)) throw Error('当前不能写入该文件。');
               if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过256KB。');
               let target;
               if (expectedHash === null) {
@@ -213,10 +234,12 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
                 const old = readFile({ id, file: relative }); if (old.hash !== expectedHash) throw Error('文件已变化，请重新读取后修订。');
                 target = fileOf(read(id), relative); fs.writeFileSync(target, content, 'utf8');
               }
+              (run.writtenFiles ||= []).push(relative);
               return readFile({ id, file: relative });
             },
           },
         });
+        if (run.allowScripts) { const checked = read(id).runs.filter((item) => run.scriptRuns?.includes(item.id)); const last = new Map(checked.map((item) => [item.script, item])); if (!checked.length || [...last.values()].some((item) => item.status !== 'passed')) throw Error('没有全部通过的真实项目脚本记录，测试节点不能判为完成。'); }
         run.status = controller.signal.aborted ? 'stopped' : 'passed';
       } catch (error) { run.status = controller.signal.aborted ? 'stopped' : 'failed'; run.error = error.message || String(error); }
       finally { run.finishedAt = now(); persist(); active.delete(run.id); }
@@ -228,7 +251,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     project.runs.push(run); save(project);
     const env = environment();
     let child;
-    try { child = spawn(command, args, { cwd: rootOf(project), env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
+    try { child = spawn(command, args, { cwd: run.kind === 'coding' ? rootOf(project) : fileOf(project, project.scriptDirectory || ''), env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
     catch (error) { run.status = 'failed'; run.error = error.message; run.finishedAt = now(); save(project); return run.id; }
     active.set(run.id, child);
     let lastSave = 0; let finished = false;
@@ -268,6 +291,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   function stop({ id, runId }) {
     const project = read(id); const run = project.runs.find((item) => item.id === runId); const child = active.get(runId);
     if (!run || !child || !['running', 'stopping'].includes(run.status)) throw Error('该命令已经结束。');
+    for (const sub of project.runs.filter((item) => item.parentRunId === runId && ['running', 'stopping'].includes(item.status))) stop({ id, runId: sub.id });
     child.factoryRun.status = 'stopping'; run.status = 'stopping'; save(project); stopProcess(child);
     if (!child.controller && process.platform !== 'win32') { const timer = setTimeout(() => { if (active.has(runId)) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已退出 */ } } }, 3000); timer.unref(); }
   }
@@ -278,7 +302,25 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (child) await new Promise((resolve) => { child.once('close', resolve); child.once('error', resolve); });
     return read(id).runs.find((run) => run.id === runId);
   }
-  const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo });
-  return { list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
+  const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
+  return { sop: { startCoding, waitRun, createWorkspace: createRequirementWorkspace,
+    prepare: async (requirementId, sourceProjectId) => {
+      const target = createRequirementWorkspace(requirementId); const stored = read(target.id);
+      if (!stored.requirementPrepared) {
+        const sourceDir = path.join(target.root, 'source');
+        if (sourceProjectId) {
+          const sourceProject = read(sourceProjectId); const sourceRoot = rootOf(sourceProject);
+          const nested = path.relative(sourceRoot, sourceDir);
+          if (!nested || (!nested.startsWith('..') && !path.isAbsolute(nested)) || ignored.has(path.basename(sourceRoot))) throw Error('不能把归档目录或工作区的上级目录作为导入源码。');
+          await require('./factorySourceFingerprint.cjs').factorySourceFingerprint(sourceRoot);
+          await fs.promises.cp(sourceRoot, sourceDir, { recursive: true, filter: (file) => { const name = path.basename(file); return !ignored.has(name) && !name.startsWith('.env.') && !/\.(pem|key|p12|pfx)$/i.test(name); } });
+        } else fs.mkdirSync(sourceDir, { recursive: true });
+        stored.scriptDirectory = 'source'; stored.requirementPrepared = true; save(stored);
+      }
+      return get(target.id);
+    },
+    acquire: (id, owner) => { const project = read(id); if ((sopOwners.has(id) && sopOwners.get(id) !== owner) || project.runs.some((run) => ['running', 'stopping'].includes(run.status)) || ['running', 'waiting'].includes(project.delivery?.status)) throw Error('工作区正被其他运行使用。'); sopOwners.set(id, owner); },
+    release: (id, owner) => { if (sopOwners.get(id) === owner) sopOwners.delete(id); },
+  }, codingModel, list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
 }
 module.exports = { createFactoryProjects };

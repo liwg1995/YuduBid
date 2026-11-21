@@ -23,6 +23,6 @@ export default function FactoryTaskPreparation({ task }: { task: FactoryTask }) 
       <div><dt>参考资料</dt><dd>{task.importing ? '正在导入，请等待完成。' : task.materials.length ? `已导入 ${task.materials.length} 份资料。` : '尚未导入，可点击上方「导入资料」。也可以仅使用交付要求启动。'}</dd></div>
       <div><dt>文本模型</dt><dd role="status">{!check ? '正在读取本机配置…' : check.issues.length ? check.issues.join('；') + '。请在设置中完善后重新检查。' : `${check.model} · 基础配置已填写`}</dd></div>
     </dl>
-    <p className="factory-field-hint">此检查只读取本机配置，不发送模型请求；服务是否可用以实际运行结果为准。启动后会按流程生成，并在人工确认步骤等待你审核。</p>
+    <p className="factory-field-hint">此检查只读取本机配置，不发送模型请求；服务是否可用以实际运行结果为准。启动后会按流程生成，并在人工确认步骤等待你复核。</p>
   </section>;
 }

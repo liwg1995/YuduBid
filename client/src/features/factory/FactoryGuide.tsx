@@ -72,7 +72,7 @@ export default function FactoryGuide({ section, templates, onStart, onTasks, onV
         <span className="factory-guide-icon">{review ? <CheckCircledIcon /> : <ReaderIcon />}</span>
         <h2>{review ? '暂时没有需要你确认的内容' : '验收后的文档，在这里统一交付'}</h2>
         <p>{review
-          ? '任务完成提纲或成稿后，会在这里等待审核。你可以查看产物，确认通过，或填写意见退回修改。'
+          ? '任务完成提纲或成稿后，会在这里等待复核。你可以查看产物，确认通过，或填写意见退回修改。'
           : '在任务中确认成稿后，文档会进入交付档案。你可以查看历史版本、导出 Word，并为测试任务整理执行报告和证据附件。'}</p>
         <div className="factory-actions">
           <button type="button" className="factory-primary" onClick={onTasks}>前往任务工作台<ArrowRightIcon /></button>

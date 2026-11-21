@@ -42,7 +42,7 @@ const labels: Record<FactoryStatus, string> = {
 const headings: Record<FactorySectionId, string> = {
   'factory-tasks': '任务工作台',
   'factory-templates': '流程模板',
-  'factory-review': '待我确认',
+  'factory-review': '待我复核',
   'factory-archive': '交付档案',
 };
 
@@ -71,7 +71,7 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef, sugg
     const leave = async () => {
       if (busy) return false;
       try { await draft.flush(); return true; }
-      catch { return confirm({ title: '审核意见未保存', description: '离开将丢失本窗口尚未保存的修改。', confirmLabel: '仍然离开' }); }
+      catch { return confirm({ title: '复核意见未保存', description: '离开将丢失本窗口尚未保存的修改。', confirmLabel: '仍然离开' }); }
     };
     leaveRef.current = leave;
     const unregister = registerNavigationBlocker(leave);
@@ -85,7 +85,7 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef, sugg
     appliedSuggestion.current = suggestion.sequence;
     if (note.includes(suggestion.text)) { reviewTextarea.current?.focus(); return; }
     const combined = note.trim() ? note + '\n\n' + suggestion.text : suggestion.text;
-    if (combined.length > 4000) { showToast('原审核意见与规范缺项合计超过4000字，请先精简意见后再填入。', 'info'); return; }
+    if (combined.length > 4000) { showToast('原复核意见与规范缺项合计超过4000字，请先精简意见后再填入。', 'info'); return; }
     setNote(combined);
     reviewTextarea.current?.focus();
   }, [suggestion, task.reviewId, note, showToast]);
@@ -107,12 +107,12 @@ function ReviewForm({ task, refresh, reviewingCurrent, onCurrent, leaveRef, sugg
   return (
     <div className="factory-panel factory-form">
       <h3>{gate.label}</h3>
-      {!reviewingCurrent && <div className="factory-review-version-notice" role="status"><p>当前正在查看历史产物。请先返回本轮产物，再提交审核结论。</p><button type="button" onClick={onCurrent}>返回本轮待审产物</button></div>}
+      {!reviewingCurrent && <div className="factory-review-version-notice" role="status"><p>当前正在查看历史产物。请先返回本轮产物，再提交复核结论。</p><button type="button" onClick={onCurrent}>返回本轮待审产物</button></div>}
       <p className="factory-field-hint">{gate.id === 'outline-review' ? (isRequirements ? '确认范围和提纲后，将编制正式需求规格说明。' : '确认通过后，流程会继续编写正文。') : (isRequirements ? '验收后可导出需求规格说明书，并引用确定版本新建设计任务。' : '确认通过后，成稿进入交付档案，可导出 Word。')}退回时，所选步骤及后续步骤将重新执行。</p>
-      <p className="factory-field-hint">模型评审意见需要对照原文核实。对不成立的建议，可在审核意见中注明不采纳的依据；验收结论由你决定。</p>
-      {gate.criteria && <p className="factory-prewrap">审核要求 · {gate.criteria}</p>}
-      <label>审核意见<textarea ref={reviewTextarea} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
-      <div className="factory-review-draft-status"><p role="status" className="factory-field-hint">{draft.status}</p>{draft.error && <p role="alert" className="factory-error">{draft.error}</p>}<button type="button" disabled={busy} onClick={() => void draft.flush().catch(() => undefined)}>保存审核意见</button></div>
+      <p className="factory-field-hint">模型评审意见需要对照原文核实。对不成立的建议，可在复核意见中注明不采纳的依据；验收结论由你决定。</p>
+      {gate.criteria && <p className="factory-prewrap">复核要求 · {gate.criteria}</p>}
+      <label>复核意见<textarea ref={reviewTextarea} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={3} placeholder="退回时请填写需要修改的内容" /></label>
+      <div className="factory-review-draft-status"><p role="status" className="factory-field-hint">{draft.status}</p>{draft.error && <p role="alert" className="factory-error">{draft.error}</p>}<button type="button" disabled={busy} onClick={() => void draft.flush().catch(() => undefined)}>保存复核意见</button></div>
       <div className="factory-actions">
         <button type="button" className="factory-primary" disabled={busy || !reviewingCurrent} onClick={() => void decide('approve')}>确认通过</button>
         {targets.length > 0 && (
@@ -232,7 +232,7 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
           {task.status === 'paused' && <p className="factory-field-hint">已保存完成结果，可继续未完成步骤。</p>}
           {task.status === 'completed' && <button className="factory-primary" disabled={busy} onClick={() => void act(() => api().exportWord(task.id), 'Word 已导出')}>{busy ? '正在导出…' : '导出 Word'}</button>}
           <button type="button" disabled={busy || task.importing || editingBrief} onClick={() => void act(async () => {
-            if (!await confirm({ title: '复制为新任务？', description: '复制交付要求、模板版本及参考资料；运行产物、审核和导出记录不会带入新任务。', confirmLabel: '创建任务副本' })) return;
+            if (!await confirm({ title: '复制为新任务？', description: '复制交付要求、模板版本及参考资料；运行产物、复核和导出记录不会带入新任务。', confirmLabel: '创建任务副本' })) return;
             onCopy(await api().copyTask(task.id));
           })}>复制为新任务</button>
           {acceptedRequirements && onCreateFollowup && <button type="button" disabled={busy} onClick={() => onCreateFollowup(acceptedRequirements)}>基于需求规格新建设计任务</button>}
@@ -247,7 +247,7 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
         if (view === 'artifacts') { setPreview(null); setComparing(false); setComparisonRequest(undefined); }
       }} />
       <nav className="factory-run-detail-nav" aria-label="执行详情视图">
-        {[['overview', '执行概览'], ['artifacts', '产物与审核'], ['delivery', '测试与交付'], ['history', '运行记录']].map(([value, label]) => (
+        {[['overview', '执行概览'], ['artifacts', '产物与复核'], ['delivery', '测试与交付'], ['history', '运行记录']].map(([value, label]) => (
           <button type="button" key={value} aria-pressed={detailView === value} onClick={() => setDetailView(value as FactoryDetailView)}>{label}</button>
         ))}
       </nav>
@@ -480,11 +480,12 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
 
   return (
     <div className="factory-page">
+      <nav className="factory-actions" aria-label="历史文档任务视图"><button onClick={() => onNavigate?.('factory-tasks')}>文档任务</button><button onClick={() => onNavigate?.('factory-templates')}>文档模板</button><button onClick={() => onNavigate?.('factory-review')}>文档复核</button><button onClick={() => onNavigate?.('factory-archive')}>文档归档</button></nav>
       {(!selected || creating) && <header className="factory-header">
         <div><h1>{headings[section]}</h1><p className="factory-page-description">{{
           'factory-tasks': '先形成需求规格，再推进软件设计、测试验证与归档交付。',
-          'factory-templates': '选择适合交付目标的流程，也可以复制并调整团队的编制要求。',
-          'factory-review': '集中审核任务中的提纲与成稿，通过或退回修改后继续流程。',
+          'factory-templates': '选择适合交付目标的流程，也可以复制并调整个人的编制要求。',
+          'factory-review': '集中复核任务中的提纲与成稿，通过或退回修改后继续流程。',
           'factory-archive': '查阅已验收文档，导出成稿、测试报告与证据交付包。',
         }[section]}</p></div>
         {section === 'factory-archive' && (

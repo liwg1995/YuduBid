@@ -20,7 +20,7 @@ export default function FactoryTaskList({ tasks, section, onOpen }: {
     && (status === 'all' || task.status === status || (status === 'running' && task.status === 'pausing')) && (!bundledOnly || Boolean(task.bundleExportCount))).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : b.updatedAt.localeCompare(a.updatedAt));
   return (
     <section className="factory-run-list">
-      {section === 'factory-tasks' && <div className="factory-task-summary" aria-label="任务状态概览">{[['all', '全部任务'], ['waiting', '待我确认'], ['running', '运行中'], ['failed', '需要处理'], ['completed', '已验收']].map(([value, label]) => <button type="button" key={value} aria-pressed={status === value} onClick={() => setStatus(value)}><span>{label}</span><strong>{tasks.filter((task) => value === 'all' || task.status === value || (value === 'running' && task.status === 'pausing')).length}</strong></button>)}</div>}
+      {section === 'factory-tasks' && <div className="factory-task-summary" aria-label="任务状态概览">{[['all', '全部任务'], ['waiting', '待我复核'], ['running', '运行中'], ['failed', '需要处理'], ['completed', '已验收']].map(([value, label]) => <button type="button" key={value} aria-pressed={status === value} onClick={() => setStatus(value)}><span>{label}</span><strong>{tasks.filter((task) => value === 'all' || task.status === value || (value === 'running' && task.status === 'pausing')).length}</strong></button>)}</div>}
       <div className="factory-catalog-toolbar">
         <div className="factory-run-filters">
           <label><span className="sr-only">搜索任务</span><input placeholder="搜索任务名称" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -42,7 +42,7 @@ export default function FactoryTaskList({ tasks, section, onOpen }: {
               <td><span className="factory-status" data-status={task.status}>{statusNames[task.status]}</span></td>
               <td>{task.stage || (task.status === 'completed' ? '流程已完成' : '等待启动')}</td>
               <td><time dateTime={task.updatedAt}>{new Date(task.updatedAt).toLocaleString('zh-CN', { hour12: false })}</time></td>
-              <td><button type="button" onClick={() => onOpen(task.id)}>{task.status === 'waiting' ? '查看并审核' : task.status === 'completed' ? '查看交付物' : task.status === 'ready' ? '准备并启动' : task.status === 'failed' ? '查看并重试' : task.status === 'paused' ? '查看并继续' : '查看运行'}</button></td>
+              <td><button type="button" onClick={() => onOpen(task.id)}>{task.status === 'waiting' ? '查看并复核' : task.status === 'completed' ? '查看交付物' : task.status === 'ready' ? '准备并启动' : task.status === 'failed' ? '查看并重试' : task.status === 'paused' ? '查看并继续' : '查看运行'}</button></td>
             </tr>
           ))}</tbody>
         </table>

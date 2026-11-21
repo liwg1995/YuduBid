@@ -1,0 +1,70 @@
+const fs=require('node:fs');const path=require('node:path');const {randomUUID,createHash}=require('node:crypto');
+const baseline=require('./factoryLoopForgeWorkflows.json');const {factorySourceFingerprint}=require('./factorySourceFingerprint.cjs');
+const now=()=>new Date().toISOString();
+const sourceRoles=require('./factoryLoopForgeRoles.json');
+function createFactoryRequirements({app,projects}){
+ const root=path.join(app.getPath('userData'),'workspace','factory-requirements');const active=new Set();
+ const file=(id)=>{if(!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))throw Error('需求编号无效。');return path.join(root,id+'.json');};
+ const save=(value)=>{fs.mkdirSync(root,{recursive:true});value.updatedAt=now();fs.writeFileSync(file(value.id)+'.tmp',JSON.stringify(value,null,2),'utf8');fs.renameSync(file(value.id)+'.tmp',file(value.id));};
+ function read(id){const value=JSON.parse(fs.readFileSync(file(id),'utf8'));if(value.status==='running'&&!active.has(id)){value.status='interrupted';value.error='上次流程已中断，请核对工作区后重试当前节点。';save(value);}return value;}
+ function ordered(workflow){const result=[];let node=workflow.nodes.find(item=>!workflow.edges.some(edge=>edge.target===item.id));while(node){result.push(node);const next=workflow.edges.find(edge=>edge.source===node.id&&edge.when==='success');node=next?workflow.nodes.find(item=>item.id===next.target):undefined;if(result.length>workflow.nodes.length)throw Error('流程图存在循环。');}return result;}
+ function workflows(){return baseline.workflows.map(w=>({id:w.id,name:w.name,version:w.version,source:baseline.source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
+ function get(id){const value=read(id);return {...value,nodes:ordered(value.workflow).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo})),workspace:value.projectId?projects.get(value.projectId):undefined};}
+ function list(){if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,status,updatedAt,workflow,cursor})=>({id,title,status,updatedAt,workflowName:workflow.name,stage:ordered(workflow)[cursor]?.type==='approval'?'交付复核':ordered(workflow)[cursor]?.name}));}
+ function create({title,description,workflowId,sourceMode,sourceProjectId,executor='model',model}){
+  const workflow=baseline.workflows.find(item=>item.id===workflowId);if(!workflow)throw Error('请选择内置SOP。');
+  if(typeof title!=='string'||!title.trim()||title.length>100||typeof description!=='string'||!description.trim()||description.length>12000)throw Error('请填写需求标题和需求描述。');
+  if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
+  if(workflowId==='issue-fix-production'&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
+  if(sourceMode==='existing')projects.get(sourceProjectId);
+  if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
+  const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(sourceRoles[workflowId]||[])),source:baseline.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;
+ }
+ function artifact(value,node,run){const project=projects.get(value.projectId);const relative=node.artifactOutputs[0].path;const output=projects.readFile({id:project.id,file:relative});if(output.content.trim().length<4)throw Error('节点产物为空：'+relative);const stat=fs.statSync(path.join(project.root,relative));if((run.executor==='model'&&!run.writtenFiles?.includes(relative))||stat.mtimeMs<Date.parse(run.startedAt))throw Error('节点没有更新本轮产物：'+relative);return {id:randomUUID(),nodeId:node.id,path:relative,content:output.content,hash:output.hash,runId:run.id,at:now()};}
+ async function execute(id){
+  try{
+   let value=read(id);if(!value.projectId){const project=await projects.sop.prepare(id,value.sourceProjectId);value=read(id);if(value.status!=='running')return;value.projectId=project.id;save(value);}
+   projects.sop.acquire(value.projectId,id);
+   while(true){value=read(id);if(value.status!=='running')return;const node=ordered(value.workflow)[value.cursor];
+    if(!node){value.status='completed';value.finishedAt=now();save(value);projects.sop.release(value.projectId,id);return;}
+    if(node.type==='approval'){value.sourceHash=await factorySourceFingerprint(projects.get(value.projectId).root);value.status='waiting';save(value);return;}
+    if(node.id==='mr'){
+     // 本地源码不是远程仓库交付绑定；按上游无仓库分支保留源码与说明。
+     const content='# 代码交付\n未绑定远程代码仓库交付目标；未推送、未创建MR/PR。源码保留在本任务工作区source/。\n';
+     fs.writeFileSync(path.join(projects.get(value.projectId).root,'mr-body.md'),content,'utf8');value.artifacts.push({id:randomUUID(),nodeId:'mr',path:'mr-body.md',content,hash:createHash('sha256').update(content).digest('hex'),at:now()});value.cursor++;save(value);continue;
+    }
+    const count=value.attempts.filter(item=>item.nodeId===node.id&&item.round===value.round).length;
+    if(count>=(node.maxAttempts||1))throw Error('当前节点已达到重试上限，请明确重试或返回上游节点。');
+    const before=['clarify','design','review'].includes(node.id)?await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')):undefined;
+    const role=(value.roles||sourceRoles[value.workflow.id]||[]).find(item=>item.id===node.agentId);
+    if(!role?.prompt)throw Error('源模板角色定义缺失，不能运行该节点。');
+    const instruction=role.prompt.replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'本任务源码目录source/；未绑定远程仓库交付目标。');
+    const request='当前节点：'+node.name+'。任务：'+value.description+'\n'+instruction+(value.note?'\n个人复核返工意见：'+value.note:'')+'\n源码目录为source/，阶段文档保存在工作区根目录；必须读取本任务前序文档作为依据。'+(node.id==='review'?'\n文件评审完成后，最后给出JSON结论decision=approve/changes/blocked与issues；有阻塞问题不能approve。':'');
+    const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,request,executor:value.executor,model:value.model,codingModelSelection:value.codingModelSelection,review:node.id==='review'&&value.executor==='model',artifactPath:node.artifactOutputs[0].path,artifactOnly:['clarify','design'].includes(node.id),allowScripts:node.id==='test'});
+    value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
+    const run=await projects.sop.waitRun(value.projectId,runId);value=read(id);if(value.status!=='running')return;
+    if(run.status!=='passed'){if(count+1<(node.maxAttempts||1))continue;throw Error(run.error||'节点执行未完成。');}
+    if(before&&before!==await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')))throw Error('当前非开发节点修改了源码，流程已停止，请核对。');
+    if(node.id==='review'){
+     if(before!==await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')))throw Error('独立评审期间源码发生变化。');
+     let result;try{result=JSON.parse(run.result);}catch{throw Error('独立评审未返回有效结构化结论。');}
+     if(result.decision!=='approve'||!Array.isArray(result.issues)||result.issues.length)throw Error('独立评审未通过，请查看review.md并返回开发节点修订。');
+    }
+    value.artifacts.push(artifact(value,node,run));value.cursor++;delete value.error;save(value);
+   }
+  }catch(error){const value=read(id);if(value.status==='running'){value.status='failed';value.error=error.message||String(error);save(value);}if(value.projectId)projects.sop.release(value.projectId,id);}
+  finally{active.delete(id);}
+ }
+ function start({id,target}){const value=read(id);if(!['ready','failed','interrupted','stopped'].includes(value.status)||active.has(id))throw Error('当前需求不能重复启动。');
+  if(target){const nodes=ordered(value.workflow);const index=nodes.findIndex(item=>item.id===target);if(index<0||index>value.cursor)throw Error('只能重试当前或前序节点。');value.cursor=index;}
+  value.round=(value.round||0)+1;value.status='running';value.codingModelSelection=projects.codingModel.capture();delete value.error;active.add(id);save(value);void execute(id);
+ }
+ function stop({id}){const value=read(id);if(!['running','waiting'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';save(value);if(value.projectId){for(const run of projects.get(value.projectId).runs.filter(item=>item.sopOwner===id&&['running','stopping'].includes(item.status)))projects.stop({id:value.projectId,runId:run.id});projects.sop.release(value.projectId,id);}}
+ async function review({id,decision,note=''}){const value=read(id);if(value.status!=='waiting'||active.has(id))throw Error('当前没有待复核节点。');if(typeof note!=='string'||note.length>4000)throw Error('复核意见不能超过4000字。');const node=ordered(value.workflow)[value.cursor];
+  if(decision==='approve'){if(value.sourceHash!==await factorySourceFingerprint(projects.get(value.projectId).root))throw Error('工作区已变化，请返回上游重新检查。');if(read(id).status!=='waiting'||active.has(id))throw Error('复核状态已变化，请刷新。');value.cursor++;}
+  else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');value.note=note.trim();value.round++;}
+  else throw Error('复核操作无效。');value.status='running';delete value.sourceHash;active.add(id);save(value);void execute(id);
+ }
+ return {list,get,create,start,stop,review,workflows};
+}
+module.exports={createFactoryRequirements};

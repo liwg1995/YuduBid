@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FactoryCodingDelivery, FactoryCommandRun } from '../../shared/types/factoryProjects';
 const labels = { running: '执行中', waiting: '等待你验收', completed: '已验收', failed: '未完成', stopped: '已停止', interrupted: '上次执行中断' };
-const stages = { coding: '编码实现', review: '独立代码评审', test: '项目脚本检查', accept: '人工验收' };
+const stages = { coding: '编码实现', review: '独立代码评审', test: '项目脚本检查', accept: '交付复核' };
 export default function FactoryCodingDeliveryPanel({ delivery, runs, busy, onStop, onReview, onRun }: {
   delivery: FactoryCodingDelivery; runs: FactoryCommandRun[]; busy: boolean; onStop: () => void;
   onReview: (decision: 'approve' | 'return', note: string) => void; onRun: (id: string) => void;

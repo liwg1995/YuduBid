@@ -77,6 +77,8 @@ const model = http.createServer(async (request, response) => {
       return;
     }
     if (instruction.includes('你通过以下JSON工具操作实际项目')) {
+      const sop=require('./factory-sop-model-fixture.cjs').factorySopModelReply(body.messages);
+      if(sop){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(sop)},finish_reason:'stop'}]}));return;}
       const actions=body.messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content));
       const last=JSON.parse(body.messages.at(-1).content);let action;
       if(instruction.includes('当前为独立只读评审'))action=actions.length?{action:'finish',summary:'评审完成',decision:'approve',issues:[]}:{action:'read',path:'sum.cjs'};
@@ -120,7 +122,7 @@ async function connect(debugPort) {
     socket.addEventListener('message', listener);
     socket.send(JSON.stringify({ id, method, params }));
   });
-  evaluate = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value;
+  evaluate = async (expression) => { try { return (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value; } catch(error) { throw Error('联调表达式失败：' + expression.slice(0,260) + '\n' + error.message); } };
 }
 
 const uiWait = (expression) => waitFor(() => evaluate('Boolean(' + expression + ')'), expression);
@@ -135,6 +137,8 @@ async function openTask() {
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
   await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="任务工作台")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
+  await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="历史文档任务")');
+  await button('历史文档任务');
   await uiWait('document.querySelector(".factory-page")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
   if (taskId) {
@@ -297,8 +301,8 @@ async function openTask() {
     assert(expectedReviewNote.includes('缺少章节'));
     await button('将规范缺项填入返工意见');
     assert.equal(await evaluate('document.querySelector(".factory-form textarea").value'),expectedReviewNote);
-    await button('保存审核意见');
-    await waitFor(async () => (await task()).reviewDraft?.note === expectedReviewNote, '审核意见落盘');
+    await button('保存复核意见');
+    await waitFor(async () => (await task()).reviewDraft?.note === expectedReviewNote, '复核意见落盘');
     const savedReviewId=(await task()).reviewId;
     socket.close();
     await stop(electron);
@@ -327,7 +331,7 @@ async function openTask() {
     await uiWait('Array.from(document.querySelectorAll(".factory-history-actions button")).some(button=>button.textContent==="对比此次返工")');
     await button('对比此次返工');
     assert.equal(await evaluate('document.querySelectorAll(".factory-diff-controls select")[0].value'), firstDraft);
-    assert(await evaluate('document.querySelector(".factory-run-detail-nav [aria-pressed=true]").textContent==="产物与审核"'));
+    assert(await evaluate('document.querySelector(".factory-run-detail-nav [aria-pressed=true]").textContent==="产物与复核"'));
     assert(await evaluate('document.querySelector(".factory-diff-reviews").textContent.includes("补充异常边界")'));
     await button('确认通过');
     await uiWait('document.querySelector(".factory-status")?.textContent==="已验收"');
@@ -363,7 +367,7 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-status")?.textContent === "待运行"');
     await button('返回任务列表');
     await uiWait('document.querySelector(".factory-task-summary")');
-    await evaluate('Array.from(document.querySelectorAll(".factory-task-summary button")).find(button=>button.textContent.includes("待我确认")).click()');
+    await evaluate('Array.from(document.querySelectorAll(".factory-task-summary button")).find(button=>button.textContent.includes("待我复核")).click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-run-table tbody .factory-status")).every(item=>item.textContent==="待确认")');
     truncateNext = true;
     taskId = await evaluate(`window.yibiao.factory.create({title:'截断结果拦截验收',brief:'检查输出完整性',templateId:'software-design'})`);
@@ -396,13 +400,53 @@ async function openTask() {
     await openTask();
     await button('确认通过');
     await waitFor(async ()=>{const value=await task();return value.status==='waiting' && value.template.stages[value.cursor].id==='final-review';},'设计来源核对');
-    await button('产物与审核');
+    await button('产物与复核');
     await uiWait('document.querySelector(".factory-document-quality")?.textContent.includes("来源编号核对")');
     assert(await evaluate('document.querySelector(".factory-document-quality").textContent.includes("编号出现不代表")'));
     await uiWait('document.querySelector(".factory-reference-evidence")?.textContent.includes("REQ-001")');
     await evaluate('Array.from(document.querySelectorAll(".factory-reference-evidence summary")).find(item=>item.textContent.includes("REQ-001")).click()');
     assert(await evaluate('document.querySelector(".factory-reference-evidence").textContent.includes("来源快照依据") && document.querySelector(".factory-reference-evidence").textContent.includes("同一行用例候选：TC-001")'));
 
+    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="新建需求")');
+    assert(!await evaluate('Array.from(document.querySelectorAll(".modern-subnav button")).some(button=>button.textContent.trim()==="开发工作区")'));
+    const requirementScreenshots=fs.mkdtempSync(path.join(os.tmpdir(),'需求主线界面检查-'));
+    async function captureRequirement(name) {
+      await evaluate('Promise.all(document.getAnimations().filter(animation=>animation.effect?.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})))');
+      const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
+      assert(!layout.overflow&&layout.width<=layout.viewport,'需求界面不横向溢出：'+name);
+      const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
+    }
+    await captureRequirement('需求列表-空状态');
+    await button('新建需求');
+    await uiWait('document.querySelector("input[aria-label=需求标题]")');
+    await captureRequirement('创建需求-弹窗');
+    await evaluate(`(()=>{const title=document.querySelector('input[aria-label="需求标题"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(title,'需求驱动加法交付');title.dispatchEvent(new Event('input',{bubbles:true}));const text=document.querySelector('textarea[aria-label="需求描述"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'从零创建加法模块并测试');text.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    const sourceLayout=await evaluate('(()=>{const label=document.querySelector(".factory-req-source label");const radio=label.querySelector("input").getBoundingClientRect();const text=label.querySelector("span").getBoundingClientRect();return {width:radio.width,inline:radio.right<=text.left,dialog:!!document.querySelector(".factory-req-dialog[role=dialog]")};})()');
+    assert(sourceLayout.width<24&&sourceLayout.inline&&sourceLayout.dialog,'代码来源选项在紧凑弹窗内同行排版');
+    await button('创建需求');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="启动SOP")');
+    await button('启动SOP');await uiWait('document.querySelector("[role=dialog]")');
+    await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="启动流程").click()');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="进行复核")');
+    assert(await evaluate('!!document.querySelector(".factory-req-timeline")'),'节点进度独立呈现');
+    for(const theme of ['classic','aurora','dark']) {
+      await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');
+      await captureRequirement('运行详情-'+theme);
+    }
+    await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+    await captureRequirement('运行详情-紧凑窗口');
+    await send('Emulation.clearDeviceMetricsOverride');
+    await button('进行复核');
+    await uiWait('document.querySelector(".factory-req-review")');
+    await captureRequirement('个人复核-弹窗');
+    await button('复核通过并继续交付');
+    await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("已交付")');
+    await captureRequirement('运行详情-交付完成');
+    const requirement=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementList();return window.yibiao.factory.requirementGet(list.find(item=>item.title==="需求驱动加法交付").id);})()');
+    assert.deepEqual(requirement.artifacts.map(item=>item.nodeId),['clarify','design','implement','review','test','mr','deliver']);
+    assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
+    console.log('需求主线界面检查通过：列表、紧凑创建弹窗、节点进度、个人复核和交付详情。截图：'+requirementScreenshots);
     const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
     fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
     fs.writeFileSync(path.join(projectRoot,'sum.cjs'),'module.exports=(a,b)=>a-b;\n','utf8');
@@ -410,9 +454,10 @@ async function openTask() {
     const projectId=require('node:crypto').randomUUID();
     const projectStore=path.join(root,'workspace','factory-projects'); fs.mkdirSync(projectStore,{recursive:true});
     fs.writeFileSync(path.join(projectStore,projectId+'.json'),JSON.stringify({id:projectId,name:'中文开发项目',root:fs.realpathSync(projectRoot),createdAt:new Date().toISOString(),runs:[]}),'utf8');
-    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="开发工作区").click()');
+    await evaluate('localStorage.removeItem("factory-active-project")');
+    await send('Page.navigate',{url:rendererUrl+'/?section=factory-workspace'});
     await uiWait('document.querySelector(".factory-project-welcome button")');
-    await evaluate('document.querySelector(".factory-project-welcome button").click()');
+    await evaluate('Array.from(document.querySelectorAll(".factory-project-welcome button")).find(button=>button.textContent.includes("中文开发项目")).click()');
     await uiWait('document.querySelector(".factory-project-file-list")');
     await button('sum.cjs');
     await uiWait('document.querySelector("textarea[aria-label=代码内容]")');
@@ -455,7 +500,7 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(screenshots,theme+'.png'),Buffer.from(shot.data,'base64'));
     }
     console.log('开发工作区桌面验证通过：代码实际写入、真实npm测试与退出码、已配置文本模型工具流程及源码验收、三主题排版。截图：'+screenshots);
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、审核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
+    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、复核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
   } catch (error) {
     console.error(error);
     console.error(processLog);

@@ -450,11 +450,11 @@ export default function FactoryTemplateEditor({ editing, onSave, onCancel, draft
                     </p>
                   </div>
                 )}
-                <label className="is-wide">{active.review ? '人工审核要求' : '步骤说明'}
+                <label className="is-wide">{active.review ? '人工复核要求' : '步骤说明'}
                   <textarea name="step-text" maxLength={4000} rows={7}
                     value={(active.review ? active.criteria : active.instruction) || ''}
                     aria-invalid={Boolean(issueFor('step-text'))} aria-describedby={issueFor('step-text') ? 'factory-step-text-error' : undefined}
-                    placeholder={active.review ? '填写审核时需要核对的条件' : '填写本步骤的处理要求和预期产物'}
+                    placeholder={active.review ? '填写复核时需要核对的条件' : '填写本步骤的处理要求和预期产物'}
                     onChange={(event) => changeStep(active.review ? { criteria: event.target.value } : { instruction: event.target.value })} />
                   {issueFor('step-text') && <small className="factory-error" id="factory-step-text-error">{issueFor('step-text')}</small>}
                 </label>

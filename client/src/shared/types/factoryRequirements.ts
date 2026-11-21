@@ -1,0 +1,11 @@
+import type { FactoryCodingExecutor, FactoryProject } from './factoryProjects';
+export interface FactoryRequirementNode { id: string; name: string; type: string; artifact?: string; rejectTo?: string }
+export interface FactoryRequirementWorkflow { id: string; name: string; version: number; source: { repository: string; path: string; sha: string }; nodes: FactoryRequirementNode[] }
+export interface FactoryRequirementSummary { id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
+export interface FactoryRequirement extends FactoryRequirementSummary {
+  description: string; sourceMode: 'new' | 'existing'; sourceProjectId?: string; executor: FactoryCodingExecutor; model?: string; cursor: number; error?: string;
+  workflow: { id: string; name: string }; nodes: FactoryRequirementNode[]; workspace?: FactoryProject;
+  artifacts: { id: string; nodeId: string; path: string; content: string; hash: string; at: string; runId?: string }[];
+  attempts: { nodeId: string; runId: string; at: string; round: number }[];
+}
+export interface FactoryRequirementInput { title: string; description: string; workflowId: string; sourceMode: 'new' | 'existing'; sourceProjectId?: string; executor?: FactoryCodingExecutor; model?: string }

@@ -3,6 +3,10 @@ export type FactorySectionId = 'factory-tasks' | 'factory-templates' | 'factory-
 export type SectionId =
   | FactorySectionId
   | 'factory-workspace'
+  | 'factory-documents'
+  | 'factory-document-templates'
+  | 'factory-document-review'
+  | 'factory-document-archive'
   | 'home'
   | 'presales-projects'
   | 'presales-workbench'

@@ -35,7 +35,7 @@ function applyStages(base, requested) {
       position += 1;
       preceding.set(id, stage);
       return stage.review
-        ? { ...stage, criteria: field(entry.text, '审核要求', 4000) }
+        ? { ...stage, criteria: field(entry.text, '复核要求', 4000) }
         : { ...stage, instruction: field(entry.text, '步骤说明', 4000, true) };
     }
     if (!/^optional_[a-z0-9]{1,32}_[a-z0-9]{1,16}$/.test(id)) throw new Error('可选步骤编号无效。');

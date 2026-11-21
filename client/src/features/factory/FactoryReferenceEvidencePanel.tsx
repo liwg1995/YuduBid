@@ -12,7 +12,7 @@ export default function FactoryReferenceEvidencePanel({ source }: { source: Sour
   const rows = source.mappings.filter((item) => (!missingOnly || !item.current) && item.id.toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="factory-reference-evidence" aria-label="需求引用依据">
     <div className="factory-actions"><label>查找需求编号 <input value={query} placeholder="例如 REQ-001" onChange={(event) => setQuery(event.target.value)} /></label><label><input type="checkbox" checked={missingOnly} onChange={(event) => setMissingOnly(event.target.checked)} />仅未引用</label></div>
-    <p className="factory-field-hint">找到 {rows.length} 项。展开编号对照来源与正文依据；引用关系仍需人工审核。</p>
+    <p className="factory-field-hint">找到 {rows.length} 项。展开编号对照来源与正文依据；引用关系仍需人工复核。</p>
     {rows.slice(0, 100).map((item) => <details key={item.id}><summary>{item.id} · {item.current ? '已找到引用 · 待核实映射' : '未引用'}</summary><h5>来源快照依据</h5><Evidence value={item.source} /><h5>当前正文依据</h5><Evidence value={item.current} /></details>)}
     {!rows.length && <p className="factory-field-hint">没有匹配的编号。可调整筛选；自定义编号需要人工核对。</p>}
     {rows.length > 100 && <p className="factory-field-hint">当前展示前 100 项，请输入编号缩小范围。</p>}

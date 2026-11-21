@@ -33,7 +33,7 @@ export function validateFactoryTemplate(draft: FactoryTemplateDraft, original: F
   for (const [index, stage] of draft.steps.entries()) {
     if (preceding.has(stage.id)) issues.push({ panel: stage.id, field: 'step-text', message: '步骤编号重复，请移除重复步骤。' });
     if (stage.optional) text(stage.label, stage.id, 'step-name', '步骤名称', 40, true);
-    text((stage.review ? stage.criteria : stage.instruction) || '', stage.id, 'step-text', stage.review ? '审核要求' : '步骤说明', 4000, !stage.review);
+    text((stage.review ? stage.criteria : stage.instruction) || '', stage.id, 'step-text', stage.review ? '复核要求' : '步骤说明', 4000, !stage.review);
     const previous = draft.steps[index - 1];
     if (stage.parallelWith && (!stage.optional || !previous?.optional || previous.id !== stage.parallelWith)) {
       issues.push({ panel: stage.id, field: 'step-parallel', message: '并行分支须连接紧邻的前一个可选步骤。' });

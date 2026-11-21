@@ -11,6 +11,7 @@ import ModernHomePage from '../features/home/pages/ModernHomePage';
 import { getStoredUiAppearance } from '../shared/uiAppearance';
 
 const FactoryPage = lazy(() => import('../features/factory/FactoryPage'));
+const FactoryRequirementPage = lazy(() => import('../features/factory/FactoryRequirementPage'));
 const FactoryProjectPage = lazy(() => import('../features/factory/FactoryProjectPage'));
 const BidOpportunityPage = lazy(() => import('../features/bid-opportunity/pages/BidOpportunityPage'));
 const BidTemplateManagementPage = lazy(() => import('../features/export-format/pages/BidTemplateManagementPage'));
@@ -56,12 +57,17 @@ interface AppRouterProps {
 function AppRouteContent({ activeSection, developerMode, featureModuleSettings, pluginNavigationTarget, onSectionChange, onRevealModule, onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: AppRouterProps) {
   switch (activeSection) {
     case 'factory-workspace':
-      return getStoredUiAppearance() === 'modern' ? <FactoryProjectPage /> : null;
+      return getStoredUiAppearance() === 'modern' ? <FactoryProjectPage onNavigate={onSectionChange} /> : null;
+    case 'factory-documents':
+    case 'factory-document-templates':
+    case 'factory-document-review':
+    case 'factory-document-archive':
+      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection === 'factory-documents' ? 'factory-tasks' : activeSection === 'factory-document-review' ? 'factory-review' : activeSection === 'factory-document-archive' ? 'factory-archive' : 'factory-templates'} onNavigate={(section) => onSectionChange(section === 'factory-tasks' ? 'factory-documents' : section === 'factory-templates' ? 'factory-document-templates' : section === 'factory-review' ? 'factory-document-review' : section === 'factory-archive' ? 'factory-document-archive' : section)} /> : null;
     case 'factory-tasks':
     case 'factory-templates':
     case 'factory-review':
     case 'factory-archive':
-      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection} onNavigate={onSectionChange} /> : null;
+      return getStoredUiAppearance() === 'modern' ? <FactoryRequirementPage view={activeSection === 'factory-templates' ? 'templates' : activeSection === 'factory-review' ? 'review' : activeSection === 'factory-archive' ? 'archive' : 'tasks'} onNavigate={onSectionChange} /> : null;
     case 'home':
       return getStoredUiAppearance() === 'modern'
         ? <ModernHomePage onNavigate={onSectionChange} featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />

@@ -189,7 +189,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
           })}
         </div>
         {!visible.length && <div className="factory-catalog-empty"><h2>{scope === 'custom' && !query ? '还没有自定义模板' : '没有匹配的流程模板'}</h2>
-          <p>{scope === 'custom' && !query ? '打开一份内置模板，点击「复制此版本」，再调整步骤和审核要求。' : '调整搜索关键词或切换模板来源后重试。'}</p>
+          <p>{scope === 'custom' && !query ? '打开一份内置模板，点击「复制此版本」，再调整步骤和复核要求。' : '调整搜索关键词或切换模板来源后重试。'}</p>
           <button type="button" onClick={() => { setScope('all'); setQuery(''); }}>查看全部模板</button>
         </div>}
       </section>

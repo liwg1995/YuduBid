@@ -87,6 +87,8 @@ async function openTask() {
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
   await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="任务工作台")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
+  await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="历史文档任务")');
+  await evaluate('Array.from(document.querySelectorAll(".factory-page button")).find(button=>button.textContent.trim()==="历史文档任务").click()');
   await uiWait('document.querySelector(".factory-page")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
 
@@ -113,7 +115,7 @@ async function openTask() {
     await connect(debugPort);
     await openTask();
     async function templates() {
-      await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="流程模板").click()');
+      await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="文档模板").click()');
       await uiWait('document.querySelector(".factory-template-catalog")');
     }
     async function name(value) {

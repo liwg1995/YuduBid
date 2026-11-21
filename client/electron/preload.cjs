@@ -33,6 +33,16 @@ function invoke(channel, ...args) {
 
 const bridge = {
   factory: {
+    requirementList: () => invoke('factory:requirement-list'),
+    requirementGet: (id) => invoke('factory:requirement-get', id),
+    requirementWorkflows: () => invoke('factory:requirement-workflows'),
+    requirementCreate: (payload) => invoke('factory:requirement-create', payload),
+    requirementStart: (payload) => invoke('factory:requirement-start', payload),
+    requirementStop: (payload) => invoke('factory:requirement-stop', payload),
+    requirementReview: (payload) => invoke('factory:requirement-review', payload),
+    codingModelGet: () => invoke('factory:coding-model-get'),
+    codingModelSave: (payload) => invoke('factory:coding-model-save', payload),
+    codingModelTest: () => invoke('factory:coding-model-test'),
     projectExecutors: () => invoke('factory:project-executors'),
     projectStartDelivery: (payload) => invoke('factory:project-start-delivery', payload),
     projectStopDelivery: (payload) => invoke('factory:project-stop-delivery', payload),

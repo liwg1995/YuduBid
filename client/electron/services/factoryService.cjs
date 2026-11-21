@@ -1,3 +1,4 @@
+const { createFactoryRequirements } = require('./factoryRequirements.cjs');
 const { createFactoryProjects } = require('./factoryProjects.cjs');
 const { inspectSourceTrace, traceFindings } = require('./factoryDocumentTrace.cjs');
 const fs = require('node:fs');
@@ -410,10 +411,10 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   function saveReviewDraft({ id, reviewId, expectedRevision, note, target }) {
     const task = read(id);
     const gate = task.template.stages[task.cursor];
-    if (task.status !== 'waiting' || task.reviewId !== reviewId || !gate?.review) throw new Error('审核节点已更新，请重新查看。');
+    if (task.status !== 'waiting' || task.reviewId !== reviewId || !gate?.review) throw new Error('复核节点已更新，请重新查看。');
     const revision = task.reviewDraft?.reviewId === reviewId ? task.reviewDraft.revision : 0;
-    if (revision !== expectedRevision) throw new Error('审核草稿已被其他窗口更新，当前意见仍保留，请重新打开任务后核对。');
-    if (typeof note !== 'string' || note.length > 4000 || !reviewReturnTargets(gate.id).includes(target)) throw new Error('审核意见或退回步骤无效。');
+    if (revision !== expectedRevision) throw new Error('复核草稿已被其他窗口更新，当前意见仍保留，请重新打开任务后核对。');
+    if (typeof note !== 'string' || note.length > 4000 || !reviewReturnTargets(gate.id).includes(target)) throw new Error('复核意见或退回步骤无效。');
     task.reviewDraft = { reviewId, revision: revision + 1, note, target, updatedAt: now() };
     save(task);
     return task.reviewDraft;
@@ -422,10 +423,10 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     const task = read(id);
     const gate = task.template.stages[task.cursor];
     if (task.status !== 'waiting' || !reviewId || task.reviewId !== reviewId || !gate?.review) {
-      throw new Error('审核节点已更新，请重新查看。');
+      throw new Error('复核节点已更新，请重新查看。');
     }
-    if (draftRevision !== undefined && (task.reviewDraft?.reviewId === reviewId ? task.reviewDraft.revision : 0) !== draftRevision) throw new Error('审核草稿已被其他窗口更新，请重新打开任务后核对。');
-    if (!['approve', 'return'].includes(decision)) throw new Error('请选择审核处理方式。');
+    if (draftRevision !== undefined && (task.reviewDraft?.reviewId === reviewId ? task.reviewDraft.revision : 0) !== draftRevision) throw new Error('复核草稿已被其他窗口更新，请重新打开任务后核对。');
+    if (!['approve', 'return'].includes(decision)) throw new Error('请选择复核处理方式。');
     const targets = reviewReturnTargets(gate.id);
     if (decision === 'return' && !targets.includes(target)) throw new Error('请选择有效的退回步骤。');
     const source = gate.id === 'outline-review' ? 'outline' : 'draft';
@@ -519,8 +520,10 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   }
   const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
   const reports = createFactoryReports({ app, dialog, exportService, read, save, readText, writeText, directory, now, canGenerateTrace });
+  const projects = createFactoryProjects({ app, dialog, aiService });
+  const requirements = createFactoryRequirements({ app, projects });
   return {
-    list, get, taskDrafts, projects: createFactoryProjects({ app, dialog, aiService }),
+    list, get, taskDrafts, projects, requirements,
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,

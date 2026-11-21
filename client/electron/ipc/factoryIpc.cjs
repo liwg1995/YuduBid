@@ -1,6 +1,16 @@
 const { ipcMain } = require('electron');
 
 function registerFactoryIpc(service) {
+  ipcMain.handle('factory:requirement-list', () => service.requirements.list());
+  ipcMain.handle('factory:requirement-get', (_event, id) => service.requirements.get(id));
+  ipcMain.handle('factory:requirement-workflows', () => service.requirements.workflows());
+  ipcMain.handle('factory:requirement-create', (_event, payload) => service.requirements.create(payload));
+  ipcMain.handle('factory:requirement-start', (_event, payload) => service.requirements.start(payload));
+  ipcMain.handle('factory:requirement-stop', (_event, payload) => service.requirements.stop(payload));
+  ipcMain.handle('factory:requirement-review', (_event, payload) => service.requirements.review(payload));
+  ipcMain.handle('factory:coding-model-get', () => service.projects.codingModel.get());
+  ipcMain.handle('factory:coding-model-save', (_event, payload) => service.projects.codingModel.save(payload));
+  ipcMain.handle('factory:coding-model-test', () => service.projects.codingModel.test());
   ipcMain.handle('factory:project-executors', () => service.projects.executors());
   ipcMain.handle('factory:project-start-delivery', (_event, payload) => service.projects.delivery.start(payload));
   ipcMain.handle('factory:project-stop-delivery', (_event, payload) => service.projects.delivery.stop(payload));

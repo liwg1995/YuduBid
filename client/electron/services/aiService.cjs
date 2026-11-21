@@ -1531,6 +1531,10 @@ async function generateImageWithConfig(app, config, request) {
 
 function createAiService({ app, configStore, usageStatsStore }) {
   return {
+    withTextConfig(config) {
+      const snapshot = JSON.parse(JSON.stringify(config));
+      return { chat: (request) => chatWithConfig(app, snapshot, request, usageStatsStore) };
+    },
     async chat(request) {
       const config = configStore.load();
       const content = await chatWithConfig(app, config, request, usageStatsStore);
