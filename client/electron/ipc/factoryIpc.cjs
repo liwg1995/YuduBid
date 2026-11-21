@@ -8,6 +8,10 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
   ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
+  ipcMain.handle('factory:repository-inspect', (_event, payload) => service.requirements.repository.inspect(payload));
+  ipcMain.handle('factory:repository-prepare', (_event, payload) => service.requirements.repository.prepare(payload));
+  ipcMain.handle('factory:repository-publish', (_event, payload) => service.requirements.repository.publish(payload));
+  ipcMain.handle('factory:repository-stop', (_event, payload) => service.requirements.repository.stop(payload));
   ipcMain.handle('factory:requirement-list', () => service.requirements.list());
   ipcMain.handle('factory:requirement-get', (_event, id) => service.requirements.get(id));
   ipcMain.handle('factory:requirement-workflows', () => service.requirements.workflows());

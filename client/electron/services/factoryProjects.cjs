@@ -324,6 +324,11 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
           const sourceProject = read(sourceProjectId); const sourceRoot = rootOf(sourceProject);
           const nested = path.relative(sourceRoot, sourceDir);
           if (!nested || (!nested.startsWith('..') && !path.isAbsolute(nested)) || ignored.has(path.basename(sourceRoot))) throw Error('不能把归档目录或工作区的上级目录作为导入源码。');
+          try {
+            const options = { cwd: sourceRoot, encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true };
+            const top = (await execute('git', ['rev-parse', '--show-toplevel'], options)).stdout.trim();
+            if (fs.realpathSync(top) === sourceRoot) stored.sourceRepository = { head: (await execute('git', ['rev-parse', 'HEAD'], options)).stdout.trim(), clean: !(await execute('git', ['status', '--porcelain', '--untracked-files=normal'], options)).stdout.trim() };
+          } catch { /* 普通源码目录仍可在本地运行，仓库交付另行验证基线。 */ }
           await require('./factorySourceFingerprint.cjs').factorySourceFingerprint(sourceRoot);
           await fs.promises.cp(sourceRoot, sourceDir, { recursive: true, filter: (file) => { const name = path.basename(file); return !ignored.has(name) && !name.startsWith('.env.') && !/\.(pem|key|p12|pfx)$/i.test(name); } });
         } else fs.mkdirSync(sourceDir, { recursive: true });

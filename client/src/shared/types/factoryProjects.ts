@@ -13,7 +13,7 @@ export interface FactoryCommandRun {
 }
 export interface FactoryProject extends FactoryProjectSummary {
   delivery?: FactoryCodingDelivery; deliveryHistory?: FactoryCodingDelivery[];
-  sopOwner?: string;
+  sopOwner?: string; sourceRepository?: { head: string; clean: boolean };
   createdAt: string; packageHash?: string; scripts: { name: string; command: string }[]; runs: FactoryCommandRun[];
 }
 export interface FactoryProjectFile { file: string; content: string; hash: string }

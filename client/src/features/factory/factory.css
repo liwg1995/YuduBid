@@ -1206,3 +1206,26 @@
   .factory-cli-check-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
   .factory-chat-dialog .factory-req-foot-note { margin-bottom: 2px; }
 }
+
+.factory-repository-panel { display: grid; gap: 16px; padding: 20px; margin-block: 16px; border: 1px solid var(--yb-border); border-radius: var(--yb-radius-control, 8px); background: var(--yb-card-bg); }
+.factory-repository-panel > header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.factory-repository-panel > header > div { display: grid; gap: 4px; }
+.factory-repository-panel h2 { font-size: 14px; }
+.factory-repository-panel p, .factory-repository-actions small { font-size: 12px; color: var(--yb-text-soft); }
+.factory-repository-facts { display: grid; gap: 10px; margin: 0; min-width: 0; font-size: 12px; }
+.factory-repository-facts > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
+.factory-repository-facts dt { color: var(--yb-text-soft); }
+.factory-repository-facts dd { margin: 0; overflow-wrap: anywhere; }
+.factory-repository-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.factory-repository-actions > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.factory-repository-actions small { flex: 1; min-width: 160px; }
+.factory-repository-binding { display: grid; gap: 16px; padding-top: 16px; border-top: 1px solid var(--yb-border-soft); }
+.factory-repository-stat, .factory-repository-diff { margin: 0; padding: 12px; border: 1px solid var(--yb-border-soft); background: var(--yb-control-bg); border-radius: var(--yb-radius-control, 8px); font: 12px/1.7 ui-monospace, monospace; overflow: auto; max-height: 300px; }
+.factory-repository-diff { margin-top: 10px; }
+.factory-repository-dialog .factory-repository-checkbox { display: flex; align-items: flex-start; gap: 8px; line-height: 1.7; }
+.factory-repository-dialog .factory-repository-checkbox input { width: 16px; height: 16px; margin: 3px 0 0; flex: 0 0 auto; }
+.factory-repository-dialog .app-dialog-actions { gap: 12px; }
+.factory-repository-dialog .app-dialog-actions > button { min-height: 36px; min-width: 88px; }
+.factory-repository-dialog .factory-req-create-form { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; min-width: 0; }
+.factory-repository-dialog .factory-req-create-form > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.factory-repository-stat { max-height: 160px; }

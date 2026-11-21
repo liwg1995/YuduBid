@@ -1,0 +1,121 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID, createHash } = require('node:crypto');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const execute = promisify(execFile);
+const { factorySourceFingerprint } = require('./factorySourceFingerprint.cjs');
+const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const excluded = new Set(['.git', '.gitmodules', 'node_modules', 'dist', 'build', 'release', 'archive', 'coverage', '.next', '.cache', '.turbo', '.env', '.ssh', '.aws']);
+const allowed = name => !name.split('/').some(part => excluded.has(part.toLowerCase()) || part.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(part));
+const now = () => new Date().toISOString();
+function remoteTarget(value) {
+  if (typeof value !== 'string' || !value || /[\r\n\0]/.test(value) || value.startsWith('-')) throw Error('仓库远程地址无效。');
+  if (path.isAbsolute(value)) return { url: fs.realpathSync(value) };
+  let match = value.match(/^git@([a-z\d.-]+):([\w.-]+\/[\w.-]+?)(?:\.git)?$/i);
+  if (match) return { url: value, github: match[1] === 'github.com' ? match[2] : undefined };
+  let url; try { url = new URL(value); } catch { throw Error('仅支持HTTPS、Git SSH或本地远程仓库地址。'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('远程仓库请使用不含凭据的HTTPS或Git SSH地址。');
+  const repo = url.pathname.replace(/^\//, '').replace(/\.git$/, '');
+  return { url: url.href, github: url.hostname === 'github.com' && /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : undefined };
+}
+function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand = 'gh', gitCommand = 'git' }) {
+  const root = path.join(app.getPath('userData'), 'workspace', 'factory-repository-deliveries'); const active = new Map();
+  const file = id => { if (!uuid.test(id)) throw Error('需求编号无效。'); return path.join(root, id + '.json'); };
+  const save = value => { fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file(value.id) + '.tmp', JSON.stringify(value), 'utf8'); fs.renameSync(file(value.id) + '.tmp', file(value.id)); };
+  function read(id) { if (!fs.existsSync(file(id))) return { id, status: 'unbound' }; const value = JSON.parse(fs.readFileSync(file(id), 'utf8')); if (['preparing', 'publishing'].includes(value.status) && !active.has(id)) { value.status = 'interrupted'; value.error = '上次仓库交付中断，请核对远程分支后重试。'; save(value); } return value; }
+  function get(id) { const value = read(id); const { directory, ...publicValue } = value; return publicValue; }
+  function env() { const value = { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }; for (const key of Object.keys(value)) if (key.startsWith('GIT_') && key !== 'GIT_TERMINAL_PROMPT') delete value[key]; return value; }
+  async function git(cwd, args, signal) { return (await execute(gitCommand, ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), '-c', 'protocol.ext.allow=never', ...args], { cwd, env: env(), encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024, signal, windowsHide: true })).stdout; }
+  function check(id) { const task = requirement(id); if (task.status !== 'completed' || !task.projectId) throw Error('请先完成需求SOP和个人复核，再准备仓库交付。'); if (!task.workflow.nodes.some(node => node.id === 'mr')) throw Error('当前流程没有代码仓库交付节点。'); const project = projects.get(task.projectId); if (project.sopOwner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区仍在执行，请稍后重试。'); return { task, project }; }
+  function safeError(error) { if (error.code === 'ENOENT') return error.path === ghCommand ? '未找到GitHub CLI（gh），请安装并登录后重试，或取消创建PR只推送分支。' : '未找到Git程序，请安装Git后重试。'; if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return '交付差异超过4MB，未生成可提交预览。请缩小本次改动范围。'; return error.name === 'AbortError' ? '仓库交付已停止；已完成的远程操作仍会保留，请重试时核对。' : error.stderr ? 'Git或仓库服务执行失败，请核对连接、登录和分支权限后重试。' : error.message || '仓库交付失败。'; }
+  async function inspect({ id, projectId }, signal) {
+    check(id); const project = projects.get(projectId); const cwd = project.root; const run = args => git(cwd, args, signal);
+    const top = (await run(['rev-parse', '--show-toplevel'])).trim(); if (fs.realpathSync(top) !== cwd) throw Error('请选择Git仓库根目录。');
+    if ((await run(['status', '--porcelain', '--untracked-files=normal'])).trim()) throw Error('目标仓库有未提交改动，请先在原项目处理后重试。');
+    const baseBranch = (await run(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
+    const baseCommit = (await run(['rev-parse', 'HEAD'])).trim();
+    const target = remoteTarget((await run(['remote', 'get-url', '--push', 'origin'])).trim());
+    const authorName = (await run(['config', 'user.name'])).trim(); const authorEmail = (await run(['config', 'user.email'])).trim();
+    if (!authorName || !authorEmail || /[\r\n\0<>]/.test(authorName + authorEmail)) throw Error('请先在Git中配置有效的提交人姓名和邮箱。');
+    return { projectId, baseBranch, baseCommit, remote: target.url, github: target.github, authorName, authorEmail, branch: 'factory/' + id };
+  }
+  async function snapshot(folder) { await factorySourceFingerprint(folder); const files = []; async function visit(relative) { for (const entry of await fs.promises.readdir(path.join(folder, relative), { withFileTypes: true })) { const name = relative ? relative + '/' + entry.name : entry.name; if (!allowed(name)) continue; if (entry.isDirectory()) await visit(name); else if (entry.isFile()) files.push(name); else throw Error('不支持交付符号链接或特殊文件。'); } } await visit(''); return files.sort(); }
+  async function prepareWork(id, projectId, signal) {
+    const { task, project } = check(id); const original = projects.get(projectId);
+    if (task.sourceMode === 'existing' && task.sourceProjectId !== projectId) throw Error('已有源码需求必须交付到其原始Git仓库。');
+    const binding = await inspect({ id, projectId }, signal); const source = path.join(project.root, 'source'); const sourceHash = await factorySourceFingerprint(source);
+    if (!task.reviewedSourceHash) throw Error('历史任务缺少源码复核快照，请新建需求并完成检查后提交。');
+    if (sourceHash !== task.reviewedSourceHash) throw Error('源码在个人复核后已变化，请基于当前源码新建需求并重新检查。');
+    if (task.sourceMode === 'existing' && (!project.sourceRepository?.clean || project.sourceRepository.head !== binding.baseCommit)) throw Error('原始仓库不是导入时的干净基线。请同步并整理原项目后，基于最新源码新建需求。');
+    const previewId = randomUUID(); const directory = path.join(root, id, previewId); fs.mkdirSync(directory, { recursive: true });
+    await git(directory, ['init', '--quiet'], signal);
+    await git(directory, ['fetch', '--quiet', '--no-tags', '--', original.root, binding.baseCommit], signal);
+    await git(directory, ['read-tree', binding.baseCommit], signal);
+    const raw = await git(directory, ['ls-tree', '-rz', binding.baseCommit], signal); const tracked = [];
+    for (const row of raw.split('\0').filter(Boolean)) { const index = row.indexOf('\t'); const name = row.slice(index + 1); if (!allowed(name)) continue; if (!/^100(?:644|755) blob /.test(row)) { if (task.sourceMode === 'existing') throw Error('当前仓库包含链接或子模块，暂不支持自动交付。'); continue; } tracked.push(name); }
+    // 仅检出忽略规则，仓库正文仍由已复核源码提供。
+    for (const name of tracked.filter(name => path.posix.basename(name) === '.gitignore')) {
+      const target = path.join(directory, name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, await git(directory, ['show', binding.baseCommit + ':' + name], signal), 'utf8');
+    }
+    const current = await snapshot(source); const currentSet = new Set(current);
+    if (task.sourceMode === 'existing') for (const name of tracked) if (!currentSet.has(name)) await git(directory, ['update-index', '--force-remove', '--', name], signal);
+    for (const name of current) {
+      const target = path.join(directory, name); fs.mkdirSync(path.dirname(target), { recursive: true });
+      await fs.promises.copyFile(path.join(source, name), target);
+      if (!tracked.includes(name)) { try { await git(directory, ['check-ignore', '--quiet', '--', name], signal); continue; } catch (error) { if (error.code !== 1) throw error; } }
+      // 直接写blob/index，不运行源码仓库中的过滤器或钩子。
+      const blob = (await git(directory, ['hash-object', '-w', '--no-filters', '--', target], signal)).trim();
+      const mode = process.platform === 'win32' && tracked.includes(name) ? (await git(directory, ['ls-files', '--stage', '--', name], signal)).slice(0, 6) : (fs.statSync(path.join(source, name)).mode & 0o111) ? '100755' : '100644';
+      await git(directory, ['update-index', '--add', '--cacheinfo', mode + ',' + blob + ',' + name], signal);
+    }
+    if (sourceHash !== await factorySourceFingerprint(source)) throw Error('准备期间源码发生变化，请重新生成预览。');
+    const stat = await git(directory, ['diff', '--cached', '--stat', binding.baseCommit], signal);
+    if (!stat.trim()) throw Error('源码相对目标提交没有变化，无需推送。');
+    const diff = await git(directory, ['diff', '--cached', '--no-ext-diff', '--no-textconv', binding.baseCommit], signal);
+    const tree = (await git(directory, ['write-tree'], signal)).trim();
+    const commitEnv = { ...env(), GIT_AUTHOR_NAME: binding.authorName, GIT_AUTHOR_EMAIL: binding.authorEmail, GIT_COMMITTER_NAME: binding.authorName, GIT_COMMITTER_EMAIL: binding.authorEmail };
+    const commit = (await execute(gitCommand, ['commit-tree', tree, '-p', binding.baseCommit, '-m', task.title], { cwd: directory, env: commitEnv, encoding: 'utf8', timeout: 15000, maxBuffer: 20000, signal })).stdout.trim();
+    return { id, ...binding, previewId, directory, sourceHash, commit, stat, diff, status: 'prepared', preparedAt: now(), title: task.title };
+  }
+  function prepare({ id, projectId }) {
+    check(id); if (active.has(id)) throw Error('仓库交付正在执行。'); const previous = read(id); if (previous.pushedAt) throw Error('此需求已推送，请保留该记录；后续修改请新建需求。');
+    const controller = new AbortController(); active.set(id, controller); save({ id, status: 'preparing' });
+    void prepareWork(id, projectId, controller.signal).then(value => save(value)).catch(error => save({ id, status: controller.signal.aborted ? 'stopped' : 'failed', error: safeError(error) })).finally(() => active.delete(id));
+  }
+  async function publishWork(value, signal, createPullRequest) {
+    const { project, task } = check(value.id); const sourceHash = await factorySourceFingerprint(path.join(project.root, 'source'));
+    if (sourceHash !== task.reviewedSourceHash || sourceHash !== value.sourceHash) throw Error('源码与复核预览不一致，请基于当前源码新建需求并重新检查。');
+    const current = await inspect({ id: value.id, projectId: value.projectId }, signal);
+    if (['baseCommit', 'baseBranch', 'remote'].some(key => current[key] !== value[key])) throw Error('目标仓库、分支或基线已变化，请重新生成预览。');
+    if (createPullRequest) { if (!value.github) throw Error('当前草稿PR仅支持github.com仓库。'); await execute(ghCommand, ['auth', 'status', '--hostname', 'github.com'], { cwd: value.directory, env: env(), encoding: 'utf8', timeout: 15000, maxBuffer: 20000, signal, windowsHide: true }); }
+    const remoteBase = (await git(value.directory, ['ls-remote', '--', value.remote, 'refs/heads/' + value.baseBranch], signal)).split(/\s/)[0];
+    if (remoteBase !== value.baseCommit) throw Error('远程目标分支已更新，请先同步原项目并重新检查代码后生成预览。');
+    const remoteHead = (await git(value.directory, ['ls-remote', '--', value.remote, 'refs/heads/' + value.branch], signal)).split(/\s/)[0];
+    if (remoteHead && remoteHead !== value.commit) throw Error('远程交付分支已被其他提交占用，已停止，不能覆盖。');
+    if (!remoteHead) await git(value.directory, ['push', '--porcelain', '--', value.remote, value.commit + ':refs/heads/' + value.branch], signal);
+    value.pushedAt ||= now(); value.status = createPullRequest ? 'publishing' : 'pushed'; save(value);
+    if (createPullRequest) {
+      if (!value.github) throw Error('当前草稿PR仅支持github.com仓库。分支已推送，未创建PR。');
+      const options = { cwd: value.directory, env: env(), encoding: 'utf8', timeout: 60000, maxBuffer: 50000, signal, windowsHide: true };
+      const found = await execute(ghCommand, ['pr', 'list', '--repo', value.github, '--head', value.branch, '--base', value.baseBranch, '--state', 'open', '--json', 'url'], options);
+      const prs = JSON.parse(found.stdout); let url = prs[0]?.url;
+      if (!url) {
+        const body = path.join(value.directory, 'pull-request-body.md'); fs.writeFileSync(body, '# ' + task.title + '\n\n' + task.description + '\n\n已完成需求SOP、独立评审、测试与个人复核。\n\n' + value.stat, 'utf8');
+        url = (await execute(ghCommand, ['pr', 'create', '--repo', value.github, '--base', value.baseBranch, '--head', value.branch, '--draft', '--title', task.title, '--body-file', body], options)).stdout.trim();
+      }
+      if (!new RegExp('^https://github\\.com/' + value.github.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/pull/\\d+$').test(url)) throw Error('仓库服务未返回有效PR地址，请到远程仓库核对，重试不会重复推送。');
+      value.pullRequestUrl = url; value.status = 'published'; save(value);
+    }
+  }
+  function publish({ id, previewId, createPullRequest = false }) {
+    check(id); const value = read(id); if (active.has(id) || !value.commit || value.previewId !== previewId || !['prepared', 'pushed', 'failed', 'interrupted', 'stopped'].includes(value.status)) throw Error('交付预览无效或正在执行，请刷新后重试。');
+    if (typeof createPullRequest !== 'boolean' || (createPullRequest && !value.github)) throw Error('当前仓库不支持草稿PR。');
+    const controller = new AbortController(); active.set(id, controller); value.status = 'publishing'; delete value.error; save(value);
+    void publishWork(value, controller.signal, createPullRequest).catch(error => { value.status = controller.signal.aborted ? 'stopped' : 'failed'; value.error = safeError(error); save(value); }).finally(() => active.delete(id));
+  }
+  function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
+  app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
+  return { get, inspect, prepare, publish, stop };
+}
+module.exports = { createFactoryRepositoryDelivery, remoteTarget };

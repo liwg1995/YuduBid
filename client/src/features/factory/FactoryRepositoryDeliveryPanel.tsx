@@ -1,0 +1,35 @@
+import { useState } from 'react';
+import { ArrowRightIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons';
+import type { FactoryRequirement, FactoryRepositoryBinding } from '../../shared/types/factoryRequirements';
+import AppDialog from '../../shared/ui/AppDialog';
+import { useToast } from '../../shared/ui/ToastProvider';
+const api = () => window.yibiao!.factory;
+const statusLabels: Record<string, string> = { unbound: '尚未绑定', preparing: '正在准备预览', prepared: '待提交', publishing: '正在提交', pushed: '分支已推送', published: '草稿PR已创建', stopped: '已停止', failed: '需要处理', interrupted: '上次提交中断' };
+export default function FactoryRepositoryDeliveryPanel({ task }: { task: FactoryRequirement }) {
+  const { showToast } = useToast();
+  const [binding, setBinding] = useState<FactoryRepositoryBinding>();
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [createPullRequest, setCreatePullRequest] = useState(false);
+  const delivery = task.repositoryDelivery;
+  const running = ['preparing', 'publishing'].includes(delivery?.status || '');
+  async function act(action: () => Promise<void>) { setBusy(true); try { await action(); } catch (error) { showToast(error instanceof Error ? error.message : String(error), 'error'); } finally { setBusy(false); } }
+  async function select() {
+    let projectId = task.sourceProjectId;
+    if (!projectId) { const project = await api().projectOpen(); if (!project) return; projectId = project.id; }
+    setBinding(await api().repositoryInspect({ id: task.id, projectId }));
+  }
+  return <section className="factory-repository-panel" aria-label="仓库交付">
+    <header><div><h2>仓库交付</h2><p>本地交付已完成。需要提交代码时，再选择仓库并核对差异。</p></div><span className="factory-req-status">{statusLabels[delivery?.status || 'unbound']}</span></header>
+    {delivery?.error && <p role="alert" className="factory-error">{delivery.error}{delivery.pushedAt ? '交付分支已推送，重试会核对同一提交。' : ''}</p>}
+    {delivery?.commit ? <>
+      <dl className="factory-repository-facts"><div><dt>目标仓库</dt><dd>{delivery.remote}</dd></div><div><dt>分支</dt><dd>{delivery.branch} → {delivery.baseBranch}</dd></div><div><dt>提交</dt><dd>{delivery.commit.slice(0, 12)}</dd></div></dl>
+      <div className="factory-repository-actions"><small>{delivery.pushedAt ? '远程分支已保留；原项目目录未修改。' : '预览已准备，尚未向远程仓库提交。'}</small><div>{delivery.pullRequestUrl && <a href={delivery.pullRequestUrl} target="_blank" rel="noreferrer">查看草稿PR</a>}<button disabled={busy || running} onClick={() => setPreview(true)}>查看交付预览<ArrowRightIcon /></button>{!delivery.pushedAt && <button disabled={busy || running} onClick={() => void act(select)}><ReloadIcon />重新选择仓库</button>}</div></div>
+    </> : <div className="factory-repository-actions"><small>已有源码需从干净Git仓库开始；目标仓库需配置origin。</small><button disabled={busy || running} onClick={() => void act(select)}>{task.sourceProjectId ? '检查原始仓库' : '选择目标仓库'}<ArrowRightIcon /></button></div>}
+    {binding && !running && !delivery?.pushedAt && <div className="factory-repository-binding"><dl className="factory-repository-facts"><div><dt>目标仓库</dt><dd>{binding.remote}</dd></div><div><dt>目标基线</dt><dd>{binding.baseBranch} · {binding.baseCommit.slice(0, 12)}</dd></div><div><dt>提交人</dt><dd>{binding.authorName} &lt;{binding.authorEmail}&gt;</dd></div></dl><div className="factory-repository-actions"><small>先在独立目录生成提交和差异，再决定是否推送。</small><button className="factory-primary" disabled={busy} onClick={() => void act(async () => { await api().repositoryPrepare({ id: task.id, projectId: binding.projectId }); setBinding(undefined); })}>生成提交预览<ArrowRightIcon /></button></div></div>}
+    {running && <div className="factory-repository-actions" role="status"><small>{delivery?.status === 'preparing' ? '正在核对复核快照并准备独立提交…' : '正在核对远程基线并提交代码…'}</small><button disabled={busy} onClick={() => void act(() => api().repositoryStop({ id: task.id }))}><StopIcon />停止</button></div>}
+    <AppDialog open={preview} onOpenChange={setPreview} title="核对仓库交付" description="确认仓库、分支与文件差异后再提交。推送不会合并到目标分支。" cardClassName="factory-page factory-req-dialog factory-repository-dialog" preventClose={busy} actions={<><small className="factory-req-foot-note">{delivery?.pushedAt ? '已推送分支保留' : '点击提交前，不会推送代码'}</small><button disabled={busy} onClick={() => setPreview(false)}>关闭预览</button>{delivery?.status !== 'published' && <button className="factory-primary" disabled={busy || running || !delivery?.previewId} onClick={() => void act(async () => { await api().repositoryPublish({ id: task.id, previewId: delivery!.previewId!, createPullRequest }); setPreview(false); })}>{createPullRequest ? '推送并创建草稿PR' : delivery?.pushedAt ? '核对已推送分支' : '推送交付分支'}<ArrowRightIcon /></button>}</>}>
+      <div className="factory-req-create-form"><dl className="factory-repository-facts"><div><dt>仓库</dt><dd>{delivery?.remote}</dd></div><div><dt>分支</dt><dd>{delivery?.branch} → {delivery?.baseBranch}</dd></div><div><dt>提交人</dt><dd>{delivery?.authorName} &lt;{delivery?.authorEmail}&gt;</dd></div></dl><pre className="factory-repository-stat">{delivery?.stat}</pre>{delivery?.github && delivery.status !== 'published' && <label className="factory-repository-checkbox"><input type="checkbox" checked={createPullRequest} onChange={event => setCreatePullRequest(event.target.checked)} />同时创建GitHub草稿PR（需要已登录的gh CLI）</label>}<details open><summary>文件差异</summary><pre className="factory-repository-diff">{delivery?.diff}</pre></details><p className="factory-field-hint">提交前会再次核对源码、目标基线和交付分支；任一变化都会停止提交。</p></div>
+    </AppDialog>
+  </section>;
+}

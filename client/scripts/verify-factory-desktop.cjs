@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const net = require('node:net');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -456,6 +456,30 @@ async function openTask() {
     const requirement=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementList();return window.yibiao.factory.requirementGet(list.find(item=>item.title==="需求驱动加法交付").id);})()');
     assert.deepEqual(requirement.artifacts.map(item=>item.nodeId),['clarify','design','implement','review','test','mr','deliver']);
     assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
+    const deliveryRepo = path.join(root, '仓库交付源'); const deliveryRemote = path.join(root, '仓库交付远程.git'); fs.mkdirSync(deliveryRepo);
+    const gitDelivery = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), ...args], { cwd, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
+    gitDelivery(root, 'init', '--bare', deliveryRemote); gitDelivery(deliveryRepo, 'init', '--initial-branch=main'); gitDelivery(deliveryRepo, 'config', 'user.name', '桌面测试'); gitDelivery(deliveryRepo, 'config', 'user.email', 'fixture@example.invalid');
+    fs.writeFileSync(path.join(deliveryRepo, 'README.md'), '保留仓库说明', 'utf8'); gitDelivery(deliveryRepo, 'add', '.'); gitDelivery(deliveryRepo, 'commit', '-m', '初始提交'); gitDelivery(deliveryRepo, 'remote', 'add', 'origin', deliveryRemote); gitDelivery(deliveryRepo, 'push', 'origin', 'main');
+    const deliverySourceId = require('node:crypto').randomUUID(); fs.writeFileSync(path.join(root, 'workspace/factory-projects', deliverySourceId + '.json'), JSON.stringify({ id: deliverySourceId, name: '仓库交付源', root: fs.realpathSync(deliveryRepo), runs: [] }), 'utf8');
+    await evaluate('window.yibiao.factory.repositoryPrepare(' + JSON.stringify({ id: requirement.id, projectId: deliverySourceId }) + ')');
+    await uiWait('document.querySelector(".factory-repository-panel")?.textContent.includes("待提交")');
+    await button('查看交付预览');
+    await uiWait('document.querySelector(".factory-repository-dialog")');
+    for (const width of [1024, 520]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
+      for (const theme of ['classic', 'aurora', 'dark']) {
+        await evaluate('document.documentElement.setAttribute("data-ui-theme",' + JSON.stringify(theme) + ')');
+        const layout = await evaluate(`(()=>{const card=document.querySelector('.factory-repository-dialog');return {overflow:card.scrollWidth>card.clientWidth||card.querySelector('.factory-req-create-form').scrollWidth>card.querySelector('.factory-req-create-form').clientWidth,footerBottom:card.querySelector('.app-dialog-actions').getBoundingClientRect().bottom};})()`);
+        assert(!layout.overflow); assert(layout.footerBottom <= 760); await captureRequirement('仓库交付预览-' + width + '-' + theme);
+      }
+    }
+    await button('推送交付分支');
+    await uiWait('document.querySelector(".factory-repository-panel")?.textContent.includes("分支已推送")');
+    const repoResult = await evaluate('window.yibiao.factory.requirementGet(' + JSON.stringify(requirement.id) + ')');
+    assert.equal(gitDelivery(root, 'ls-remote', deliveryRemote, 'refs/heads/' + repoResult.repositoryDelivery.branch).split(/\s/)[0], repoResult.repositoryDelivery.commit);
+    assert.equal(gitDelivery(deliveryRepo, 'status', '--porcelain'), ''); await captureRequirement('仓库交付-推送记录');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 760, deviceScaleFactor: 1, mobile: false });
+    console.log('仓库交付桌面通过：真实IPC准备、提交预览、两种宽度三主题排版、真实本地远程推送与记录。');
     console.log('需求主线界面检查通过：列表、紧凑创建弹窗、节点进度、个人复核和交付详情。截图：'+requirementScreenshots);
     await send('Page.navigate',{url:rendererUrl+'/?section=factory-chat'});
     await uiWait('document.querySelector(".factory-chat-page")');
