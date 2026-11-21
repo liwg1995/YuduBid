@@ -21,6 +21,7 @@
     "verify:factory-live": "node scripts/verify-factory-live-runner.cjs",
     "verify:factory-coding-live": "node scripts/verify-factory-coding-live.cjs",
     "verify:factory-model-live": "node scripts/verify-factory-model-live.cjs",
+    "verify:factory-sop-docker": "node scripts/verify-factory-sop-docker.cjs",
     "verify:factory-docker-runtime": "node scripts/verify-factory-docker-runtime.cjs",
     "verify:factory-conversation-cli": "node scripts/verify-factory-conversation-cli.cjs",
     "verify:factory-conversations": "node scripts/verify-factory-conversations.cjs",

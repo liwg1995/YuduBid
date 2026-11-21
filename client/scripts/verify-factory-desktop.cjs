@@ -425,6 +425,15 @@ async function openTask() {
     await evaluate(`(()=>{const title=document.querySelector('input[aria-label="需求标题"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(title,'需求驱动加法交付');title.dispatchEvent(new Event('input',{bubbles:true}));const text=document.querySelector('textarea[aria-label="需求描述"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'从零创建加法模块并测试');text.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     const sourceLayout=await evaluate('(()=>{const label=document.querySelector(".factory-req-source label");const radio=label.querySelector("input").getBoundingClientRect();const text=label.querySelector("span").getBoundingClientRect();return {width:radio.width,inline:radio.right<=text.left,dialog:!!document.querySelector(".factory-req-dialog[role=dialog]")};})()');
     assert(sourceLayout.width<24&&sourceLayout.inline&&sourceLayout.dialog,'代码来源选项在紧凑弹窗内同行排版');
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="需求执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'codex');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('document.querySelector("select[aria-label=SOP运行环境]")');
+    assert.equal(await evaluate('document.querySelector("select[aria-label=SOP运行环境]").value'),'native');
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="SOP运行环境"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'docker');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('document.querySelector("input[aria-label=SOPDocker镜像]")');
+    assert(await evaluate('Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="创建需求").disabled'),'Docker未检测不能创建需求');
+    for(const theme of ['classic','aurora','dark']) {await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await captureRequirement('SOP可选Docker-'+theme);}
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="需求执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+
     await button('创建需求');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="启动SOP")');
     await button('启动SOP');await uiWait('document.querySelector("[role=dialog]")');

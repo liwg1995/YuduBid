@@ -13,7 +13,7 @@ else if (args[0] === 'image') output(JSON.stringify({ Id: imageId, Os: 'linux' }
 else if (args[0] === 'run') output(args.at(-1) === '--version' ? 'codex fixture 1' : 'SESSION_ID --json');
 else if (args[0] === 'create') {
   const name = args[args.indexOf('--name') + 1];
-  if (!args.includes('sandbox_mode="danger-full-access"') || !args.includes('--read-only')) throw Error('Codex必须使用容器外层隔离约定');
+  if ((args[args.indexOf('--entrypoint') + 1] === 'codex' && !args.includes('sandbox_mode="danger-full-access"')) || !args.includes('--read-only')) throw Error('Codex必须使用容器外层隔离约定');
   fs.writeFileSync(path.join(root, name + '.json'), JSON.stringify(args), 'utf8'); output(name);
 } else if (args[0] === 'start') {
   const stored = JSON.parse(fs.readFileSync(path.join(root, args.at(-1) + '.json'), 'utf8'));
@@ -21,8 +21,31 @@ else if (args[0] === 'create') {
   process.stdin.on('end', () => {
     const resume = stored.indexOf('resume');
     const sessionId = resume >= 0 ? stored[resume + 1] : randomUUID();
+    const mount = stored.find(arg => arg.startsWith('type=bind,') && arg.includes('target=/workspace'));
+    const workspace = mount.slice('type=bind,source='.length).split(',target=')[0];
+    if (stored[stored.indexOf('--entrypoint') + 1] === 'npm') {
+      const homeMount=stored.find(arg=>arg.startsWith('type=bind,')&&arg.includes('target=/home/agent'));
+      const testHome=homeMount.slice('type=bind,source='.length).split(',target=')[0];
+      if(fs.existsSync(path.join(testHome,'.codex','auth.json'))||stored.includes('OPENAI_API_KEY'))throw Error('项目测试不能继承编程模型凭据');
+      const script = stored.at(-1);
+      const result = require('node:child_process').spawnSync('npm', ['run', script], { cwd: path.join(workspace,'source'), encoding:'utf8' });
+      process.stdout.write(result.stdout || '');process.stderr.write(result.stderr || '');process.exitCode = result.status ?? 1;return;
+    }
     let content;
-    if (prompt.startsWith('当前处于只读讨论模式')) content = JSON.stringify({ action: 'workspace', task: '保存source/docker-result.txt' });
+    const phase = prompt.match(/^当前节点：([^。]+)/)?.[1];
+    if (phase) {
+      if(prompt.includes('hold-stage')){fs.writeFileSync(path.join(root,'sop-held'),'ready');setInterval(()=>{},1000);return;}
+      const names = {需求定型:'requirement.md',方案设计:'design.md',开发实现:'implementation.md',独立评审:'review.md',测试验证:'test-report.md',交付汇总:'delivery.md'};
+      if (['需求定型','方案设计','独立评审'].includes(phase) && !stored.some(arg=>arg.includes('target=/workspace/source,readonly'))) throw Error('阶段源码必须只读挂载');
+      if (stored.includes('resume')) throw Error('SOP角色不得继承前一角色的原生会话');
+      if(phase==='开发实现'){
+        fs.writeFileSync(path.join(workspace,'source','package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
+        fs.writeFileSync(path.join(workspace,'source','sum.cjs'),prompt.includes('force-test-failure')?'module.exports=(a,b)=>a-b':'module.exports=(a,b)=>a+b','utf8');
+        fs.writeFileSync(path.join(workspace,'source','sum.test.cjs'),"require('node:test')('sum',()=>require('node:assert/strict').equal(require('./sum.cjs')(2,3),5))",'utf8');
+      }
+      fs.writeFileSync(path.join(workspace,names[phase]),'# '+phase+'\n当前角色实际产物已保存。','utf8');
+      content=phase==='独立评审'?JSON.stringify({decision:'approve',issues:[]}):'当前节点完成';
+    } else if (prompt.startsWith('当前处于只读讨论模式')) content = JSON.stringify({ action: 'workspace', task: '保存source/docker-result.txt' });
     else {
       const mount = stored.find(arg => arg.startsWith('type=bind,') && arg.includes('target=/workspace'));
       if (mount.endsWith(',readonly')) throw Error('工作区不能只读');

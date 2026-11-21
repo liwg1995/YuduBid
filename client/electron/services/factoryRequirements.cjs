@@ -1,8 +1,10 @@
 const fs=require('node:fs');const path=require('node:path');const {randomUUID,createHash}=require('node:crypto');
 const baseline=require('./factoryLoopForgeWorkflows.json');const {factorySourceFingerprint}=require('./factorySourceFingerprint.cjs');
 const now=()=>new Date().toISOString();
+const {createFactorySopDocker}=require('./factorySopDocker.cjs');
 const sourceRoles=require('./factoryLoopForgeRoles.json');
 function createFactoryRequirements({app,projects}){
+ const docker=createFactorySopDocker({app,projects});
  const root=path.join(app.getPath('userData'),'workspace','factory-requirements');const active=new Set();
  const file=(id)=>{if(!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))throw Error('需求编号无效。');return path.join(root,id+'.json');};
  const save=(value)=>{fs.mkdirSync(root,{recursive:true});value.updatedAt=now();fs.writeFileSync(file(value.id)+'.tmp',JSON.stringify(value,null,2),'utf8');fs.renameSync(file(value.id)+'.tmp',file(value.id));};
@@ -11,14 +13,17 @@ function createFactoryRequirements({app,projects}){
  function workflows(){return baseline.workflows.map(w=>({id:w.id,name:w.name,version:w.version,source:baseline.source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
  function get(id){const value=read(id);return {...value,nodes:ordered(value.workflow).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo})),workspace:value.projectId?projects.get(value.projectId):undefined};}
  function list(){if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,status,updatedAt,workflow,cursor})=>({id,title,status,updatedAt,workflowName:workflow.name,stage:ordered(workflow)[cursor]?.type==='approval'?'交付复核':ordered(workflow)[cursor]?.name}));}
- function create({title,description,workflowId,sourceMode,sourceProjectId,executor='model',model}){
+ function create({title,description,workflowId,sourceMode,sourceProjectId,executor='model',model,runtime='native',dockerImage}){
   const workflow=baseline.workflows.find(item=>item.id===workflowId);if(!workflow)throw Error('请选择内置SOP。');
   if(typeof title!=='string'||!title.trim()||title.length>100||typeof description!=='string'||!description.trim()||description.length>12000)throw Error('请填写需求标题和需求描述。');
   if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
   if(workflowId==='issue-fix-production'&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
   if(sourceMode==='existing')projects.get(sourceProjectId);
   if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
-  const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(sourceRoles[workflowId]||[])),source:baseline.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;
+  if(!['native','docker'].includes(runtime)||(runtime==='docker'&&executor!=='codex'))throw Error('当前SOP执行方式不支持所选运行环境。');
+  function record(extra={}){const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,runtime,...extra,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(sourceRoles[workflowId]||[])),source:baseline.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;}
+  if(runtime==='docker')return docker.status(dockerImage).then(detected=>{if(!detected.available)throw Error(detected.reason);return record({dockerImage,dockerImageId:detected.isolation.imageId,dockerEndpoint:detected.isolation.endpoint});});
+  return record();
  }
  function artifact(value,node,run){const project=projects.get(value.projectId);const relative=node.artifactOutputs[0].path;const output=projects.readFile({id:project.id,file:relative});if(output.content.trim().length<4)throw Error('节点产物为空：'+relative);const stat=fs.statSync(path.join(project.root,relative));if((run.executor==='model'&&!run.writtenFiles?.includes(relative))||stat.mtimeMs<Date.parse(run.startedAt))throw Error('节点没有更新本轮产物：'+relative);return {id:randomUUID(),nodeId:node.id,path:relative,content:output.content,hash:output.hash,runId:run.id,at:now()};}
  async function execute(id){
@@ -40,9 +45,18 @@ function createFactoryRequirements({app,projects}){
     if(!role?.prompt)throw Error('源模板角色定义缺失，不能运行该节点。');
     const instruction=role.prompt.replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'本任务源码目录source/；未绑定远程仓库交付目标。');
     const request='当前节点：'+node.name+'。任务：'+value.description+'\n'+instruction+(value.note?'\n个人复核返工意见：'+value.note:'')+'\n源码目录为source/，阶段文档保存在工作区根目录；必须读取本任务前序文档作为依据。'+(node.id==='review'?'\n文件评审完成后，最后给出JSON结论decision=approve/changes/blocked与issues；有阻塞问题不能approve。':'');
+    let run;
+    if(value.runtime==='docker'){
+     const {runId,promise}=docker.runNode(value,node,request);
+     value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
+     run=await promise;
+    }else{
     const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,request,executor:value.executor,model:value.model,codingModelSelection:value.codingModelSelection,review:node.id==='review'&&value.executor==='model',artifactPath:node.artifactOutputs[0].path,artifactOnly:['clarify','design'].includes(node.id),allowScripts:node.id==='test'});
     value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
-    const run=await projects.sop.waitRun(value.projectId,runId);value=read(id);if(value.status!=='running')return;
+    run=await projects.sop.waitRun(value.projectId,runId);
+
+    }
+    value=read(id);if(value.status!=='running')return;
     if(run.status!=='passed'){if(count+1<(node.maxAttempts||1))continue;throw Error(run.error||'节点执行未完成。');}
     if(before&&before!==await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')))throw Error('当前非开发节点修改了源码，流程已停止，请核对。');
     if(node.id==='review'){

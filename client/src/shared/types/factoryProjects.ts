@@ -1,10 +1,11 @@
 export type FactoryCodingExecutor = 'model' | 'codex' | 'claude' | 'gemini' | 'opencode' | 'qwen';
 export interface FactoryCliExecutor { id: Exclude<FactoryCodingExecutor, 'model'>; name: string; installUrl: string }
-export interface FactoryCliDetection { executor: string; available: boolean; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string }
+export interface FactoryCliDetection { executor: string; available: boolean; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string; isolation?: { available: boolean; kind?: string; message: string; imageId?: string; endpoint?: string } }
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
 export interface FactoryCommandRun {
   codingModel?: { mode: 'global' | 'custom'; revision: number; modelName?: string };
   executor?: FactoryCodingExecutor; model?: string; review?: boolean; deliveryId?: string; diagnostic?: { code: string; message: string; suggestion: string };
+  isolation?: 'docker'; scriptEvidence?: { script: string; isolation: string; status: string; exitCode: number | null; at: string; output?: string }[];
   kind?: 'coding'; request?: string; result?: string;
   id: string; script: string; command: string;
   status: 'running' | 'stopping' | 'passed' | 'failed' | 'stopped' | 'interrupted';

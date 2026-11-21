@@ -3,6 +3,8 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const excluded = new Set(['.git', 'node_modules', 'dist', 'build', 'release', 'archive', 'coverage', '.next', '.cache', '.turbo', '.env', '.ssh', '.aws']);
 async function factorySourceFingerprint(root) {
+  const rootStat = await fs.lstat(root);
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw Error('源码根目录必须为真实目录，不能使用链接。');
   const hash = createHash('sha256'); let count = 0; let bytes = 0;
   async function visit(relative) {
     const entries = await fs.readdir(path.join(root, relative), { withFileTypes: true });

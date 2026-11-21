@@ -35,6 +35,10 @@ const { createFactoryDockerRuntime, dockerCreateArgs } = require('../electron/se
    assert(args.includes('--read-only')); assert(args.includes('never')); assert(args.some(arg => arg.includes('target=/workspace,readonly')));
    assert(!args.join(' ').includes('fixture-private-key')); assert(!args.some(arg => arg.includes('docker.sock'))); assert(!args.includes('--privileged'));
    assert(args.includes('HOME=/home/agent')); assert(args.includes('OPENAI_API_KEY'));
+   const sourceDir=path.join(workspace,'source');fs.mkdirSync(sourceDir);
+   const restricted=dockerCreateArgs({imageId,name:'factory-chat-1234',home,workspace,writable:true,readOnlySource:true,args:[]});assert(restricted.some(arg=>arg.includes('target=/workspace/source,readonly')));
+   if(process.platform!=='win32'){fs.rmdirSync(sourceDir);fs.symlinkSync(home,sourceDir,'dir');assert.throws(()=>dockerCreateArgs({imageId,name:'factory-chat-1234',home,workspace,writable:true,readOnlySource:true,args:[]}),/链接/);await assert.rejects(require('../electron/services/factorySourceFingerprint.cjs').factorySourceFingerprint(sourceDir),/链接/);fs.unlinkSync(sourceDir);fs.mkdirSync(sourceDir);}
+
    const controller = new AbortController();
    const command = await runtime.prepare({ detected, imageId, expectedEndpoint: detected.endpoint, home, workspace, writable: true, args: ['exec','-'], environment: { HOME: home, OPENAI_API_KEY: 'fixture-private-key' }, signal: controller.signal });
    const create = calls.findLast(call => call.args[0] === 'create');

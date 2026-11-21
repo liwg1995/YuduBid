@@ -25,11 +25,12 @@ function createFactoryConversationCli({ app, projects }) {
     try { const isolation = await probeNativeSandbox(probeRoot); return { ...cli, available: cli.available && isolation.available, supported: true, isolation, reason: isolation.available ? undefined : isolation.message }; }
     finally { fs.rmSync(probeRoot, { recursive: true, force: true }); }
   }
-  async function run({ id, prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint }) {
+  async function run({ id, prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint, script, readOnlySource = false }) {
+    if (script !== undefined && (runtime !== 'docker' || typeof script !== 'string' || !/^[a-z\d][a-z\d:._-]{0,79}$/i.test(script))) throw Error('容器脚本名称无效。');
     if (!uuid.test(id) || (sessionId && !uuid.test(sessionId))) throw Error('CLI会话编号无效。');
     if (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)) throw Error('CLI模型标识格式无效。');
     const detected = await status('codex', { runtime, dockerImage: dockerImageId, signal }); if (signal.aborted) throw Error('回复已停止。'); if (!detected.available) throw Error(detected.reason);
-    const sessionRoot = path.join(root, id); const home = path.join(sessionRoot, 'home'); const temporary = path.join(sessionRoot, 'tmp'); const discussion = path.join(sessionRoot, 'discussion');
+    const sessionRoot = path.join(root, id); const home = path.join(sessionRoot, script ? 'test-home' : 'home'); const temporary = path.join(sessionRoot, script ? 'test-tmp' : 'tmp'); const discussion = path.join(sessionRoot, 'discussion');
     for (const dir of [sessionRoot, home, temporary, discussion]) {
       if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(dir).isDirectory())) throw Error('CLI运行目录已变化，请新建对话。');
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -39,7 +40,7 @@ function createFactoryConversationCli({ app, projects }) {
     fs.mkdirSync(cliHome, { recursive: true, mode: 0o700 });
     const originalHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
     const secrets = [];
-    for (const name of ['auth.json', 'config.toml']) {
+    for (const name of script ? [] : ['auth.json', 'config.toml']) {
       const source = path.join(originalHome, name); const target = path.join(cliHome, name);
       try { const stat = fs.lstatSync(target); if (stat.isSymbolicLink() || !stat.isFile()) throw Error('CLI配置文件路径已变化，请新建对话。'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (!fs.existsSync(target) && fs.existsSync(source) && fs.lstatSync(source).isFile()) fs.writeFileSync(target, fs.readFileSync(source, 'utf8'), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
@@ -48,6 +49,7 @@ function createFactoryConversationCli({ app, projects }) {
     const env = {};
     for (const name of ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL']) if (process.env[name]) env[name] = process.env[name];
     if (env.OPENAI_API_KEY) secrets.push(env.OPENAI_API_KEY);
+    if (script) { delete env.OPENAI_API_KEY; delete env.OPENAI_BASE_URL; }
     const configPath = path.join(cliHome, 'config.toml');
     if (fs.existsSync(configPath)) for (const match of fs.readFileSync(configPath, 'utf8').matchAll(/(?:api_key|token|password|secret)\s*=\s*["']([^"']+)["']/gi)) if (match[1].length > 8) secrets.push(match[1]);
     const redact = value => secrets.reduce((text, secret) => text.split(secret).join('[凭据已隐藏]'), value);
@@ -56,9 +58,9 @@ function createFactoryConversationCli({ app, projects }) {
     // Docker提供外层隔离；不要求容器额外授予bwrap/命名空间权限。原生执行仍保留原本的Codex沙箱模式。
     // https://learn.chatgpt.com/docs/agent-approvals-security#os-level-sandbox
     const sandboxMode = runtime === 'docker' ? 'danger-full-access' : writable ? 'workspace-write' : 'read-only';
-    const args = ['exec', '-c', 'sandbox_mode=' + JSON.stringify(sandboxMode), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
+    const args = script ? ['run', script] : ['exec', '-c', 'sandbox_mode=' + JSON.stringify(sandboxMode), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
     const command = runtime === 'docker'
-      ? await docker.prepare({ detected: detected.isolation, imageId: dockerImageId, expectedEndpoint: dockerEndpoint, home, workspace: cwd, writable, args, environment: env, signal })
+      ? await docker.prepare({ detected: detected.isolation, imageId: dockerImageId, expectedEndpoint: dockerEndpoint, home, workspace: cwd, writable, args, entrypoint: script ? 'npm' : 'codex', readOnlySource, environment: env, signal })
       : nativeSandboxCommand({ home, temporary, workspace: cwd, writable, executable: detected.path, args });
     if (signal.aborted) { await command.cleanup?.(); throw Error('回复已停止。'); }
     return new Promise((resolve, reject) => {
@@ -69,9 +71,12 @@ function createFactoryConversationCli({ app, projects }) {
       const timer = setTimeout(() => { timedOut = true; stop(); }, 10 * 60 * 1000); timer.unref(); signal.addEventListener('abort', stop, { once: true });
       const finish = async (code, error) => {
         if (done) return; done = true; children.delete(child); clearTimeout(timer); clearTimeout(forceTimer); signal.removeEventListener('abort', stop); await command.cleanup?.();
-        const safe = redact(output); const parsed = executorResult('codex', safe);
+        const safe = redact(output); const parsed = script ? { result: safe, error: undefined } : executorResult('codex', safe);
         if (signal.aborted) return reject(Error('回复已停止。'));
-        if (error || code !== 0 || overflow || timedOut || parsed.error || !parsed.result) return reject(Error(redact(parsed.error || error?.message || (timedOut ? 'CLI执行超过10分钟，已停止。' : overflow ? 'CLI输出超过256KB，本轮未判为成功。' : safe.slice(-2000) || 'CLI执行未成功，请检查登录、模型权限与隔离环境。'))));
+        if (error || code !== 0 || overflow || timedOut || parsed.error || (!script && !parsed.result)) {
+          const failure = Error(redact(parsed.error || error?.message || (timedOut ? 'CLI执行超过10分钟，已停止。' : overflow ? 'CLI输出超过256KB，本轮未判为成功。' : safe.slice(-2000) || 'CLI执行未成功，请检查登录、模型权限与隔离环境。')));
+          failure.exitCode = code; failure.output = safe.slice(-8000); failure.isolation = command.kind; return reject(failure);
+        }
         let nativeId; for (const line of safe.split(/\r?\n/)) { try { const event = JSON.parse(line); if (event.type === 'thread.started' && uuid.test(event.thread_id)) nativeId = event.thread_id; } catch { /* 非事件行 */ } }
         resolve({ content: parsed.result, sessionId: nativeId || sessionId, isolation: command.kind, exitCode: code, resumed: Boolean(sessionId) });
       };

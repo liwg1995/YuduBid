@@ -302,8 +302,20 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (child) await new Promise((resolve) => { child.once('close', resolve); child.once('error', resolve); });
     return read(id).runs.find((run) => run.id === runId);
   }
+  function startExternal({ id, owner, controller, request }) {
+    const project = read(id);
+    if (sopOwners.get(id) !== owner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区未取得当前需求的执行权。');
+    const run = { id: randomUUID(), sopOwner: owner, executor: 'codex', isolation: 'docker', kind: 'coding', script: 'Docker SOP节点', command: 'Docker · Codex', request, truncated: false, status: 'running', startedAt: now(), output: '' };
+    active.set(run.id, { controller, factoryRun: run }); project.runs.push(run); save(project); return run.id;
+  }
+  function finishExternal({ id, runId, result, error, scriptEvidence = [] }) {
+    const handle = active.get(runId); if (!handle?.controller) throw Error('外部执行记录不存在。');
+    const project = read(id); const run = project.runs.find(item => item.id === runId);
+    Object.assign(run, { status: handle.controller.signal.aborted ? 'stopped' : error ? 'failed' : 'passed', result, error, scriptEvidence, output: result || error || '', finishedAt: now() });
+    save(project); active.delete(runId); return run;
+  }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
-  return { sop: { startCoding, waitRun, createWorkspace: createRequirementWorkspace,
+  return { sop: { startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
     prepare: async (requirementId, sourceProjectId) => {
       const target = createRequirementWorkspace(requirementId); const stored = read(target.id);
       if (!stored.requirementPrepared) {
