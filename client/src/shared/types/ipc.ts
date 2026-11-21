@@ -312,10 +312,10 @@ export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
 export interface YuDuBidBridge {
   factory: {
-    conversationCliStatus(executor: string): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
+    conversationCliStatus(executor: string, options?: { runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
     conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
     conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
-    conversationCreate(payload?: { sourceProjectId?: string; executor?: 'model' | 'codex'; model?: string }): Promise<string>;
+    conversationCreate(payload?: { sourceProjectId?: string; executor?: 'model' | 'codex'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
     conversationSend(payload: { id: string; text: string }): Promise<void>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationDraft(payload: { id: string; text: string }): Promise<void>;

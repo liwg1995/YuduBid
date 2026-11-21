@@ -31,11 +31,19 @@ function createFactoryConversations({ app, projects }) {
     return fs.readdirSync(root).filter(name => /^[a-f\d-]+\.json$/i.test(name)).map(name => read(name.slice(0, -5)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ id, title, status, updatedAt }) => ({ id, title, status, updatedAt }));
   }
-  function create({ sourceProjectId, executor = 'model', model } = {}) {
+  function create({ sourceProjectId, executor = 'model', model, runtime = 'native', dockerImage } = {}) {
     if (!['model', 'codex'].includes(executor)) throw Error('该执行器尚未接入对话。');
     if (model && (typeof model !== 'string' || !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model))) throw Error('CLI模型标识无效。');
     if (sourceProjectId) projects.get(sourceProjectId);
-    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, model: executor === 'codex' ? model : undefined, createdAt: now() }); return id;
+    if (!['native', 'docker'].includes(runtime) || (runtime === 'docker' && executor !== 'codex')) throw Error('当前执行方式不支持所选运行环境。');
+    if (runtime === 'docker') return cli.status(executor, { runtime, dockerImage }).then(detected => {
+      if (!detected.available) throw Error(detected.reason);
+      return createRecord({ sourceProjectId, executor, model, runtime, dockerImage, dockerImageId: detected.isolation.imageId, dockerEndpoint: detected.isolation.endpoint });
+    });
+    return createRecord({ sourceProjectId, executor, model, runtime });
+  }
+  function createRecord({ sourceProjectId, executor, model, runtime, dockerImage, dockerImageId, dockerEndpoint }) {
+    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, runtime, dockerImage, dockerImageId, dockerEndpoint, model: executor === 'codex' ? model : undefined, createdAt: now() }); return id;
   }
   function draft({ id, text }) {
     if (typeof text !== 'string' || text.length > 8000) throw Error('草稿不能超过8000字。');
@@ -64,7 +72,7 @@ function createFactoryConversations({ app, projects }) {
       ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' };
       async function cliTurn(mode, prompt, workspace) {
         const current = read(id);
-        const result = await cli.run({ id, prompt, workspace, writable: mode === 'workspace', model: current.model, sessionId: current.cliSessions?.[mode], signal: controller.signal });
+        const result = await cli.run({ id, prompt, workspace, writable: mode === 'workspace', model: current.model, runtime: current.runtime || 'native', dockerImageId: current.dockerImageId, dockerEndpoint: current.dockerEndpoint, sessionId: current.cliSessions?.[mode], signal: controller.signal });
         const next = read(id); (next.cliSessions ||= {})[mode] = result.sessionId;
         (next.cliTurns ||= []).push({ mode, at: now(), isolation: result.isolation, resumed: result.resumed, exitCode: result.exitCode }); save(next);
         return result.content;
@@ -108,6 +116,6 @@ function createFactoryConversations({ app, projects }) {
     const value = read(id); const controller = active.get(id); if (!controller) throw Error('当前没有运行中的回复。');
     controller.abort(); if (value.projectId && value.runId) projects.stop({ id: value.projectId, runId: value.runId });
   }
-  return { list, get, create, send, stop, draft, cliStatus: cli.status };
+  return { list, get, create, send, stop, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

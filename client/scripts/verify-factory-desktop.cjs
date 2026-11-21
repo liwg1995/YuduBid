@@ -413,7 +413,7 @@ async function openTask() {
     assert(!await evaluate('Array.from(document.querySelectorAll(".modern-subnav button")).some(button=>button.textContent.trim()==="开发工作区")'));
     const requirementScreenshots=fs.mkdtempSync(path.join(os.tmpdir(),'需求主线界面检查-'));
     async function captureRequirement(name) {
-      await evaluate('Promise.all(document.getAnimations().filter(animation=>animation.effect?.getTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{})))');
+      await evaluate('(()=>{for(const animation of document.getAnimations()){if(animation.effect?.getTiming().iterations!==Infinity){try{animation.finish()}catch{}}}})()');
       const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
       assert(!layout.overflow&&layout.width<=layout.viewport,'需求界面不横向溢出：'+name);
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
@@ -458,6 +458,18 @@ async function openTask() {
     await button('检测CLI与隔离环境');
     await uiWait('!Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="检测CLI与隔离环境").disabled');
     assert(await evaluate('!!document.querySelector(".factory-req-dialog [role=status]").textContent.trim()'),'检测显示可操作状态');
+    assert.equal(await evaluate('document.querySelector("select[aria-label=对话运行环境]").value'),'native');
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话运行环境"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'docker');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('document.querySelector("input[aria-label=对话Docker镜像]")');
+    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="对话Docker镜像"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'local/codex-fixture:1');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await button('检测CLI与隔离环境');
+    await uiWait('!Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="检测CLI与隔离环境").disabled');
+    assert(await evaluate('Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="创建对话").disabled'),'未准备Docker镜像时不可运行，不能静默回退');
+    for(const theme of ['classic','aurora','dark']) {
+      await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');
+      const layout=await evaluate('(()=>{const card=document.querySelector(".factory-req-dialog");const style=getComputedStyle(card);return {overflow:card.scrollWidth>card.clientWidth,text:style.color,background:style.backgroundColor};})()');assert(!layout.overflow);assert.notEqual(layout.text,layout.background);
+    }
+
     await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await button('创建对话');
     await uiWait('document.querySelector("textarea[aria-label=开发消息]")');
@@ -470,7 +482,7 @@ async function openTask() {
       assert(!layout.overflow);assert.notEqual(layout.text,layout.background);
     }
     const chat=await evaluate('(async()=>{const list=await window.yibiao.factory.conversationList();return window.yibiao.factory.conversationGet(list[0].id);})()');
-    assert.equal(chat.messages.length,2);assert(!chat.workspace);
+    assert.equal(chat.messages.length,2);assert(!chat.workspace);assert.equal(chat.runtime,'native');
     console.log('对话工作台桌面通过：真实IPC创建与发送、普通讨论不建工作区、三主题排版。');
     const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
     fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');

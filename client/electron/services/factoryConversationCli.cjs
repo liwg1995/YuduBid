@@ -1,15 +1,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { nativeSandboxCommand, probeNativeSandbox } = require('./factoryNativeSandbox.cjs');
+const { createFactoryDockerRuntime } = require('./factoryDockerRuntime.cjs');
 const { executorResult } = require('./factoryCodingExecutors.cjs');
 function createFactoryConversationCli({ app, projects }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-conversation-cli');
   const children = new Set();
-  app.once?.('before-quit', () => { for (const child of children) { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); } } });
+  const docker = createFactoryDockerRuntime();
+  app.once?.('before-quit', () => { for (const child of children) { if (child.dockerCommand) { try { execFileSync(child.dockerCommand.command, ['rm', '--force', '--volumes', child.dockerCommand.dockerName], { env: child.dockerCommand.env, timeout: 3000, stdio: 'ignore' }); } catch { /* 继续清理客户端进程 */ } } try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); } } });
   const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
-  async function status(executor = 'codex') {
+  async function status(executor = 'codex', { runtime = 'native', dockerImage, signal } = {}) {
+    if (!['native', 'docker'].includes(runtime)) throw Error('运行环境无效。');
+    if (runtime === 'docker') {
+      if (executor !== 'codex') return { executor, available: false, supported: false, reason: '当前Docker对话环境只接入Codex。' };
+      const isolation = await docker.status(dockerImage, { signal });
+      return { executor, available: isolation.available, supported: true, isolation, version: isolation.version, installUrl: isolation.installUrl, reason: isolation.available ? undefined : isolation.message };
+    }
     const cli = await projects.codingStatus(executor);
     if (!cli.available) return { ...cli, supported: executor === 'codex' };
     if (executor !== 'codex') return { ...cli, available: false, supported: false, reason: '程序已检测到，但该CLI的对话续接与隔离适配尚未完成。可先使用文本模型或Codex。' };
@@ -17,10 +25,10 @@ function createFactoryConversationCli({ app, projects }) {
     try { const isolation = await probeNativeSandbox(probeRoot); return { ...cli, available: cli.available && isolation.available, supported: true, isolation, reason: isolation.available ? undefined : isolation.message }; }
     finally { fs.rmSync(probeRoot, { recursive: true, force: true }); }
   }
-  async function run({ id, prompt, workspace, writable = false, model, sessionId, signal }) {
+  async function run({ id, prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint }) {
     if (!uuid.test(id) || (sessionId && !uuid.test(sessionId))) throw Error('CLI会话编号无效。');
     if (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)) throw Error('CLI模型标识格式无效。');
-    const detected = await status('codex'); if (!detected.available) throw Error(detected.reason);
+    const detected = await status('codex', { runtime, dockerImage: dockerImageId, signal }); if (signal.aborted) throw Error('回复已停止。'); if (!detected.available) throw Error(detected.reason);
     const sessionRoot = path.join(root, id); const home = path.join(sessionRoot, 'home'); const temporary = path.join(sessionRoot, 'tmp'); const discussion = path.join(sessionRoot, 'discussion');
     for (const dir of [sessionRoot, home, temporary, discussion]) {
       if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(dir).isDirectory())) throw Error('CLI运行目录已变化，请新建对话。');
@@ -45,17 +53,22 @@ function createFactoryConversationCli({ app, projects }) {
     const redact = value => secrets.reduce((text, secret) => text.split(secret).join('[凭据已隐藏]'), value);
     Object.assign(env, { HOME: home, CODEX_HOME: cliHome, TMPDIR: temporary, TMP: temporary, TEMP: temporary, NO_COLOR: '1', CI: '1' });
     const cwd = workspace ? fs.realpathSync(workspace) : discussion;
-    const args = ['exec', '-c', 'sandbox_mode=' + JSON.stringify(writable ? 'workspace-write' : 'read-only'), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
-    const command = nativeSandboxCommand({ home, temporary, workspace: cwd, writable, executable: detected.path, args });
-    if (signal.aborted) throw Error('回复已停止。');
+    // Docker提供外层隔离；不要求容器额外授予bwrap/命名空间权限。原生执行仍保留原本的Codex沙箱模式。
+    // https://learn.chatgpt.com/docs/agent-approvals-security#os-level-sandbox
+    const sandboxMode = runtime === 'docker' ? 'danger-full-access' : writable ? 'workspace-write' : 'read-only';
+    const args = ['exec', '-c', 'sandbox_mode=' + JSON.stringify(sandboxMode), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
+    const command = runtime === 'docker'
+      ? await docker.prepare({ detected: detected.isolation, imageId: dockerImageId, expectedEndpoint: dockerEndpoint, home, workspace: cwd, writable, args, environment: env, signal })
+      : nativeSandboxCommand({ home, temporary, workspace: cwd, writable, executable: detected.path, args });
+    if (signal.aborted) { await command.cleanup?.(); throw Error('回复已停止。'); }
     return new Promise((resolve, reject) => {
       let output = ''; let overflow = false; let timedOut = false; let done = false; let forceTimer;
-      const child = spawn(command.command, command.args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
-      children.add(child);
-      const stop = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } forceTimer ||= setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已结束 */ } }, 3000); forceTimer.unref(); };
+      const child = spawn(command.command, command.args, { cwd, env: command.env || env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+      children.add(child); if (command.dockerName) child.dockerCommand = command;
+      const stop = () => { void command.cleanup?.(); try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } forceTimer ||= setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已结束 */ } }, 3000); forceTimer.unref(); };
       const timer = setTimeout(() => { timedOut = true; stop(); }, 10 * 60 * 1000); timer.unref(); signal.addEventListener('abort', stop, { once: true });
-      const finish = (code, error) => {
-        if (done) return; done = true; children.delete(child); clearTimeout(timer); clearTimeout(forceTimer); signal.removeEventListener('abort', stop);
+      const finish = async (code, error) => {
+        if (done) return; done = true; children.delete(child); clearTimeout(timer); clearTimeout(forceTimer); signal.removeEventListener('abort', stop); await command.cleanup?.();
         const safe = redact(output); const parsed = executorResult('codex', safe);
         if (signal.aborted) return reject(Error('回复已停止。'));
         if (error || code !== 0 || overflow || timedOut || parsed.error || !parsed.result) return reject(Error(redact(parsed.error || error?.message || (timedOut ? 'CLI执行超过10分钟，已停止。' : overflow ? 'CLI输出超过256KB，本轮未判为成功。' : safe.slice(-2000) || 'CLI执行未成功，请检查登录、模型权限与隔离环境。'))));
