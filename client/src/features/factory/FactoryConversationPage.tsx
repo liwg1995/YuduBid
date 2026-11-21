@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react';
+import { ArrowUpIcon, CodeIcon, PlusIcon, StopIcon } from '@radix-ui/react-icons';
+import type { FactoryConversation, FactoryConversationSummary } from '../../shared/types/factoryConversations';
+import type { SectionId } from '../../shared/types/navigation';
+import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+import { useToast } from '../../shared/ui/ToastProvider';
+import './factory.css';
+const api = () => window.yibiao!.factory;
+export default function FactoryConversationPage({ onNavigate }: { onNavigate: (section: SectionId) => void }) {
+  const { showToast } = useToast();
+  const [items, setItems] = useState<FactoryConversationSummary[]>([]);
+  const [id, setId] = useState<string>();
+  const [session, setSession] = useState<FactoryConversation>();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let disposed = false; let timer: number;
+    async function poll() {
+      try { const [list, next] = await Promise.all([api().conversationList(), id ? api().conversationGet(id) : undefined]); if (!disposed) { setItems(list); setSession(next); setError(''); } }
+      catch (err) { if (!disposed) setError(String(err)); }
+      finally { if (!disposed) timer = window.setTimeout(poll, 1000); }
+    }
+    void poll(); return () => { disposed = true; window.clearTimeout(timer); };
+  }, [id]);
+  async function act(action: () => Promise<void>) {
+    setBusy(true); try { await action(); } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); } finally { setBusy(false); }
+  }
+  async function select(nextId: string) { const value = await api().conversationGet(nextId); setId(nextId); setSession(value); setText(value.draft); }
+  async function create(existing = false) {
+    let sourceProjectId: string | undefined;
+    if (existing) { const project = await api().projectOpen(); if (!project) return; sourceProjectId = project.id; }
+    await select(await api().conversationCreate({ sourceProjectId }));
+  }
+  const running = session?.status === 'running';
+  const run = session?.workspace?.runs.find(item => item.id === session.runId);
+  return <section className="factory-page factory-chat-page">
+    <header className="factory-header"><div><h1>AI 工作台</h1><p className="factory-page-description">先讨论，需要操作代码时再准备工作区。同一对话继续使用已有文件。</p></div><button onClick={() => onNavigate('factory-tasks')}>查看需求 SOP</button></header>
+    {error && <p role="alert" className="factory-error">{error}</p>}
+    <div className="factory-chat-layout">
+      <aside className="factory-chat-sidebar"><button disabled={busy} onClick={() => void act(() => create())}><PlusIcon />新建对话</button><nav aria-label="开发对话">{items.map(item => <button key={item.id} aria-current={id === item.id ? 'true' : undefined} onClick={() => void act(() => select(item.id))}><strong>{item.title}</strong><small>{item.status === 'running' ? '正在处理' : new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button>)}</nav></aside>
+      <div className="factory-chat-main">
+        {session ? <><header className="factory-chat-heading"><strong>{session.title}</strong>{session.workspace ? <button onClick={() => { localStorage.setItem('factory-active-project', session.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-chat'); onNavigate('factory-workspace'); }}><CodeIcon />打开对话工作区</button> : <span>需要操作文件时自动准备工作区</span>}</header>
+          <div className="factory-chat-messages" aria-label="对话消息">{session.messages.length ? session.messages.map(message => <article key={message.id} data-role={message.role}><header>{message.role === 'user' ? '我' : '开发助手'}<time>{new Date(message.at).toLocaleTimeString('zh-CN')}</time></header><MarkdownRenderer allowRawHtml={false}>{message.content}</MarkdownRenderer>{message.runId && <small>已关联本轮实际工作区执行记录</small>}</article>) : <div className="factory-req-empty"><CodeIcon /><h2>先说说你想做什么</h2><p>可以讨论方案，也可以要求创建、修改或测试代码。对话不会自动派发 SOP。</p></div>}
+            {running && <div className="factory-chat-progress" role="status"><strong>{run ? '正在工作区执行' : '正在理解请求'}</strong><p>{run ? '文件操作与脚本结果保存在本次执行记录中。' : '需要操作代码时会准备独立工作区。'}</p>{run && <details><summary>查看当前执行记录</summary><pre className="factory-project-log">{run.output || '等待执行输出…'}</pre></details>}</div>}
+            {session.error && <p className="factory-error" role="alert">{session.error} 可以补充说明继续对话；已写入的文件请在工作区核对。</p>}
+          </div>
+          <form className="factory-chat-composer" onSubmit={event => { event.preventDefault(); void act(async () => { await api().conversationSend({ id: session.id, text }); setText(''); setSession(await api().conversationGet(session.id)); }); }}>
+            <textarea aria-label="开发消息" rows={3} maxLength={8000} value={text} disabled={busy} placeholder="描述需求，或继续补充修改意见…" onChange={event => { const value = event.target.value; setText(value); void api().conversationDraft({ id: session.id, text: value }).catch(err => showToast(String(err), 'error')); }} />
+            <div><small>使用编程文本模型 · 草稿保存到本机</small>{running ? <button type="button" disabled={busy} onClick={() => void act(() => api().conversationStop({ id: session.id }))}><StopIcon />停止回复</button> : <button className="factory-primary" disabled={busy || !text.trim()}><ArrowUpIcon />发送</button>}</div>
+          </form>
+        </> : <div className="factory-req-empty"><CodeIcon /><h2>讨论方案，也可以直接动手开发</h2><p>普通讨论不创建工作区。需要代码时，再按需准备文件和执行环境。</p><div className="factory-actions"><button className="factory-primary" disabled={busy} onClick={() => void act(() => create())}>从新对话开始</button><button disabled={busy} onClick={() => void act(() => create(true))}>基于已有源码开始</button></div><small>本轮支持文本模型；CLI 会话续接与环境隔离尚未接入。</small></div>}
+      </div>
+    </div>
+  </section>;
+}

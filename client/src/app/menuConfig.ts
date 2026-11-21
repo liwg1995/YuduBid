@@ -294,6 +294,7 @@ const factoryMenu: AppMenuGroup = {
   id: 'factory',
   label: '软件工程',
   items: [
+    { id: 'factory-chat', label: 'AI 工作台', description: '讨论需求，按需进入对话工作区开发' },
     { id: 'factory-tasks', label: '任务工作台', description: '提出需求，选择SOP并查看交付进度' },
     { id: 'factory-templates', label: '流程模板', description: '查看内置流程与自定义交付要求' },
     { id: 'factory-review', label: '待我复核', description: '复核流程产物，通过或退回修改' },

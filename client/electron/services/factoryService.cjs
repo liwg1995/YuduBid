@@ -1,3 +1,4 @@
+const { createFactoryConversations } = require('./factoryConversations.cjs');
 const { createFactoryRequirements } = require('./factoryRequirements.cjs');
 const { createFactoryProjects } = require('./factoryProjects.cjs');
 const { inspectSourceTrace, traceFindings } = require('./factoryDocumentTrace.cjs');
@@ -523,7 +524,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const projects = createFactoryProjects({ app, dialog, aiService });
   const requirements = createFactoryRequirements({ app, projects });
   return {
-    list, get, taskDrafts, projects, requirements,
+    list, get, taskDrafts, projects, requirements, conversations: createFactoryConversations({ app, projects }),
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,

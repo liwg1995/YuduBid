@@ -132,7 +132,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
       <div className="factory-req-runbar">
         <div><span className="factory-field-hint">当前进度</span><strong>{task.status === 'completed' ? '交付已完成' : currentNode?.name || '准备启动'}</strong></div>
         <div className="factory-actions">
-          {task.workspace && <button onClick={() => { localStorage.setItem('factory-active-project', task.workspace!.id); onNavigate('factory-workspace'); }}><CodeIcon />打开本次运行工作区</button>}
+          {task.workspace && <button onClick={() => { localStorage.setItem('factory-active-project', task.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-tasks'); onNavigate('factory-workspace'); }}><CodeIcon />打开本次运行工作区</button>}
           {canStart && task.executor !== 'model' && <button disabled={busy} onClick={() => void act(async () => { setDetection(await api().projectCodingStatus(task.executor as Exclude<FactoryCodingExecutor, 'model'>)); })}>检测CLI执行器</button>}
           {canStart && task.status !== 'ready' && <select aria-label="重试起点" value={retry} onChange={event => setRetry(event.target.value)}><option value="">重试当前节点</option>{task.nodes.slice(0, task.cursor + 1).filter(node => node.type !== 'approval').map(node => <option key={node.id} value={node.id}>从{node.name}重新执行</option>)}</select>}
           {canStart && <button className="factory-primary" disabled={busy || modelDirty || !cliReady} onClick={() => void act(async () => {

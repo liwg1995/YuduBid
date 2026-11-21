@@ -1,6 +1,12 @@
 const { ipcMain } = require('electron');
 
 function registerFactoryIpc(service) {
+  ipcMain.handle('factory:conversation-list', (_event, payload) => service.conversations.list(payload));
+  ipcMain.handle('factory:conversation-get', (_event, payload) => service.conversations.get(payload));
+  ipcMain.handle('factory:conversation-create', (_event, payload) => service.conversations.create(payload));
+  ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
+  ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
+  ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
   ipcMain.handle('factory:requirement-list', () => service.requirements.list());
   ipcMain.handle('factory:requirement-get', (_event, id) => service.requirements.get(id));
   ipcMain.handle('factory:requirement-workflows', () => service.requirements.workflows());

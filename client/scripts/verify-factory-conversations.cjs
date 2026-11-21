@@ -1,0 +1,38 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { createFactoryProjects } = require('../electron/services/factoryProjects.cjs');
+const { createFactoryConversations } = require('../electron/services/factoryConversations.cjs');
+(async () => {
+ const root = fs.mkdtempSync(path.join(os.tmpdir(), '个人开发对话-'));
+ let pause = false;
+ const aiService = { chat: async ({ messages, signal }) => {
+   if (pause) { await new Promise((resolve, reject) => { if (signal.aborted) reject(Error('已停止')); else signal.addEventListener('abort', () => reject(Error('已停止')), { once: true }); }); }
+   if (messages[0].content.includes('你是个人软件工程工作台')) {
+     return JSON.stringify(messages.at(-1).content.includes('只讨论') ? { action: 'reply', content: '建议先明确加法接口。' } : { action: 'workspace', task: '保存source/note.txt，内容为已实现。' });
+   }
+   const actions = messages.filter(item => item.role === 'assistant').map(item => JSON.parse(item.content));
+   if (!actions.length) return JSON.stringify({ action: 'read', path: 'source/note.txt' });
+   if (!actions.some(item => item.action === 'write')) return JSON.stringify({ action: 'write', path: 'source/note.txt', content: '已实现', expectedHash: JSON.parse(messages.at(-1).content).toolResult.hash || null });
+   return JSON.stringify({ action: 'finish', summary: '已保存source/note.txt；未运行测试。' });
+ } };
+ const app = { getPath: () => root }; const projects = createFactoryProjects({ app, aiService });
+ const service = createFactoryConversations({ app, projects });
+ async function wait(id) { for (let n = 0; n < 200; n++) { const value = service.get(id); if (value.status !== 'running') return value; await delay(10); } throw Error('等待超时'); }
+ try {
+   const id = service.create(); service.draft({ id, text: '保留草稿' });
+   assert.equal(createFactoryConversations({ app, projects }).get(id).draft, '保留草稿');
+   service.send({ id, text: '只讨论，不改代码' }); let value = await wait(id);
+   assert.equal(value.status, 'idle', value.error); assert(!value.workspace); assert.equal(value.messages.length, 2);
+   service.send({ id, text: '现在实现文件' }); assert.throws(() => service.send({ id, text: '重复发送' }), /当前回复/);
+   value = await wait(id); assert.equal(value.status, 'idle', value.error); const projectId = value.workspace.id;
+   assert.equal(fs.readFileSync(path.join(value.workspace.root, 'source/note.txt'), 'utf8'), '已实现');
+   service.send({ id, text: '继续修改' }); value = await wait(id); assert.equal(value.workspace.id, projectId); assert.equal(value.status, 'idle', value.error);
+   assert.equal(value.messages.length, 6); assert.equal(value.workspace.runs.length, 2);
+   pause = true; service.send({ id, text: '等待停止' }); service.stop({ id }); value = await wait(id); assert.equal(value.status, 'stopped'); assert.equal(value.messages.length, 7);
+   assert.throws(() => service.get('../非法'), /编号/); assert.equal(service.list().length, 1);
+   console.log('对话草稿落盘、普通讨论按需工作区、真实文件写入、连续轮次复用、重复发送拦截、停止与重启读取通过。');
+ } finally { fs.rmSync(root, { recursive: true, force: true }); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

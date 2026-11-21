@@ -312,6 +312,12 @@ export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
 export interface YuDuBidBridge {
   factory: {
+    conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
+    conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
+    conversationCreate(payload?: { sourceProjectId?: string }): Promise<string>;
+    conversationSend(payload: { id: string; text: string }): Promise<void>;
+    conversationStop(payload: { id: string }): Promise<void>;
+    conversationDraft(payload: { id: string; text: string }): Promise<void>;
     requirementList(): Promise<import('./factoryRequirements').FactoryRequirementSummary[]>;
     requirementGet(id: string): Promise<import('./factoryRequirements').FactoryRequirement>;
     requirementWorkflows(): Promise<import('./factoryRequirements').FactoryRequirementWorkflow[]>;

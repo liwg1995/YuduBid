@@ -76,6 +76,7 @@ const model = http.createServer(async (request, response) => {
       response.end(JSON.stringify({ error: { message: '联调模拟分支失败' } }));
       return;
     }
+    if (instruction.includes('你是个人软件工程工作台')) { response.writeHead(200, {'Content-Type':'application/json'}); response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'})}}]})); return; }
     if (instruction.includes('你通过以下JSON工具操作实际项目')) {
       const sop=require('./factory-sop-model-fixture.cjs').factorySopModelReply(body.messages);
       if(sop){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(sop)},finish_reason:'stop'}]}));return;}
@@ -447,6 +448,21 @@ async function openTask() {
     assert.deepEqual(requirement.artifacts.map(item=>item.nodeId),['clarify','design','implement','review','test','mr','deliver']);
     assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
     console.log('需求主线界面检查通过：列表、紧凑创建弹窗、节点进度、个人复核和交付详情。截图：'+requirementScreenshots);
+    await send('Page.navigate',{url:rendererUrl+'/?section=factory-chat'});
+    await uiWait('document.querySelector(".factory-chat-page")');
+    await button('从新对话开始');
+    await uiWait('document.querySelector("textarea[aria-label=开发消息]")');
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'只讨论页面方案');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await button('发送');
+    await uiWait('document.querySelector(".factory-chat-messages")?.textContent.includes("当前仅讨论")');
+    for(const theme of ['classic','aurora','dark']) {
+      await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');
+      const layout=await evaluate('(()=>{const page=document.querySelector(".factory-chat-page");const main=document.querySelector(".factory-chat-main");const style=getComputedStyle(main);return {overflow:page.scrollWidth>page.clientWidth,text:style.color,background:getComputedStyle(document.querySelector(".factory-chat-layout")).backgroundColor};})()');
+      assert(!layout.overflow);assert.notEqual(layout.text,layout.background);
+    }
+    const chat=await evaluate('(async()=>{const list=await window.yibiao.factory.conversationList();return window.yibiao.factory.conversationGet(list[0].id);})()');
+    assert.equal(chat.messages.length,2);assert(!chat.workspace);
+    console.log('对话工作台桌面通过：真实IPC创建与发送、普通讨论不建工作区、三主题排版。');
     const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
     fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
     fs.writeFileSync(path.join(projectRoot,'sum.cjs'),'module.exports=(a,b)=>a-b;\n','utf8');
