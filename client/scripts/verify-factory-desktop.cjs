@@ -479,6 +479,12 @@ async function openTask() {
       const layout=await evaluate('(()=>{const card=document.querySelector(".factory-req-dialog");const style=getComputedStyle(card);return {overflow:card.scrollWidth>card.clientWidth,text:style.color,background:style.backgroundColor};})()');assert(!layout.overflow);assert.notEqual(layout.text,layout.background);
     }
 
+    for (const executor of ['claude', 'gemini', 'qwen']) {
+      await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,${JSON.stringify(executor)});input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await uiWait('!document.querySelector("input[aria-label=对话Docker镜像]")');
+      assert(!await evaluate('document.querySelector("select[aria-label=对话执行方式] option:checked").textContent.includes("待完成")'));
+      assert(await evaluate('Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="创建对话").disabled'), '切换执行器必须重新检测');
+    }
     await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await button('创建对话');
     await uiWait('document.querySelector("textarea[aria-label=开发消息]")');

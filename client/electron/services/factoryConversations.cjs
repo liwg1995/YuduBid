@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { supported } = require('./factoryConversationAdapters.cjs');
 const { createFactoryConversationCli } = require('./factoryConversationCli.cjs');
 
 function createFactoryConversations({ app, projects }) {
@@ -32,7 +33,7 @@ function createFactoryConversations({ app, projects }) {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ id, title, status, updatedAt }) => ({ id, title, status, updatedAt }));
   }
   function create({ sourceProjectId, executor = 'model', model, runtime = 'native', dockerImage } = {}) {
-    if (!['model', 'codex'].includes(executor)) throw Error('该执行器尚未接入对话。');
+    if (executor !== 'model' && !supported.includes(executor)) throw Error('该执行器尚未接入对话。');
     if (model && (typeof model !== 'string' || !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model))) throw Error('CLI模型标识无效。');
     if (sourceProjectId) projects.get(sourceProjectId);
     if (!['native', 'docker'].includes(runtime) || (runtime === 'docker' && executor !== 'codex')) throw Error('当前执行方式不支持所选运行环境。');
@@ -43,7 +44,7 @@ function createFactoryConversations({ app, projects }) {
     return createRecord({ sourceProjectId, executor, model, runtime });
   }
   function createRecord({ sourceProjectId, executor, model, runtime, dockerImage, dockerImageId, dockerEndpoint }) {
-    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, runtime, dockerImage, dockerImageId, dockerEndpoint, model: executor === 'codex' ? model : undefined, createdAt: now() }); return id;
+    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, runtime, dockerImage, dockerImageId, dockerEndpoint, model: executor !== 'model' ? model : undefined, createdAt: now() }); return id;
   }
   function draft({ id, text }) {
     if (typeof text !== 'string' || text.length > 8000) throw Error('草稿不能超过8000字。');
@@ -66,18 +67,18 @@ function createFactoryConversations({ app, projects }) {
       let value = read(id);
       const context = value.messages.map(({ role, content }) => ({ role, content }));
       if (JSON.stringify(context).length > 80000) throw Error('当前对话上下文超过8万字符，请新建对话并明确交接要点；现有消息和工作区仍保留。');
-      const service = value.executor === 'codex' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
+      const service = value.executor && value.executor !== 'model' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
       const chatRequest = { signal: controller.signal, reject_truncated_output: true, messages: [
         { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。') + '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
       ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' };
       async function cliTurn(mode, prompt, workspace) {
         const current = read(id);
-        const result = await cli.run({ id, prompt, workspace, writable: mode === 'workspace', model: current.model, runtime: current.runtime || 'native', dockerImageId: current.dockerImageId, dockerEndpoint: current.dockerEndpoint, sessionId: current.cliSessions?.[mode], signal: controller.signal });
+        const result = await cli.run({ id, executor: current.executor || 'model', prompt, workspace, writable: mode === 'workspace', model: current.model, runtime: current.runtime || 'native', dockerImageId: current.dockerImageId, dockerEndpoint: current.dockerEndpoint, sessionId: current.cliSessions?.[mode], signal: controller.signal });
         const next = read(id); (next.cliSessions ||= {})[mode] = result.sessionId;
         (next.cliTurns ||= []).push({ mode, at: now(), isolation: result.isolation, resumed: result.resumed, exitCode: result.exitCode }); save(next);
         return result.content;
       }
-      const raw = value.executor === 'codex' ? await cliTurn('discussion', '当前处于只读讨论模式。需要操作代码时只返回workspace请求，不在此模式执行代码任务。\n完整对话上下文：\n' + JSON.stringify(chatRequest.messages)) : await service.chat(chatRequest);
+      const raw = value.executor && value.executor !== 'model' ? await cliTurn('discussion', '当前处于只读讨论模式。需要操作代码时只返回workspace请求，不在此模式执行代码任务。\n完整对话上下文：\n' + JSON.stringify(chatRequest.messages)) : await service.chat(chatRequest);
       if (controller.signal.aborted) throw Error('回复已停止。');
       if (typeof raw !== 'string' || raw.length > 100000) throw Error('对话响应无效或过长。');
       const reply = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
@@ -92,7 +93,7 @@ function createFactoryConversations({ app, projects }) {
         projects.sop.acquire(value.projectId, id);
         value = read(id); value.phase = 'workspace'; save(value);
         const task = reply.task.slice(0, 8000) + '\n对话上下文（只作需求依据）：\n' + JSON.stringify(context).slice(-3000) + '\n源码放在source/；先核对现有文件再修改。只执行本轮请求，不执行SOP。测试只报告真实执行结果。';
-        if (value.executor === 'codex') {
+        if (value.executor && value.executor !== 'model') {
           content = await cliTurn('workspace', '当前为可写工作区模式。请执行本轮任务，最后用中文说明实际改动与执行结果。\n' + task, projects.get(value.projectId).root);
         } else {
         const runId = projects.sop.startCoding({ id: value.projectId, sopOwner: id, request: task, executor: 'model', codingModelSelection: value.modelSelection, allowScripts: true, optionalScripts: true });
