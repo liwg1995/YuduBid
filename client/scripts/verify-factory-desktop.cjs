@@ -65,7 +65,7 @@ const model = http.createServer(async (request, response) => {
     const body = JSON.parse(raw);
     const instruction = body.messages[0].content;
     calls.push(instruction);
-    if (calls.length === 1) await new Promise((resolve) => { releaseFirst = resolve; });
+    if (calls.length === 1 && process.env.FACTORY_VERIFY_FOCUS !== 'software-engineering') await new Promise((resolve) => { releaseFirst = resolve; });
     if (holdNext) {
       holdNext = false;
       await new Promise((resolve) => { releaseInterrupted = resolve; });
@@ -171,6 +171,7 @@ async function openTask() {
     });
     electron = launch();
     await connect(debugPort);
+    if (process.env.FACTORY_VERIFY_FOCUS !== 'software-engineering') {
     await openTask();
     await button('新建任务');
     await uiWait('document.querySelector("input[name=title]")');
@@ -408,6 +409,10 @@ async function openTask() {
     await evaluate('Array.from(document.querySelectorAll(".factory-reference-evidence summary")).find(item=>item.textContent.includes("REQ-001")).click()');
     assert(await evaluate('document.querySelector(".factory-reference-evidence").textContent.includes("来源快照依据") && document.querySelector(".factory-reference-evidence").textContent.includes("同一行用例候选：TC-001")'));
 
+    } else {
+      await openTask();
+      await evaluate(`(async()=>{const config=await window.yibiao.config.load();const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:4};await window.yibiao.config.save({...config,text_model_provider:'custom',...profile,text_model_profiles:{...config.text_model_profiles,custom:profile}});})()`);
+    }
     await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="新建需求")');
     assert(!await evaluate('Array.from(document.querySelectorAll(".modern-subnav button")).some(button=>button.textContent.trim()==="开发工作区")'));
@@ -419,9 +424,25 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     }
     await captureRequirement('需求列表-空状态');
+    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="流程模板").click()'); await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(b=>b.textContent.trim()==="编辑个人副本")'); await button('编辑个人副本');
+    await uiWait('document.querySelector(".factory-sop-dialog input[aria-label=SOP名称]")');
+    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'个人辅助检查SOP');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await button('新增辅助节点'); await uiWait(`document.querySelector('button[aria-label="编辑节点 辅助处理"]')`);
+    for(const width of [1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人SOP编辑-'+width+'-'+theme); } }
+    await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+    const dragPoint=await evaluate(`(()=>{const b=document.querySelector('button[aria-label="编辑节点 辅助处理"]').getBoundingClientRect();return{x:b.left+70,y:b.top+30};})()`);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...dragPoint,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',clickCount:1});
+    await button('保存草稿'); await uiWait('Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="保存草稿")?.disabled && !Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="发布版本")?.disabled');
+    await button('发布版本'); await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 1 个版本")');
+    const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查SOP");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,9);
+    const storedSop=await evaluate('window.yibiao.factory.sopGet('+JSON.stringify(personalSop.id)+')');assert(storedSop.draft.workflow.nodes.find(node=>node.id.startsWith('step_')).position.x>290,'节点拖动已持久化');
+    await button('关闭'); await uiWait('!document.querySelector(".factory-sop-dialog")');await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="新建需求")');
+    console.log('个人SOP桌面通过：复制、辅助节点、真实指针拖动、草稿、发布、两种宽度三主题画布。');
+
     await button('新建需求');
     await uiWait('document.querySelector("input[aria-label=需求标题]")');
     await captureRequirement('创建需求-弹窗');
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="需求SOP"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(personalSop.id)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await evaluate(`(()=>{const title=document.querySelector('input[aria-label="需求标题"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(title,'需求驱动加法交付');title.dispatchEvent(new Event('input',{bubbles:true}));const text=document.querySelector('textarea[aria-label="需求描述"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'从零创建加法模块并测试');text.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     const sourceLayout=await evaluate('(()=>{const label=document.querySelector(".factory-req-source label");const radio=label.querySelector("input").getBoundingClientRect();const text=label.querySelector("span").getBoundingClientRect();return {width:radio.width,inline:radio.right<=text.left,dialog:!!document.querySelector(".factory-req-dialog[role=dialog]")};})()');
     assert(sourceLayout.width<24&&sourceLayout.inline&&sourceLayout.dialog,'代码来源选项在紧凑弹窗内同行排版');
@@ -454,7 +475,7 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("已交付")');
     await captureRequirement('运行详情-交付完成');
     const requirement=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementList();return window.yibiao.factory.requirementGet(list.find(item=>item.title==="需求驱动加法交付").id);})()');
-    assert.deepEqual(requirement.artifacts.map(item=>item.nodeId),['clarify','design','implement','review','test','mr','deliver']);
+    assert.equal(requirement.workflow.id,personalSop.id);assert.equal(requirement.artifacts.length,8);assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));
     assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
     const deliveryRepo = path.join(root, '仓库交付源'); const deliveryRemote = path.join(root, '仓库交付远程.git'); fs.mkdirSync(deliveryRepo);
     const gitDelivery = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), ...args], { cwd, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
@@ -465,6 +486,13 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-repository-panel")?.textContent.includes("待提交")');
     await button('查看交付预览');
     await uiWait('document.querySelector(".factory-repository-dialog")');
+    await evaluate('document.querySelector(".factory-scm-settings").open=true');
+    for(const provider of ['github','gitlab','gitcode','gitee','gitea','git']) {
+      await evaluate(`(()=>{const s=document.querySelector('select[aria-label="仓库平台"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(provider)});s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await captureRequirement('仓库平台配置-'+provider);
+    }
+    await button('保存连接');await uiWait('document.querySelector(".factory-scm-settings")?.textContent.includes("已保存")');
+
     for (const width of [1024, 520]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
       for (const theme of ['classic', 'aurora', 'dark']) {
@@ -584,9 +612,11 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(screenshots,theme+'.png'),Buffer.from(shot.data,'base64'));
     }
     console.log('开发工作区桌面验证通过：代码实际写入、真实npm测试与退出码、已配置文本模型工具流程及源码验收、三主题排版。截图：'+screenshots);
-    console.log('桌面联调通过 · 真实 IPC、本地 HTTP 模型替身、暂停重启恢复、运行中断恢复、并行失败重试、返工对比、最终验收、编辑要求、复制任务、状态筛选、复核草稿及新建任务草稿重启恢复、截断响应拒绝入库、需求规格验收与设计任务衔接、版本化规范检查及缺项返工意见恢复、来源快照编号核对。');
+    if(process.env.FACTORY_VERIFY_FOCUS === 'software-engineering')console.log('软件工程专项联调通过：个人SOP编辑与运行、真实IPC与npm测试、多平台连接配置、仓库预览与本地远程推送、对话及开发工作区。历史文档回归未重复执行。');
+    else console.log('桌面联调通过：历史文档流程、需求SOP、个人模板编辑、仓库交付、对话与开发工作区。');
   } catch (error) {
     console.error(error);
+    if(send)try{const shot=await send('Page.captureScreenshot',{format:'png'});const failureShot=path.join(os.tmpdir(),'factory-desktop-failure-'+process.pid+'.png');fs.writeFileSync(failureShot,Buffer.from(shot.data,'base64'));console.error('失败截图：'+failureShot);console.error(await evaluate('document.body.innerText.slice(-5000)'));}catch{}
     console.error(processLog);
     process.exitCode = 1;
   } finally {

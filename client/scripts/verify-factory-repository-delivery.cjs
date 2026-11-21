@@ -15,7 +15,7 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     const app = { getPath: () => path.join(root, 'state') }; const service = createFactoryRepositoryDelivery({ app, projects, requirement: () => task });
     async function wait() { for (let n = 0; n < 600; n++) { const value = service.get(id); if (!['preparing', 'publishing'].includes(value.status)) return value; await new Promise(resolve => setTimeout(resolve, 10)); } throw Error('仓库交付等待超时'); }
     const binding = await service.inspect({ id, projectId: 'original' }); assert.equal(binding.baseCommit, base); assert.equal(binding.baseBranch, 'main');
-    assert.throws(() => remoteTarget('https://user:secret@github.com/org/repo.git'), /凭据/); assert.throws(() => remoteTarget('ext::恶意命令'), /HTTPS/);
+    assert.throws(() => remoteTarget('https://user:secret@github.com/org/repo.git'), /凭据/); assert.throws(() => remoteTarget('ext::恶意命令'), /HTTP/);
     assert.equal(remoteTarget('git@github.com:org/repo.git').github, 'org/repo');
     service.prepare({ id, projectId: 'original' }); let preview = await wait(); assert.equal(preview.status, 'prepared', preview.error); assert(preview.diff.includes('实际修改')); assert(preview.stat.includes('remove.txt')); assert(!preview.diff.includes('不可交付环境配置')); assert(!preview.diff.includes('private.tmp')); assert(!('directory' in preview));
     assert.equal(git(original, 'rev-parse', 'HEAD'), base); assert.equal(git(original, 'status', '--porcelain'), ''); assert.equal(git(root, 'ls-remote', remote, 'refs/heads/' + preview.branch), '');
@@ -29,7 +29,7 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     service.publish({ id, previewId: preview.previewId }); result = await wait(); assert.equal(result.commit, preview.commit); assert.equal(result.status, 'pushed');
     assert.throws(() => service.publish({ id, previewId: randomUUID() }), /预览/);
     assert.throws(() => service.prepare({ id, projectId: 'original' }), /已推送/);
-    assert.throws(() => service.publish({ id, previewId: preview.previewId, createPullRequest: true }), /PR/);
+    assert.throws(() => service.publish({ id, previewId: preview.previewId, createPullRequest: true }), /平台/);
     task.status = 'waiting'; assert.throws(() => service.prepare({ id, projectId: 'original' }), /复核/); task.status = 'completed';
     const restored = createFactoryRepositoryDelivery({ app, projects, requirement: () => task }); assert.equal(restored.get(id).commit, preview.commit);
     // 新需求：目标分支变化与已存在的异源交付分支不得被覆盖。
@@ -58,6 +58,17 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     task.id = randomUUID(); const stopping = createFactoryRepositoryDelivery({ app: { getPath: () => path.join(root, 'stop-state') }, projects, requirement: () => task });
     stopping.prepare({ id: task.id, projectId: 'original' }); stopping.stop({ id: task.id });
     for(let n=0;n<600 && stopping.get(task.id).status==='preparing';n++) await new Promise(r=>setTimeout(r,10)); assert.equal(stopping.get(task.id).status, 'stopped');
+    // 私有GitLab：加密连接配置与Git推送/API创建MR贯通。
+    const privateRemote='https://git.private/gitlab/team/sub/repo.git';git(original,'remote','set-url','origin',privateRemote);task.id=randomUUID();
+    const privateGit=path.join(root,'private-git-fixture');fs.writeFileSync(privateGit,'#!'+process.execPath+'\nconst a=process.argv.slice(2).map(x=>x==='+JSON.stringify(privateRemote)+'?'+JSON.stringify(remote)+':x);const r=require("node:child_process").spawnSync("git",a,{cwd:process.cwd(),env:process.env,encoding:"utf8"});process.stdout.write(r.stdout||"");process.stderr.write(r.stderr||"");process.exit(r.status??1);',{encoding:'utf8',mode:0o755});
+    const platformToken='private-gitlab-api-token-123456';let mrCreated=0;
+    const safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'test',encryptString:v=>Buffer.from(v).reverse(),decryptString:v=>Buffer.from(v).reverse().toString('utf8')};
+    const fetchImpl=async(url,options)=>{assert.equal(options.headers['PRIVATE-TOKEN'],platformToken);assert(String(url).startsWith('https://git.private/gitlab/api/v4/projects/team%2Fsub%2Frepo'));if(options.method==='POST'){mrCreated++;const body=JSON.parse(options.body);assert(body.title.startsWith('Draft:'));return new Response(JSON.stringify({web_url:'https://git.private/gitlab/team/sub/repo/-/merge_requests/2',draft:true}),{status:201});}return new Response(JSON.stringify(String(url).includes('merge_requests')?[]:{id:1}));};
+    const privateService=createFactoryRepositoryDelivery({app:{getPath:()=>path.join(root,'private-state')},projects,requirement:()=>task,gitCommand:privateGit,scmOptions:{safeStorage,fetchImpl}});
+    const waitPrivate=async()=>{for(let n=0;n<600;n++){const value=privateService.get(task.id);if(!['preparing','publishing'].includes(value.status))return value;await new Promise(r=>setTimeout(r,10));}throw Error('私有GitLab等待超时');};
+    privateService.prepare({id:task.id,projectId:'original'});preview=await waitPrivate();assert.equal(preview.status,'prepared',preview.error);
+    const configured=privateService.configure({id:task.id,provider:'gitlab',webUrl:'https://git.private/gitlab',repository:'team/sub/repo',token:platformToken});assert(configured.scm.hasToken);assert(!('connectionId' in configured));assert(!JSON.stringify(configured).includes(platformToken));
+    assert((await privateService.testConnection({id:task.id})).available);privateService.publish({id:task.id,previewId:preview.previewId,createPullRequest:true});result=await waitPrivate();assert.equal(result.status,'published',result.error);assert.equal(mrCreated,1);assert.equal(result.pullRequestDraft,true);
     const realProjects = require('../electron/services/factoryProjects.cjs').createFactoryProjects({ app: { getPath: () => path.join(root, 'project-state') }, dialog: { showOpenDialog: async () => ({ filePaths: [original] }) } });
     const imported = await realProjects.open(); const managed = await realProjects.sop.prepare(randomUUID(), imported.id); assert.deepEqual(managed.sourceRepository, { head: base, clean: true });
     fs.writeFileSync(path.join(original, 'keep.txt'), '未提交修改', 'utf8'); const dirtyManaged = await realProjects.sop.prepare(randomUUID(), imported.id); assert.equal(dirtyManaged.sourceRepository.clean, false); fs.writeFileSync(path.join(original, 'keep.txt'), '原始内容', 'utf8');

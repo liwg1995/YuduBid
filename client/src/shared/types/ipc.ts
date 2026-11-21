@@ -319,6 +319,12 @@ export interface YuDuBidBridge {
     conversationSend(payload: { id: string; text: string }): Promise<void>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationDraft(payload: { id: string; text: string }): Promise<void>;
+    sopGet(id: string): Promise<import('./factoryRequirements').FactorySopTemplate>;
+    sopCopy(payload: { id: string }): Promise<string>;
+    sopSave(payload: { id: string; expectedRevision: number; draft: import('./factoryRequirements').FactorySopDraft }): Promise<import('./factoryRequirements').FactorySopTemplate>;
+    sopPublish(payload: { id: string; expectedRevision: number }): Promise<import('./factoryRequirements').FactorySopTemplate>;
+    repositoryConfigure(payload: { id: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;
+    repositoryTestConnection(payload: { id: string }): Promise<{ available: boolean; message: string }>;
     repositoryInspect(payload: { id: string; projectId: string }): Promise<import('./factoryRequirements').FactoryRepositoryBinding>;
     repositoryPrepare(payload: { id: string; projectId: string }): Promise<void>;
     repositoryPublish(payload: { id: string; previewId: string; createPullRequest?: boolean }): Promise<void>;

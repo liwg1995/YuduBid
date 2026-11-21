@@ -5,24 +5,25 @@ const {createFactorySopDocker}=require('./factorySopDocker.cjs');
 const sourceRoles=require('./factoryLoopForgeRoles.json');
 function createFactoryRequirements({app,projects}){
  const docker=createFactorySopDocker({app,projects});
+ const sopTemplates=require('./factorySopTemplates.cjs').createFactorySopTemplates({app});
  const repository=require('./factoryRepositoryDelivery.cjs').createFactoryRepositoryDelivery({app,projects,requirement:id=>read(id)});
  const root=path.join(app.getPath('userData'),'workspace','factory-requirements');const active=new Set();
  const file=(id)=>{if(!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))throw Error('需求编号无效。');return path.join(root,id+'.json');};
  const save=(value)=>{fs.mkdirSync(root,{recursive:true});value.updatedAt=now();fs.writeFileSync(file(value.id)+'.tmp',JSON.stringify(value,null,2),'utf8');fs.renameSync(file(value.id)+'.tmp',file(value.id));};
  function read(id){const value=JSON.parse(fs.readFileSync(file(id),'utf8'));if(value.status==='running'&&!active.has(id)){value.status='interrupted';value.error='上次流程已中断，请核对工作区后重试当前节点。';save(value);}return value;}
  function ordered(workflow){const result=[];let node=workflow.nodes.find(item=>!workflow.edges.some(edge=>edge.target===item.id));while(node){result.push(node);const next=workflow.edges.find(edge=>edge.source===node.id&&edge.when==='success');node=next?workflow.nodes.find(item=>item.id===next.target):undefined;if(result.length>workflow.nodes.length)throw Error('流程图存在循环。');}return result;}
- function workflows(){return baseline.workflows.map(w=>({id:w.id,name:w.name,version:w.version,source:baseline.source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
+ function workflows(){const entries=[...baseline.workflows.map(workflow=>({workflow,source:baseline.source,published:true,builtin:true})),...sopTemplates.list().map(value=>({workflow:(value.versions.at(-1)||value.draft).workflow,source:{...baseline.source,derivedFrom:value.baseId,custom:true},published:value.versions.length>0,builtin:false}))];return entries.map(({workflow:w,source,published,builtin})=>({id:w.id,name:w.name,description:w.description,version:w.version,published,builtin,source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
  function get(id){const value=read(id);return {...value,nodes:ordered(value.workflow).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo})),workspace:value.projectId?projects.get(value.projectId):undefined,repositoryDelivery:repository.get(id)};}
  function list(){if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,status,updatedAt,workflow,cursor})=>({id,title,status,updatedAt,workflowName:workflow.name,stage:ordered(workflow)[cursor]?.type==='approval'?'交付复核':ordered(workflow)[cursor]?.name}));}
  function create({title,description,workflowId,sourceMode,sourceProjectId,executor='model',model,runtime='native',dockerImage}){
-  const workflow=baseline.workflows.find(item=>item.id===workflowId);if(!workflow)throw Error('请选择内置SOP。');
+  const selected=sopTemplates.resolve(workflowId);const workflow=selected.workflow;
   if(typeof title!=='string'||!title.trim()||title.length>100||typeof description!=='string'||!description.trim()||description.length>12000)throw Error('请填写需求标题和需求描述。');
   if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
-  if(workflowId==='issue-fix-production'&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
+  if((workflowId==='issue-fix-production'||selected.source.derivedFrom==='issue-fix-production')&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
   if(sourceMode==='existing')projects.get(sourceProjectId);
   if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
   if(!['native','docker'].includes(runtime)||(runtime==='docker'&&executor!=='codex'))throw Error('当前SOP执行方式不支持所选运行环境。');
-  function record(extra={}){const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,runtime,...extra,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(sourceRoles[workflowId]||[])),source:baseline.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;}
+  function record(extra={}){const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,runtime,...extra,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(selected.roles)),source:selected.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;}
   if(runtime==='docker')return docker.status(dockerImage).then(detected=>{if(!detected.available)throw Error(detected.reason);return record({dockerImage,dockerImageId:detected.isolation.imageId,dockerEndpoint:detected.isolation.endpoint});});
   return record();
  }
@@ -80,6 +81,6 @@ function createFactoryRequirements({app,projects}){
   else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');value.note=note.trim();value.round++;}
   else throw Error('复核操作无效。');value.status='running';delete value.sourceHash;active.add(id);save(value);void execute(id);
  }
- return {list,get,create,start,stop,review,workflows,repository};
+ return {list,get,create,start,stop,review,workflows,repository,sopTemplates};
 }
 module.exports={createFactoryRequirements};

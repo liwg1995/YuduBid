@@ -1,0 +1,25 @@
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const {createFactorySopTemplates,ordered}=require('../electron/services/factorySopTemplates.cjs');
+const {createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs');
+const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs');
+(async()=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'个人SOP版本-'));const app={getPath:()=>root};const store=createFactorySopTemplates({app});const clone=v=>JSON.parse(JSON.stringify(v));
+try{
+ const builtin=store.get('generic-backend-delivery');const original=JSON.stringify(builtin);const id=store.copy({id:builtin.id});assert.throws(()=>store.resolve(id),/尚未发布/);
+ let record=store.get(id);let draft=clone(record.draft);draft.workflow.name='个人后端规范';draft.roles.find(role=>role.id.endsWith('-clarify')).prompt+='\n补充：检查个人验收标准。';
+ record=store.save({id,expectedRevision:record.revision,draft});record=store.publish({id,expectedRevision:record.revision});assert.equal(store.resolve(id).workflow.version,1);assert.equal(record.versions.length,1);
+ const projects=createFactoryProjects({app});const requirements=createFactoryRequirements({app,projects});
+ const taskId=requirements.create({title:'冻结SOP版本',description:'实现一个小功能',workflowId:id,sourceMode:'new'});const task=requirements.get(taskId);assert.equal(task.workflow.version,1);assert(task.roles.find(role=>role.id.endsWith('-clarify')).prompt.includes('个人验收标准'));
+ draft=clone(record.draft);const nodeId='step_spec';const list=ordered(draft.workflow);const index=list.findIndex(node=>node.id==='review');list.splice(index,0,{id:nodeId,name:'补充接口契约',type:'agent',agentId:id+'-spec',maxAttempts:2,position:{x:30,y:500},artifactOutputs:[{name:'spec',path:'spec.md',mediaType:'text/markdown',required:true}]});draft.workflow.nodes=list;draft.workflow.edges=list.slice(1).map((node,i)=>({id:'e-'+i,source:list[i].id,target:node.id,when:'success'}));draft.roles.push({id:id+'-spec',prompt:'依据需求设计补充spec.md；任务：{{input}}'+ '补充约束。'.repeat(2600)});
+ record=store.save({id,expectedRevision:record.revision,draft});record=store.publish({id,expectedRevision:record.revision});assert.equal(store.resolve(id).workflow.version,2);assert(ordered(store.resolve(id).workflow).some(node=>node.id===nodeId));assert.equal(requirements.get(taskId).workflow.version,1);assert(!requirements.get(taskId).workflow.nodes.some(node=>node.id===nodeId));
+ assert.throws(()=>store.save({id,expectedRevision:0,draft}),/其他窗口/);
+ const bad=clone(draft);bad.workflow.nodes=bad.workflow.nodes.filter(node=>node.id!=='test');assert.throws(()=>store.save({id,expectedRevision:record.revision,draft:bad}),/主线|顺序|节点/);
+ const cycle=clone(draft);cycle.workflow.edges[0].target='clarify';assert.throws(()=>store.save({id,expectedRevision:record.revision,draft:cycle}),/主线|循环|起点|未连接/);
+ const invalidOutput=clone(draft);invalidOutput.workflow.nodes.find(node=>node.id===nodeId).artifactOutputs[0].path='../secret.md';assert.throws(()=>store.save({id,expectedRevision:record.revision,draft:invalidOutput}),/产物/);
+ const empty=clone(draft);empty.roles.find(role=>role.id===id+'-spec').prompt='';record=store.save({id,expectedRevision:record.revision,draft:empty});assert.throws(()=>store.publish({id,expectedRevision:record.revision}),/指令/);assert.equal(store.get(id).versions.length,2);
+ const restored=createFactorySopTemplates({app});assert.equal(restored.resolve(id).workflow.version,2);assert.equal(JSON.stringify(store.get(builtin.id)),original);
+ const bug=store.copy({id:'issue-fix-production'});const bugRecord=store.get(bug);store.publish({id:bug,expectedRevision:bugRecord.revision});assert.throws(()=>requirements.create({title:'修复',description:'修复问题',workflowId:bug,sourceMode:'new'}),/源码/);
+ const aiService={chat:async({messages})=>JSON.stringify(require('./factory-sop-model-fixture.cjs').factorySopModelReply(messages))};const runtime=createFactoryRequirements({app,projects:createFactoryProjects({app,aiService})});
+ const runtimeId=runtime.create({title:'运行个人SOP',description:'实现加法并补充接口契约',workflowId:id,sourceMode:'new'});runtime.start({id:runtimeId});
+ const wait=async()=>{for(let n=0;n<600;n++){const value=runtime.get(runtimeId);if(value.status!=='running')return value;await new Promise(r=>setTimeout(r,20));}throw Error('个人SOP运行超时');};let execution=await wait();assert.equal(execution.status,'waiting',execution.error);assert(execution.artifacts.some(item=>item.path==='spec.md'));assert(execution.workspace.runs.some(run=>run.parentRunId&&run.exitCode===0));await runtime.review({id:runtimeId,decision:'approve'});execution=await wait();assert.equal(execution.status,'completed',execution.error);
+ console.log('个人SOP副本、节点与角色编辑、辅助节点、主线/产物/循环校验、草稿与发布、并发冲突、重启恢复、缺陷源码约束和需求版本冻结通过。');
+}finally{fs.rmSync(root,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
