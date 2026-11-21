@@ -479,10 +479,18 @@ async function openTask() {
       const layout=await evaluate('(()=>{const card=document.querySelector(".factory-req-dialog");const style=getComputedStyle(card);return {overflow:card.scrollWidth>card.clientWidth,text:style.color,background:style.backgroundColor};})()');assert(!layout.overflow);assert.notEqual(layout.text,layout.background);
     }
 
-    for (const executor of ['claude', 'gemini', 'qwen']) {
+    for (const executor of ['claude', 'gemini', 'qwen', 'opencode']) {
       await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,${JSON.stringify(executor)});input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await uiWait('!document.querySelector("input[aria-label=对话Docker镜像]")');
       assert(!await evaluate('document.querySelector("select[aria-label=对话执行方式] option:checked").textContent.includes("待完成")'));
+      for (const width of [1024, 520]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
+        const boxes = await evaluate(`(()=>{const card=document.querySelector('.factory-chat-dialog');const footer=card.querySelector('.app-dialog-actions');const check=card.querySelector('.factory-cli-check');return {overflow:card.scrollWidth>card.clientWidth,buttonWidth:check.querySelector('button').getBoundingClientRect().width,checkWidth:check.getBoundingClientRect().width,footerBottom:footer.getBoundingClientRect().bottom,viewport:innerHeight,gap:getComputedStyle(card.querySelector('.factory-chat-setup')).gap};})()`);
+        assert(!boxes.overflow); assert(boxes.buttonWidth < boxes.checkWidth - 16); assert(boxes.footerBottom <= boxes.viewport); assert.equal(boxes.gap, '20px');
+        await captureRequirement('对话配置-' + executor + '-' + width);
+      }
+      await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 760, deviceScaleFactor: 1, mobile: false });
+
       assert(await evaluate('Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="创建对话").disabled'), '切换执行器必须重新检测');
     }
     await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);

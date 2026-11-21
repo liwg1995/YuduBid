@@ -5,7 +5,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const { nativeSandboxCommand, probeNativeSandbox } = require('./factoryNativeSandbox.cjs');
 const { createFactoryDockerRuntime } = require('./factoryDockerRuntime.cjs');
 const { executorResult } = require('./factoryCodingExecutors.cjs');
-const { supported, conversationArgs, conversationResult, prepareProfile } = require('./factoryConversationAdapters.cjs');
+const { supported, validSession, conversationArgs, conversationResult, prepareProfile } = require('./factoryConversationAdapters.cjs');
 const { promisify } = require('node:util');
 const execute = promisify(require('node:child_process').execFile);
 function createFactoryConversationCli({ app, projects }) {
@@ -25,9 +25,9 @@ function createFactoryConversationCli({ app, projects }) {
     if (!cli.available) return { ...cli, supported: supported.includes(executor) };
     if (!supported.includes(executor)) return { ...cli, available: false, supported: false, reason: '程序已检测到，但该CLI的对话续接与隔离适配尚未完成。请先使用其他执行方式。' };
     if (executor !== 'codex') {
-      try { const help = await execute(cli.path, ['--help'], { timeout: 10000, maxBuffer: 100000, encoding: 'utf8' });
+      try { const help = await execute(cli.path, executor === 'opencode' ? ['run', '--help'] : ['--help'], { timeout: 10000, maxBuffer: 100000, encoding: 'utf8' });
         const required = ['--resume', '--output-format', '--permission-mode', '--tools', '--allowedTools'];
-        if ((executor === 'claude' ? required : ['--resume', '--output-format', '--approval-mode', '--allowed-tools', '--prompt']).some(flag => !help.stdout.includes(flag))) return { ...cli, available: false, supported: true, reason: '当前CLI版本缺少对话续接所需参数，请升级后重新检测。' };
+        if ((executor === 'opencode' ? ['--standalone', '--format', '--agent', '--session', '--auto'] : executor === 'claude' ? required : ['--resume', '--output-format', '--approval-mode', '--allowed-tools', '--prompt']).some(flag => !help.stdout.includes(flag))) return { ...cli, available: false, supported: true, reason: '当前CLI版本缺少对话续接所需参数，请升级后重新检测。' };
       } catch { return { ...cli, available: false, supported: true, reason: '无法读取CLI对话参数，请检查安装后重新检测。' }; }
     }
     const probeRoot = path.join(root, 'probe-' + require('node:crypto').randomUUID());
@@ -36,7 +36,7 @@ function createFactoryConversationCli({ app, projects }) {
   }
   async function run({ id, executor = 'codex', prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint, script, readOnlySource = false }) {
     if (script !== undefined && (runtime !== 'docker' || typeof script !== 'string' || !/^[a-z\d][a-z\d:._-]{0,79}$/i.test(script))) throw Error('容器脚本名称无效。');
-    if (!uuid.test(id) || (sessionId && !uuid.test(sessionId))) throw Error('CLI会话编号无效。');
+    if (!uuid.test(id) || (sessionId && !validSession(executor, sessionId))) throw Error('CLI会话编号无效。');
     if (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)) throw Error('CLI模型标识格式无效。');
     if (!supported.includes(executor) || (runtime === 'docker' && executor !== 'codex')) throw Error('该CLI尚未接入所选对话环境。');
     const detected = await status(executor, { runtime, dockerImage: dockerImageId, signal }); if (signal.aborted) throw Error('回复已停止。'); if (!detected.available) throw Error(detected.reason);

@@ -1,17 +1,19 @@
 const fs = require('node:fs'); const path = require('node:path'); const assert = require('node:assert/strict');
 if (process.argv.includes('--version')) { console.log('multi CLI fixture 1'); process.exit(0); }
-if (process.argv.includes('--help')) { console.log('--resume --output-format --permission-mode --tools --allowedTools --approval-mode --allowed-tools --prompt --input-format'); process.exit(0); }
+if (process.argv.includes('--help')) { console.log('--resume --output-format --permission-mode --tools --allowedTools --approval-mode --allowed-tools --prompt --input-format --standalone --format --agent --session --auto'); process.exit(0); }
 const home = process.env.HOME;
-const executor = process.env.CLAUDE_CONFIG_DIR ? 'claude' : process.env.GEMINI_CLI_HOME ? 'gemini' : 'qwen';
+const executor = process.env.OPENCODE_CONFIG ? 'opencode' : process.env.CLAUDE_CONFIG_DIR ? 'claude' : process.env.GEMINI_CLI_HOME ? 'gemini' : 'qwen';
 assert.equal(process.argv[process.argv.indexOf('--model') + 1], 'fixture-coder');
 assert(!process.env.CODEX_HOME || !fs.existsSync(path.join(process.env.CODEX_HOME, 'auth.json')), '不能继承Codex凭据');
 if (executor === 'qwen') assert.equal(process.env.FIXTURE_CODER_KEY, 'fixture-qwen-provider-key-12345');
 assert(!process.env.UNRELATED_SECRET, '不可传递无关环境凭据');
-const writable = process.argv.some(item => ['acceptEdits', 'auto_edit', 'auto-edit'].includes(item));
+const writable = process.argv.some(item => ['acceptEdits', 'auto_edit', 'auto-edit', '--auto'].includes(item));
 const marker = path.join(home, 'native-session-' + writable);
-const number = { claude: '1', gemini: '2', qwen: '3' }[executor];
-const session = number.repeat(8) + '-' + number.repeat(4) + '-4' + number.repeat(3) + '-8' + number.repeat(3) + '-' + (writable ? '5' : '6').repeat(12);
-if (process.argv.includes('--resume')) assert.equal(process.argv[process.argv.indexOf('--resume') + 1], fs.readFileSync(marker, 'utf8'));
+const number = { claude: '1', gemini: '2', qwen: '3', opencode: '4' }[executor];
+const session = executor === 'opencode' ? 'ses_' + (writable ? 'work' : 'chat') + number.repeat(20) : number.repeat(8) + '-' + number.repeat(4) + '-4' + number.repeat(3) + '-8' + number.repeat(3) + '-' + (writable ? '5' : '6').repeat(12);
+const resumeFlag = executor === 'opencode' ? '--session' : '--resume';
+if (process.argv.includes(resumeFlag)) assert.equal(process.argv[process.argv.indexOf(resumeFlag) + 1], fs.readFileSync(marker, 'utf8'));
+if (executor === 'opencode') { assert(process.argv.includes('--standalone')); assert.equal(process.env.FIXTURE_OPENAI_KEY, 'fixture-provider-secret-123456'); for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) assert(process.env[key].startsWith(home + path.sep)); }
 fs.writeFileSync(marker, session, 'utf8');
 let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', data => input += data); process.stdin.on('end', () => {
   const outside = path.join(path.dirname(home), 'outside-write');
@@ -31,6 +33,10 @@ let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', data
   if (input === 'incomplete') return console.log(JSON.stringify({ type: 'init', session_id: session }));
   if (input === 'stderr-only') { console.error(JSON.stringify({ type: 'result', subtype: 'success', session_id: session, result: '不能当成成功' })); return; }
   const failed = input === 'fail';
-  if (executor === 'gemini') console.log(JSON.stringify({ session_id: session, ...(failed ? { error: { message: '认证无效 fixture-multi-secret-12345' } } : { response: result }) }));
+  if (executor === 'opencode') {
+    if (failed) return console.log(JSON.stringify({ type: 'error', sessionID: session, error: { message: '认证无效 fixture-multi-secret-12345' } }));
+    console.log(JSON.stringify({ type: 'text', sessionID: session, part: { text: result } }));
+    console.log(JSON.stringify({ type: 'step_finish', sessionID: session, part: { reason: 'stop' } }));
+  } else if (executor === 'gemini') console.log(JSON.stringify({ session_id: session, ...(failed ? { error: { message: '认证无效 fixture-multi-secret-12345' } } : { response: result }) }));
   else console.log(JSON.stringify([{ type: 'system', session_id: session }, { type: 'result', subtype: failed ? 'error_during_execution' : 'success', is_error: failed, session_id: session, result: failed ? '认证无效 fixture-multi-secret-12345' : result }]));
 });

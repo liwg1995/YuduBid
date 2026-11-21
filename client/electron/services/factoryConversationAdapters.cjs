@@ -3,16 +3,18 @@ const path = require('node:path');
 const os = require('node:os');
 // 协议依据：code.claude.com/docs/en/cli-reference、geminicli.com/docs/cli/headless/
 // qwenlm.github.io/qwen-code-docs/en/users/features/headless/
-const supported = ['codex', 'claude', 'gemini', 'qwen'];
+const supported = ['codex', 'claude', 'gemini', 'qwen', 'opencode'];
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const authEnv = {
   claude: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_OAUTH_TOKEN'],
   gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI'],
   qwen: ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL', 'DASHSCOPE_API_KEY'],
 };
+function validSession(executor, value) { return typeof value === 'string' && (executor === 'opencode' ? /^ses_[a-zA-Z0-9]{6,100}$/.test(value) : uuid.test(value)); }
 function conversationArgs(executor, { writable, model, sessionId }) {
   const selected = model ? ['--model', model] : [];
   const resume = sessionId ? ['--resume', sessionId] : [];
+  if (executor === 'opencode') return ['run', '--standalone', '--format', 'json', '--agent', writable ? 'build' : 'plan', ...(writable ? ['--auto'] : []), ...(sessionId ? ['--session', sessionId] : []), ...selected];
   if (executor === 'claude') return ['-p', '--output-format', 'json', '--permission-mode', writable ? 'acceptEdits' : 'plan', '--tools', writable ? 'Read,Glob,Grep,Edit,Write,Bash' : '', ...(writable ? ['--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash'] : []), ...resume, ...selected];
   if (executor === 'gemini' || executor === 'qwen') return ['--prompt', '执行标准输入中的当前任务', '--output-format', 'json', '--approval-mode', writable ? (executor === 'gemini' ? 'auto_edit' : 'auto-edit') : 'default', ...(writable ? ['--allowed-tools', 'run_shell_command'] : []), ...resume, ...selected];
   throw Error('未接入该CLI的对话参数。');
@@ -22,8 +24,13 @@ function conversationResult(executor, output) {
   const consume = event => {
     if (Array.isArray(event)) { event.forEach(consume); return; }
     if (!event || typeof event !== 'object') return;
-    if (uuid.test(event.session_id || '')) sessionId = event.session_id;
-    if (executor === 'gemini') {
+    if (validSession(executor, event.session_id || event.sessionID)) { const next = event.session_id || event.sessionID; if (sessionId && sessionId !== next) error = 'CLI输出包含不同会话编号，已停止本轮。'; sessionId = next; }
+    if (executor === 'opencode') {
+      if (event.type === 'step_start') { chunks.length = 0; terminal = false; }
+      if (event.type === 'text' && typeof event.part?.text === 'string') chunks.push(event.part.text);
+      if (event.type === 'step_finish') { terminal = ['stop', 'end_turn'].includes(event.part?.reason); if (['length', 'max_tokens', 'content-filter', 'content_filter'].includes(event.part?.reason)) error = 'OpenCode输出未完整结束，请调整模型输出限制后重试。'; }
+      if (event.type === 'error') error = event.error?.message || event.error?.data?.message || 'OpenCode执行失败。';
+    } else if (executor === 'gemini') {
       if (typeof event.response === 'string') { content = event.response; terminal = true; }
       if (event.error) error = event.error.message || 'Gemini执行失败。';
       if (event.type === 'message' && event.role === 'assistant' && typeof event.content === 'string') chunks.push(event.content);
@@ -35,7 +42,7 @@ function conversationResult(executor, output) {
     }
   };
   try { consume(JSON.parse(output)); } catch { for (const line of output.split(/\r?\n/)) { try { consume(JSON.parse(line)); } catch { /* stderr不是协议事件 */ } } }
-  if (executor === 'gemini' && content === undefined) content = chunks.join('');
+  if (['gemini', 'opencode'].includes(executor) && content === undefined) content = chunks.join('');
   if (!terminal && !error) error = 'CLI未返回完整结束事件，本轮未判为成功。';
   if (!sessionId && !error) error = 'CLI未返回可续接的会话编号，请升级CLI后重试。';
   return { result: content, sessionId, error };
@@ -46,6 +53,7 @@ function providerSettings(value) {
   return providers;
 }
 function prepareProfile(executor, home, env, secrets) {
+  if (executor === 'opencode') return require('./factoryOpenCodeProfile.cjs').prepareOpenCodeProfile(home, env, secrets);
   const directory = '.' + (executor === 'claude' ? 'claude' : executor);
   const targetRoot = path.join(home, directory);
   const sourceRoot = executor === 'claude' ? process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), directory) : executor === 'gemini' ? path.join(process.env.GEMINI_CLI_HOME || os.homedir(), directory) : path.join(os.homedir(), directory);
@@ -83,4 +91,4 @@ function prepareProfile(executor, home, env, secrets) {
   if (executor === 'claude') Object.assign(env, { CLAUDE_CONFIG_DIR: targetRoot, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1' });
   if (executor === 'gemini') env.GEMINI_CLI_HOME = home;
 }
-module.exports = { supported, conversationArgs, conversationResult, prepareProfile };
+module.exports = { supported, validSession, conversationArgs, conversationResult, prepareProfile };

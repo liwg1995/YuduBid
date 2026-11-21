@@ -20,7 +20,7 @@ const { nativeSandboxCommand, probeNativeSandbox } = require('../electron/servic
   const cli = createFactoryConversationCli({ app: lifecycle, projects });
   if (!['darwin','linux'].includes(process.platform)) { assert.throws(() => nativeSandboxCommand({home:root,temporary:root,workspace:root,executable:fake}), /尚未/); console.log('当前系统明确拒绝未支持的隔离执行。'); return; }
   const probe = await probeNativeSandbox(path.join(root,'probe')); assert(probe.available, JSON.stringify(probe));
-  assert.equal((await cli.status('opencode')).supported, false);
+  assert.equal((await cli.status('unknown')).supported, false);
   const id = '22222222-2222-4222-8222-222222222222';
   const signal = new AbortController().signal;
   const first = await cli.run({ id, prompt:'discussion', signal }); assert(!first.resumed); assert(first.content.includes('[凭据已隐藏]')); assert(!first.content.includes('fixture-secret'));
