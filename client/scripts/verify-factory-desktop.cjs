@@ -492,6 +492,10 @@ async function openTask() {
       await captureRequirement('仓库平台配置-'+provider);
     }
     await button('保存连接');await uiWait('document.querySelector(".factory-scm-settings")?.textContent.includes("已保存")');
+    await uiWait(`document.querySelector('select[aria-label="已保存仓库连接"]')?.options.length>1`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="已保存仓库连接"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,select.options[1].value);select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await button('应用连接');await uiWait('document.querySelector(".factory-scm-settings")?.textContent.includes("已应用此仓库")');
+
 
     for (const width of [1024, 520]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
@@ -506,8 +510,16 @@ async function openTask() {
     const repoResult = await evaluate('window.yibiao.factory.requirementGet(' + JSON.stringify(requirement.id) + ')');
     assert.equal(gitDelivery(root, 'ls-remote', deliveryRemote, 'refs/heads/' + repoResult.repositoryDelivery.branch).split(/\s/)[0], repoResult.repositoryDelivery.commit);
     assert.equal(gitDelivery(deliveryRepo, 'status', '--porcelain'), ''); await captureRequirement('仓库交付-推送记录');
+    await button('刷新远程状态');await uiWait('document.querySelector(".factory-repository-remote")?.textContent.includes("远程分支存在")');
+    const checked=await evaluate('window.yibiao.factory.requirementGet('+JSON.stringify(requirement.id)+')');assert.equal(checked.repositoryDelivery.remoteStatus.matchesPreview,true);
+    const initialCommit=gitDelivery(deliveryRepo,'rev-parse','HEAD');gitDelivery(deliveryRemote,'update-ref','refs/heads/'+repoResult.repositoryDelivery.branch,initialCommit);
+    await button('刷新远程状态');await uiWait('document.querySelector(".factory-repository-remote")?.textContent.includes("远程来源提交已变化")');
+    await evaluate('Array.from(document.querySelectorAll("button")).find(item=>item.textContent.trim()==="稍后更新")?.click()');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await evaluate('document.querySelector(".factory-repository-remote").scrollIntoView({block:"center"})');const overflow=await evaluate('(()=>{const card=document.querySelector(".factory-repository-remote");return card.scrollWidth>card.clientWidth})()');assert(!overflow);await captureRequirement('远程交付状态-'+width+'-'+theme);}}
+    gitDelivery(deliveryRemote,'update-ref','refs/heads/'+repoResult.repositoryDelivery.branch,repoResult.repositoryDelivery.commit);
+
     await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 760, deviceScaleFactor: 1, mobile: false });
-    console.log('仓库交付桌面通过：真实IPC准备、提交预览、两种宽度三主题排版、真实本地远程推送与记录。');
+    console.log('仓库交付桌面通过：真实IPC准备、提交预览、两种宽度三主题排版、真实本地远程推送、连接复用和远程提交变化回查。');
     console.log('需求主线界面检查通过：列表、紧凑创建弹窗、节点进度、个人复核和交付详情。截图：'+requirementScreenshots);
     await send('Page.navigate',{url:rendererUrl+'/?section=factory-chat'});
     await uiWait('document.querySelector(".factory-chat-page")');

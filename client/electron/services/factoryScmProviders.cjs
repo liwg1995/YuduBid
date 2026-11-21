@@ -38,15 +38,41 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
   function save(input, remote, previousId) {
     const config = normalizeConnection(input, remote); let token = input.token;
     if (token !== undefined && (typeof token !== 'string' || token.length > 8192 || /[\r\n\0]/.test(token))) throw Error('访问令牌格式无效。');
-    if (!token && previousId) { const old = resolve(previousId); if (old.provider === config.provider && old.apiBaseUrl === config.apiBaseUrl && old.repository === config.repository) token = old.token; }
+    if (config.provider !== 'git' && !token && previousId) { const old = resolve(previousId); if (old.provider === config.provider && old.apiBaseUrl === config.apiBaseUrl && old.repository === config.repository) token = old.token; }
     let encryptedToken;
     if (config.provider !== 'git') {
       if (!token) throw Error('请填写此平台的访问令牌。Git推送仍使用本机Git登录。');
       const secure = storage(); if (!secure?.isEncryptionAvailable?.() || (process.platform === 'linux' && secure.getSelectedStorageBackend?.() === 'basic_text')) throw Error('系统密钥服务不可用，无法安全保存访问令牌。');
       encryptedToken = secure.encryptString(token).toString('base64');
     }
-    const id = randomUUID(); fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file(id), JSON.stringify({ ...config, encryptedToken }), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    const id = randomUUID(); fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file(id), JSON.stringify({ ...config, remote: remoteTarget(remote).url, savedAt: new Date().toISOString(), encryptedToken }), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     return { id, ...config, hasToken: Boolean(encryptedToken) };
+  }
+  function list(remote) {
+    const target = remoteTarget(remote).url;
+    if (!fs.existsSync(root)) return [];
+    const values = [];
+    for (const name of fs.readdirSync(root)) {
+      if (!/^[a-f\d-]{36}\.json$/i.test(name)) continue;
+      try {
+        const { encryptedToken, remote: storedRemote, ...config } = JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
+        if (storedRemote !== target) continue;
+        const normalized = normalizeConnection(config, remote);
+        values.push({ id: name.slice(0, -5), ...normalized, savedAt: typeof config.savedAt === 'string' ? config.savedAt : undefined, hasToken: Boolean(encryptedToken) });
+      } catch { /* 单个损坏连接不阻止其他连接展示。 */ }
+    }
+    const unique = new Map();
+    for (const value of values.sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''))) {
+      const key = JSON.stringify([value.provider, value.apiBaseUrl, value.repository]);
+      if (!unique.has(key)) unique.set(key, value);
+    }
+    return [...unique.values()];
+  }
+  function reuse(id, remote) {
+    const value = JSON.parse(fs.readFileSync(file(id), 'utf8'));
+    if (value.remote !== remoteTarget(remote).url) throw Error('该连接不属于当前Git远程仓库，请重新配置。');
+    const config = normalizeConnection(value, remote);
+    return { id, ...config, hasToken: Boolean(value.encryptedToken) };
   }
   function resolve(id) { const { encryptedToken, ...config } = JSON.parse(fs.readFileSync(file(id), 'utf8')); let token; if (encryptedToken) { const secure = storage(); if (!secure?.isEncryptionAvailable?.()) throw Error('系统密钥服务不可用，无法读取访问令牌。'); token = secure.decryptString(Buffer.from(encryptedToken, 'base64')); } return { ...config, token }; }
   async function request(config, relative, { method = 'GET', body, signal } = {}) {
@@ -81,6 +107,18 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
     const result = await request(config, endpoint, { method: 'POST', body, signal });
     return { url: validatedUrl(config, result), draft: Boolean(result.draft || result.work_in_progress || (isGitLab && /^Draft:/i.test(result.title || ''))) };
   }
-  return { save, resolve, test, create };
+  async function status(id, value, signal) {
+    const config = resolve(id);
+    if (config.provider === 'git') throw Error('通用Git没有PR/MR状态接口。');
+    const url = validatedUrl(config, { html_url: value.pullRequestUrl });
+    const number = new URL(url).pathname.match(/\/(\d+)\/?$/)[1];
+    const result = await request(config, repositoryPath(config) + (config.provider === 'gitlab' ? '/merge_requests/' : '/pulls/') + number, { signal });
+    if (validatedUrl(config, result) !== url || !matches(result, value, config)) throw Error('平台返回的合并请求与交付分支不一致。');
+    const state = result.merged === true || result.merged_at || result.state === 'merged' ? 'merged' : ['closed', 'close'].includes(result.state) ? 'closed' : ['open', 'opened'].includes(result.state) ? 'open' : undefined;
+    if (!state) throw Error('平台返回了无法识别的合并请求状态。');
+    const headCommit = result.head?.sha || result.sha || result.diff_refs?.head_sha;
+    return { state, draft: Boolean(result.draft || result.work_in_progress || (config.provider === 'gitlab' && /^Draft:/i.test(result.title || ''))), ...(headCommit ? { headCommit, matchesPreview: headCommit === value.commit } : {}) };
+  }
+  return { save, resolve, list, reuse, test, create, status };
 }
 module.exports = { providers, remoteTarget, normalizeConnection, createFactoryScmProviders };

@@ -9,7 +9,7 @@ const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const excluded = new Set(['.git', '.gitmodules', 'node_modules', 'dist', 'build', 'release', 'archive', 'coverage', '.next', '.cache', '.turbo', '.env', '.ssh', '.aws']);
 const allowed = name => !name.split('/').some(part => excluded.has(part.toLowerCase()) || part.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(part));
 const now = () => new Date().toISOString();
-const { remoteTarget, createFactoryScmProviders } = require('./factoryScmProviders.cjs');
+const { remoteTarget, normalizeConnection, createFactoryScmProviders } = require('./factoryScmProviders.cjs');
 function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand = 'gh', gitCommand = 'git', scmOptions = {} }) {
   const scm = createFactoryScmProviders({ app, ...scmOptions });
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-repository-deliveries'); const active = new Map();
@@ -111,12 +111,42 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     void publishWork(value, controller.signal, createPullRequest).catch(error => { value.status = controller.signal.aborted ? 'stopped' : 'failed'; value.error = safeError(error); save(value); }).finally(() => active.delete(id));
   }
   function configure({ id, ...input }) {
-    check(id); const value = read(id); if (active.has(id) || !value.commit || value.status === 'published') throw Error('请先生成交付预览，运行期间或已完成发布后不能修改平台。');
+    check(id); const value = read(id); if (active.has(id) || !value.commit) throw Error('请先生成交付预览，运行期间不能修改平台连接。');
+    validateConnectionIdentity(value, normalizeConnection(input, value.remote));
     const connection = scm.save(input, value.remote, value.connectionId); value.connectionId = connection.id; const { id: connectionId, ...details } = connection; value.scm = details; save(value); return get(id);
   }
   async function testConnection({ id }) { const value = read(id); if (!value.connectionId) throw Error('请先保存平台连接。'); return scm.test(value.connectionId); }
+  function validateConnectionIdentity(value, next) {
+    if (!value.pullRequestUrl) return;
+    if (!value.scm || ['provider', 'webUrl', 'apiBaseUrl', 'repository'].some(key => next[key] !== value.scm[key])) throw Error('已关联PR/MR的交付仅能更新同一连接的令牌，不能更换平台或仓库。');
+  }
+  function connections({ id }) { const value = read(id); if (!value.remote) return []; return scm.list(value.remote); }
+  function useConnection({ id, connectionId }) {
+    check(id); const value = read(id);
+    if (active.has(id) || !value.commit) throw Error('当前无法更换平台连接。');
+    const { id: selectedId, ...details } = scm.reuse(connectionId, value.remote);
+    validateConnectionIdentity(value, details); value.connectionId = selectedId; value.scm = details; save(value); return get(id);
+  }
+  async function refresh({ id }) {
+    const value = read(id);
+    if (!value.pushedAt || !value.commit) throw Error('请先推送交付分支，再查询远程状态。');
+    if (active.has(id)) throw Error('仓库操作正在执行，请稍后重试。');
+    const controller = new AbortController(); active.set(id, controller);
+    try {
+      const head = (await git(value.directory, ['ls-remote', '--', value.remote, 'refs/heads/' + value.branch], controller.signal)).split(/\s/)[0];
+      const remoteStatus = { checkedAt: now(), branchExists: Boolean(head), ...(head ? { headCommit: head, matchesPreview: head === value.commit } : {}) };
+      if (value.pullRequestUrl && value.connectionId) remoteStatus.pullRequest = await scm.status(value.connectionId, value, controller.signal);
+      else if (value.pullRequestUrl && value.github) {
+        const result = JSON.parse((await execute(ghCommand, ['pr', 'view', value.pullRequestUrl, '--repo', value.github, '--json', 'state,isDraft,headRefOid,url,headRefName,baseRefName'], { cwd: value.directory, env: env(), encoding: 'utf8', timeout: 30000, maxBuffer: 50000, signal: controller.signal, windowsHide: true })).stdout);
+        if (result.url !== value.pullRequestUrl || result.headRefName !== value.branch || result.baseRefName !== value.baseBranch || !['OPEN', 'CLOSED', 'MERGED'].includes(result.state)) throw Error('GitHub返回的PR与交付记录不一致。');
+        remoteStatus.pullRequest = { state: result.state.toLowerCase(), draft: Boolean(result.isDraft), ...(result.headRefOid ? { headCommit: result.headRefOid, matchesPreview: result.headRefOid === value.commit } : {}) };
+      }
+      value.remoteStatus = remoteStatus; delete value.remoteCheckError; save(value); return get(id);
+    } catch (error) { value.remoteCheckError = safeError(error); save(value); throw Error(value.remoteCheckError); }
+    finally { active.delete(id); }
+  }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
   app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
-  return { get, inspect, prepare, publish, stop, configure, testConnection };
+  return { get, inspect, prepare, publish, stop, configure, testConnection, connections, useConnection, refresh };
 }
 module.exports = { createFactoryRepositoryDelivery, remoteTarget };

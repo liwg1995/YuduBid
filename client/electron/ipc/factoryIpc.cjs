@@ -13,6 +13,9 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:sop-save', (_event, payload) => service.requirements.sopTemplates.save(payload));
   ipcMain.handle('factory:sop-publish', (_event, payload) => service.requirements.sopTemplates.publish(payload));
   ipcMain.handle('factory:repository-configure', (_event, payload) => service.requirements.repository.configure(payload));
+  ipcMain.handle('factory:repository-connections', (_event, payload) => service.requirements.repository.connections(payload));
+  ipcMain.handle('factory:repository-use-connection', (_event, payload) => service.requirements.repository.useConnection(payload));
+  ipcMain.handle('factory:repository-refresh', (_event, payload) => service.requirements.repository.refresh(payload));
   ipcMain.handle('factory:repository-test-connection', (_event, payload) => service.requirements.repository.testConnection(payload));
   ipcMain.handle('factory:repository-inspect', (_event, payload) => service.requirements.repository.inspect(payload));
   ipcMain.handle('factory:repository-prepare', (_event, payload) => service.requirements.repository.prepare(payload));
