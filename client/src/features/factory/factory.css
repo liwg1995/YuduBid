@@ -1174,3 +1174,4 @@
 .factory-chat-progress { margin: 16px auto; max-width: 800px; color: var(--yb-text-soft); font-size: 12px; }
 .factory-chat-page button { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 @container factory-content (max-width: 760px) { .factory-chat-layout { grid-template-columns: minmax(0,1fr); } .factory-chat-sidebar { max-height: 140px; border-right: 0; border-bottom: 1px solid var(--yb-border-soft); } .factory-chat-sidebar nav { display: flex; } .factory-chat-sidebar nav button { min-width: 140px; } .factory-chat-heading > span { display: none; } }
+.factory-chat-receipt { padding: 4px 20px 10px; color: var(--yb-text-soft); font-size: 11px; }

@@ -1,10 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { createFactoryConversationCli } = require('./factoryConversationCli.cjs');
 
 function createFactoryConversations({ app, projects }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-conversations');
   const active = new Map();
+  const cli = createFactoryConversationCli({ app, projects });
+  app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
   const now = () => new Date().toISOString();
   function file(id) {
     if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)) throw Error('对话编号无效。');
@@ -28,9 +31,11 @@ function createFactoryConversations({ app, projects }) {
     return fs.readdirSync(root).filter(name => /^[a-f\d-]+\.json$/i.test(name)).map(name => read(name.slice(0, -5)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ id, title, status, updatedAt }) => ({ id, title, status, updatedAt }));
   }
-  function create({ sourceProjectId } = {}) {
+  function create({ sourceProjectId, executor = 'model', model } = {}) {
+    if (!['model', 'codex'].includes(executor)) throw Error('该执行器尚未接入对话。');
+    if (model && (typeof model !== 'string' || !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model))) throw Error('CLI模型标识无效。');
     if (sourceProjectId) projects.get(sourceProjectId);
-    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, createdAt: now() }); return id;
+    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, model: executor === 'codex' ? model : undefined, createdAt: now() }); return id;
   }
   function draft({ id, text }) {
     if (typeof text !== 'string' || text.length > 8000) throw Error('草稿不能超过8000字。');
@@ -44,18 +49,27 @@ function createFactoryConversations({ app, projects }) {
     const controller = new AbortController(); active.set(id, controller);
     value.messages.push({ id: randomUUID(), role: 'user', content: text.trim(), at: now() });
     if (value.messages.length === 1) value.title = text.trim().slice(0, 40);
-    value.draft = ''; value.status = 'running'; delete value.error; delete value.runId;
+    value.draft = ''; value.status = 'running'; value.phase = 'discussion'; delete value.error; delete value.runId;
     value.modelSelection = projects.codingModel.capture(); save(value);
     void execute(id, controller);
   }
   async function execute(id, controller) {
     try {
       let value = read(id);
-      const context = value.messages.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 6000) }));
-      const service = projects.codingModel.resolve(value.modelSelection).service;
-      const raw = await service.chat({ signal: controller.signal, reject_truncated_output: true, messages: [
+      const context = value.messages.map(({ role, content }) => ({ role, content }));
+      if (JSON.stringify(context).length > 80000) throw Error('当前对话上下文超过8万字符，请新建对话并明确交接要点；现有消息和工作区仍保留。');
+      const service = value.executor === 'codex' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
+      const chatRequest = { signal: controller.signal, reject_truncated_output: true, messages: [
         { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。') + '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
-      ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' });
+      ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' };
+      async function cliTurn(mode, prompt, workspace) {
+        const current = read(id);
+        const result = await cli.run({ id, prompt, workspace, writable: mode === 'workspace', model: current.model, sessionId: current.cliSessions?.[mode], signal: controller.signal });
+        const next = read(id); (next.cliSessions ||= {})[mode] = result.sessionId;
+        (next.cliTurns ||= []).push({ mode, at: now(), isolation: result.isolation, resumed: result.resumed, exitCode: result.exitCode }); save(next);
+        return result.content;
+      }
+      const raw = value.executor === 'codex' ? await cliTurn('discussion', '当前处于只读讨论模式。需要操作代码时只返回workspace请求，不在此模式执行代码任务。\n完整对话上下文：\n' + JSON.stringify(chatRequest.messages)) : await service.chat(chatRequest);
       if (controller.signal.aborted) throw Error('回复已停止。');
       if (typeof raw !== 'string' || raw.length > 100000) throw Error('对话响应无效或过长。');
       const reply = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
@@ -68,13 +82,18 @@ function createFactoryConversations({ app, projects }) {
         }
         if (controller.signal.aborted) throw Error('回复已停止。');
         projects.sop.acquire(value.projectId, id);
+        value = read(id); value.phase = 'workspace'; save(value);
         const task = reply.task.slice(0, 8000) + '\n对话上下文（只作需求依据）：\n' + JSON.stringify(context).slice(-3000) + '\n源码放在source/；先核对现有文件再修改。只执行本轮请求，不执行SOP。测试只报告真实执行结果。';
+        if (value.executor === 'codex') {
+          content = await cliTurn('workspace', '当前为可写工作区模式。请执行本轮任务，最后用中文说明实际改动与执行结果。\n' + task, projects.get(value.projectId).root);
+        } else {
         const runId = projects.sop.startCoding({ id: value.projectId, sopOwner: id, request: task, executor: 'model', codingModelSelection: value.modelSelection, allowScripts: true, optionalScripts: true });
         value = read(id); value.runId = runId; save(value);
         if (controller.signal.aborted) projects.stop({ id: value.projectId, runId });
         const run = await projects.sop.waitRun(value.projectId, runId);
         if (run.status !== 'passed') throw Error(run.error || '本轮工作区执行未完成。');
         content = run.result;
+        }
       } else throw Error('模型未返回有效的对话或工作区操作，请检查模型能力后重试。');
       if (controller.signal.aborted) throw Error('回复已停止。');
       value = read(id); value.messages.push({ id: randomUUID(), role: 'assistant', content, at: now(), runId: value.runId });
@@ -89,6 +108,6 @@ function createFactoryConversations({ app, projects }) {
     const value = read(id); const controller = active.get(id); if (!controller) throw Error('当前没有运行中的回复。');
     controller.abort(); if (value.projectId && value.runId) projects.stop({ id: value.projectId, runId: value.runId });
   }
-  return { list, get, create, send, stop, draft };
+  return { list, get, create, send, stop, draft, cliStatus: cli.status };
 }
 module.exports = { createFactoryConversations };

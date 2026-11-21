@@ -33,6 +33,7 @@ function invoke(channel, ...args) {
 
 const bridge = {
   factory: {
+    conversationCliStatus: (executor) => invoke('factory:conversation-cli-status', executor),
     conversationList: (payload) => invoke('factory:conversation-list', payload),
     conversationGet: (payload) => invoke('factory:conversation-get', payload),
     conversationCreate: (payload) => invoke('factory:conversation-create', payload),

@@ -1,0 +1,73 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
+const { nativeSandboxCommand, probeNativeSandbox } = require('./factoryNativeSandbox.cjs');
+const { executorResult } = require('./factoryCodingExecutors.cjs');
+function createFactoryConversationCli({ app, projects }) {
+  const root = path.join(app.getPath('userData'), 'workspace', 'factory-conversation-cli');
+  const children = new Set();
+  app.once?.('before-quit', () => { for (const child of children) { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); } } });
+  const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+  async function status(executor = 'codex') {
+    const cli = await projects.codingStatus(executor);
+    if (!cli.available) return { ...cli, supported: executor === 'codex' };
+    if (executor !== 'codex') return { ...cli, available: false, supported: false, reason: '程序已检测到，但该CLI的对话续接与隔离适配尚未完成。可先使用文本模型或Codex。' };
+    const probeRoot = path.join(root, 'probe-' + require('node:crypto').randomUUID());
+    try { const isolation = await probeNativeSandbox(probeRoot); return { ...cli, available: cli.available && isolation.available, supported: true, isolation, reason: isolation.available ? undefined : isolation.message }; }
+    finally { fs.rmSync(probeRoot, { recursive: true, force: true }); }
+  }
+  async function run({ id, prompt, workspace, writable = false, model, sessionId, signal }) {
+    if (!uuid.test(id) || (sessionId && !uuid.test(sessionId))) throw Error('CLI会话编号无效。');
+    if (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)) throw Error('CLI模型标识格式无效。');
+    const detected = await status('codex'); if (!detected.available) throw Error(detected.reason);
+    const sessionRoot = path.join(root, id); const home = path.join(sessionRoot, 'home'); const temporary = path.join(sessionRoot, 'tmp'); const discussion = path.join(sessionRoot, 'discussion');
+    for (const dir of [sessionRoot, home, temporary, discussion]) {
+      if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(dir).isDirectory())) throw Error('CLI运行目录已变化，请新建对话。');
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    const cliHome = path.join(home, '.codex');
+    if (fs.existsSync(cliHome) && (fs.lstatSync(cliHome).isSymbolicLink() || !fs.lstatSync(cliHome).isDirectory())) throw Error('CLI配置目录已变化，请新建对话。');
+    fs.mkdirSync(cliHome, { recursive: true, mode: 0o700 });
+    const originalHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    const secrets = [];
+    for (const name of ['auth.json', 'config.toml']) {
+      const source = path.join(originalHome, name); const target = path.join(cliHome, name);
+      try { const stat = fs.lstatSync(target); if (stat.isSymbolicLink() || !stat.isFile()) throw Error('CLI配置文件路径已变化，请新建对话。'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (!fs.existsSync(target) && fs.existsSync(source) && fs.lstatSync(source).isFile()) fs.writeFileSync(target, fs.readFileSync(source, 'utf8'), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      if (name === 'auth.json' && fs.existsSync(target)) { try { const collect = value => { if (typeof value === 'string' && value.length > 12) secrets.push(value); else if (value && typeof value === 'object') Object.values(value).forEach(collect); }; collect(JSON.parse(fs.readFileSync(target, 'utf8'))); } catch { /* CLI自身报告认证格式错误 */ } }
+    }
+    const env = {};
+    for (const name of ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL']) if (process.env[name]) env[name] = process.env[name];
+    if (env.OPENAI_API_KEY) secrets.push(env.OPENAI_API_KEY);
+    const configPath = path.join(cliHome, 'config.toml');
+    if (fs.existsSync(configPath)) for (const match of fs.readFileSync(configPath, 'utf8').matchAll(/(?:api_key|token|password|secret)\s*=\s*["']([^"']+)["']/gi)) if (match[1].length > 8) secrets.push(match[1]);
+    const redact = value => secrets.reduce((text, secret) => text.split(secret).join('[凭据已隐藏]'), value);
+    Object.assign(env, { HOME: home, CODEX_HOME: cliHome, TMPDIR: temporary, TMP: temporary, TEMP: temporary, NO_COLOR: '1', CI: '1' });
+    const cwd = workspace ? fs.realpathSync(workspace) : discussion;
+    const args = ['exec', '-c', 'sandbox_mode=' + JSON.stringify(writable ? 'workspace-write' : 'read-only'), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
+    const command = nativeSandboxCommand({ home, temporary, workspace: cwd, writable, executable: detected.path, args });
+    if (signal.aborted) throw Error('回复已停止。');
+    return new Promise((resolve, reject) => {
+      let output = ''; let overflow = false; let timedOut = false; let done = false; let forceTimer;
+      const child = spawn(command.command, command.args, { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+      children.add(child);
+      const stop = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } forceTimer ||= setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已结束 */ } }, 3000); forceTimer.unref(); };
+      const timer = setTimeout(() => { timedOut = true; stop(); }, 10 * 60 * 1000); timer.unref(); signal.addEventListener('abort', stop, { once: true });
+      const finish = (code, error) => {
+        if (done) return; done = true; children.delete(child); clearTimeout(timer); clearTimeout(forceTimer); signal.removeEventListener('abort', stop);
+        const safe = redact(output); const parsed = executorResult('codex', safe);
+        if (signal.aborted) return reject(Error('回复已停止。'));
+        if (error || code !== 0 || overflow || timedOut || parsed.error || !parsed.result) return reject(Error(redact(parsed.error || error?.message || (timedOut ? 'CLI执行超过10分钟，已停止。' : overflow ? 'CLI输出超过256KB，本轮未判为成功。' : safe.slice(-2000) || 'CLI执行未成功，请检查登录、模型权限与隔离环境。'))));
+        let nativeId; for (const line of safe.split(/\r?\n/)) { try { const event = JSON.parse(line); if (event.type === 'thread.started' && uuid.test(event.thread_id)) nativeId = event.thread_id; } catch { /* 非事件行 */ } }
+        resolve({ content: parsed.result, sessionId: nativeId || sessionId, isolation: command.kind, exitCode: code, resumed: Boolean(sessionId) });
+      };
+      const append = data => { if (output.length + data.length > 262144) { overflow = true; stop(); } else output += data; };
+      child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8'); child.stdout.on('data', append); child.stderr.on('data', append);
+      child.on('error', error => finish(null, error)); child.on('close', code => finish(code)); child.stdin.on('error', () => {}); child.stdin.end(prompt);
+      if (signal.aborted) stop();
+    });
+  }
+  return { status, run };
+}
+module.exports = { createFactoryConversationCli };

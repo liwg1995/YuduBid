@@ -1,6 +1,7 @@
 const { ipcMain } = require('electron');
 
 function registerFactoryIpc(service) {
+  ipcMain.handle('factory:conversation-cli-status', (_event, executor) => service.conversations.cliStatus(executor));
   ipcMain.handle('factory:conversation-list', (_event, payload) => service.conversations.list(payload));
   ipcMain.handle('factory:conversation-get', (_event, payload) => service.conversations.get(payload));
   ipcMain.handle('factory:conversation-create', (_event, payload) => service.conversations.create(payload));

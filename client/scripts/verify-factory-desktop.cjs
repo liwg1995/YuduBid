@@ -451,6 +451,15 @@ async function openTask() {
     await send('Page.navigate',{url:rendererUrl+'/?section=factory-chat'});
     await uiWait('document.querySelector(".factory-chat-page")');
     await button('从新对话开始');
+    await uiWait('document.querySelector(".factory-req-dialog")');
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'codex');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('Array.from(document.querySelectorAll(".factory-req-dialog button")).some(button=>button.textContent.trim()==="检测CLI与隔离环境")');
+    assert(await evaluate('Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="创建对话").disabled'),'CLI检测前禁止创建');
+    await button('检测CLI与隔离环境');
+    await uiWait('!Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="检测CLI与隔离环境").disabled');
+    assert(await evaluate('!!document.querySelector(".factory-req-dialog [role=status]").textContent.trim()'),'检测显示可操作状态');
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="对话执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await button('创建对话');
     await uiWait('document.querySelector("textarea[aria-label=开发消息]")');
     await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'只讨论页面方案');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await button('发送');
