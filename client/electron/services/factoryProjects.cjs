@@ -315,7 +315,11 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     save(project); active.delete(runId); return run;
   }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
-  return { sop: { startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
+  let parallel;
+  const service = { sop: {
+    runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
+    stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },
+    startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
     prepare: async (requirementId, sourceProjectId) => {
       const target = createRequirementWorkspace(requirementId); const stored = read(target.id);
       if (!stored.requirementPrepared) {
@@ -339,5 +343,6 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     acquire: (id, owner) => { const project = read(id); if ((sopOwners.has(id) && sopOwners.get(id) !== owner) || project.runs.some((run) => ['running', 'stopping'].includes(run.status)) || ['running', 'waiting'].includes(project.delivery?.status)) throw Error('工作区正被其他运行使用。'); sopOwners.set(id, owner); },
     release: (id, owner) => { if (sopOwners.get(id) === owner) sopOwners.delete(id); },
   }, codingModel, list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
+  return service;
 }
 module.exports = { createFactoryProjects };
