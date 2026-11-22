@@ -20,5 +20,15 @@ try {
   assert(changes.some(item => item.field === '新增节点' && item.after.includes('辅助指令')));
   assert(factorySopDiff(b, a).some(item => item.field === '移除节点'));
   assert.equal(a.roles[0].prompt, '第一版指令');
+  const { moveFactorySopNode, factorySopSequence } = require('../src/features/factory/factorySopOrder.ts');
+  const sequence = { workflow: { nodes: ['clarify','extra','design','implement','review','accept','deliver'].map(id => ({ id, type: 'agent' })), edges: [] }, roles: [] };
+  sequence.workflow.edges = sequence.workflow.nodes.slice(1).map((node,i)=>({id:'e'+i,source:sequence.workflow.nodes[i].id,target:node.id,when:'success'}));
+  const moved = moveFactorySopNode(sequence,'extra','implement');
+  assert.deepEqual(factorySopSequence(moved).map(node=>node.id),['clarify','design','implement','extra','review','accept','deliver']);
+  assert.equal(sequence.workflow.edges[0].target,'extra');
+  assert.throws(()=>moveFactorySopNode(sequence,'extra','review'),/独立评审/);
+  assert.throws(()=>moveFactorySopNode(sequence,'design','clarify'),/只能/);
+  assert.throws(()=>moveFactorySopNode(sequence,'extra','extra'),/独立评审/);
+  assert(factorySopDiff(sequence,moved).some(item=>item.field==='执行连线'));
   console.log('SOP差异验证通过：角色指令、节点增删、返工目标、布局独立计数、存储顺序无伪差异、输入不变。');
 } finally { require.extensions['.ts'] = previous; }
