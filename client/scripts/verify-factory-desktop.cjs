@@ -166,7 +166,7 @@ async function openTask() {
       if (vite.exitCode !== null) throw Error('Vite 启动失败');
       try { return (await fetch(rendererUrl)).ok; } catch { return false; }
     }, '开发服务');
-    const launch = () => child(require('electron'), ['--remote-debugging-port=' + debugPort, '.'], {
+    const launch = () => child(require('electron'), ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=' + debugPort, '.'], {
       ELECTRON_RENDERER_URL: rendererUrl, YIBIAO_USER_DATA_DIR: root,
     });
     electron = launch();
@@ -430,10 +430,19 @@ async function openTask() {
     await button('新增辅助节点'); await uiWait(`document.querySelector('button[aria-label="编辑节点 辅助处理"]')`);
     for(const width of [1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人SOP编辑-'+width+'-'+theme); } }
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+    await evaluate(`(()=>{const viewport=document.querySelector('.factory-sop-viewport');viewport.scrollLeft=240;viewport.scrollTop=0;})()`);
     const dragPoint=await evaluate(`(()=>{const b=document.querySelector('button[aria-label="编辑节点 辅助处理"]').getBoundingClientRect();return{x:b.left+70,y:b.top+30};})()`);
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...dragPoint,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',clickCount:1});
     await button('保存草稿'); await uiWait('Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="保存草稿")?.disabled && !Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="发布版本")?.disabled');
     await button('发布版本'); await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 1 个版本")');
+    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP用途说明"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'第二版：增加可追溯交付说明');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await button('版本比较');await uiWait('document.querySelector(".factory-sop-compare")?.textContent.includes("用途说明")');
+    await button('返回流程编辑');await button('发布版本');await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 2 个版本")');
+    await button('版本比较');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('SOP版本比较-'+width);}
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="比较目标版本"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'1');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('document.querySelector(".factory-sop-compare")?.textContent.includes("没有内容或布局差异")');
+    await button('返回流程编辑');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
     const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查SOP");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,9);
     const storedSop=await evaluate('window.yibiao.factory.sopGet('+JSON.stringify(personalSop.id)+')');assert(storedSop.draft.workflow.nodes.find(node=>node.id.startsWith('step_')).position.x>290,'节点拖动已持久化');
     await button('关闭'); await uiWait('!document.querySelector(".factory-sop-dialog")');await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="新建需求")');
