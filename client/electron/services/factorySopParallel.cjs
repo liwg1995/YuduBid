@@ -10,7 +10,7 @@ function createFactorySopParallel({ app, projects }) {
   const active = new Map();
   const recordFile = id => path.join(app.getPath('userData'), 'workspace', 'factory-parallel-groups', id + '.json');
   async function save(value) { const file = recordFile(value.id); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file + '.tmp', JSON.stringify(value), 'utf8'); await fs.rename(file + '.tmp', file); }
-  async function run({ projectId, owner, nodes, codingModelSelection }) {
+  async function run({ projectId, owner, nodes, codingModelSelection, onBranchStart }) {
     if (!Array.isArray(nodes) || nodes.length < 2 || nodes.length > 4) throw Error('并行辅助组需包含2～4个节点。');
     const outputs = nodes.map(node => node.artifactPath);
     if (new Set(outputs).size !== nodes.length || nodes.some(node => !/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(node.artifactPath) || typeof node.request !== 'string' || !node.request.trim())) throw Error('并行节点需指定独立Markdown产物和执行指令。');
@@ -25,7 +25,7 @@ function createFactorySopParallel({ app, projects }) {
       // 先准备所有分支，再启动；每份副本完成后重新核对父目录，防止混入不同基线。
       for (const node of nodes) {
         if (control.stopped) throw Error('并行组已停止。');
-        const branch = projects.sop.createWorkspace(randomUUID()); control.branches.push(branch.id);
+        const branch = projects.sop.createParallelWorkspace(); control.branches.push(branch.id);
         await fs.cp(parent.root, branch.root, { recursive: true, filter: allowed });
         if (baseline !== await factorySourceFingerprint(parent.root)) throw Error('准备并行副本期间父工作区发生变化。');
         await factorySourceFingerprint(branch.root);
@@ -39,6 +39,7 @@ function createFactorySopParallel({ app, projects }) {
         const branch = value.branches[index];
         const runId = projects.sop.startCoding({ id: branch.projectId, sopOwner: owner, request: node.request, executor: 'model', codingModelSelection, artifactPath: node.artifactPath, artifactOnly: true });
         branch.runId = runId; branch.status = 'running';
+        try { onBranchStart?.({ nodeId: node.id, projectId: branch.projectId, runId }); } catch (error) { projects.stop({ id: branch.projectId, runId }); await projects.sop.waitRun(branch.projectId,runId); throw error; }
         const run = await projects.sop.waitRun(branch.projectId, runId);
         if (run.status !== 'passed') throw Error(run.error || '并行辅助节点未完成。');
         const root = projects.get(branch.projectId).root;

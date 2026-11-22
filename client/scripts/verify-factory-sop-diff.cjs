@@ -20,7 +20,7 @@ try {
   assert(changes.some(item => item.field === '新增节点' && item.after.includes('辅助指令')));
   assert(factorySopDiff(b, a).some(item => item.field === '移除节点'));
   assert.equal(a.roles[0].prompt, '第一版指令');
-  const { moveFactorySopNode, factorySopSequence } = require('../src/features/factory/factorySopOrder.ts');
+  const { moveFactorySopNode, factorySopSequence, setFactorySopParallel } = require('../src/features/factory/factorySopOrder.ts');
   const sequence = { workflow: { nodes: ['clarify','extra','design','implement','review','accept','deliver'].map(id => ({ id, type: 'agent' })), edges: [] }, roles: [] };
   sequence.workflow.edges = sequence.workflow.nodes.slice(1).map((node,i)=>({id:'e'+i,source:sequence.workflow.nodes[i].id,target:node.id,when:'success'}));
   const moved = moveFactorySopNode(sequence,'extra','implement');
@@ -30,5 +30,8 @@ try {
   assert.throws(()=>moveFactorySopNode(sequence,'design','clarify'),/只能/);
   assert.throws(()=>moveFactorySopNode(sequence,'extra','extra'),/独立评审/);
   assert(factorySopDiff(sequence,moved).some(item=>item.field==='执行连线'));
+  const parallelDraft={workflow:{nodes:['clarify','a','b','c','d','review'].map(id=>({id,type:'agent'})),edges:[]},roles:[]};parallelDraft.workflow.edges=parallelDraft.workflow.nodes.slice(1).map((node,i)=>({source:parallelDraft.workflow.nodes[i].id,target:node.id,when:'success'}));
+  let grouping=setFactorySopParallel(parallelDraft,'b',true);grouping=setFactorySopParallel(grouping,'c',true);grouping=setFactorySopParallel(grouping,'d',true);assert.equal(new Set(grouping.workflow.nodes.slice(1,5).map(node=>node.parallelGroup)).size,1);
+  grouping=setFactorySopParallel(grouping,'c',false);assert.notEqual(grouping.workflow.nodes[1].parallelGroup,grouping.workflow.nodes[3].parallelGroup);assert.equal(grouping.workflow.nodes[1].parallelGroup,grouping.workflow.nodes[2].parallelGroup);assert.equal(grouping.workflow.nodes[3].parallelGroup,grouping.workflow.nodes[4].parallelGroup);
   console.log('SOP差异验证通过：角色指令、节点增删、返工目标、布局独立计数、存储顺序无伪差异、输入不变。');
 } finally { require.extensions['.ts'] = previous; }

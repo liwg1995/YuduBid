@@ -1316,3 +1316,6 @@
 .factory-git-directory input { min-width: 0; flex: 1; }
 .factory-git-directory button { flex-shrink: 0; }
 @media(max-width:600px) { .factory-git-directory { flex-direction: column; } }
+.factory-sop-properties .factory-repository-checkbox { display: flex; align-items: center; gap: 8px; }
+.factory-sop-properties input[type="checkbox"] { width: 16px; height: 16px; margin: 0; padding: 0; flex: 0 0 16px; }
+.factory-repository-panel > label { display: grid; gap: 8px; min-width: 0; max-width: 640px; font-size: 12px; }

@@ -13,6 +13,7 @@ export function factorySopDiff(before: FactorySopDraft, after: FactorySopDraft):
     const a = before.workflow.nodes.find(node => node.id === id), b = after.workflow.nodes.find(node => node.id === id);
     const name = (b || a)!.name + ' · ' + id;
     if (!a || !b) { add(name, a ? '移除节点' : '新增节点', a ? { ...a, prompt: before.roles.find(role => role.id === a.agentId)?.prompt } : undefined, b ? { ...b, prompt: after.roles.find(role => role.id === b.agentId)?.prompt } : undefined); continue; }
+    add(name, '并行组', a.parallelGroup, b.parallelGroup);
     add(name, '节点名称', a.name, b.name); add(name, '节点类型', a.type, b.type);
     add(name, '阶段产物', a.artifactOutputs, b.artifactOutputs);
     add(name, '最多执行次数', a.maxAttempts, b.maxAttempts);

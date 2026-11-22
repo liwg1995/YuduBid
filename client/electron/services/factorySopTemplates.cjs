@@ -33,6 +33,9 @@ function validate(draft, base, strict = false) {
       const output = node.artifactOutputs[0].path; if (!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(output) || outputs.has(output)) throw Error('产物需为不重复的工作区根目录Markdown文件名。'); outputs.add(output);
     } else throw Error('节点类型无效。');
   }
+  const groups = new Map();
+  nodes.forEach((node,index)=>{if(node.parallelGroup!==undefined){if(typeof node.parallelGroup!=='string'||!/^parallel_[a-z0-9_-]{1,60}$/i.test(node.parallelGroup)||originalIds.has(node.id)||node.type!=='agent')throw Error('并行组只能包含个人辅助节点。');const entries=groups.get(node.parallelGroup)||[];entries.push(index);groups.set(node.parallelGroup,entries);}});
+  for(const indices of groups.values())if(indices.length<2||indices.length>4||indices.some((value,index)=>index>0&&value!==indices[index-1]+1))throw Error('并行组必须由连续的2～4个辅助节点组成。');
   if (JSON.stringify(draft).length > 600000) throw Error('SOP配置过大。'); return true;
 }
 function createFactorySopTemplates({ app }) {

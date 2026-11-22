@@ -12,8 +12,8 @@ function createFactoryRequirements({app,projects}){
  const save=(value)=>{fs.mkdirSync(root,{recursive:true});value.updatedAt=now();fs.writeFileSync(file(value.id)+'.tmp',JSON.stringify(value,null,2),'utf8');fs.renameSync(file(value.id)+'.tmp',file(value.id));};
  function read(id){const value=JSON.parse(fs.readFileSync(file(id),'utf8'));if(value.status==='running'&&!active.has(id)){value.status='interrupted';value.error='上次流程已中断，请核对工作区后重试当前节点。';save(value);}return value;}
  function ordered(workflow){const result=[];let node=workflow.nodes.find(item=>!workflow.edges.some(edge=>edge.target===item.id));while(node){result.push(node);const next=workflow.edges.find(edge=>edge.source===node.id&&edge.when==='success');node=next?workflow.nodes.find(item=>item.id===next.target):undefined;if(result.length>workflow.nodes.length)throw Error('流程图存在循环。');}return result;}
- function workflows(){const entries=[...baseline.workflows.map(workflow=>({workflow,source:baseline.source,published:true,builtin:true})),...sopTemplates.list().map(value=>({workflow:(value.versions.at(-1)||value.draft).workflow,source:{...baseline.source,derivedFrom:value.baseId,custom:true},published:value.versions.length>0,builtin:false}))];return entries.map(({workflow:w,source,published,builtin})=>({id:w.id,name:w.name,description:w.description,version:w.version,published,builtin,source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
- function get(id){const value=read(id);return {...value,nodes:ordered(value.workflow).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo})),workspace:value.projectId?projects.get(value.projectId):undefined,repositoryDelivery:repository.get(id)};}
+ function workflows(){const entries=[...baseline.workflows.map(workflow=>({workflow,source:baseline.source,published:true,builtin:true})),...sopTemplates.list().map(value=>({workflow:(value.versions.at(-1)||value.draft).workflow,source:{...baseline.source,derivedFrom:value.baseId,custom:true},published:value.versions.length>0,builtin:false}))];return entries.map(({workflow:w,source,published,builtin})=>({id:w.id,name:w.name,description:w.description,version:w.version,published,builtin,source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,parallelGroup:n.parallelGroup,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
+ function get(id){const value=read(id);const workspace=value.projectId?projects.get(value.projectId):undefined;if(workspace){for(const projectId of new Set(value.attempts.map(item=>item.projectId).filter(Boolean)))workspace.runs.push(...projects.get(projectId).runs);}return {...value,nodes:ordered(value.workflow).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,parallelGroup:n.parallelGroup,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo})),workspace,repositoryDelivery:repository.get(id)};}
  function list(){if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,status,updatedAt,workflow,cursor})=>({id,title,status,updatedAt,workflowName:workflow.name,repository:status==='completed'?repository.summary(id):undefined,stage:ordered(workflow)[cursor]?.type==='approval'?'交付复核':ordered(workflow)[cursor]?.name}));}
  function create({title,description,workflowId,sourceMode,sourceProjectId,executor='model',model,runtime='native',dockerImage}){
   const selected=sopTemplates.resolve(workflowId);const workflow=selected.workflow;
@@ -21,6 +21,7 @@ function createFactoryRequirements({app,projects}){
   if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
   if((workflowId==='issue-fix-production'||selected.source.derivedFrom==='issue-fix-production')&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
   if(sourceMode==='existing')projects.get(sourceProjectId);
+  if(workflow.nodes.some(node=>node.parallelGroup)&&(executor!=='model'||runtime!=='native'))throw Error('并行辅助节点当前仅支持文本模型与本机执行。');
   if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
   if(!['native','docker'].includes(runtime)||(runtime==='docker'&&executor!=='codex'))throw Error('当前SOP执行方式不支持所选运行环境。');
   function record(extra={}){const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,runtime,...extra,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(selected.roles)),source:selected.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;}
@@ -34,6 +35,17 @@ function createFactoryRequirements({app,projects}){
    projects.sop.acquire(value.projectId,id);
    while(true){value=read(id);if(value.status!=='running')return;const node=ordered(value.workflow)[value.cursor];
     if(!node){value.status='completed';value.finishedAt=now();save(value);projects.sop.release(value.projectId,id);return;}
+    if(node.parallelGroup){
+     const all=ordered(value.workflow);const group=all.slice(value.cursor).filter((item,index,items)=>item.parallelGroup===node.parallelGroup&&items.slice(0,index).every(previous=>previous.parallelGroup===node.parallelGroup));
+     if(group.length<2)throw Error('并行组起点不完整，请返回组内第一个节点重试。');
+     for(const item of group)if(value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length>=item.maxAttempts)throw Error('并行组已达到重试上限，请明确重试。');
+     const beforeCounts=group.map(item=>value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length);
+     try{
+      const result=await projects.sop.runParallelAuxiliary({projectId:value.projectId,owner:id,codingModelSelection:value.codingModelSelection,nodes:group.map(item=>{const role=value.roles.find(role=>role.id===item.agentId);return {id:item.id,artifactPath:item.artifactOutputs[0].path,request:'当前节点：'+item.name+'。任务：'+value.description+'\n'+role.prompt.replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'源码目录source/，仅供读取。')+'\n并行辅助节点：仅生成声明的Markdown产物；读取前序阶段资料，不得依赖同组产物，不得修改源码。'+(value.note?'\n复核返工意见：'+value.note:'')};}),onBranchStart:attempt=>{const latest=read(id);latest.attempts.push({...attempt,round:latest.round,at:now()});save(latest);}});
+      value=read(id);if(value.status!=='running')return;
+      value.artifacts.push(...result.artifacts.map(item=>({...item,id:randomUUID(),at:now()})));value.cursor+=group.length;delete value.error;save(value);continue;
+     }catch(error){value=read(id);if(value.status!=='running')return;if(group.every((item,index)=>{const count=value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length;return count>beforeCounts[index]&&count<item.maxAttempts;}))continue;throw error;}
+    }
     if(node.type==='approval'){value.sourceHash=await factorySourceFingerprint(projects.get(value.projectId).root);value.status='waiting';save(value);return;}
     if(node.id==='mr'){
      // 本地源码不是远程仓库交付绑定；按上游无仓库分支保留源码与说明。
@@ -72,13 +84,13 @@ function createFactoryRequirements({app,projects}){
   finally{active.delete(id);}
  }
  function start({id,target}){const value=read(id);if(!['ready','failed','interrupted','stopped'].includes(value.status)||active.has(id))throw Error('当前需求不能重复启动。');
-  if(target){const nodes=ordered(value.workflow);const index=nodes.findIndex(item=>item.id===target);if(index<0||index>value.cursor)throw Error('只能重试当前或前序节点。');value.cursor=index;}
+  if(target){const nodes=ordered(value.workflow);const index=nodes.findIndex(item=>item.id===target);if(index<0||index>value.cursor)throw Error('只能重试当前或前序节点。');value.cursor=nodes[index].parallelGroup?nodes.findIndex(item=>item.parallelGroup===nodes[index].parallelGroup):index;}
   value.round=(value.round||0)+1;value.status='running';value.codingModelSelection=projects.codingModel.capture();delete value.error;active.add(id);save(value);void execute(id);
  }
- function stop({id}){const value=read(id);if(!['running','waiting'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';save(value);if(value.projectId){for(const run of projects.get(value.projectId).runs.filter(item=>item.sopOwner===id&&['running','stopping'].includes(item.status)))projects.stop({id:value.projectId,runId:run.id});projects.sop.release(value.projectId,id);}}
+ function stop({id}){const value=read(id);if(!['running','waiting'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';save(value);if(value.projectId){try{projects.sop.stopParallelAuxiliary(value.projectId);}catch{}for(const run of projects.get(value.projectId).runs.filter(item=>item.sopOwner===id&&['running','stopping'].includes(item.status)))projects.stop({id:value.projectId,runId:run.id});projects.sop.release(value.projectId,id);}}
  async function review({id,decision,note=''}){const value=read(id);if(value.status!=='waiting'||active.has(id))throw Error('当前没有待复核节点。');if(typeof note!=='string'||note.length>4000)throw Error('复核意见不能超过4000字。');const node=ordered(value.workflow)[value.cursor];
   if(decision==='approve'){if(value.sourceHash!==await factorySourceFingerprint(projects.get(value.projectId).root))throw Error('工作区已变化，请返回上游重新检查。');value.reviewedSourceHash=await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source'));if(read(id).status!=='waiting'||active.has(id))throw Error('复核状态已变化，请刷新。');value.cursor++;}
-  else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');value.note=note.trim();value.round++;}
+  else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');const target=ordered(value.workflow)[value.cursor];if(target.parallelGroup)value.cursor=ordered(value.workflow).findIndex(item=>item.parallelGroup===target.parallelGroup);value.note=note.trim();value.round++;}
   else throw Error('复核操作无效。');value.status='running';delete value.sourceHash;active.add(id);save(value);void execute(id);
  }
  return {list,get,create,start,stop,review,workflows,repository,sopTemplates};
