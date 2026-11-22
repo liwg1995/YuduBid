@@ -1,0 +1,10 @@
+import { useEffect, useState } from 'react';
+import type { FactoryRequirement, FactoryScmSavedConnection } from '../../shared/types/factoryRequirements';
+import FactoryRepositoryDeliveryPanel from './FactoryRepositoryDeliveryPanel';
+import { useToast } from '../../shared/ui/ToastProvider';
+export default function FactoryMultiDelivery({task}:{task:FactoryRequirement}){
+ const {showToast}=useToast();const [items,setItems]=useState<FactoryScmSavedConnection[]>([]);const [selected,setSelected]=useState<string[]>([]);const [busy,setBusy]=useState(false);
+ useEffect(()=>{let disposed=false;void window.yibiao!.factory.gitConnections().then(values=>{if(!disposed)setItems(values.filter(item=>item.projectId));}).catch(error=>showToast(String(error),'error'));return()=>{disposed=true;};},[task.id,showToast]);
+ async function prepare(){setBusy(true);try{await window.yibiao!.factory.repositoryTargetsPrepare({id:task.id,projectIds:selected});setSelected([]);}catch(error){showToast(String(error),'error');}finally{setBusy(false);}}
+ return <section className="factory-multi-delivery"><header><h2>多目标交付</h2><p className="factory-field-hint">选择2～8个已登记本地Git仓库；各自使用其origin或保存本地分支。已有源码仅可交付到导入基线一致的仓库。各目标独立预览和提交，部分失败不会回滚已成功的目标。</p></header>{task.repositoryTargets?.length?task.repositoryTargets.map(target=><div key={target.targetId}><h3>目标 {task.repositoryTargets!.indexOf(target)+1}</h3><FactoryRepositoryDeliveryPanel task={{...task,sourceProjectId:target.projectId,repositoryDelivery:target.delivery}} targetId={target.targetId}/></div>):<><div className="factory-multi-target-options">{items.map(item=><label key={item.id}><input type="checkbox" disabled={busy} checked={selected.includes(item.projectId!)} onChange={event=>setSelected(current=>event.target.checked?[...current,item.projectId!]:current.filter(id=>id!==item.projectId))}/>{item.remote}</label>)}</div><div className="factory-repository-actions"><small>{items.length?'已选 '+selected.length+' 个目标；生成预览不会推送代码。':'请先在“Git仓库”中登记本地Git仓库，远程仓库需先在本机检出。'}</small><button disabled={busy||selected.length<2||selected.length>8} onClick={()=>void prepare()}>生成多目标预览</button></div></>}</section>;
+}

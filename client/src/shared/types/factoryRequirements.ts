@@ -3,7 +3,9 @@ export interface FactoryRequirementNode { parallelGroup?: string; id: string; na
 export interface FactoryRequirementWorkflow { id: string; name: string; description?: string; version: number; published?: boolean; builtin?: boolean; source: { repository: string; path: string; sha: string; derivedFrom?: string; custom?: boolean }; nodes: FactoryRequirementNode[] }
 export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pushed' | 'linked' | 'open' | 'closed' | 'merged' | 'changed' | 'attention'; status: string; remote?: string; branch?: string; commit?: string; pullRequestUrl?: string; checkedAt?: string; branchExists?: boolean; draft?: boolean; error?: string; localCommittedAt?: string; pushedAt?: string }
 export interface FactoryRequirementSummary { repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
+export interface FactoryRepositoryTarget {targetId:string;projectId:string;delivery:FactoryRepositoryDelivery}
 export interface FactoryRequirement extends FactoryRequirementSummary {
+  repositoryTargets?: FactoryRepositoryTarget[];
   repositoryDelivery?: FactoryRepositoryDelivery;
   description: string; sourceMode: 'new' | 'existing'; sourceProjectId?: string; executor: FactoryCodingExecutor; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string; dockerImageId?: string; dockerEndpoint?: string; cursor: number; error?: string;
   workflow: { id: string; name: string }; nodes: FactoryRequirementNode[]; workspace?: FactoryProject;
@@ -16,7 +18,7 @@ export type FactoryScmProvider = 'git' | 'github' | 'gitlab' | 'gitcode' | 'gite
 export interface FactoryScmConnection { provider: FactoryScmProvider; webUrl?: string; apiBaseUrl?: string; repository: string; hasToken: boolean; requestLabel?: string }
 export interface FactoryScmSavedConnection extends FactoryScmConnection { projectId?: string; remote?: string; id: string; savedAt?: string }
 export interface FactoryRepositoryRemoteStatus { checkedAt: string; branchExists: boolean; headCommit?: string; matchesPreview?: boolean; pullRequest?: { state: 'open' | 'closed' | 'merged'; draft: boolean; headCommit?: string; matchesPreview?: boolean } }
-export interface FactoryRepositoryBinding { localOnly?: boolean; platform?: FactoryScmProvider; repository?: string; webUrl?: string; projectId: string; baseBranch: string; baseCommit: string; remote: string; github?: string; authorName: string; authorEmail: string; branch: string }
+export interface FactoryRepositoryBinding { repositoryPath?: string; localOnly?: boolean; platform?: FactoryScmProvider; repository?: string; webUrl?: string; projectId: string; baseBranch: string; baseCommit: string; remote: string; github?: string; authorName: string; authorEmail: string; branch: string }
 export interface FactoryRepositoryDelivery extends Partial<FactoryRepositoryBinding> { id: string; status: string; remoteStatus?: FactoryRepositoryRemoteStatus; remoteCheckError?: string; scm?: FactoryScmConnection; pullRequestDraft?: boolean; previewId?: string; commit?: string; sourceHash?: string; stat?: string; diff?: string; preparedAt?: string; localCommittedAt?: string; pushedAt?: string; pullRequestUrl?: string; error?: string }
 
 export interface FactorySopNode { parallelGroup?: string; id: string; name: string; type: 'agent' | 'approval'; agentId?: string; maxAttempts: number; rejectTo?: string; position: { x: number; y: number }; artifactOutputs?: { name: string; path: string; mediaType: string; required: boolean }[] }

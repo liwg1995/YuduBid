@@ -27,6 +27,7 @@
     "verify:factory-sop-diff": "node scripts/verify-factory-sop-diff.cjs",
     "verify:factory-sop-templates": "node scripts/verify-factory-sop-templates.cjs",
     "verify:factory-scm": "node scripts/verify-factory-scm-providers.cjs",
+    "verify:factory-multi-target": "node scripts/verify-factory-multi-target.cjs",
     "verify:factory-repository": "node scripts/verify-factory-repository-delivery.cjs",
     "verify:factory-multi-cli": "node scripts/verify-factory-multi-cli.cjs",
     "verify:factory-conversation-cli": "node scripts/verify-factory-conversation-cli.cjs",

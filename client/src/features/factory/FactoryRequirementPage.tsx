@@ -1,3 +1,4 @@
+import FactoryMultiDelivery from './FactoryMultiDelivery';
 import FactoryGitManager from './FactoryGitManager';
 import FactoryDeliveryArchive from './FactoryDeliveryArchive';
 import { useEffect, useRef, useState } from 'react';
@@ -153,7 +154,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
           {['running', 'waiting'].includes(task.status) && <button disabled={busy} onClick={() => void act(() => api().requirementStop({ id: task.id }))}><StopIcon />停止流程</button>}
         </div>
       </div>
-      {task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <FactoryRepositoryDeliveryPanel key={task.id} task={task} />}
+      {task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <><FactoryRepositoryDeliveryPanel key={task.id} task={task} /><FactoryMultiDelivery key={task.id+'-multi'} task={task}/></>}
       {canStart && task.executor !== 'model' && <p role="status" className="factory-field-hint">{detection?.executor === task.executor ? detection.reason || (detection.available && !cliReady ? '当前运行环境与需求创建时不一致，请切回原环境后重新检测，或新建需求。' : `检测通过 · ${detection.version}`) : '请先检测当前需求的CLI执行器，再启动流程。'}</p>}
       {task.error && <div role="alert" className="factory-req-notice" data-tone="error"><strong>流程停在{currentNode?.name}</strong><p>{task.error}</p><small>查看执行记录定位原因，处理后可重试当前节点或返回上游。</small></div>}
       <div className="factory-req-run-layout">

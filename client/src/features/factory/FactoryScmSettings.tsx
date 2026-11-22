@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FactoryRepositoryDelivery, FactoryScmProvider, FactoryScmSavedConnection } from '../../shared/types/factoryRequirements';
 import { useToast } from '../../shared/ui/ToastProvider';
 const scmNames: Record<FactoryScmProvider, string> = { git: '通用Git（仅推送分支）', github: 'GitHub / GitHub Enterprise', gitlab: 'GitLab（含私有部署）', gitcode: 'GitCode', gitee: 'Gitee', gitea: 'Gitea / Forgejo兼容服务' };
-export default function FactoryScmSettings({ id, delivery, disabled, onBusyChange }: { onBusyChange: (busy: boolean) => void; id: string; delivery: FactoryRepositoryDelivery; disabled: boolean }) {
+export default function FactoryScmSettings({ id, targetId, delivery, disabled, onBusyChange }: { targetId?: string; onBusyChange: (busy: boolean) => void; id: string; delivery: FactoryRepositoryDelivery; disabled: boolean }) {
   const { showToast } = useToast();
   const [provider, setProvider] = useState<FactoryScmProvider>(delivery.scm?.provider || delivery.platform || 'git');
   const [webUrl, setWebUrl] = useState(delivery.scm?.webUrl || delivery.webUrl || '');
@@ -13,20 +13,20 @@ export default function FactoryScmSettings({ id, delivery, disabled, onBusyChang
   const locked = Boolean(delivery.pullRequestUrl);
   useEffect(() => {
     let cancelled = false;
-    void window.yibiao!.factory.repositoryConnections({ id }).then(values => { if (!cancelled) setConnections(values); }).catch(error => { if (!cancelled) showToast(String(error), 'error'); });
+    void window.yibiao!.factory.repositoryConnections({ id, targetId }).then(values => { if (!cancelled) setConnections(values); }).catch(error => { if (!cancelled) showToast(String(error), 'error'); });
     return () => { cancelled = true; };
-  }, [id, showToast]);
+  }, [id, targetId, showToast]);
   async function reuse() {
     setBusy(true); onBusyChange(true);
     try {
-      const result = await window.yibiao!.factory.repositoryUseConnection({ id, connectionId: selectedConnection });
+      const result = await window.yibiao!.factory.repositoryUseConnection({ id, targetId, connectionId: selectedConnection });
       setProvider(result.scm!.provider); setWebUrl(result.scm!.webUrl || ''); setRepository(result.scm!.repository); setToken('');
       setMessage('已应用此仓库的已保存连接。可检测访问权限后继续。');
     } catch (error) { showToast(String(error), 'error'); }
     finally { setBusy(false); onBusyChange(false); }
   }
-  async function save() { setBusy(true); onBusyChange(true); try { await window.yibiao!.factory.repositoryConfigure({ id, provider, webUrl, repository, token: token || undefined }); setConnections(await window.yibiao!.factory.repositoryConnections({ id })); setSelectedConnection(''); setToken(''); setMessage('连接已保存。可检测仓库访问，再选择是否创建PR/MR。'); } catch (error) { showToast(String(error), 'error'); } finally { setBusy(false); onBusyChange(false); } }
-  async function test() { setBusy(true); onBusyChange(true); try { setMessage((await window.yibiao!.factory.repositoryTestConnection({ id })).message); } catch (error) { showToast(String(error), 'error'); } finally { setBusy(false); onBusyChange(false); } }
+  async function save() { setBusy(true); onBusyChange(true); try { await window.yibiao!.factory.repositoryConfigure({ id, targetId, provider, webUrl, repository, token: token || undefined }); setConnections(await window.yibiao!.factory.repositoryConnections({ id, targetId })); setSelectedConnection(''); setToken(''); setMessage('连接已保存。可检测仓库访问，再选择是否创建PR/MR。'); } catch (error) { showToast(String(error), 'error'); } finally { setBusy(false); onBusyChange(false); } }
+  async function test() { setBusy(true); onBusyChange(true); try { setMessage((await window.yibiao!.factory.repositoryTestConnection({ id, targetId })).message); } catch (error) { showToast(String(error), 'error'); } finally { setBusy(false); onBusyChange(false); } }
   return <details className="factory-scm-settings"><summary>平台连接 · {scmNames[delivery.scm?.provider || delivery.platform || 'git']} · {delivery.scm ? '已保存' : delivery.github ? '可沿用gh登录' : delivery.platform === 'git' ? '仅Git推送，可选平台API' : '尚未配置API'}</summary><div>
     {connections.length > 0 && <div className="factory-scm-reuse"><label>复用此仓库连接<select aria-label="已保存仓库连接" value={selectedConnection} disabled={disabled || busy} onChange={event => setSelectedConnection(event.target.value)}><option value="">选择已保存连接</option>{connections.filter(item => !locked || item.provider === delivery.scm?.provider && item.apiBaseUrl === delivery.scm?.apiBaseUrl && item.repository === delivery.scm?.repository).map(item => <option key={item.id} value={item.id}>{scmNames[item.provider]} · {item.repository || '本地仓库'}{item.savedAt ? ' · ' + new Date(item.savedAt).toLocaleDateString() : ''}</option>)}</select></label><button type="button" disabled={disabled || busy || !selectedConnection} onClick={() => void reuse()}>应用连接</button></div>}
     {locked && <p className="factory-field-hint">此交付已关联PR/MR，平台和仓库固定；令牌失效时可在此更新，其他交付保留原连接。</p>}

@@ -10,15 +10,18 @@ const excluded = new Set(['.git', '.gitmodules', 'node_modules', 'dist', 'build'
 const allowed = name => !name.split('/').some(part => excluded.has(part.toLowerCase()) || part.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(part));
 const now = () => new Date().toISOString();
 const { remoteTarget, normalizeConnection, createFactoryScmProviders } = require('./factoryScmProviders.cjs');
-function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand = 'gh', gitCommand = 'git', scmOptions = {} }) {
+function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand = 'gh', gitCommand = 'git', scmOptions = {}, storageNamespace }) {
   const scm = createFactoryScmProviders({ app, ...scmOptions });
-  const root = path.join(app.getPath('userData'), 'workspace', 'factory-repository-deliveries'); const active = new Map();
+  if(storageNamespace&&!uuid.test(storageNamespace))throw Error('交付目标编号无效。');
+  const root = path.join(app.getPath('userData'), 'workspace', 'factory-repository-deliveries', ...(storageNamespace?['targets',storageNamespace]:[])); const active = new Map();
   const file = id => { if (!uuid.test(id)) throw Error('需求编号无效。'); return path.join(root, id + '.json'); };
   const save = value => { fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file(value.id) + '.tmp', JSON.stringify(value), 'utf8'); fs.renameSync(file(value.id) + '.tmp', file(value.id)); };
   function read(id) { if (!fs.existsSync(file(id))) return { id, status: 'unbound' }; const value = JSON.parse(fs.readFileSync(file(id), 'utf8')); if (['preparing', 'publishing'].includes(value.status) && !active.has(id)) { value.status = 'interrupted'; value.error = '上次仓库交付中断，请核对远程分支后重试。'; save(value); } return value; }
   function get(id) { const value = read(id); const { directory, connectionId, ...publicValue } = value; return publicValue; }
   function summary(id) {
     const value = read(id); const remote = value.remoteStatus;
+    const deliveries=targets(id).map(item=>item.delivery);
+    if(deliveries.length){if(value.commit)deliveries.unshift(get(id));const failed=deliveries.filter(item=>item.error||item.remoteCheckError);const category=failed.length?'attention':deliveries.some(item=>item.remoteStatus?.matchesPreview===false||item.remoteStatus?.pullRequest?.matchesPreview===false)?'changed':deliveries.every(item=>item.remoteStatus?.pullRequest?.state==='merged')?'merged':deliveries.some(item=>item.remoteStatus?.pullRequest?.state==='open')?'open':deliveries.some(item=>!item.pushedAt&&!item.localCommittedAt)?'prepared':deliveries.some(item=>item.pushedAt)?'pushed':'local';return {category,status:'multiple',remote:'多目标交付 · '+deliveries.length+' 个目标',branch:'各目标独立记录',error:failed.map(item=>item.remoteCheckError||item.error).join('；')||undefined,pushedAt:deliveries.find(item=>item.pushedAt)?.pushedAt};}
     const category = value.remoteCheckError || ['failed', 'interrupted', 'stopped'].includes(value.status) ? 'attention'
       : remote?.matchesPreview === false || remote?.pullRequest?.matchesPreview === false ? 'changed'
       : remote?.pullRequest?.state || (value.localCommittedAt ? 'local' : value.pullRequestUrl ? 'linked' : value.pushedAt ? 'pushed' : value.commit ? 'prepared' : 'local');
@@ -38,12 +41,12 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     const target = remotes.includes('origin') ? remoteTarget((await run(['remote', 'get-url', '--push', 'origin'])).trim()) : { platform: 'git', localOnly: true };
     const authorName = (await run(['config', 'user.name'])).trim(); const authorEmail = (await run(['config', 'user.email'])).trim();
     if (!authorName || !authorEmail || /[\r\n\0<>]/.test(authorName + authorEmail)) throw Error('请先在Git中配置有效的提交人姓名和邮箱。');
-    return { projectId, baseBranch, baseCommit, remote: target.url, localOnly: target.localOnly, github: target.github, platform: target.platform, repository: target.repository, webUrl: target.webUrl, authorName, authorEmail, branch: 'factory/' + id };
+    return { projectId, repositoryPath: cwd, baseBranch, baseCommit, remote: target.url, localOnly: target.localOnly, github: target.github, platform: target.platform, repository: target.repository, webUrl: target.webUrl, authorName, authorEmail, branch: 'factory/' + id };
   }
   async function snapshot(folder) { await factorySourceFingerprint(folder); const files = []; async function visit(relative) { for (const entry of await fs.promises.readdir(path.join(folder, relative), { withFileTypes: true })) { const name = relative ? relative + '/' + entry.name : entry.name; if (!allowed(name)) continue; if (entry.isDirectory()) await visit(name); else if (entry.isFile()) files.push(name); else throw Error('不支持交付符号链接或特殊文件。'); } } await visit(''); return files.sort(); }
   async function prepareWork(id, projectId, signal) {
     const { task, project } = check(id); const original = projects.get(projectId);
-    if (task.sourceMode === 'existing' && task.sourceProjectId !== projectId) throw Error('已有源码需求必须交付到其原始Git仓库。');
+    // 已有源码只接受与导入基线相同的目标仓库，后续以sourceRepository.head再次核对。
     const binding = await inspect({ id, projectId }, signal); const source = path.join(project.root, 'source'); const sourceHash = await factorySourceFingerprint(source);
     if (!task.reviewedSourceHash) throw Error('历史任务缺少源码复核快照，请新建需求并完成检查后提交。');
     if (sourceHash !== task.reviewedSourceHash) throw Error('源码在个人复核后已变化，请基于当前源码新建需求并重新检查。');
@@ -141,15 +144,33 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     if (!value.pullRequestUrl) return;
     if (!value.scm || ['provider', 'webUrl', 'apiBaseUrl', 'repository'].some(key => next[key] !== value.scm[key])) throw Error('已关联PR/MR的交付仅能更新同一连接的令牌，不能更换平台或仓库。');
   }
+  const children=new Map();
+  const manifestFile=id=>{file(id);return path.join(root,id+'.targets.json');};
+  function manifest(id){return fs.existsSync(manifestFile(id))?JSON.parse(fs.readFileSync(manifestFile(id),'utf8')):[];}
+  function child(targetId){if(!uuid.test(targetId))throw Error('交付目标编号无效。');if(!children.has(targetId))children.set(targetId,createFactoryRepositoryDelivery({app,projects,requirement,ghCommand,gitCommand,scmOptions,storageNamespace:targetId}));return children.get(targetId);}
+  function forTarget({id,targetId}){if(!targetId)return service;if(!manifest(id).some(item=>item.targetId===targetId))throw Error('该目标不属于当前需求。');return child(targetId);}
+  function targets(id){return manifest(id).map(item=>({...item,delivery:child(item.targetId).get(id)}));}
+  async function prepareTargets({id,projectIds}){
+    check(id);if(!Array.isArray(projectIds)||projectIds.length<2||projectIds.length>8||new Set(projectIds).size!==projectIds.length)throw Error('请选择2～8个不同的目标仓库。');
+    const previous=manifest(id);if(previous.length)throw Error('此需求已有多目标记录，请在对应目标中重试，不可覆盖历史。');
+    const inspected=await Promise.all(projectIds.map(projectId=>inspect({id,projectId})));
+    const keys=inspected.map(item=>item.remote?item.remote+'#'+item.baseBranch:'local#'+item.projectId);if(new Set(keys).size!==keys.length)throw Error('不能重复选择相同远程仓库和目标分支。');
+    if(manifest(id).length)throw Error('多目标配置已由其他窗口创建，请刷新。');
+    const entries=projectIds.map(projectId=>({targetId:randomUUID(),projectId}));fs.mkdirSync(root,{recursive:true});fs.writeFileSync(manifestFile(id)+'.tmp',JSON.stringify(entries),'utf8');fs.renameSync(manifestFile(id)+'.tmp',manifestFile(id));
+    for(const entry of entries)child(entry.targetId).prepare({id,projectId:entry.projectId});return targets(id);
+  }
+  function removeManagedConnection({connectionId}){scm.retire(connectionId);}
   function managedConnections() { return scm.list(); }
-  async function saveManagedConnection({ projectId, remote, ...input }) {
+  async function saveManagedConnection({ connectionId, projectId, remote, ...input }) {
     if (projectId) {
       const project = projects.get(projectId);
       const top = (await git(project.root, ['rev-parse', '--show-toplevel'])).trim();
       if (fs.realpathSync(top) !== project.root) throw Error('请选择Git仓库根目录。');
       remote = project.root; input.provider = 'git'; input.projectId = projectId;
     }
-    const { id, ...details } = scm.save(input, remote);
+    if(connectionId&&!scm.list().some(item=>item.id===connectionId))throw Error('连接已移除或修改，请重新选择。');
+    const { id, ...details } = scm.save(input, remote, connectionId);
+    if(connectionId){scm.retire(connectionId,id);}
     return { id, ...details };
   }
   async function testManagedConnection({ connectionId }) { const config = scm.list().find(item=>item.id===connectionId); if (config?.projectId) { const project=projects.get(config.projectId); await git(project.root,['rev-parse','--show-toplevel']); return {available:true,message:'本地Git仓库检测通过，无需远端。'}; } return scm.test(connectionId); }
@@ -180,6 +201,7 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
   app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
-  return { get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
+  const service = { forTarget, targets, prepareTargets, removeManagedConnection, get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
+  return service;
 }
 module.exports = { createFactoryRepositoryDelivery, remoteTarget };

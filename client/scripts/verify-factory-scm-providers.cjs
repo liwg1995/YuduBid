@@ -30,6 +30,7 @@ const {remoteTarget,normalizeConnection,createFactoryScmProviders}=require('../e
    failure='auth';await assert.rejects(service.test(profile.id),error=>!error.message.includes(token)&&error.message.includes('401'));
    failure='redirect';const count=requests.length;await assert.rejects(service.test(profile.id),/重定向/);assert.equal(requests.length,count+1);
    failure='invalid';await assert.rejects(service.test(profile.id),/JSON/);failure=undefined;
+   const edited=service.save({provider,webUrl:origin+'/service/'+provider,repository},remote,profile.id);service.retire(profile.id,edited.id);assert.equal(service.list(remote).filter(item=>item.provider===provider).length,1);assert.throws(()=>service.reuse(profile.id,remote),/移出/);assert((await service.test(profile.id)).available);service.retire(edited.id);assert(!service.list(remote).some(item=>item.provider===provider));assert((await service.test(edited.id)).available);
   }
   assert.equal(service.list('git@different.private:team/repo.git').length,0);
   const files=fs.readdirSync(path.join(root,'workspace/factory-scm-connections'));for(const name of files)assert(!fs.readFileSync(path.join(root,'workspace/factory-scm-connections',name),'utf8').includes(token));

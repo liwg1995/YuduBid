@@ -55,8 +55,8 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
     for (const name of fs.readdirSync(root)) {
       if (!/^[a-f\d-]{36}\.json$/i.test(name)) continue;
       try {
-        const { encryptedToken, remote: storedRemote, ...config } = JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
-        if (target !== undefined && storedRemote !== target) continue;
+        const { encryptedToken, remote: storedRemote, archived, ...config } = JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
+        if (archived || target !== undefined && storedRemote !== target) continue;
         const normalized = normalizeConnection(config, storedRemote);
         values.push({ id: name.slice(0, -5), ...normalized, projectId: config.projectId, remote: storedRemote, savedAt: typeof config.savedAt === 'string' ? config.savedAt : undefined, hasToken: Boolean(encryptedToken) });
       } catch { /* 单个损坏连接不阻止其他连接展示。 */ }
@@ -68,8 +68,14 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
     }
     return [...unique.values()];
   }
+  function retire(id,exceptId) {
+    const original=JSON.parse(fs.readFileSync(file(id),'utf8'));
+    const key=value=>JSON.stringify([value.remote,value.provider,value.apiBaseUrl,value.repository]);
+    for(const name of fs.readdirSync(root).filter(name=>/^[a-f\d-]{36}\.json$/i.test(name))){if(name===exceptId+'.json')continue;const target=path.join(root,name);const value=JSON.parse(fs.readFileSync(target,'utf8'));if(key(value)!==key(original))continue;fs.writeFileSync(target+'.tmp',JSON.stringify({...value,archived:true}),'utf8');fs.renameSync(target+'.tmp',target);}
+  }
   function reuse(id, remote) {
     const value = JSON.parse(fs.readFileSync(file(id), 'utf8'));
+    if(value.archived)throw Error('连接已移出管理列表，请重新选择。');
     if (value.remote !== remoteTarget(remote).url) throw Error('该连接不属于当前Git远程仓库，请重新配置。');
     const config = normalizeConnection(value, remote);
     return { id, ...config, hasToken: Boolean(value.encryptedToken) };
@@ -119,6 +125,6 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
     const headCommit = result.head?.sha || result.sha || result.diff_refs?.head_sha;
     return { state, draft: Boolean(result.draft || result.work_in_progress || (config.provider === 'gitlab' && /^Draft:/i.test(result.title || ''))), ...(headCommit ? { headCommit, matchesPreview: headCommit === value.commit } : {}) };
   }
-  return { save, resolve, list, reuse, test, create, status };
+  return { save, resolve, list, retire, reuse, test, create, status };
 }
 module.exports = { providers, remoteTarget, normalizeConnection, createFactoryScmProviders };

@@ -1319,3 +1319,12 @@
 .factory-sop-properties .factory-repository-checkbox { display: flex; align-items: center; gap: 8px; }
 .factory-sop-properties input[type="checkbox"] { width: 16px; height: 16px; margin: 0; padding: 0; flex: 0 0 16px; }
 .factory-repository-panel > label { display: grid; gap: 8px; min-width: 0; max-width: 640px; font-size: 12px; }
+
+.factory-multi-delivery { display: grid; gap: 16px; border: 1px solid var(--yb-border); border-radius: 12px; padding: 20px; margin-block: 16px; background: var(--yb-card-bg); }
+.factory-multi-delivery h2 { font-size: 15px; margin: 0 0 8px; }
+.factory-multi-delivery h3 { font-size: 13px; margin: 0; }
+.factory-multi-target-options { display: grid; gap: 10px; }
+.factory-multi-target-options label { display: flex; align-items: start; gap: 10px; overflow-wrap: anywhere; font-size: 12px; }
+.factory-page .factory-multi-target-options input { width: 16px; height: 16px; padding: 0; margin: 2px 0; flex: 0 0 16px; }
+.factory-git-managed-row span > button { justify-self: start; }
+.factory-git-manager-body .factory-git-managed-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; }
