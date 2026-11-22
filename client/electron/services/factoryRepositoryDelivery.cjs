@@ -17,6 +17,13 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   const save = value => { fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file(value.id) + '.tmp', JSON.stringify(value), 'utf8'); fs.renameSync(file(value.id) + '.tmp', file(value.id)); };
   function read(id) { if (!fs.existsSync(file(id))) return { id, status: 'unbound' }; const value = JSON.parse(fs.readFileSync(file(id), 'utf8')); if (['preparing', 'publishing'].includes(value.status) && !active.has(id)) { value.status = 'interrupted'; value.error = '上次仓库交付中断，请核对远程分支后重试。'; save(value); } return value; }
   function get(id) { const value = read(id); const { directory, connectionId, ...publicValue } = value; return publicValue; }
+  function summary(id) {
+    const value = read(id); const remote = value.remoteStatus;
+    const category = value.remoteCheckError || ['failed', 'interrupted', 'stopped'].includes(value.status) ? 'attention'
+      : remote?.matchesPreview === false || remote?.pullRequest?.matchesPreview === false ? 'changed'
+      : remote?.pullRequest?.state || (value.pullRequestUrl ? 'linked' : value.pushedAt ? 'pushed' : value.commit ? 'prepared' : 'local');
+    return { category, status: value.status, remote: value.remote, branch: value.branch, commit: value.commit, pullRequestUrl: value.pullRequestUrl, checkedAt: remote?.checkedAt, branchExists: remote?.branchExists, draft: remote?.pullRequest?.draft, error: value.remoteCheckError || value.error, pushedAt: value.pushedAt };
+  }
   function env() { const value = { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }; for (const key of Object.keys(value)) if (key.startsWith('GIT_') && key !== 'GIT_TERMINAL_PROMPT') delete value[key]; return value; }
   async function git(cwd, args, signal) { return (await execute(gitCommand, ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), '-c', 'protocol.ext.allow=never', ...args], { cwd, env: env(), encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024, signal, windowsHide: true })).stdout; }
   function check(id) { const task = requirement(id); if (task.status !== 'completed' || !task.projectId) throw Error('请先完成需求SOP和个人复核，再准备仓库交付。'); if (!task.workflow.nodes.some(node => node.id === 'mr')) throw Error('当前流程没有代码仓库交付节点。'); const project = projects.get(task.projectId); if (project.sopOwner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区仍在执行，请稍后重试。'); return { task, project }; }
@@ -147,6 +154,6 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
   app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
-  return { get, inspect, prepare, publish, stop, configure, testConnection, connections, useConnection, refresh };
+  return { get, summary, inspect, prepare, publish, stop, configure, testConnection, connections, useConnection, refresh };
 }
 module.exports = { createFactoryRepositoryDelivery, remoteTarget };

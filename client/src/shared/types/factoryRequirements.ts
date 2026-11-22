@@ -1,7 +1,8 @@
 import type { FactoryCodingExecutor, FactoryProject } from './factoryProjects';
 export interface FactoryRequirementNode { id: string; name: string; type: string; artifact?: string; rejectTo?: string }
 export interface FactoryRequirementWorkflow { id: string; name: string; description?: string; version: number; published?: boolean; builtin?: boolean; source: { repository: string; path: string; sha: string; derivedFrom?: string; custom?: boolean }; nodes: FactoryRequirementNode[] }
-export interface FactoryRequirementSummary { id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
+export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pushed' | 'linked' | 'open' | 'closed' | 'merged' | 'changed' | 'attention'; status: string; remote?: string; branch?: string; commit?: string; pullRequestUrl?: string; checkedAt?: string; branchExists?: boolean; draft?: boolean; error?: string; pushedAt?: string }
+export interface FactoryRequirementSummary { repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
 export interface FactoryRequirement extends FactoryRequirementSummary {
   repositoryDelivery?: FactoryRepositoryDelivery;
   description: string; sourceMode: 'new' | 'existing'; sourceProjectId?: string; executor: FactoryCodingExecutor; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string; dockerImageId?: string; dockerEndpoint?: string; cursor: number; error?: string;

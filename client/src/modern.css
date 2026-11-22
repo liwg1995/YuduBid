@@ -23,6 +23,7 @@
   color-scheme: dark;
 }
 
+.app-shell.modern-shell { flex-direction: row; }
 .modern-shell { position: relative; display: flex; width: 100vw; height: 100vh; overflow: hidden; color: var(--yb-text); background: #0c1220; }
 .modern-shell button { font-family: inherit; }
 .modern-shell :is(.modern-workflow-command, .modern-docked-action) { font: inherit; }

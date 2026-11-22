@@ -29,7 +29,7 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     service.publish({ id, previewId: preview.previewId }); result = await wait(); assert.equal(result.commit, preview.commit); assert.equal(result.status, 'pushed');
     let remoteState = await service.refresh({ id }); assert.equal(remoteState.remoteStatus.matchesPreview, true);
     git(remote, 'update-ref', 'refs/heads/' + result.branch, base);
-    remoteState = await service.refresh({ id }); assert.equal(remoteState.remoteStatus.matchesPreview, false);
+    remoteState = await service.refresh({ id }); assert.equal(remoteState.remoteStatus.matchesPreview, false);assert.equal(service.summary(id).category,'changed');assert(!('diff' in service.summary(id)));assert(!('connectionId' in service.summary(id)));
     git(remote, 'update-ref', '-d', 'refs/heads/' + result.branch);
     remoteState = await service.refresh({ id }); assert.equal(remoteState.remoteStatus.branchExists, false);
     git(remote, 'update-ref', 'refs/heads/' + result.branch, result.commit);
@@ -80,7 +80,7 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     const firstPrivateId=task.id;
     let refreshed=await privateService.refresh({id:firstPrivateId});assert.equal(refreshed.remoteStatus.pullRequest.state,'open');assert.equal(refreshed.remoteStatus.pullRequest.matchesPreview,true);
     const checkedAt=refreshed.remoteStatus.checkedAt;failStatus=true;await assert.rejects(privateService.refresh({id:firstPrivateId}),/401/);assert.equal(privateService.get(firstPrivateId).remoteStatus.checkedAt,checkedAt);assert(privateService.get(firstPrivateId).remoteCheckError.includes('401'));failStatus=false;
-    mrState='merged';refreshed=await privateService.refresh({id:firstPrivateId});assert.equal(refreshed.remoteStatus.pullRequest.state,'merged');assert(!refreshed.remoteCheckError);assert.equal(refreshed.status,'published');
+    mrState='merged';refreshed=await privateService.refresh({id:firstPrivateId});assert.equal(refreshed.remoteStatus.pullRequest.state,'merged');assert.equal(privateService.summary(firstPrivateId).category,'merged');assert(!refreshed.remoteCheckError);assert.equal(refreshed.status,'published');
     assert.throws(()=>privateService.configure({id:firstPrivateId,provider:'gitea',webUrl:'https://git.private/gitlab',repository:'team/repo',token:platformToken}),/不一致|同一连接/);
     privateService.configure({id:firstPrivateId,provider:'gitlab',webUrl:'https://git.private/gitlab',repository:'team/sub/repo',token:platformToken});assert.equal(privateService.get(firstPrivateId).pullRequestUrl,result.pullRequestUrl);
     const connections=privateService.connections({id:firstPrivateId});assert.equal(connections.length,1);assert(!JSON.stringify(connections).includes(platformToken));

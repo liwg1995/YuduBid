@@ -517,6 +517,15 @@ async function openTask() {
     await evaluate('Array.from(document.querySelectorAll("button")).find(item=>item.textContent.trim()==="稍后更新")?.click()');
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await evaluate('document.querySelector(".factory-repository-remote").scrollIntoView({block:"center"})');const overflow=await evaluate('(()=>{const card=document.querySelector(".factory-repository-remote");return card.scrollWidth>card.clientWidth})()');assert(!overflow);await captureRequirement('远程交付状态-'+width+'-'+theme);}}
     gitDelivery(deliveryRemote,'update-ref','refs/heads/'+repoResult.repositoryDelivery.branch,repoResult.repositoryDelivery.commit);
+    await send('Page.navigate',{url:rendererUrl+'/?section=factory-archive'});
+    await uiWait('document.querySelector(".factory-archive-card")?.textContent.includes("远程提交变化")');
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="交付状态"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'merged');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait('document.querySelector(".factory-delivery-archive")?.textContent.includes("没有匹配的交付")');
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="交付状态"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'all');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await button('查询远程');await uiWait('document.querySelector(".factory-archive-card")?.textContent.includes("分支已推送")');
+    for(const width of [1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('Array.from(document.querySelectorAll("button")).find(item=>item.textContent.trim()==="稍后更新")?.click()');await uiWait('(()=>{const rect=document.querySelector(".factory-archive-card")?.getBoundingClientRect();return rect&&rect.left>=0&&rect.right<=window.innerWidth&&rect.width>200})()');const overflow=await evaluate('(()=>{const card=document.querySelector(".factory-delivery-archive");return card.scrollWidth>card.clientWidth})()');assert(!overflow);await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');assert(await evaluate('document.querySelector(".modern-main").getBoundingClientRect().top===0'),'新版窄窗口保持侧栏与内容横向布局');await captureRequirement('交付档案-'+width); }
+    console.log('交付档案桌面通过：真实摘要、状态筛选、远程回查更新、宽窄窗口无横向溢出。');
+
 
     await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 760, deviceScaleFactor: 1, mobile: false });
     console.log('仓库交付桌面通过：真实IPC准备、提交预览、两种宽度三主题排版、真实本地远程推送、连接复用和远程提交变化回查。');
