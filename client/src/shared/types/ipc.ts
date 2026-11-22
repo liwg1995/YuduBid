@@ -324,6 +324,9 @@ export interface YuDuBidBridge {
     sopSave(payload: { id: string; expectedRevision: number; draft: import('./factoryRequirements').FactorySopDraft }): Promise<import('./factoryRequirements').FactorySopTemplate>;
     sopPublish(payload: { id: string; expectedRevision: number }): Promise<import('./factoryRequirements').FactorySopTemplate>;
     repositoryConfigure(payload: { id: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;
+    gitConnections(): Promise<import('./factoryRequirements').FactoryScmSavedConnection[]>;
+    gitSave(payload: { projectId?: string; remote?: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryScmSavedConnection>;
+    gitTest(payload: { connectionId: string }): Promise<{ available: boolean; message: string }>;
     repositoryConnections(payload: { id: string }): Promise<import('./factoryRequirements').FactoryScmSavedConnection[]>;
     repositoryUseConnection(payload: { id: string; connectionId: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;
     repositoryRefresh(payload: { id: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;

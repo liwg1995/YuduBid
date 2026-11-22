@@ -1304,3 +1304,15 @@
 .factory-sop-change h3 { font-size: 12px; color: var(--yb-text-soft); }
 .factory-sop-change pre { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--yb-bg); padding: 12px; border-radius: 6px; }
 @media(max-width: 700px) { .factory-sop-compare-selectors, .factory-sop-change > div { grid-template-columns: minmax(0,1fr); } }
+
+.factory-git-manager-body { min-height: 0; overflow: auto; padding: 20px 24px; display: grid; gap: 24px; }
+.factory-git-manager-body form, .factory-git-manager-body label { display: grid; gap: 8px; min-width: 0; }
+.factory-git-manager-body form { gap: 16px; }
+.factory-git-manager-body small { color: var(--yb-text-soft); font-size: 12px; overflow-wrap: anywhere; }
+.factory-git-managed-row { grid-template-columns: 20px minmax(0,1fr); align-items: start; padding: 12px; border: 1px solid var(--yb-border); border-radius: 8px; margin-bottom: 8px; }
+.factory-git-managed-row span { display: grid; gap: 6px; min-width: 0; }
+.factory-page .factory-git-managed-row input { width: 16px; height: 16px; margin: 2px 0; padding: 0; }
+.factory-git-directory { display: flex; gap: 10px; }
+.factory-git-directory input { min-width: 0; flex: 1; }
+.factory-git-directory button { flex-shrink: 0; }
+@media(max-width:600px) { .factory-git-directory { flex-direction: column; } }

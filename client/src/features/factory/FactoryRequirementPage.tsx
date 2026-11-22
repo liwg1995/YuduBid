@@ -1,3 +1,4 @@
+import FactoryGitManager from './FactoryGitManager';
 import FactoryDeliveryArchive from './FactoryDeliveryArchive';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CodeIcon, FileTextIcon, GearIcon, MagnifyingGlassIcon, PlayIcon, PlusIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons';
@@ -38,6 +39,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const [task, setTask] = useState<FactoryRequirement>();
   const [creating, setCreating] = useState(false);
   const [editorId, setEditorId] = useState<string>();
+  const [gitManager,setGitManager] = useState(false);
   const [settings, setSettings] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -118,7 +120,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
       <div className="factory-actions">
-        <button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />编程模型</button>
+        <button className="factory-req-quiet" onClick={()=>setGitManager(true)}>Git仓库</button><button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />编程模型</button>
         <button className="factory-req-quiet" onClick={() => onNavigate('factory-documents')}>历史文档任务</button>
         {view === 'tasks' && <button className="factory-primary" disabled={busy} onClick={() => newRequirement()}><PlusIcon />新建需求</button>}
       </div>
@@ -191,6 +193,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
         {selectedWorkflow && <details className="factory-req-preview"><summary>查看流程 · {selectedWorkflow.nodes.length} 个节点</summary><ol className="factory-req-flow-preview">{selectedWorkflow.nodes.map(node => <li key={node.id}>{node.name}</li>)}</ol></details>}
       </form>
     </AppDialog>
+    {gitManager&&<FactoryGitManager onClose={()=>setGitManager(false)}/>}
     <AppDialog open={settings} onOpenChange={open => { if (!open) void (async () => { if (await leave.current()) setSettings(false); })(); }} title="编程模型" description="为软件工程选择适合编码的模型，独立于全局文本模型。" cardClassName="factory-page factory-req-dialog factory-req-model-dialog" actions={<button onClick={() => void (async () => { if (await leave.current()) setSettings(false); })()}>完成</button>}>
       <FactoryCodingModelSettings onDirty={setModelDirty} expanded />
     </AppDialog>

@@ -36,7 +36,7 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
   const file = id => { if (!/^[a-f\d-]{36}$/i.test(id)) throw Error('连接编号无效。'); return path.join(root, id + '.json'); };
   function storage() { return safeStorage === undefined ? require('electron').safeStorage : safeStorage; }
   function save(input, remote, previousId) {
-    const config = normalizeConnection(input, remote); let token = input.token;
+    const config = { ...normalizeConnection(input, remote), ...(input.projectId ? { projectId: input.projectId } : {}) }; let token = input.token;
     if (token !== undefined && (typeof token !== 'string' || token.length > 8192 || /[\r\n\0]/.test(token))) throw Error('访问令牌格式无效。');
     if (config.provider !== 'git' && !token && previousId) { const old = resolve(previousId); if (old.provider === config.provider && old.apiBaseUrl === config.apiBaseUrl && old.repository === config.repository) token = old.token; }
     let encryptedToken;
@@ -49,21 +49,21 @@ function createFactoryScmProviders({ app, safeStorage, fetchImpl = fetch }) {
     return { id, ...config, hasToken: Boolean(encryptedToken) };
   }
   function list(remote) {
-    const target = remoteTarget(remote).url;
+    const target = remote === undefined ? undefined : remoteTarget(remote).url;
     if (!fs.existsSync(root)) return [];
     const values = [];
     for (const name of fs.readdirSync(root)) {
       if (!/^[a-f\d-]{36}\.json$/i.test(name)) continue;
       try {
         const { encryptedToken, remote: storedRemote, ...config } = JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
-        if (storedRemote !== target) continue;
-        const normalized = normalizeConnection(config, remote);
-        values.push({ id: name.slice(0, -5), ...normalized, savedAt: typeof config.savedAt === 'string' ? config.savedAt : undefined, hasToken: Boolean(encryptedToken) });
+        if (target !== undefined && storedRemote !== target) continue;
+        const normalized = normalizeConnection(config, storedRemote);
+        values.push({ id: name.slice(0, -5), ...normalized, projectId: config.projectId, remote: storedRemote, savedAt: typeof config.savedAt === 'string' ? config.savedAt : undefined, hasToken: Boolean(encryptedToken) });
       } catch { /* 单个损坏连接不阻止其他连接展示。 */ }
     }
     const unique = new Map();
     for (const value of values.sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''))) {
-      const key = JSON.stringify([value.provider, value.apiBaseUrl, value.repository]);
+      const key = JSON.stringify([value.remote, value.provider, value.apiBaseUrl, value.repository]);
       if (!unique.has(key)) unique.set(key, value);
     }
     return [...unique.values()];

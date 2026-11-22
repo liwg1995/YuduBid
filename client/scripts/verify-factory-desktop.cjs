@@ -492,7 +492,18 @@ async function openTask() {
     gitDelivery(root, 'init', '--bare', deliveryRemote); gitDelivery(deliveryRepo, 'init', '--initial-branch=main'); gitDelivery(deliveryRepo, 'config', 'user.name', '桌面测试'); gitDelivery(deliveryRepo, 'config', 'user.email', 'fixture@example.invalid');
     fs.writeFileSync(path.join(deliveryRepo, 'README.md'), '保留仓库说明', 'utf8'); gitDelivery(deliveryRepo, 'add', '.'); gitDelivery(deliveryRepo, 'commit', '-m', '初始提交'); gitDelivery(deliveryRepo, 'remote', 'add', 'origin', deliveryRemote); gitDelivery(deliveryRepo, 'push', 'origin', 'main');
     const deliverySourceId = require('node:crypto').randomUUID(); fs.writeFileSync(path.join(root, 'workspace/factory-projects', deliverySourceId + '.json'), JSON.stringify({ id: deliverySourceId, name: '仓库交付源', root: fs.realpathSync(deliveryRepo), runs: [] }), 'utf8');
-    await evaluate('window.yibiao.factory.repositoryPrepare(' + JSON.stringify({ id: requirement.id, projectId: deliverySourceId }) + ')');
+    await evaluate('window.yibiao.factory.gitSave('+JSON.stringify({projectId:deliverySourceId,provider:'git'})+')');
+    await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(item=>item.textContent.trim()==="Git仓库")');
+    await button('Git仓库');await uiWait('document.querySelector(".factory-git-manager")');
+    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="Git克隆地址"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'https://github.com/fixture/manager.git');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await button('保存仓库');await uiWait('document.querySelectorAll(".factory-git-managed-row").length>=2');
+    await evaluate('document.querySelectorAll(".factory-git-managed-row input").forEach(input=>input.click())');await button('检测所选连接');await uiWait('document.querySelectorAll(".factory-git-managed-row [role=status]").length>=2');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('Git统一管理-'+width);}
+    await button('完成');await uiWait('!document.querySelector(".factory-git-manager")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+    await evaluate('Array.from(document.querySelectorAll(".factory-requirement-row")).find(item=>item.textContent.includes("需求驱动加法交付")).click()');await uiWait('document.querySelector(".factory-repository-panel")');
+    await uiWait(`document.querySelector('select[aria-label="交付目标仓库"]')?.options.length>1`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="交付目标仓库"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,select.options[1].value);select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await button('选择目标仓库');await uiWait('document.querySelector(".factory-repository-binding")');await button('生成提交预览');
     await uiWait('document.querySelector(".factory-repository-panel")?.textContent.includes("待提交")');
     await button('查看交付预览');
     await uiWait('document.querySelector(".factory-repository-dialog")');

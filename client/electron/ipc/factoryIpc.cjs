@@ -13,6 +13,9 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:sop-save', (_event, payload) => service.requirements.sopTemplates.save(payload));
   ipcMain.handle('factory:sop-publish', (_event, payload) => service.requirements.sopTemplates.publish(payload));
   ipcMain.handle('factory:repository-configure', (_event, payload) => service.requirements.repository.configure(payload));
+  ipcMain.handle('factory:git-connections', () => service.requirements.repository.managedConnections());
+  ipcMain.handle('factory:git-save', (_event, payload) => service.requirements.repository.saveManagedConnection(payload));
+  ipcMain.handle('factory:git-test', (_event, payload) => service.requirements.repository.testManagedConnection(payload));
   ipcMain.handle('factory:repository-connections', (_event, payload) => service.requirements.repository.connections(payload));
   ipcMain.handle('factory:repository-use-connection', (_event, payload) => service.requirements.repository.useConnection(payload));
   ipcMain.handle('factory:repository-refresh', (_event, payload) => service.requirements.repository.refresh(payload));

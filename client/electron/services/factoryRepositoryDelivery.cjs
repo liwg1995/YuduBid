@@ -21,8 +21,8 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     const value = read(id); const remote = value.remoteStatus;
     const category = value.remoteCheckError || ['failed', 'interrupted', 'stopped'].includes(value.status) ? 'attention'
       : remote?.matchesPreview === false || remote?.pullRequest?.matchesPreview === false ? 'changed'
-      : remote?.pullRequest?.state || (value.pullRequestUrl ? 'linked' : value.pushedAt ? 'pushed' : value.commit ? 'prepared' : 'local');
-    return { category, status: value.status, remote: value.remote, branch: value.branch, commit: value.commit, pullRequestUrl: value.pullRequestUrl, checkedAt: remote?.checkedAt, branchExists: remote?.branchExists, draft: remote?.pullRequest?.draft, error: value.remoteCheckError || value.error, pushedAt: value.pushedAt };
+      : remote?.pullRequest?.state || (value.localCommittedAt ? 'local' : value.pullRequestUrl ? 'linked' : value.pushedAt ? 'pushed' : value.commit ? 'prepared' : 'local');
+    return { category, status: value.status, remote: value.remote, branch: value.branch, commit: value.commit, pullRequestUrl: value.pullRequestUrl, checkedAt: remote?.checkedAt, branchExists: remote?.branchExists, draft: remote?.pullRequest?.draft, error: value.remoteCheckError || value.error, pushedAt: value.pushedAt, localCommittedAt: value.localCommittedAt };
   }
   function env() { const value = { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }; for (const key of Object.keys(value)) if (key.startsWith('GIT_') && key !== 'GIT_TERMINAL_PROMPT') delete value[key]; return value; }
   async function git(cwd, args, signal) { return (await execute(gitCommand, ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), '-c', 'protocol.ext.allow=never', ...args], { cwd, env: env(), encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024, signal, windowsHide: true })).stdout; }
@@ -34,10 +34,11 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     if ((await run(['status', '--porcelain', '--untracked-files=normal'])).trim()) throw Error('目标仓库有未提交改动，请先在原项目处理后重试。');
     const baseBranch = (await run(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
     const baseCommit = (await run(['rev-parse', 'HEAD'])).trim();
-    const target = remoteTarget((await run(['remote', 'get-url', '--push', 'origin'])).trim());
+    const remotes = (await run(['remote'])).trim().split(/\s+/);
+    const target = remotes.includes('origin') ? remoteTarget((await run(['remote', 'get-url', '--push', 'origin'])).trim()) : { platform: 'git', localOnly: true };
     const authorName = (await run(['config', 'user.name'])).trim(); const authorEmail = (await run(['config', 'user.email'])).trim();
     if (!authorName || !authorEmail || /[\r\n\0<>]/.test(authorName + authorEmail)) throw Error('请先在Git中配置有效的提交人姓名和邮箱。');
-    return { projectId, baseBranch, baseCommit, remote: target.url, github: target.github, platform: target.platform, repository: target.repository, webUrl: target.webUrl, authorName, authorEmail, branch: 'factory/' + id };
+    return { projectId, baseBranch, baseCommit, remote: target.url, localOnly: target.localOnly, github: target.github, platform: target.platform, repository: target.repository, webUrl: target.webUrl, authorName, authorEmail, branch: 'factory/' + id };
   }
   async function snapshot(folder) { await factorySourceFingerprint(folder); const files = []; async function visit(relative) { for (const entry of await fs.promises.readdir(path.join(folder, relative), { withFileTypes: true })) { const name = relative ? relative + '/' + entry.name : entry.name; if (!allowed(name)) continue; if (entry.isDirectory()) await visit(name); else if (entry.isFile()) files.push(name); else throw Error('不支持交付符号链接或特殊文件。'); } } await visit(''); return files.sort(); }
   async function prepareWork(id, projectId, signal) {
@@ -78,7 +79,7 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     return { id, ...binding, previewId, directory, sourceHash, commit, stat, diff, status: 'prepared', preparedAt: now(), title: task.title };
   }
   function prepare({ id, projectId }) {
-    check(id); if (active.has(id)) throw Error('仓库交付正在执行。'); const previous = read(id); if (previous.pushedAt) throw Error('此需求已推送，请保留该记录；后续修改请新建需求。');
+    check(id); if (active.has(id)) throw Error('仓库交付正在执行。'); const previous = read(id); if (previous.pushedAt || previous.localCommittedAt) throw Error('此需求已推送，请保留该记录；后续修改请新建需求。');
     const controller = new AbortController(); active.set(id, controller); save({ id, status: 'preparing' });
     void prepareWork(id, projectId, controller.signal).then(value => save(value)).catch(error => save({ id, status: controller.signal.aborted ? 'stopped' : 'failed', error: safeError(error) })).finally(() => active.delete(id));
   }
@@ -86,7 +87,20 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     const { project, task } = check(value.id); const sourceHash = await factorySourceFingerprint(path.join(project.root, 'source'));
     if (sourceHash !== task.reviewedSourceHash || sourceHash !== value.sourceHash) throw Error('源码与复核预览不一致，请基于当前源码新建需求并重新检查。');
     const current = await inspect({ id: value.id, projectId: value.projectId }, signal);
-    if (['baseCommit', 'baseBranch', 'remote'].some(key => current[key] !== value[key])) throw Error('目标仓库、分支或基线已变化，请重新生成预览。');
+    if (['baseCommit', 'baseBranch', 'remote', 'localOnly'].some(key => current[key] !== value[key])) throw Error('目标仓库、分支或基线已变化，请重新生成预览。');
+    if (value.localOnly) {
+      if (createPullRequest) throw Error('仅本地Git不能创建PR/MR。');
+      const original = projects.get(value.projectId).root;
+      const ref = 'refs/heads/' + value.branch;
+      let existing;
+      try { existing = (await git(original, ['rev-parse', '--verify', ref], signal)).trim(); } catch (error) { if (error.code !== 128) throw error; }
+      if (existing && existing !== value.commit) throw Error('本地交付分支已存在其他提交，不能覆盖。');
+      if (!existing) {
+        await git(original, ['fetch', '--no-tags', '--', value.directory, value.commit], signal);
+        await git(original, ['update-ref', ref, value.commit, '0'.repeat(value.commit.length)], signal);
+      }
+      value.localCommittedAt ||= now(); value.status = 'local-committed'; save(value); return;
+    }
     if (createPullRequest && value.connectionId) await scm.test(value.connectionId, signal);
     if (createPullRequest && !value.connectionId) { if (!value.github) throw Error('当前草稿PR仅支持github.com仓库。'); await execute(ghCommand, ['auth', 'status', '--hostname', 'github.com'], { cwd: value.directory, env: env(), encoding: 'utf8', timeout: 15000, maxBuffer: 20000, signal, windowsHide: true }); }
     const remoteBase = (await git(value.directory, ['ls-remote', '--', value.remote, 'refs/heads/' + value.baseBranch], signal)).split(/\s/)[0];
@@ -127,6 +141,18 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     if (!value.pullRequestUrl) return;
     if (!value.scm || ['provider', 'webUrl', 'apiBaseUrl', 'repository'].some(key => next[key] !== value.scm[key])) throw Error('已关联PR/MR的交付仅能更新同一连接的令牌，不能更换平台或仓库。');
   }
+  function managedConnections() { return scm.list(); }
+  async function saveManagedConnection({ projectId, remote, ...input }) {
+    if (projectId) {
+      const project = projects.get(projectId);
+      const top = (await git(project.root, ['rev-parse', '--show-toplevel'])).trim();
+      if (fs.realpathSync(top) !== project.root) throw Error('请选择Git仓库根目录。');
+      remote = project.root; input.provider = 'git'; input.projectId = projectId;
+    }
+    const { id, ...details } = scm.save(input, remote);
+    return { id, ...details };
+  }
+  async function testManagedConnection({ connectionId }) { const config = scm.list().find(item=>item.id===connectionId); if (config?.projectId) { const project=projects.get(config.projectId); await git(project.root,['rev-parse','--show-toplevel']); return {available:true,message:'本地Git仓库检测通过，无需远端。'}; } return scm.test(connectionId); }
   function connections({ id }) { const value = read(id); if (!value.remote) return []; return scm.list(value.remote); }
   function useConnection({ id, connectionId }) {
     check(id); const value = read(id);
@@ -154,6 +180,6 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
   app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
-  return { get, summary, inspect, prepare, publish, stop, configure, testConnection, connections, useConnection, refresh };
+  return { get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
 }
 module.exports = { createFactoryRepositoryDelivery, remoteTarget };
