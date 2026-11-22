@@ -434,10 +434,10 @@ async function openTask() {
     const dragPoint=await evaluate(`(()=>{const b=document.querySelector('button[aria-label="编辑节点 辅助处理"]').getBoundingClientRect();return{x:b.left+70,y:b.top+30};})()`);
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...dragPoint,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',clickCount:1});
     await button('保存草稿'); await uiWait('Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="保存草稿")?.disabled && !Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="发布版本")?.disabled');
-    await button('发布版本'); await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 1 个版本")');
+    await button('发布版本');await button('确认发布 v1'); await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 1 个版本")');
     await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP用途说明"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'第二版：增加可追溯交付说明');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await button('版本比较');await uiWait('document.querySelector(".factory-sop-compare")?.textContent.includes("用途说明")');
-    await button('返回流程编辑');await button('发布版本');await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 2 个版本")');
+    await button('返回流程编辑');await button('发布版本');await button('确认发布 v2');await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 2 个版本")');
     await button('版本比较');
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('SOP版本比较-'+width);}
     await evaluate(`(()=>{const select=document.querySelector('select[aria-label="比较目标版本"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'1');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
