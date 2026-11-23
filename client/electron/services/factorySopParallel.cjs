@@ -64,7 +64,7 @@ function createFactorySopParallel({ app, projects }) {
       const results = await settling;
       results.forEach((result, i) => { if (result.status === 'rejected') { value.branches[i].status = 'failed'; value.branches[i].error = result.reason.message; } });
       if (control.stopped) throw Error('并行组已停止，未汇合任何产物。');
-      if (results.some(result => result.status === 'rejected')) throw Error('并行节点未全部通过，父工作区保持原样。');
+      if (results.some(result => result.status === 'rejected')) throw Error('并行节点未全部通过，父工作区保持原样。'+results.find(result=>result.status==='rejected').reason.message);
       if (baseline !== await factorySourceFingerprint(parent.root)) throw Error('并行运行期间父工作区发生变化，禁止汇合。');
       const artifacts = results.map(result => result.value);
       // 在独占父锁下写入，失败回滚已写文件。调用方仅在返回成功后登记产物并进入下一阶段。

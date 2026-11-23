@@ -1,3 +1,4 @@
+const {factoryExecutionError,factoryModelBlocked}=require('../utils/factoryExecutionError.cjs');
 const fs=require('node:fs');const path=require('node:path');const {randomUUID,createHash}=require('node:crypto');
 const baseline=require('./factoryLoopForgeWorkflows.json');const {factorySourceFingerprint}=require('./factorySourceFingerprint.cjs');
 const now=()=>new Date().toISOString();
@@ -44,7 +45,7 @@ function createFactoryRequirements({app,projects}){
       const result=await projects.sop.runParallelAuxiliary({projectId:value.projectId,owner:id,codingModelSelection:value.codingModelSelection,nodes:group.map(item=>{const role=value.roles.find(role=>role.id===item.agentId);return {id:item.id,artifactPath:item.artifactOutputs[0].path,request:'当前节点：'+item.name+'。任务：'+value.description+'\n'+role.prompt.replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'源码目录source/，仅供读取。')+'\n并行辅助节点：仅生成声明的Markdown产物；读取前序阶段资料，不得依赖同组产物，不得修改源码。'+(value.note?'\n复核返工意见：'+value.note:'')};}),onBranchStart:attempt=>{const latest=read(id);latest.attempts.push({...attempt,round:latest.round,at:now()});save(latest);}});
       value=read(id);if(value.status!=='running')return;
       value.artifacts.push(...result.artifacts.map(item=>({...item,id:randomUUID(),at:now()})));value.cursor+=group.length;delete value.error;save(value);continue;
-     }catch(error){value=read(id);if(value.status!=='running')return;if(group.every((item,index)=>{const count=value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length;return count>beforeCounts[index]&&count<item.maxAttempts;}))continue;throw error;}
+     }catch(error){value=read(id);if(value.status!=='running')return;if(factoryModelBlocked(error))throw error;if(group.every((item,index)=>{const count=value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length;return count>beforeCounts[index]&&count<item.maxAttempts;}))continue;throw error;}
     }
     if(node.type==='approval'){value.sourceHash=await factorySourceFingerprint(projects.get(value.projectId).root);value.status='waiting';save(value);return;}
     if(node.id==='mr'){
@@ -71,7 +72,7 @@ function createFactoryRequirements({app,projects}){
 
     }
     value=read(id);if(value.status!=='running')return;
-    if(run.status!=='passed'){if(count+1<(node.maxAttempts||1))continue;throw Error(run.error||'节点执行未完成。');}
+    if(run.status!=='passed'){if(factoryModelBlocked(run.error))throw Error(run.error);if(count+1<(node.maxAttempts||1))continue;throw Error(run.error||'节点执行未完成。');}
     if(before&&before!==await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')))throw Error('当前非开发节点修改了源码，流程已停止，请核对。');
     if(node.id==='review'){
      if(before!==await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')))throw Error('独立评审期间源码发生变化。');
@@ -80,7 +81,7 @@ function createFactoryRequirements({app,projects}){
     }
     value.artifacts.push(artifact(value,node,run));value.cursor++;delete value.error;save(value);
    }
-  }catch(error){const value=read(id);if(value.status==='running'){value.status='failed';value.error=error.message||String(error);save(value);}if(value.projectId)projects.sop.release(value.projectId,id);}
+  }catch(error){const value=read(id);if(value.status==='running'){value.status='failed';value.error=factoryExecutionError(error);save(value);}if(value.projectId)projects.sop.release(value.projectId,id);}
   finally{active.delete(id);}
  }
  function start({id,target}){const value=read(id);if(!['ready','failed','interrupted','stopped'].includes(value.status)||active.has(id))throw Error('当前需求不能重复启动。');
