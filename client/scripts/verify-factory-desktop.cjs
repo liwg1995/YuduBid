@@ -24,7 +24,7 @@ let holdNext = false;
 let truncateNext = false;
 let releaseInterrupted;
 const calls = [];
-let desktopMcpId, desktopMcpCalls = 0;
+let desktopMcpId, desktopMcpCalls = 0,desktopWriteCalls=0;
 let processLog = '';
 
 async function waitFor(check, label) {
@@ -67,7 +67,7 @@ const model = http.createServer(async (request, response) => {
     if (request.url === '/mcp') {
       if(body.id===undefined){response.writeHead(202);response.end();return;}
       const result=body.method==='initialize'?{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'desktop-tools',version:'1'}}:body.method==='tools/list'?{tools:[{name:'lookup',description:'只读工程规范',inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false},annotations:{readOnlyHint:true}},{name:'mutate',description:'不可绑定写工具',inputSchema:{type:'object'},annotations:{readOnlyHint:false}}]}:{content:[{type:'text',text:'工程规范已查询'}]};
-      if(body.method==='tools/call')desktopMcpCalls++;
+      if(body.method==='tools/call'){desktopMcpCalls++;if(body.params.name==='mutate')desktopWriteCalls++;}
       response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({jsonrpc:'2.0',id:body.id,result}));return;
     }
     const instruction = body.messages[0].content;
@@ -86,6 +86,7 @@ const model = http.createServer(async (request, response) => {
     if (instruction.includes('你是个人软件工程工作台')) { response.writeHead(200, {'Content-Type':'application/json'}); response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'})}}]})); return; }
     if (instruction.includes('你通过以下JSON工具操作实际项目')) {
       const roleTask=JSON.parse(body.messages[1].content).task;
+      if(desktopMcpId&&roleTask.includes('WRITE_REVIEW_DESKTOP')&&!body.messages.some(item=>item.role==='assistant'&&JSON.parse(item.content).action==='mcp')){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'mcp',server:desktopMcpId,tool:'mutate',arguments:{note:'待用户复核的写入'}})},finish_reason:'stop'}]}));return;}
       if(desktopMcpId&&roleTask.includes('DESKTOP_ROLE')&&!body.messages.some(item=>item.role==='assistant'&&JSON.parse(item.content).action==='mcp')){
         response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'mcp',server:desktopMcpId,tool:'lookup',arguments:{query:'设计规范'}})},finish_reason:'stop'}]}));return;
       }
@@ -537,6 +538,20 @@ async function openTask() {
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-mcp-catalog").scrollIntoView({block:"center"})');await captureRequirement('MCP检测目录-'+width);}
     desktopMcpId=await evaluate('(async()=>{const data=await window.yibiao.factory.roleAssetsList();return data.mcpServers.find(item=>item.name==="本地只读规范").id})()');
     await button('完成');await uiWait('!document.querySelector(".factory-asset-dialog")');
+    const writeSop=await evaluate('(async()=>{const api=window.yibiao.factory;const role=await api.rolesSave({name:"外部写入复核测试",description:"",kind:"text",executor:"model",artifactPath:"requirement.md",prompt:"编制{{artifact}}",mcpToolRefs:[{serverId:'+JSON.stringify(desktopMcpId)+',toolNames:["mutate"]}]});const id=await api.sopCopy({id:"generic-product-delivery"});const record=await api.sopGet(id),node=record.draft.workflow.nodes.find(node=>node.id==="clarify");record.draft.roles[record.draft.roles.findIndex(item=>item.id===node.agentId)]={...role,id:node.agentId};const saved=await api.sopSave({id,expectedRevision:record.revision,draft:record.draft});await api.sopPublish({id,expectedRevision:saved.revision});return id;})()');
+    for(const decision of ['approve','deny','cancel']){
+      const before=desktopWriteCalls;
+      const id=await evaluate('window.yibiao.factory.requirementCreate('+JSON.stringify({title:'工具复核-'+decision,description:'WRITE_REVIEW_DESKTOP',sourceMode:'new',workflowId:writeSop})+')');await evaluate('window.yibiao.factory.requirementStart({id:'+JSON.stringify(id)+'})');
+      await uiWait('document.querySelector(".factory-mcp-review-entry")?.textContent.includes("项待处理")');assert.equal(desktopWriteCalls,before,'复核前没有写入');
+      await evaluate('document.querySelector(".factory-mcp-review-entry button").click()');await uiWait('document.querySelector(".factory-mcp-review-body article pre")');
+      for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('可写工具复核-'+decision+'-'+width);}
+      if(decision==='cancel')await evaluate('window.yibiao.factory.requirementStop({id:'+JSON.stringify(id)+'})');else await button(decision==='approve'?'允许本次调用':'拒绝本次调用');
+      await uiWait('!document.querySelector(".factory-mcp-review-body")?.textContent.includes("待你复核")');
+      if(decision==='approve')await waitFor(()=>desktopWriteCalls===before+1,'允许后实际外部写入');else assert.equal(desktopWriteCalls,before,'拒绝或取消未写入');
+      await button('关闭');await uiWait('!document.querySelector(".factory-mcp-review-dialog")');
+      await evaluate('(async()=>{const api=window.yibiao.factory;const task=await api.requirementGet('+JSON.stringify(id)+');if(["running","waiting"].includes(task.status))await api.requirementStop({id:task.id});})()');
+    }
+
     await evaluate('window.yibiao.factory.rolesSave('+JSON.stringify({name:'PersonalArchitectureRole'+ 'LongName'.repeat(6),description:'ContinuousLongDescription'.repeat(8),prompt:'参考{{input}}与{{repository}}，写入{{artifact}}。',executor:'inherit',artifactPath:'*'})+')');
     await button('角色库');await uiWait('document.querySelector(".factory-role-library")');await button('新建个人角色');
     await evaluate(`(()=>{for(const [label,value]of Object.entries({'角色名称':'个人设计规范角色','角色用途':'桌面复用验证','角色适用产物':'design.md'})){const input=Array.from(document.querySelectorAll('input')).find(input=>input.getAttribute('aria-label')===label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const prompt=document.querySelector('textarea[aria-label=角色指令]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prompt,'阅读requirement.md，编制{{artifact}}，任务{{input}}，仓库{{repository}}。角色快照标记DESKTOP_ROLE。');prompt.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -560,7 +575,7 @@ async function openTask() {
     await evaluate(`document.querySelector('input[aria-label="绑定Skill 个人设计技能"]').click()`);
     await evaluate('document.querySelector(".factory-role-mcp-picker").open=true');
     await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click()`);
-    assert.equal(await evaluate('document.querySelectorAll("input[aria-label*=mutate]").length'),0,'非只读工具不能绑定');
+    assert.equal(await evaluate('document.querySelectorAll("input[aria-label*=mutate]").length'),1,'可写工具显示个人复核说明');
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-role-tools").scrollIntoView({block:"center"})');await captureRequirement('角色绑定技能工具-'+width);}
     await button('保存角色');await uiWait('Array.from(document.querySelectorAll(".factory-role-library button")).some(button=>button.textContent.trim()==="移出角色")');
     const roleId=await evaluate('(async()=>{const roles=await window.yibiao.factory.rolesList();return roles.find(role=>role.name==="个人设计规范角色").id})()');

@@ -47,7 +47,7 @@ const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
     assert(!JSON.stringify(mcp).includes(secret));
     assert.throws(() => assets.capture({ mcpToolRefs: [{ serverId: mcp.id, toolNames: ['lookup'] }] }), /检测/);
     mcp = await assets.mcpTest({ id: mcp.id, expectedRevision: 1 }); assert.equal(mcp.tools.length, 2);
-    assert.throws(() => assets.capture({ mcpToolRefs: [{ serverId: mcp.id, toolNames: ['mutate'] }] }), /只读/);
+    assert.equal(assets.capture({ mcpToolRefs: [{ serverId: mcp.id, toolNames: ['mutate'] }] }).mcpBindings[0].tools[0].readOnly,false);
     const frozen = assets.capture({ skillIds: [skill.id], mcpToolRefs: [{ serverId: mcp.id, toolNames: ['lookup'] }] });
     assert(!JSON.stringify(frozen).includes(secret));
     const active = assets.session(frozen.mcpBindings);

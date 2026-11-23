@@ -1,3 +1,4 @@
+import FactoryMcpReviews from './FactoryMcpReviews';
 import FactoryRoleAssets from './FactoryRoleAssets';
 import FactorySopPreview from './FactorySopPreview';
 import FactoryRoleLibrary from './FactoryRoleLibrary';
@@ -118,7 +119,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const currentNode = task?.nodes[task.cursor];
   const canStart = task && ['ready', 'failed', 'interrupted', 'stopped'].includes(task.status);
 
-  return <section className="factory-page factory-requirement-page">
+  return <section className="factory-page factory-requirement-page"><FactoryMcpReviews/>
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
       <div className="factory-actions">

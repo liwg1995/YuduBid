@@ -1467,3 +1467,10 @@
 .factory-skill-files details { border: 1px solid var(--yb-border); border-radius: 8px; padding: 12px; min-width: 0; }
 .factory-skill-files summary { cursor: pointer; overflow-wrap: anywhere; line-height: 1.7; }
 .factory-skill-files pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; font-size: 12px; line-height: 1.7; margin: 16px 0; }
+
+.factory-mcp-review-entry { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:12px; margin-bottom:16px; }
+.factory-mcp-review-dialog { width:min(840px,calc(100vw - 40px)); }
+.factory-mcp-review-body { display:grid; gap:20px; padding:20px 24px; min-height:0; overflow:auto; }
+.factory-mcp-review-body article { display:grid; gap:14px; border:1px solid var(--yb-border); border-radius:8px; padding:16px; min-width:0; overflow-wrap:anywhere; }
+.factory-mcp-review-body header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; }
+.factory-mcp-review-body pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; margin:0; padding:12px; font-size:12px; }

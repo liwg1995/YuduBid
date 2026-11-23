@@ -13,6 +13,8 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:execution-cli-test',(_event,id)=>service.requirements.resources.testCli(id));
   ipcMain.handle('factory:execution-defaults',()=>service.requirements.resources.defaults());
   ipcMain.handle('factory:execution-defaults-save',(_event,input)=>service.requirements.resources.saveDefaults(input));
+  ipcMain.handle('factory:mcp-reviews',()=>service.requirements.assets.reviews.list());
+  ipcMain.handle('factory:mcp-review-decide',(_event,input)=>service.requirements.assets.reviews.decide(input));
   ipcMain.handle('factory:role-assets-list',()=>service.requirements.assets.list());
   ipcMain.handle('factory:role-asset-get',(_event,input)=>service.requirements.assets.get(input));
   ipcMain.handle('factory:role-skill-save',(_event,input)=>service.requirements.assets.skillSave(input));

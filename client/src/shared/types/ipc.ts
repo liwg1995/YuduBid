@@ -324,6 +324,8 @@ export interface YuDuBidBridge {
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionDefaults():Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
     executionDefaultsSave(input:import('./factoryRequirements').FactoryExecutionDefaults):Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
+    mcpReviews():Promise<{id:string;status:string;createdAt:string;serverName:string;serverRevision:number;tool:string;argumentsText:string;projectId:string;runId:string;error?:string;projectName?:string;requestLabel?:string}[]>;
+    mcpReviewDecide(input:{id:string;decision:'approve'|'deny'}):Promise<void>;
     roleAssetsList():Promise<import('./factoryRoleAssets').FactoryRoleAssets>;
     roleAssetGet(input:{kind:'skill';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
     roleAssetGet(input:{kind:'mcp';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactoryMcpServer>;

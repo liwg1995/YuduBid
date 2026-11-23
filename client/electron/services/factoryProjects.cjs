@@ -215,7 +215,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const id = project.id;
     run.script = run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
     project.runs.push(run); save(project);
-    const controller = new AbortController(); const mcp=roleAssets.session(run.mcpBindings,controller.signal);const execution = { controller, factoryRun: run };
+    const controller = new AbortController(); const mcp=roleAssets.session(run.mcpBindings,controller.signal,{projectId:id,runId:run.id,readOnly:run.review,projectName:project.name,requestLabel:run.request.split('\n')[0].slice(0,120)});const execution = { controller, factoryRun: run };
     active.set(run.id, execution);
     function persist() { const latest = read(id); const index = latest.runs.findIndex((item) => item.id === run.id); latest.runs[index] = run; save(latest); }
     function newTarget(relative) {

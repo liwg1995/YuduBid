@@ -14,6 +14,7 @@ function cliMcpCapability(executor, help, version) {
 }
 function assertCliMcp({ executor, runtime = 'native', bindings = [] }) {
   if (!bindings.length || executor === 'model') return;
+  if(bindings.some(binding=>binding.tools.some(tool=>!tool.readOnly)))throw Error('可写MCP仅支持文本模型节点，CLI仅能绑定只读工具。');
   if(runtime==='docker'&&executor==='codex')return;
   if (runtime !== 'native') throw Error('Docker角色MCP仅支持Codex。');
   if (!cliMcpExecutors.includes(executor)) throw Error('此CLI尚未接入角色MCP，请选择已支持的本机CLI或文本模型。');

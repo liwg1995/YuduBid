@@ -26,6 +26,7 @@
     "verify:factory-rate-retry": "node scripts/verify-factory-rate-retry.cjs",
     "verify:factory-sop-real-model": "node scripts/verify-factory-sop-real-model.cjs",
     "verify:factory-sop-parallel": "node scripts/verify-factory-sop-parallel.cjs",
+    "verify:factory-mcp-reviews": "node scripts/verify-factory-mcp-reviews.cjs",
     "verify:factory-skill-files": "node scripts/verify-factory-skill-files.cjs",
     "verify:factory-cli-mcp": "node scripts/verify-factory-cli-mcp.cjs",
     "verify:factory-role-assets": "node scripts/verify-factory-role-assets.cjs",
