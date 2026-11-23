@@ -1491,3 +1491,7 @@
 
 .factory-sub-sop-parent { border-inline-start-color: var(--yb-primary); gap: 10px; }
 .factory-sub-sop-parent button { justify-self: start; }
+
+.factory-sub-sop-runs > .factory-development-preview { display: grid; gap: 14px; align-items: start; }
+.factory-development-preview .factory-actions { justify-content: flex-start; }
+.factory-development-preview details { min-width: 0; }

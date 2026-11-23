@@ -307,7 +307,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     function finish(code, error) {
       if (finished) return; finished = true;clearTimeout(timeout);if(run.timedOut)error=run.error;run.output+=options.flush?.()||'';if(run.mcpCalls?.length)run.output+='\n'+run.mcpCalls.map(step=>JSON.stringify(step)).join('\n')+'\n';if(options.cleanup?.()===false)error='CLI临时配置清理失败，请重启客户端后检查。';
       run.status = run.status === 'stopping' ? 'stopped' : !error && code === 0 ? 'passed' : 'failed';
-      if(run.kind==='script'&&error?.includes('ENOENT'))error='脚本运行器未安装或不在PATH中，请安装 '+run.scriptConfig.runner+' 后重试。';
+      if(run.kind==='script'&&error?.includes('ENOENT'))error='脚本运行器未安装或不在PATH中，请安装 '+(run.scriptConfig?.runner||'npm')+' 后重试。';
       run.exitCode = code; run.finishedAt = now(); if (error) run.error = options.redact?options.redact(error):error;
       if (run.kind === 'coding') {
         const parsed = executorResult(run.executor || 'codex', run.output);
@@ -378,6 +378,15 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       const target=path.join(rootOf(project),relative);
       if(fs.existsSync(target)||fs.lstatSync(target,{throwIfNoEntry:false}))fileOf(project,relative);
       const temporary=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temporary,require('./factorySopScript.cjs').scriptReport(node,run),{encoding:'utf8',flag:'wx'});fs.renameSync(temporary,target);}finally{fs.rmSync(temporary,{force:true});}
+    },
+    transferPreviewOwner: ({id,expected,owner})=>{const project=read(id);if(sopOwners.get(id)!==expected||project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('工作区尚未暂停或正在运行其他任务。');sopOwners.set(id,owner);},
+    startDevelopment: ({id,owner,config,port})=>{
+      const project=read(id),info=packageInfo(project);if(sopOwners.get(id)!==owner||project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('工作区正在执行其他任务。');
+      if(!info.scripts.some(item=>item.name===config.script))throw Error('package.json没有所选启动脚本：'+config.script);
+      const extra=config.preset==='vite'?['--host','127.0.0.1','--port',String(port),'--strictPort']:config.preset==='next'?['--hostname','127.0.0.1','--port',String(port)]:[];
+      const args=['run',config.script,...(extra.length?['--',...extra]:[])];const run={id:randomUUID(),sopOwner:owner,kind:'script',script:'开发预览 · '+config.script,command:'npm run '+config.script,status:'running',startedAt:now(),output:'',truncated:false};
+      const env={...Object.fromEntries(Object.entries(environment()).filter(([key])=>/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|LANG|LC_.*|SystemRoot|WINDIR|ComSpec|PATHEXT|CI|NO_COLOR|FORCE_COLOR)$/i.test(key))),PORT:String(port),HOST:'127.0.0.1'};
+      return launch(project,run,process.platform==='win32'?(process.env.ComSpec||'cmd.exe'):'npm',process.platform==='win32'?['/d','/s','/c','npm.cmd '+args.join(' ')]:args,undefined,{env});
     },
     startScript: startSopScript, startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
     prepare: async (requirementId, sourceProjectId) => {

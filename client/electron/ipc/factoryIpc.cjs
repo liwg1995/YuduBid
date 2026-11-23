@@ -46,6 +46,8 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:repository-publish', (_event, payload) => service.requirements.repository.forTarget(payload).publish(payload));
   ipcMain.handle('factory:repository-stop', (_event, payload) => service.requirements.repository.forTarget(payload).stop(payload));
   ipcMain.handle('factory:requirement-list', () => service.requirements.list());
+  ipcMain.handle('factory:development-preview-start',(_event,input)=>service.requirements.developmentPreviewStart(input));
+  ipcMain.handle('factory:development-preview-stop',(_event,input)=>service.requirements.developmentPreviewStop(input));
   ipcMain.handle('factory:requirement-preview-remove',(_event,input)=>service.requirements.previewRemove(input));
   ipcMain.handle('factory:requirement-preview-open',(_event,input)=>service.requirements.previewOpen(input));
   ipcMain.handle('factory:requirement-get', (_event, id) => service.requirements.get(id));
