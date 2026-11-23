@@ -1,3 +1,4 @@
+const {assertCliMcp}=require('./factoryCliMcpPolicy.cjs');
 const {factoryExecutionError,factoryModelBlocked}=require('../utils/factoryExecutionError.cjs');
 const fs=require('node:fs');const path=require('node:path');const {randomUUID,createHash}=require('node:crypto');
 const baseline=require('./factoryLoopForgeWorkflows.json');const {factorySourceFingerprint}=require('./factorySourceFingerprint.cjs');
@@ -32,7 +33,7 @@ function createFactoryRequirements({app,projects}){
   if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
   if((workflowId==='issue-fix-production'||selected.source.derivedFrom==='issue-fix-production')&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
   if(sourceMode==='existing')projects.get(sourceProjectId);
-  for(const node of workflow.nodes){const role=selected.roles.find(role=>role.id===node.agentId);const effective=nodeExecutor(node,role,executor);if(role)assets?.verify(role);if(role?.mcpBindings?.length&&effective!=='model')throw Error('本地CLI尚未接入角色MCP绑定，请为此角色选择文本模型。');if(role?.textModelSelection){if(effective!=='model')throw Error('独立文本模型角色执行方式无效。');projects.codingModel.assertTested(role.textModelSelection);}if(node.parallelGroup&&effective!=='model')throw Error('并行辅助组的角色必须使用文本模型。');if(runtime==='docker'&&node.id==='implement'&&effective!=='codex')throw Error('Docker SOP不支持非Codex角色。');}
+  for(const node of workflow.nodes){const role=selected.roles.find(role=>role.id===node.agentId);const effective=nodeExecutor(node,role,executor);if(role)assets?.verify(role);assertCliMcp({executor:effective,runtime:node.id==='implement'?runtime:'native',bindings:role?.mcpBindings});if(role?.textModelSelection){if(effective!=='model')throw Error('独立文本模型角色执行方式无效。');projects.codingModel.assertTested(role.textModelSelection);}if(node.parallelGroup&&effective!=='model')throw Error('并行辅助组的角色必须使用文本模型。');if(runtime==='docker'&&node.id==='implement'&&effective!=='codex')throw Error('Docker SOP不支持非Codex角色。');}
 
   if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
   if(!['native','docker'].includes(runtime)||(runtime==='docker'&&executor!=='codex'))throw Error('当前SOP执行方式不支持所选运行环境。');
@@ -112,7 +113,7 @@ function createFactoryRequirements({app,projects}){
  }
  function start({id,target}){const value=read(id);if(!['ready','failed','interrupted','stopped'].includes(value.status)||active.has(id))throw Error('当前需求不能重复启动。');
   if(target){const nodes=ordered(value.workflow);const index=nodes.findIndex(item=>item.id===target);if(index<0||index>value.cursor)throw Error('只能重试当前或前序节点。');value.cursor=nodes[index].parallelGroup?nodes.findIndex(item=>item.parallelGroup===nodes[index].parallelGroup):index;}
-  for(const node of ordered(value.workflow)){const role=value.roles?.find(role=>role.id===node.agentId);const executor=nodeExecutor(node,role,value.executor);if(role)assets?.verify(role);if(role?.mcpBindings?.length&&executor!=='model')throw Error('本地CLI尚未接入角色MCP绑定。');}
+  for(const node of ordered(value.workflow)){const role=value.roles?.find(role=>role.id===node.agentId);const executor=nodeExecutor(node,role,value.executor);if(role)assets?.verify(role);assertCliMcp({executor,runtime:node.id==='implement'?value.runtime:'native',bindings:role?.mcpBindings});}
   value.round=(value.round||0)+1;value.status='running';value.codingModelSelection ||= projects.codingModel.capture();delete value.error;active.add(id);save(value);void execute(id);
  }
  function stop({id}){const value=read(id);if(!['running','waiting'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';save(value);if(value.projectId){try{projects.sop.stopParallelAuxiliary(value.projectId);}catch{}for(const run of projects.get(value.projectId).runs.filter(item=>item.sopOwner===id&&['running','stopping'].includes(item.status)))projects.stop({id:value.projectId,runId:run.id});projects.sop.release(value.projectId,id);}}

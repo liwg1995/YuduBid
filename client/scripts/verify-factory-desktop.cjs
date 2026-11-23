@@ -515,6 +515,7 @@ async function openTask() {
     await captureRequirement('可选Docker开发执行器');
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=开发CLI运行环境]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"native");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     await button('保存开发CLI');await uiWait('document.querySelector(".factory-execution-list")');
+    await button('检测CLI');await uiWait('!Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="检测CLI")?.disabled');
     for(const width of [1280,1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('模型与开发执行器-'+width);}
     await button('完成');await uiWait('!document.querySelector(".factory-execution-dialog")');
     await button('技能与MCP');await uiWait('document.querySelector(".factory-asset-dialog")');await button('新建Skill');
@@ -533,6 +534,14 @@ async function openTask() {
     assert(!await evaluate('document.querySelector(".factory-role-library").textContent.includes("仅开发Codex")'),'文本角色不能选择CLI');
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色类型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"development");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     assert(await evaluate('document.querySelector("select[aria-label=角色执行配置]").textContent.includes("仅开发Codex")'),'开发角色可见CLI配置');await captureRequirement('仅开发角色可选CLI');
+    const nativeCli=await evaluate('(async()=>{const entries=await window.yibiao.factory.executionResources();return entries.find(item=>item.name==="仅开发Codex")})()');
+    if(nativeCli?.tested&&nativeCli.mcp?.available){
+      await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行配置]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(nativeCli.id)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      await evaluate(`document.querySelector('.factory-role-mcp-picker').open=true;document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click()`);
+      assert(await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').checked`),'开发CLI可绑定已检测只读MCP');
+      for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-role-tools").scrollIntoView({block:"center"})');await captureRequirement('CLI角色原生MCP-'+theme+'-'+width);}
+      await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click()`);
+    }
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色类型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"text");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     await evaluate('(()=>{const input=document.querySelector("input[aria-label=角色适用产物]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"design.md");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
 

@@ -26,7 +26,7 @@ function createFactoryExecutionResources({ app, projects }) {
   async function testCli(id) {
     const item=get(id);if(item.kind!=='cli')throw Error('请选择开发CLI。');
     const result=item.runtime==='docker'?await docker.status(item.dockerImage):await projects.codingStatus(item.executor);const current=get(id);if(current.revision!==item.revision)throw Error('检测期间配置已变化，请重新检测。');
-    current.tested=Boolean(result.available);if(current.tested&&item.runtime==='docker'){current.dockerImageId=result.isolation.imageId;current.dockerEndpoint=result.isolation.endpoint;}current.message=result.reason||result.version||'程序检测完成';write(file(id),current);return current;
+    current.tested=Boolean(result.available);current.mcp=item.runtime==='docker'?{available:false,reason:'Docker尚未接入角色MCP。'}:result.mcp;if(current.tested&&item.runtime==='docker'){current.dockerImageId=result.isolation.imageId;current.dockerEndpoint=result.isolation.endpoint;}current.message=result.reason||result.version||'程序检测完成';write(file(id),current);return current;
   }
   function capture(id) {
     const item=get(id);if(!item.tested)throw Error('请先在模型与开发执行器中检测所选配置。');
