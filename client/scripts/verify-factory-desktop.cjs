@@ -428,6 +428,30 @@ async function openTask() {
           const box=node.getBoundingClientRect();
           for(const child of node.children) {const rect=child.getBoundingClientRect();if(rect.top<box.top+7||rect.bottom>box.bottom-7||child.scrollHeight>child.clientHeight+1)issues.push('节点文字裁切:'+node.textContent);}
         }
+        const dialog=document.querySelector('.factory-req-dialog');
+        if(dialog) {
+          for(const label of dialog.querySelectorAll('label')) {
+            const box=label.getBoundingClientRect();
+            for(const control of label.querySelectorAll('input,select,textarea')) {
+              const rect=control.getBoundingClientRect();
+              if(rect.width===0)continue;
+              if(rect.bottom>box.bottom+1||rect.top<box.top-1)issues.push('表单行裁切:'+control.getAttribute('aria-label'));
+              if(!['checkbox','radio'].includes(control.type)&&control.tagName!=='TEXTAREA'&&rect.height<38)issues.push('输入框高度不足:'+control.getAttribute('aria-label'));
+            }
+          }
+          const actions=dialog.querySelector('.app-dialog-actions');
+          const buttons=[...actions.querySelectorAll('button')];
+          if(dialog.matches('.factory-git-manager,.factory-role-dialog')) {
+            const save=actions.querySelector('button[type=submit]');
+            if(!save||!save.form)issues.push('固定保存按钮未关联表单');
+          }
+
+          for(let i=0;i<buttons.length;i++)for(let j=i+1;j<buttons.length;j++) {
+            const a=buttons[i].getBoundingClientRect(),b=buttons[j].getBoundingClientRect();
+            if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)issues.push('底部按钮重叠');
+          }
+        }
+        for(const row of document.querySelectorAll('.factory-git-managed-row,.factory-role-list button'))if(row.scrollWidth>row.clientWidth+1)issues.push('列表长文本横向溢出');
         const pane=document.querySelector('.factory-sop-properties');
         if(pane) {
           const children=[...pane.children];
@@ -462,8 +486,12 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     }
     await captureRequirement('需求列表-空状态');
+    await evaluate('window.yibiao.factory.rolesSave('+JSON.stringify({name:'PersonalArchitectureRole'+ 'LongName'.repeat(6),description:'ContinuousLongDescription'.repeat(8),prompt:'参考{{input}}与{{repository}}，写入{{artifact}}。',executor:'inherit',artifactPath:'*'})+')');
     await button('角色库');await uiWait('document.querySelector(".factory-role-library")');await button('新建个人角色');
     await evaluate(`(()=>{for(const [label,value]of Object.entries({'角色名称':'个人设计规范角色','角色用途':'桌面复用验证','角色适用产物':'design.md'})){const input=document.querySelector('input[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const prompt=document.querySelector('textarea[aria-label="角色指令"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prompt,'阅读requirement.md，编制{{artifact}}，任务{{input}}，仓库{{repository}}。角色快照标记DESKTOP_ROLE。');prompt.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行方式]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"claude");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector("textarea[aria-label=角色指令]").scrollIntoView({block:"end"})');await captureRequirement('角色指令与保存-'+width);}
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行方式]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"inherit");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     await button('保存角色');await uiWait('Array.from(document.querySelectorAll(".factory-role-library button")).some(button=>button.textContent.trim()==="移出角色")');
     const roleId=await evaluate('(async()=>{const roles=await window.yibiao.factory.rolesList();return roles.find(role=>role.name==="个人设计规范角色").id})()');
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('角色库-'+width);}
@@ -563,7 +591,19 @@ async function openTask() {
     const deliverySourceId = require('node:crypto').randomUUID(); fs.writeFileSync(path.join(root, 'workspace/factory-projects', deliverySourceId + '.json'), JSON.stringify({ id: deliverySourceId, name: '仓库交付源', root: fs.realpathSync(deliveryRepo), runs: [] }), 'utf8');
     await evaluate('window.yibiao.factory.gitSave('+JSON.stringify({projectId:deliverySourceId,provider:'git'})+')');
     await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(item=>item.textContent.trim()==="Git仓库")');
+    const longConnectionId=await evaluate('(async()=>{const item=await window.yibiao.factory.gitSave('+JSON.stringify({provider:'git',remote:'https://git.example.invalid/'+'VeryLongGroup'.repeat(12)+'/repository.git'})+');return item.id;})()');
     await button('Git仓库');await uiWait('document.querySelector(".factory-git-manager")');
+    for(const provider of ['git','github','gitlab','gitcode','gitee','gitea']) {
+      await evaluate('(()=>{const select=document.querySelector("select[aria-label=管理仓库平台]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(provider)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      for(const width of [1024,520]) {await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-git-manager-body form").scrollIntoView({block:"start"})');await captureRequirement('仓库连接表单-'+provider+'-'+width);}
+    }
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=仓库位置]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"local");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await captureRequirement('本地仓库目录选择-520');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=仓库位置]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"remote");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=管理仓库平台]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"git");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+
+    await evaluate('window.yibiao.factory.gitRemove({connectionId:'+JSON.stringify(longConnectionId)+'})');
     await evaluate(`(()=>{const input=document.querySelector('input[aria-label="Git克隆地址"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'https://github.com/fixture/manager.git');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await button('保存仓库');await uiWait('document.querySelectorAll(".factory-git-managed-row").length>=2');
     await evaluate('document.querySelectorAll(".factory-git-managed-row input").forEach(input=>input.click())');await button('检测所选连接');await uiWait('document.querySelectorAll(".factory-git-managed-row [role=status]").length>=2');

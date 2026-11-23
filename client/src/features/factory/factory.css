@@ -1380,3 +1380,30 @@
 .factory-document-nav button { min-height: 40px; padding: 8px 16px; }
 .factory-document-nav button[aria-current="page"] { color: var(--yb-primary); border-color: var(--yb-primary); background: color-mix(in srgb,var(--yb-primary) 10%,var(--yb-card-bg)); }
 @media (max-width: 560px) { .factory-coding-model-actions { display: grid; grid-template-columns: minmax(0,1fr); } }
+
+/* Shared dialog rhythm: form rows retain their content size inside scroll areas. */
+.factory-req-dialog :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 40px; height: auto; line-height: 20px; }
+.factory-req-dialog label { line-height: 1.6; }
+.factory-req-dialog .app-dialog-actions { gap: 12px; }
+.factory-req-dialog .app-dialog-actions > button { min-height: 40px; }
+.factory-git-manager-body > section { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.factory-git-manager-body form { padding-top: 20px; border-top: 1px solid var(--yb-border-soft); gap: 20px; }
+.factory-git-manager-body label, .factory-role-library label { gap: 8px; }
+.factory-git-manager-body .factory-repository-actions, .factory-role-library form > .factory-repository-actions { padding-top: 16px; border-top: 1px solid var(--yb-border-soft); }
+.factory-git-managed-row :is(strong,small), .factory-role-list :is(strong,small) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.factory-role-library :is(input,select,textarea) { width: 100%; min-width: 0; }
+.factory-role-library textarea { min-height: 180px; max-height: 360px; resize: vertical; line-height: 1.7; }
+.factory-role-list button > * { min-width: 0; }
+@media(max-width:560px) {
+  .factory-git-manager-body { padding: 16px; }
+  .factory-git-manager .app-dialog-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .factory-git-manager .app-dialog-actions > small { grid-column: 1 / -1; }
+  .factory-role-library { padding: 16px; gap: 24px; }
+  .factory-req-template-foot { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .factory-req-template-foot .factory-actions { width: 100%; justify-content: flex-end; }
+}
+
+.factory-git-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.factory-git-list-heading > div { display: flex; flex-wrap: wrap; gap: 10px; }
+.factory-git-list-heading button { min-height: 36px; }
+@media(max-width:560px) { .factory-git-list-heading { align-items: flex-start; flex-direction: column; } }
