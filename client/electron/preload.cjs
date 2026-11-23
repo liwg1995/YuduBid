@@ -78,6 +78,7 @@ const bridge = {
     repositoryPublish: (payload) => invoke('factory:repository-publish', payload),
     repositoryStop: (payload) => invoke('factory:repository-stop', payload),
     requirementList: () => invoke('factory:requirement-list'),
+    requirementPreviewRemove: (input) => invoke('factory:requirement-preview-remove', input),
     requirementPreviewOpen: (input) => invoke('factory:requirement-preview-open', input),
     requirementGet: (id) => invoke('factory:requirement-get', id),
     requirementWorkflows: () => invoke('factory:requirement-workflows'),
