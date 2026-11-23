@@ -40,10 +40,10 @@ const labels: Record<FactoryStatus, string> = {
 };
 
 const headings: Record<FactorySectionId, string> = {
-  'factory-tasks': '任务工作台',
-  'factory-templates': '流程模板',
-  'factory-review': '待我复核',
-  'factory-archive': '交付档案',
+  'factory-tasks': '历史文档任务',
+  'factory-templates': '文档模板',
+  'factory-review': '文档复核',
+  'factory-archive': '文档归档',
 };
 
 function api() {
@@ -479,11 +479,11 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
   });
 
   return (
-    <div className="factory-page">
-      <nav className="factory-actions" aria-label="历史文档任务视图"><button onClick={() => onNavigate?.('factory-tasks')}>文档任务</button><button onClick={() => onNavigate?.('factory-templates')}>文档模板</button><button onClick={() => onNavigate?.('factory-review')}>文档复核</button><button onClick={() => onNavigate?.('factory-archive')}>文档归档</button></nav>
+    <div className="factory-page factory-document-page">
+      <nav className="factory-document-nav" aria-label="历史文档任务视图"><button aria-current={section === 'factory-tasks' ? 'page' : undefined} onClick={() => onNavigate?.('factory-tasks')}>文档任务</button><button aria-current={section === 'factory-templates' ? 'page' : undefined} onClick={() => onNavigate?.('factory-templates')}>文档模板</button><button aria-current={section === 'factory-review' ? 'page' : undefined} onClick={() => onNavigate?.('factory-review')}>文档复核</button><button aria-current={section === 'factory-archive' ? 'page' : undefined} onClick={() => onNavigate?.('factory-archive')}>文档归档</button></nav>
       {(!selected || creating) && <header className="factory-header">
         <div><h1>{headings[section]}</h1><p className="factory-page-description">{{
-          'factory-tasks': '先形成需求规格，再推进软件设计、测试验证与归档交付。',
+          'factory-tasks': '单独编制需求、设计与测试文档，查看已有文档任务和归档结果。',
           'factory-templates': '选择适合交付目标的流程，也可以复制并调整个人的编制要求。',
           'factory-review': '集中复核任务中的提纲与成稿，通过或退回修改后继续流程。',
           'factory-archive': '查阅已验收文档，导出成稿、测试报告与证据交付包。',

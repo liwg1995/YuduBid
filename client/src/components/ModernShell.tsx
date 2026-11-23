@@ -21,7 +21,8 @@ interface Props {
 
 export default function ModernShell({ activeSection, children, developerMode, featureModuleSettings, assistantPluginEnabled = false, moduleReveal, onModuleRevealHandled, onSectionChange }: Props) {
   const groups = getAppMenuGroups(developerMode, featureModuleSettings, true);
-  const activeGroup = groups.find((group) => group.items.some((item) => item.id === activeSection));
+  const activeGroup = groups.find((group) => group.items.some((item) => item.id === activeSection))
+    || (activeSection.startsWith('factory-') ? groups.find(group => group.id === 'factory') : undefined);
   const [selectedGroupId, setSelectedGroupId] = useState(activeGroup?.id || 'workspace');
   const [compactNavigation, setCompactNavigation] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 1100);
   const [navigationOpen, setNavigationOpen] = useState(() => activeSection !== 'home' && (typeof window === 'undefined' || (window.innerWidth > 1100 && window.localStorage.getItem('yudubid-modern-navigation-open') !== 'false')));

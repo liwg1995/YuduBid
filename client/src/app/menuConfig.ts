@@ -340,6 +340,13 @@ export function getSectionOrder(developerMode: boolean, moduleSettings?: Feature
 }
 
 export function getSectionDescriptor(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null, includeFactory = false): AppMenuItem {
+  const documentLabels: Partial<Record<SectionId, string>> = {
+    'factory-documents': '历史文档任务',
+    'factory-document-templates': '文档模板',
+    'factory-document-review': '文档复核',
+    'factory-document-archive': '文档归档',
+  };
+  if (documentLabels[sectionId]) return { id: sectionId, label: documentLabels[sectionId]!, description: '软件工程文档编制与归档' };
   if (sectionId === 'settings') {
     return { id: 'settings', label: '设置', description: '应用配置与功能管理' };
   }

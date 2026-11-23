@@ -1364,3 +1364,19 @@
   .factory-sop-layout { height: 600px; grid-template-rows: 260px minmax(0,1fr); }
   .factory-sop-compare { min-height: 320px; }
 }
+
+.factory-coding-model-body { display: grid; gap: 20px; padding-top: 16px; min-width: 0; }
+.factory-req-model-dialog .factory-coding-model-body { padding-top: 0; }
+.factory-coding-model-body label { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.factory-coding-model-body :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; min-height: 40px; }
+.factory-coding-model-body .factory-coding-model-grid { gap: 20px 16px; }
+.factory-coding-model-footer { display: grid; gap: 16px; padding-top: 16px; border-top: 1px solid var(--yb-border-soft); }
+.factory-coding-model-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.factory-coding-model-actions button { min-height: 40px; }
+.factory-document-page { display: flex; flex-direction: column; gap: 24px; }
+.factory-document-page > * { flex-shrink: 0; }
+.factory-document-page .factory-header { margin-bottom: 0; align-items: flex-start; gap: 20px; }
+.factory-document-nav { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--yb-border-soft); }
+.factory-document-nav button { min-height: 40px; padding: 8px 16px; }
+.factory-document-nav button[aria-current="page"] { color: var(--yb-primary); border-color: var(--yb-primary); background: color-mix(in srgb,var(--yb-primary) 10%,var(--yb-card-bg)); }
+@media (max-width: 560px) { .factory-coding-model-actions { display: grid; grid-template-columns: minmax(0,1fr); } }

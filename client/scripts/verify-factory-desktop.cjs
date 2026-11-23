@@ -418,8 +418,9 @@ async function openTask() {
     assert(!await evaluate('Array.from(document.querySelectorAll(".modern-subnav button")).some(button=>button.textContent.trim()==="开发工作区")'));
     const requirementScreenshots=fs.mkdtempSync(path.join(os.tmpdir(),'需求主线界面检查-'));
     async function captureRequirement(name) {
+      await evaluate('(()=>{Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click();for(const close of document.querySelectorAll("[aria-label=关闭提示]"))close.click();})()');
       await evaluate('(()=>{for(const animation of document.getAnimations()){if(animation.effect?.getTiming().iterations!==Infinity){try{animation.finish()}catch{}}}})()');
-      const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
+      const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page,.factory-document-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
       assert(!layout.overflow&&layout.width<=layout.viewport,'需求界面不横向溢出：'+name);
       const clipping = await evaluate(`(() => {
         const issues=[];
@@ -439,6 +440,25 @@ async function openTask() {
         return issues;
       })()`);
       assert.deepEqual(clipping,[], '文字和表单行不裁切、不重叠：'+name);
+      const spacing = await evaluate(`(() => {
+        const issues=[];
+        const body=document.querySelector('.factory-coding-model-body');
+        if(body) {
+          const rows=[...body.children];
+          for(let i=1;i<rows.length;i++)if(rows[i].getBoundingClientRect().top-rows[i-1].getBoundingClientRect().bottom<16)issues.push('编程模型区块间距:'+i);
+          const footer=body.querySelector('.factory-coding-model-footer');
+          if(footer.querySelector('.factory-coding-model-actions').getBoundingClientRect().top-footer.querySelector('p').getBoundingClientRect().bottom<12)issues.push('提示与按钮间距');
+        }
+        const nav=document.querySelector('.factory-document-nav');
+        if(nav) {
+          const header=document.querySelector('.factory-document-page .factory-header');
+          if(header.getBoundingClientRect().top-nav.getBoundingClientRect().bottom<20)issues.push('文档导航与标题间距');
+          const items=[...nav.children];
+          for(let i=1;i<items.length;i++){const a=items[i-1].getBoundingClientRect(),b=items[i].getBoundingClientRect();if(Math.abs(a.top-b.top)<2&&b.left-a.right>16)issues.push('文档导航异常拉散');}
+        }
+        return issues;
+      })()`);
+      assert.deepEqual(spacing,[], '区块与操作间距：'+name);
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     }
     await captureRequirement('需求列表-空状态');
@@ -449,6 +469,17 @@ async function openTask() {
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('角色库-'+width);}
     await button('完成');await uiWait('!document.querySelector(".factory-role-dialog")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
 
+    await button('编程模型');await uiWait('document.querySelector("select[aria-label=编程模型来源]")');
+    for(const mode of ['global','custom']) {
+      await evaluate('(()=>{const select=document.querySelector("select[aria-label=编程模型来源]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(mode)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      for(const width of [1280,1024,520]) {await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('编程模型-'+mode+'-'+width);}
+    }
+    await button('完成');await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="放弃并离开")');await evaluate('Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="放弃并离开").click()');await uiWait('!document.querySelector(".factory-req-model-dialog")');
+    for(const section of ['factory-documents','factory-document-templates','factory-document-review','factory-document-archive']) {
+      await send('Page.navigate',{url:rendererUrl+'/?section='+section});await uiWait('document.querySelector(".factory-document-nav")');assert(await evaluate('document.querySelector(".modern-breadcrumb")?.textContent.includes("软件工程") || document.querySelector("[aria-label=当前位置]")?.textContent.includes("软件工程")'),'历史文档保持软件工程导航归属');
+      for(const width of [1280,520]) {await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('历史文档导航-'+section+'-'+width);}
+    }
+    await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
     await send('Page.navigate',{url:rendererUrl+'/?section=factory-templates'}); await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(b=>b.textContent.trim()==="编辑个人副本")'); assert.equal(await evaluate('Array.from(document.querySelectorAll("a")).filter(a=>a.href.includes("github.com/Tencent/LoopForge")).length'),0,'模板无源码仓库跳转');
     await button('预览模板');await uiWait('document.querySelector(".factory-template-preview-body li")');
     assert(await evaluate('document.querySelector(".factory-template-preview-body").textContent.includes("requirement.md")'),'本地模板显示阶段产物');
