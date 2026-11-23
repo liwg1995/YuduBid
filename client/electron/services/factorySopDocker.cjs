@@ -5,7 +5,7 @@ function createFactorySopDocker({ app, projects }) {
   const runner = createFactoryConversationCli({ app, projects });
   function runNode(value, node, request) {
     const controller = new AbortController();
-    const runId = projects.sop.startExternal({ id: value.projectId, owner: value.id, controller, request });
+    const runId = projects.sop.startExternal({ id: value.projectId, owner: value.rootRequirementId || value.id, controller, request });
     const startedAt = Date.now(); const scriptEvidence = [];let mcpProfile;
     const promise = (async () => {
     try {

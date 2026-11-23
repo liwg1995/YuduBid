@@ -197,7 +197,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now(),mcp };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
+  function startCoding({ id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     const project = read(id);
     if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求SOP。');
     if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
@@ -209,7 +209,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const run = { id: randomUUID(), executor, mcpBindings, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
-    if(mcpBindings.length){if(review||!sopOwner||artifactPath!=='implementation.md')throw Error('仅SOP开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
+    if(mcpBindings.length){if(review||!sopOwner||(!sopDevelopment&&artifactPath!=='implementation.md'))throw Error('仅SOP开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
     const command = codingCommand(model, review, executor);
     run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
     return launch(project, run, command.command, command.args, review ? run.request : factoryCodingPrompt(run.request));
@@ -368,6 +368,10 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     createParallelWorkspace: () => { const project=createRequirementWorkspace(randomUUID());const stored=read(project.id);stored.requirementPrepared=true;stored.scriptDirectory='source';save(stored);return get(project.id); },
     runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
     stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },
+    writeArtifact: ({id,owner,file,content})=>{
+      const project=read(id);if(sopOwners.get(id)!==owner||!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(file)||typeof content!=='string'||Buffer.byteLength(content,'utf8')>limit)throw Error('子SOP交接产物或工作区执行权无效。');
+      const target=path.join(rootOf(project),file);if(fs.lstatSync(target,{throwIfNoEntry:false}))fileOf(project,file);const temp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temp,content,{encoding:'utf8',flag:'wx'});fs.renameSync(temp,target);}finally{fs.rmSync(temp,{force:true});}
+    },
     writeScriptReport: ({ id, owner, node, runId }) => {
       const project=read(id),run=project.runs.find(item=>item.id===runId),relative=node.artifactOutputs?.[0]?.path;
       if(sopOwners.get(id)!==owner||run?.sopOwner!==owner||run.status!=='passed'||run.kind!=='script'||!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(relative))throw Error('脚本执行报告状态无效。');

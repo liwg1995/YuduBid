@@ -1,3 +1,4 @@
+import FactorySubSopRuns from './FactorySubSopRuns';
 import FactoryMcpReviews from './FactoryMcpReviews';
 import FactoryRoleAssets from './FactoryRoleAssets';
 import FactorySopPreview from './FactorySopPreview';
@@ -21,7 +22,7 @@ import FactoryExecutionSettings from './FactoryExecutionSettings';
 import './factory.css';
 
 const api = () => window.yibiao!.factory;
-const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待我复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', passed: '执行成功', stopping: '正在停止' };
+const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待我复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
 const headings = { tasks: '任务工作台', templates: '流程模板', review: '待我复核', archive: '交付档案' };
 const descriptions = { tasks: '从一条需求开始，跟进方案、代码与交付结果。', templates: '选择适合任务的 SOP，查看节点、阶段产物与返工路径。', review: '流程在个人复核处暂停。核对产物后继续交付，或退回修改。', archive: '查看已完成的需求、源码及各阶段交付记录。' };
 const workflowDescriptions: Record<string, string> = {
@@ -107,17 +108,18 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     setCreating(true); setTitle(''); setDescription(''); setRetry(''); setNote(''); setArtifactId('');
     if (workflow) { setWorkflowId(workflow); if (workflow === 'issue-fix-production' || workflows.find(item => item.id === workflow)?.source.derivedFrom === 'issue-fix-production') setSourceMode('existing'); }
   }
-  function openTask(nextId: string) {
+  async function openTask(nextId: string) {
+    if(!await leave.current())return;
     setTask(undefined); setId(nextId); setArtifactId(''); setNote(''); setRetry(''); setDetailTab('artifacts'); setReviewOpen(false);
   }
   async function closeCreate() { if (!busy && await leave.current()) setCreating(false); }
-  const inView = items.filter(item => view === 'review' ? item.status === 'waiting' : view === 'archive' ? item.status === 'completed' : true);
+  const inView = items.filter(item => view === 'review' ? item.status === 'waiting' : view === 'archive' ? item.status === 'completed'&&!item.parentRequirementId : !item.parentRequirementId);
   const visible = inView.filter(item => (filter === 'all' || item.status === filter) && (!search.trim() || `${item.title} ${item.workflowName} ${item.id}`.toLowerCase().includes(search.trim().toLowerCase())));
   const selectedWorkflow = workflows.find(item => item.id === workflowId);
   const artifact = task?.artifacts.find(item => item.id === artifactId) || task?.artifacts.at(-1);
   const hasCode = task?.nodes.some(node => node.id === 'implement');
   const currentNode = task?.nodes[task.cursor];
-  const canStart = task && ['ready', 'failed', 'interrupted', 'stopped'].includes(task.status);
+  const canStart = task && !task.parentRequirementId && ['ready', 'failed', 'interrupted', 'stopped'].includes(task.status);
 
   return <section className="factory-page factory-requirement-page"><FactoryMcpReviews/>
     {!id && <header className="factory-header">
@@ -138,10 +140,10 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
         <div className="factory-req-template-foot"><button className="factory-template-preview-link" onClick={() => setPreviewId(workflow.id)}>预览模板</button><div className="factory-actions"><button disabled={busy} onClick={() => void act(async () => { const next = workflow.builtin === false ? workflow.id : await api().sopCopy({ id: workflow.id }); setEditorId(next); })}>{workflow.builtin === false ? '编辑SOP' : '编辑个人副本'}</button><button disabled={workflow.published === false} onClick={() => newRequirement(workflow.id)}>使用此SOP<ArrowRightIcon /></button></div></div>
       </article>)}
     </div> : id ? task ? <div className="factory-req-detail">
-      <button className="factory-req-back" onClick={() => setId(undefined)}><ArrowLeftIcon />返回需求列表</button>
-      <header className="factory-req-detail-heading"><div><h2>{task.title}</h2><p>{task.workflow.name} · {task.sourceMode === 'new' ? '从零创建' : '已有源码副本'} · {task.runtime === 'docker' ? 'Docker容器' : '本机执行'}</p></div><Status value={task.status} /></header>
+      <button className="factory-req-back" onClick={() => { void leave.current().then(allowed=>{if(allowed)setId(undefined);}); }}><ArrowLeftIcon />返回需求列表</button>
+      <header className="factory-req-detail-heading"><div><h2>{task.title}</h2><p>{task.workflow.name} · {task.parentRequirementId?'共享父流程源码':task.sourceMode === 'new' ? '从零创建' : '已有源码副本'} · {task.runtime === 'docker' ? 'Docker容器' : '本机执行'}</p></div><Status value={task.parentRequirementId&&task.status==='completed'?'child-completed':task.status} /></header>
       <div className="factory-req-runbar">
-        <div><span className="factory-field-hint">当前进度</span><strong>{task.status === 'completed' ? '交付已完成' : currentNode?.name || '准备启动'}</strong></div>
+        <div><span className="factory-field-hint">当前进度</span><strong>{task.status === 'completed' ? task.parentRequirementId?'子流程已完成':'交付已完成' : currentNode?.name || '准备启动'}</strong></div>
         <div className="factory-actions">
           {task.workspace && <button onClick={() => { localStorage.setItem('factory-active-project', task.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-tasks'); onNavigate('factory-workspace'); }}><CodeIcon />打开本次运行工作区</button>}
           {canStart && task.status !== 'ready' && <select aria-label="重试起点" value={retry} onChange={event => setRetry(event.target.value)}><option value="">重试当前节点</option>{task.nodes.slice(0, task.cursor + 1).filter(node => node.type !== 'approval').map(node => <option key={node.id} value={node.id}>从{node.name}重新执行</option>)}</select>}
@@ -153,7 +155,9 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
           {['running', 'waiting'].includes(task.status) && <button disabled={busy} onClick={() => void act(() => api().requirementStop({ id: task.id }))}><StopIcon />停止流程</button>}
         </div>
       </div>
-      {task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <><FactoryRepositoryDeliveryPanel key={task.id} task={task} /><FactoryMultiDelivery key={task.id+'-multi'} task={task}/></>}
+      {!task.parentRequirementId && task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <><FactoryRepositoryDeliveryPanel key={task.id} task={task} /><FactoryMultiDelivery key={task.id+'-multi'} task={task}/></>}
+      {task.parentRequirementId&&<div className="factory-req-notice factory-sub-sop-parent"><strong>当前为子流程</strong><p>共享父流程源码工作区；本流程完成后交接声明产物，由父流程继续评审和交付。</p>{task.parentHandoff&&<p>承接前序资料 {task.parentHandoff.artifacts.length} 份{task.parentHandoff.input?'；补充要求：'+task.parentHandoff.input:'，沿用父流程需求。'}</p>}<button onClick={()=>openTask(task.parentRequirementId!)}>返回父流程</button></div>}
+      <FactorySubSopRuns task={task} onOpen={openTask}/>
       {task.error && <div role="alert" className="factory-req-notice" data-tone="error"><strong>流程停在{currentNode?.name}</strong><p>{task.error}</p><small>查看执行记录定位原因，处理后可重试当前节点或返回上游。</small></div>}
       <div className="factory-req-run-layout">
         <aside className="factory-req-timeline" aria-label="SOP节点进度"><h3>执行流程</h3><ol>{task.nodes.map((node, index) => <li key={node.id} data-state={index < task.cursor ? 'done' : index === task.cursor || node.parallelGroup&&node.parallelGroup===currentNode?.parallelGroup ? 'current' : 'next'}>
@@ -167,7 +171,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
             <header><label>查看产物<select aria-label="阶段产物" value={artifact.id} onChange={event => setArtifactId(event.target.value)}>{task.artifacts.map(item => <option value={item.id} key={item.id}>{task.nodes.find(node => node.id === item.nodeId)?.name} · {time(item.at)}</option>)}</select></label><span><FileTextIcon />{artifact.path}</span></header>
             <div className="factory-req-document"><MarkdownRenderer allowRawHtml={false}>{artifact.content}</MarkdownRenderer></div>
           </div> : <div className="factory-req-empty"><FileTextIcon /><h3>阶段产物将在这里呈现</h3><p>{task.status === 'ready' ? '启动 SOP 后先形成需求与设计，再按模板进入后续节点。' : '节点完成后将保存产物，也可以切换到执行记录查看进展。'}</p></div>
-            : detailTab === 'runs' ? <div className="factory-req-runs">{task.attempts.length ? task.attempts.map(attempt => { const run = task.workspace?.runs.find(item => item.id === attempt.runId); return <details key={attempt.runId} open={run?.status === 'running'}><summary><span>{task.nodes.find(node => node.id === attempt.nodeId)?.name}<small>{time(attempt.at)}</small></span><Status value={run?.status || 'running'} /></summary>{attempt.projectId&&<p className="factory-field-hint">隔离并行分支 · {attempt.projectId.slice(0,8)}</p>}{run?.kind==='script'&&<p className="factory-field-hint">本机脚本 · {run.command} · 退出码 {run.exitCode??'未返回'}{run.timedOut?' · 已超时':''}</p>}{run?.kind==='script'&&run.error&&<p role="status" className="factory-field-hint">{run.error}</p>}<pre className="factory-project-log">{run?.output || run?.error || '等待输出…'}</pre>{run?.scriptEvidence?.map((item, index) => <p className="factory-field-hint" key={index}>实际验证：Docker · npm run {item.script} · 退出码 {item.exitCode ?? '未取得'} · {item.status === 'passed' ? '成功' : '失败'}</p>)}</details>; }) : <p>流程尚未启动，暂无执行记录。</p>}</div>
+            : detailTab === 'runs' ? <div className="factory-req-runs">{task.attempts.length ? task.attempts.map(attempt => { const run = task.workspace?.runs.find(item => item.id === attempt.runId); return <details key={attempt.runId} open={run?.status === 'running'}><summary><span>{task.nodes.find(node => node.id === attempt.nodeId)?.name}<small>{time(attempt.at)}</small></span><Status value={attempt.childRequirementId?task.children?.find(item=>item.id===attempt.childRequirementId)?.status||'interrupted':run?.status || 'running'} /></summary>{attempt.childRequirementId&&<button onClick={()=>openTask(attempt.childRequirementId!)}>查看子流程记录</button>}{attempt.projectId&&<p className="factory-field-hint">隔离并行分支 · {attempt.projectId.slice(0,8)}</p>}{run?.kind==='script'&&<p className="factory-field-hint">本机脚本 · {run.command} · 退出码 {run.exitCode??'未返回'}{run.timedOut?' · 已超时':''}</p>}{run?.kind==='script'&&run.error&&<p role="status" className="factory-field-hint">{run.error}</p>}<pre className="factory-project-log">{attempt.childRequirementId?'子流程执行详情、个人复核及产物见子流程记录。':run?.output || run?.error || '等待输出…'}</pre>{run?.scriptEvidence?.map((item, index) => <p className="factory-field-hint" key={index}>实际验证：Docker · npm run {item.script} · 退出码 {item.exitCode ?? '未取得'} · {item.status === 'passed' ? '成功' : '失败'}</p>)}</details>; }) : <p>流程尚未启动，暂无执行记录。</p>}</div>
               : <dl className="factory-req-information"><dt>需求描述</dt><dd className="factory-prewrap">{task.description}</dd><dt>开发执行方式</dt><dd>{task.executor === 'model' ? '文本模型（统一配置）' : executors.find(item => item.id === task.executor)?.name || task.executor}</dd><dt>开发运行环境</dt><dd>{task.runtime === 'docker' ? `Docker容器 · ${task.dockerImage}` : '本机执行（不依赖Docker）'}</dd><dt>代码来源</dt><dd>{task.sourceMode === 'new' ? '从零创建，启动时准备工作区' : '在独立工作区中修改源码副本'}</dd>{task.workspace && <><dt>工作区目录</dt><dd>{task.workspace.root}</dd></>}<dt>模板依据</dt><dd>LoopForge 内置 SOP · 节点顺序、角色职责、产物和退回路径随需求保存</dd></dl>}
         </div>
       </div>

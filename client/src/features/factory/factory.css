@@ -1480,3 +1480,14 @@
 .factory-sop-properties .factory-sop-script-fields textarea { min-height: 88px; font-family: ui-monospace, monospace; }
 .factory-sop-properties .factory-sop-script-fields textarea[aria-label="SOP脚本内容"] { min-height: 180px; }
 .factory-sop-script-fields .factory-field-hint { margin: 0; overflow-wrap: anywhere; }
+
+.factory-sub-sop-runs { display: grid; gap: 14px; padding: 18px 20px; border: 1px solid var(--yb-border); border-radius: 10px; background: var(--yb-card-bg); min-width: 0; }
+.factory-sub-sop-runs > header, .factory-sub-sop-runs > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.factory-sub-sop-runs span { display: grid; gap: 6px; min-width: 0; }
+.factory-sub-sop-runs strong, .factory-sub-sop-runs small { overflow-wrap: anywhere; }
+.factory-sub-sop-runs small { color: var(--yb-text-soft); font-size: 12px; line-height: 1.6; }
+.factory-sub-sop-runs button { flex-shrink: 0; }
+@media(max-width:650px) { .factory-sub-sop-runs > header, .factory-sub-sop-runs > div { flex-direction: column; align-items: stretch; gap: 10px; } }
+
+.factory-sub-sop-parent { border-inline-start-color: var(--yb-primary); gap: 10px; }
+.factory-sub-sop-parent button { justify-self: start; }

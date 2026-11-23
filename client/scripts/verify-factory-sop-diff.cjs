@@ -23,6 +23,7 @@ try {
   assert(factorySopDiff(b, a).some(item => item.field === '移除节点'));
   assert.equal(a.roles[0].prompt, '第一版指令');
   const scriptBefore=structuredClone(a);scriptBefore.workflow.nodes[0].type='script';scriptBefore.workflow.nodes[0].script={runner:'python',mode:'inline',code:'print(1)',args:[],timeoutSeconds:30};
+  const subBefore=structuredClone(a),subAfter=structuredClone(a);subAfter.workflow.nodes[0].subflow={workflowId:'other',version:1,input:'',output:'delivery.md'};assert(factorySopDiff(subBefore,subAfter).some(change=>change.field==='子SOP引用'));
   const scriptAfter=structuredClone(scriptBefore);scriptAfter.workflow.nodes[0].script.code='print(2)';assert(factorySopDiff(scriptBefore,scriptAfter).some(change=>change.field==='脚本执行配置'&&change.after.includes('print(2)')));
 
   const { moveFactorySopNode, factorySopSequence, setFactorySopParallel } = require('../src/features/factory/factorySopOrder.ts');
