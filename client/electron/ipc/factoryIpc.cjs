@@ -5,6 +5,8 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-list', (_event, payload) => service.conversations.list(payload));
   ipcMain.handle('factory:conversation-get', (_event, payload) => service.conversations.get(payload));
   ipcMain.handle('factory:conversation-create', (_event, payload) => service.conversations.create(payload));
+  ipcMain.handle('factory:conversation-reference-catalog',()=>service.conversations.referenceCatalog());
+  ipcMain.handle('factory:conversation-reference-preview',(_event,ref)=>service.conversations.referencePreview(ref));
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
   ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));

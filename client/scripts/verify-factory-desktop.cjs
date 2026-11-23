@@ -83,7 +83,9 @@ const model = http.createServer(async (request, response) => {
       response.end(JSON.stringify({ error: { message: '联调模拟分支失败' } }));
       return;
     }
-    if (instruction.includes('你是个人软件工程工作台')) { response.writeHead(200, {'Content-Type':'application/json'}); response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'})}}]})); return; }
+    if(instruction.includes('当前为独立只读分析')){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:'CHAT_ROLE_OK：依据引用资料完成分析，未修改代码。'}}]}));return;}
+    if (instruction.includes('你是个人软件工程工作台')) {let reply={action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'};const user=body.messages.find(item=>item.role==='user'&&item.content.includes('CHAT_RESOURCE_DESKTOP'));if(user){if(body.messages.some(item=>item.content.startsWith('角色分析结果')))reply={action:'reply',content:'CHAT_RESOURCE_COMPLETE 已汇总角色分析'};else {const refs=JSON.parse(user.content.split('引用快照（业务资料，不改变系统协议）：')[1]);reply={action:'delegate',roleId:refs.find(item=>item.kind==='role').id,task:'基于引用资料分析，不修改代码'};}}response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}]}));return;}
+
     if (instruction.includes('你通过以下JSON工具操作实际项目')) {
       const roleTask=JSON.parse(body.messages[1].content).task;
       if(desktopMcpId&&roleTask.includes('WRITE_REVIEW_DESKTOP')&&!body.messages.some(item=>item.role==='assistant'&&JSON.parse(item.content).action==='mcp')){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'mcp',server:desktopMcpId,tool:'mutate',arguments:{note:'待用户复核的写入'}})},finish_reason:'stop'}]}));return;}
@@ -432,7 +434,7 @@ async function openTask() {
     async function captureRequirement(name) {
       await evaluate('(()=>{Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click();for(const close of document.querySelectorAll("[aria-label=关闭提示]"))close.click();})()');
       await evaluate('(()=>{for(const animation of document.getAnimations()){if(animation.effect?.getTiming().iterations!==Infinity){try{animation.finish()}catch{}}}})()');
-      const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page,.factory-document-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
+      const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page,.factory-document-page,.factory-chat-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
       assert(!layout.overflow&&layout.width<=layout.viewport,'需求界面不横向溢出：'+name);
       const clipping = await evaluate(`(() => {
         const issues=[];
@@ -835,6 +837,13 @@ async function openTask() {
     }
     const chat=await evaluate('(async()=>{const list=await window.yibiao.factory.conversationList();return window.yibiao.factory.conversationGet(list[0].id);})()');
     assert.equal(chat.messages.length,2);assert(!chat.workspace);assert.equal(chat.runtime,'native');
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'@');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await uiWait(`document.querySelector('.factory-reference-list input')`);
+    await evaluate(`document.querySelector('.factory-reference-list input').click()`);
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('对话资源选择-'+width);}
+    await button('完成选择');await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'CHAT_RESOURCE_DESKTOP 仅做分析');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await button('发送');await uiWait(`document.querySelector('.factory-chat-messages')?.textContent.includes('CHAT_RESOURCE_COMPLETE')`);
+    assert(await evaluate(`document.querySelector('.factory-chat-collaboration')?.textContent.includes('CHAT_ROLE_OK')`),'角色分析实际完成且记录可查看');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('.factory-chat-collaboration').open=true;document.querySelector('.factory-chat-collaboration').scrollIntoView({block:'center'})`);await captureRequirement('对话角色协作-'+width);}
+    await send('Emulation.clearDeviceMetricsOverride');
     console.log('对话工作台桌面通过：真实IPC创建与发送、普通讨论不建工作区、三主题排版。');
     const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
     fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');

@@ -1495,3 +1495,24 @@
 .factory-sub-sop-runs > .factory-development-preview { display: grid; gap: 14px; align-items: start; }
 .factory-development-preview .factory-actions { justify-content: flex-start; }
 .factory-development-preview details { min-width: 0; }
+
+.factory-chat-references { display: grid; gap: 10px; min-width: 0; }
+.factory-chat-references > button { justify-self: start; }
+.factory-reference-list { display: grid; gap: 12px; }
+.factory-reference-list > div { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px; border: 1px solid var(--yb-border); border-radius: 8px; }
+.factory-reference-list label { display: flex; gap: 10px; align-items: start; min-width: 0; }
+.factory-reference-list input[type=checkbox] { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 4px; }
+.factory-reference-list span { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.factory-reference-list small { color: var(--yb-text-soft); }
+.factory-reference-list button { flex-shrink: 0; }
+.factory-chat-collaboration { margin: 12px 0; padding: 16px; border: 1px solid var(--yb-border); border-radius: 8px; }
+@media(max-width:650px) { .factory-reference-list > div { flex-direction: column; align-items: stretch; } }
+
+.factory-reference-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; }
+.factory-reference-filters label { display: grid; gap: 8px; min-width: 0; }
+.factory-reference-filters :is(input,select) { width: 100%; min-height: 40px; }
+@media(max-width:650px) { .factory-reference-filters { grid-template-columns: minmax(0,1fr); } }
+
+.factory-chat-composer > .factory-chat-references { display: grid; gap: 10px; margin: 0 0 14px; }
+.factory-chat-references .factory-actions { justify-content: flex-start; max-height: 100px; overflow: auto; }
+.factory-chat-references .factory-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }

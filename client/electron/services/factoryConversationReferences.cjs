@@ -1,0 +1,22 @@
+function safeAddress(value){if(!value)return '';try{const url=new URL(value);url.username='';url.password='';url.search='';url.hash='';return url.toString();}catch{return String(value).split(/[?#]/)[0];}}
+function createConversationReferences({requirements,projects}){
+ function catalog(){if(!requirements)return [];return [
+ ...requirements.roleLibrary.list().filter(item=>!item.archived).map(item=>({kind:'role',id:item.id,name:item.name,revision:item.revision,description:item.description})),
+ ...requirements.assets.list().skills.map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description})),
+ ...requirements.list().filter(item=>!item.parentRequirementId).map(item=>({kind:'requirement',id:item.id,name:item.title,description:item.status})),
+ ...requirements.workflows().filter(item=>item.published).map(item=>({kind:'sop',id:item.id,name:item.name,revision:item.version,description:item.description})),
+ ...requirements.repository.managedConnections().map(item=>({kind:'repository',id:'git:'+item.id,name:safeAddress(item.repository)||safeAddress(item.remote)||'Git连接',description:'统一Git连接资料（不联网读取远端源码）'})),
+ ...projects.list().map(item=>({kind:'repository',id:item.id,name:item.name,description:'本地工作区／仓库'}))];}
+ function capture(refs=[]){if(!Array.isArray(refs)||refs.length>8||new Set(refs.map(item=>item.kind+':'+item.id)).size!==refs.length)throw Error('每条消息最多引用8个不同资源。');if(!refs.length)return [];const available=catalog();const result=refs.map(ref=>{
+ const meta=available.find(item=>item.kind===ref.kind&&item.id===ref.id);if(!meta)throw Error('引用已失效，请重新选择。');if(ref.revision!==undefined&&ref.revision!==meta.revision)throw Error('引用资源版本已变化，请重新选择。');let data;
+ if(ref.kind==='role'){const role=requirements.roleLibrary.get(ref.id);data={...role};requirements.assets.verify(role);}
+ else if(ref.kind==='skill')data=requirements.assets.get({kind:'skill',id:ref.id,revision:meta.revision});
+ else if(ref.kind==='sop'){const selected=requirements.sopTemplates.resolve(ref.id,meta.revision);data={workflow:selected.workflow,roles:selected.roles};}
+ else if(ref.kind==='requirement'){const task=requirements.get(ref.id);data={title:task.title,description:task.description,status:task.status,nodes:task.nodes,artifacts:task.artifacts.map(item=>({path:item.path,content:item.content,hash:item.hash}))};}
+ else if(ref.id.startsWith('git:')){const item=requirements.repository.managedConnections().find(item=>'git:'+item.id===ref.id);data={provider:item.provider,repository:safeAddress(item.repository),remote:safeAddress(item.remote),webUrl:safeAddress(item.webUrl),localOnly:item.localOnly};}
+ else {const project=projects.get(ref.id);data={name:project.name,scripts:project.scripts,files:projects.files({id:ref.id}),readme:[]};for(const file of ['README.md','source/README.md'])try{data.readme.push(projects.readFile({id:ref.id,file}));}catch{}}
+ return {...meta,data};});if(JSON.stringify(result).length>60000)throw Error('引用内容超过6万字符，请减少资源或选择更小的任务。');return result;}
+ function context(refs){return refs.map(item=>{if(item.kind==='role')return {kind:item.kind,id:item.id,name:item.name,revision:item.revision,canDelegate:item.data.kind!=='development'&&['inherit','model',undefined].includes(item.data.executor),prompt:item.data.prompt};return item;});}
+ return {catalog,capture,context};
+}
+module.exports={createConversationReferences};

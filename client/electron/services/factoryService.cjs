@@ -524,7 +524,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const projects = createFactoryProjects({ app, dialog, aiService });
   const requirements = createFactoryRequirements({ app, projects });
   return {
-    list, get, taskDrafts, projects, requirements, conversations: createFactoryConversations({ app, projects }),
+    list, get, taskDrafts, projects, requirements, conversations: createFactoryConversations({ app, projects, requirements }),
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,

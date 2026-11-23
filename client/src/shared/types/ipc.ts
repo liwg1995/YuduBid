@@ -316,9 +316,11 @@ export interface YuDuBidBridge {
     conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
     conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
     conversationCreate(payload?: { sourceProjectId?: string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
-    conversationSend(payload: { id: string; text: string }): Promise<void>;
+    conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
+    conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
+    conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     conversationStop(payload: { id: string }): Promise<void>;
-    conversationDraft(payload: { id: string; text: string }): Promise<void>;
+    conversationDraft(payload: { id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;
