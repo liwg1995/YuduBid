@@ -56,6 +56,7 @@ function createFactoryRequirements({app,projects}){
    }
    value=read(id);if(value.status!=='running')return;
    if(!value.projectId){const project=await projects.sop.prepare(id,value.sourceProjectId);value=read(id);if(value.status!=='running')return;value.projectId=project.id;save(value);}
+   for(const role of value.roles||[])assets?.materialize(projects.get(value.projectId).root,role.skills||[]);
    projects.sop.acquire(value.projectId,id);
    while(true){value=read(id);if(value.status!=='running')return;const node=ordered(value.workflow)[value.cursor];
     if(!node){value.status='completed';value.finishedAt=now();save(value);projects.sop.release(value.projectId,id);return;}

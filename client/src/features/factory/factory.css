@@ -1462,3 +1462,8 @@
 .factory-role-mcp-picker { display: grid; padding: 12px; border: 1px solid var(--yb-border-soft); border-radius: 6px; }
 .factory-role-mcp-picker label { margin-top: 12px; }
 @media(max-width:760px) { .factory-assets-body { grid-template-columns: minmax(0,1fr); padding: 16px; } .factory-asset-list { max-height: 160px; } .factory-asset-tabs { padding-inline: 16px; } }
+
+.factory-skill-files { display: grid; gap: 12px; min-width: 0; }
+.factory-skill-files details { border: 1px solid var(--yb-border); border-radius: 8px; padding: 12px; min-width: 0; }
+.factory-skill-files summary { cursor: pointer; overflow-wrap: anywhere; line-height: 1.7; }
+.factory-skill-files pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; font-size: 12px; line-height: 1.7; margin: 16px 0; }

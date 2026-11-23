@@ -42,6 +42,7 @@ else if (args[0] === 'create') {
       if (['需求定型','方案设计','独立评审'].includes(phase) && !stored.some(arg=>arg.includes('target=/workspace/source,readonly'))) throw Error('阶段源码必须只读挂载');
       if (stored.includes('resume')) throw Error('SOP角色不得继承前一角色的原生会话');
       if(phase==='开发实现'){
+        const skillRoot=path.join(workspace,'.factory-skills');if(fs.existsSync(skillRoot))for(const id of fs.readdirSync(skillRoot)){const file=path.join(skillRoot,id,'scripts/check.cjs');if(fs.existsSync(file))require('node:child_process').execFileSync(process.execPath,[file],{cwd:workspace});}
         fs.writeFileSync(path.join(workspace,'source','package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
         fs.writeFileSync(path.join(workspace,'source','sum.cjs'),prompt.includes('force-test-failure')?'module.exports=(a,b)=>a-b':'module.exports=(a,b)=>a+b','utf8');
         fs.writeFileSync(path.join(workspace,'source','sum.test.cjs'),"require('node:test')('sum',()=>require('node:assert/strict').equal(require('./sum.cjs')(2,3),5))",'utf8');

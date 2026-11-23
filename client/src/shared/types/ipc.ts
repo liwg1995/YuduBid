@@ -327,7 +327,8 @@ export interface YuDuBidBridge {
     roleAssetsList():Promise<import('./factoryRoleAssets').FactoryRoleAssets>;
     roleAssetGet(input:{kind:'skill';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
     roleAssetGet(input:{kind:'mcp';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactoryMcpServer>;
-    roleSkillSave(input:{id?:string;expectedRevision?:number;name:string;description:string;content:string}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
+    roleSkillSave(input:{id?:string;expectedRevision?:number;name:string;description:string;content:string;files?:import('./factoryRoleAssets').FactorySkillFile[]}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
+    roleSkillFolderImport():Promise<import('./factoryRoleAssets').FactorySkillSnapshot|null>;
     roleSkillImport():Promise<import('./factoryRoleAssets').FactorySkillSnapshot|null>;
     roleMcpSave(input:import('./factoryRoleAssets').FactoryMcpInput):Promise<import('./factoryRoleAssets').FactoryMcpServer>;
     roleMcpTest(input:{id:string;expectedRevision:number}):Promise<import('./factoryRoleAssets').FactoryMcpServer>;

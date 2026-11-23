@@ -48,6 +48,7 @@ const bridge = {
     roleAssetsList: () => invoke('factory:role-assets-list'),
     roleAssetGet: input => invoke('factory:role-asset-get',input),
     roleSkillSave: input => invoke('factory:role-skill-save',input),
+    roleSkillFolderImport: () => invoke('factory:role-skill-folder-import'),
     roleSkillImport: () => invoke('factory:role-skill-import'),
     roleMcpSave: input => invoke('factory:role-mcp-save',input),
     roleMcpTest: input => invoke('factory:role-mcp-test',input),
