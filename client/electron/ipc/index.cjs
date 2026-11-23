@@ -748,7 +748,7 @@ async function fetchLatestReleaseInfo(options = {}) {
     logger?.info('update-check-succeeded', { source: release.source, version: release.version, durationMs: Date.now() - startedAt });
     return release;
   } catch (error) {
-    logger?.[error?.status === 429 ? 'warn' : 'error']('update-check-failed', {
+    logger?.[error?.status === 429 ? 'warning' : 'error']('update-check-failed', {
       errorName: error?.name || 'Error',
       httpStatus: error?.status || 0,
       retryAt: error?.retryAt || 0,
