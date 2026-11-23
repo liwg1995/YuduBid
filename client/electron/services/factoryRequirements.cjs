@@ -8,6 +8,7 @@ const {namespaceSubSop,subSopContext}=require('./factorySubSop.cjs');
 const sourceRoles=require('./factoryLoopForgeRoles.json');
 const {nodeExecutor}=require('./factoryRolePolicy.cjs');
 function createFactoryRequirements({app,projects}){
+ const previews=require('./factoryStaticPreview.cjs').createFactoryStaticPreview({app});
  const assets=projects.roleAssets;
  const resources=require('./factoryExecutionResources.cjs').createFactoryExecutionResources({app,projects});
  const roleLibrary=require('./factoryRoles.cjs').createFactoryRoles({app,codingModel:projects.codingModel,resources,assets});
@@ -78,6 +79,12 @@ function createFactoryRequirements({app,projects}){
      // 本地源码不是远程仓库交付绑定；按上游无仓库分支保留源码与说明。
      const content='# 代码交付\n未绑定远程代码仓库交付目标；未推送、未创建MR/PR。源码保留在本任务工作区source/。\n';
      const relative=node.artifactOutputs[0].path;projects.sop.writeArtifact({id:value.projectId,owner,file:relative,content});value.artifacts.push({id:randomUUID(),nodeId:'mr',path:relative,content,hash:createHash('sha256').update(content).digest('hex'),at:now()});value.cursor++;save(value);continue;
+    }
+    if(node.type==='preview'){
+     const snapshot=await previews.capture(projects.get(value.projectId).root,node.preview);value=read(id);if(value.status!=='running')return;
+     value.previews ||= [];value.previews.push({...snapshot,nodeId:node.id});
+     const content='# '+node.name+'\n\n静态构建快照已保存。\n\n目录：'+node.preview.directory+'\n\n入口：'+snapshot.entry+'\n\n文件数：'+Object.keys(snapshot.files).length+'；大小：'+snapshot.bytes+' 字节。\n\n此预览不启动后端服务或访问外部接口。';
+     projects.sop.writeArtifact({id:value.projectId,owner,file:node.artifactOutputs[0].path,content});value.artifacts.push({id:randomUUID(),nodeId:node.id,path:node.artifactOutputs[0].path,content,hash:createHash('sha256').update(content).digest('hex'),at:now()});value.cursor++;save(value);continue;
     }
     if(node.type==='sop'){
      if(!node.sopSnapshot)throw Error('子SOP缺少冻结快照，请重新创建需求。');
@@ -158,6 +165,6 @@ function createFactoryRequirements({app,projects}){
   else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');const target=ordered(value.workflow)[value.cursor];if(target.parallelGroup)value.cursor=ordered(value.workflow).findIndex(item=>item.parallelGroup===target.parallelGroup);value.note=note.trim();value.round++;}
   else throw Error('复核操作无效。');value.status='running';delete value.sourceHash;active.add(id);save(value);void execute(id);
  }
- return {assets,resources,roleLibrary,list,get,create,start,stop,review,workflows,repository,sopTemplates};
+ return {previewOpen:({id,previewId})=>{const task=read(id);if(!task.previews?.some(item=>item.id===previewId))throw Error('预览不属于此任务。');return previews.open(previewId);},assets,resources,roleLibrary,list,get,create,start,stop,review,workflows,repository,sopTemplates};
 }
 module.exports={createFactoryRequirements};

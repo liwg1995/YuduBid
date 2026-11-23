@@ -593,6 +593,9 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-sop-dialog input[aria-label=SOP名称]")');
     await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'个人辅助检查SOP');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 
+    await button('新增静态预览');await uiWait(`document.querySelector('input[aria-label="静态预览目录"]')`);
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('静态预览节点配置-'+width);}
+    await button('移除辅助节点');
     await evaluate(`document.querySelector('button[aria-label="编辑节点 方案设计"]').click()`);await uiWait(`document.querySelector('select[aria-label="节点角色库"]')`);
     await evaluate(`(()=>{const select=document.querySelector('select[aria-label="节点角色库"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(roleId)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);await button('应用到当前节点');await uiWait('document.querySelector(".factory-sop-properties")?.textContent.includes("已引用：个人设计规范角色")');
     await evaluate(`document.querySelector('button[aria-label="编辑节点 需求定型"]').click()`);

@@ -24,13 +24,15 @@ function validate(draft, base, strict = false) {
     if (!node.position || !Number.isFinite(node.position.x) || !Number.isFinite(node.position.y) || node.position.x < 0 || node.position.x > 6000 || node.position.y < 0 || node.position.y > 6000) throw Error('节点位置超出画布范围。');
     if(node.type!=='sop'&&node.subflow!==undefined)throw Error('只有子SOP节点可配置子流程。');
     if(node.type!=='script'&&node.script!==undefined)throw Error('只有脚本节点可配置脚本。');
+    if(node.type!=='preview'&&node.preview!==undefined)throw Error('只有预览节点可以设置预览目录。');
     const assignedRole=roles.get(node.agentId);if(assignedRole?.executor&&!['inherit','model'].includes(assignedRole.executor)&&(node.id!=='implement'||assignedRole.kind==='text'))throw Error('仅开发实现节点可以使用本地CLI。');
     if (node.id === 'mr' && (node.agentId !== base.nodes.find(item=>item.id==='mr')?.agentId || roles.get(node.agentId)?.prompt !== baselineRoles[base.id]?.find(role=>role.id===node.agentId)?.prompt)) throw Error('仓库交付节点由系统处理，不能改写其执行指令。');
     const core = base.nodes.find(item => item.id === node.id);
     if (core && (node.type !== core.type || JSON.stringify(node.artifactOutputs) !== JSON.stringify(core.artifactOutputs))) throw Error('原始节点类型和产物路径需要保持一致。');
-    if (node.type === 'approval') { if (!core || !nodes.slice(0,index).some(item => item.id === node.rejectTo && ['agent','script','sop'].includes(item.type))) throw Error('个人复核必须退回到前序处理节点。'); }
-    else if (['agent','script','sop'].includes(node.type)) {
+    if (node.type === 'approval') { if (!core || !nodes.slice(0,index).some(item => item.id === node.rejectTo && ['agent','script','sop','preview'].includes(item.type))) throw Error('个人复核必须退回到前序处理节点。'); }
+    else if (['agent','script','sop','preview'].includes(node.type)) {
       if (!core && index >= nodes.findIndex(item => item.id === 'review')) throw Error('新增辅助节点需放在独立评审之前，以便后续检查覆盖其结果。');
+      if(node.type==='preview'){if(node.maxAttempts!==1)throw Error('预览失败后请明确重试。');if(core||node.agentId||node.parallelGroup)throw Error('预览节点不绑定角色或并行组。');require('./factoryStaticPreview.cjs').validatePreview(node.preview);}
       if(node.type==='sop'){if(node.maxAttempts!==1)throw Error('子SOP失败后须从父流程明确重试，执行次数只能为1。');if(core||node.agentId||node.parallelGroup)throw Error('子SOP节点不绑定角色，也不加入模型并行组。');require('./factorySubSop.cjs').validateSubSop(node.subflow,strict);}
       if (node.type === 'script') { if(core || node.agentId || node.parallelGroup) throw Error('脚本节点不绑定角色，也不加入模型并行组。'); require('./factorySopScript.cjs').validateScript(node.script,strict); }
       const role = roles.get(node.agentId);if(node.parallelGroup&&role?.executor&&!['inherit','model'].includes(role.executor))throw Error('并行辅助组仅支持文本模型角色。'); if (node.type === 'agent' && (!role || (strict && !role.prompt.trim()))) throw Error('请为每个处理节点填写执行指令。');

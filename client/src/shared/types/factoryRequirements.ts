@@ -6,6 +6,7 @@ export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pu
 export interface FactoryRequirementSummary { parentRequirementId?: string; repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
 export interface FactoryRepositoryTarget {targetId:string;projectId:string;delivery:FactoryRepositoryDelivery}
 export interface FactoryRequirement extends FactoryRequirementSummary {
+  previews?: {id:string;nodeId:string;entry:string;bytes:number;createdAt:string}[];
   parentHandoff?: {input:string;artifacts:string[]};
   children?: {id:string;nodeId:string;title:string;workflowName:string;status:string;stage?:string;error?:string;version:number}[];
   repositoryTargets?: FactoryRepositoryTarget[];
@@ -26,7 +27,7 @@ export interface FactoryRepositoryDelivery extends Partial<FactoryRepositoryBind
 
 export interface FactorySopScript { mode?: 'inline' | 'file'; code?: string; runner: 'node' | 'python' | 'shell'; file: string; args: string[]; timeoutSeconds: number }
 export interface FactorySubSop {name?:string;workflowId:string;version:number;input:string;output:string}
-export interface FactorySopNode { subflow?: FactorySubSop; script?: FactorySopScript; parallelGroup?: string; id: string; name: string; type: 'agent' | 'approval' | 'script' | 'sop'; agentId?: string; maxAttempts: number; rejectTo?: string; position: { x: number; y: number }; artifactOutputs?: { name: string; path: string; mediaType: string; required: boolean }[] }
+export interface FactorySopNode { preview?: {directory:string;entry:string}; subflow?: FactorySubSop; script?: FactorySopScript; parallelGroup?: string; id: string; name: string; type: 'agent' | 'approval' | 'script' | 'sop' | 'preview'; agentId?: string; maxAttempts: number; rejectTo?: string; position: { x: number; y: number }; artifactOutputs?: { name: string; path: string; mediaType: string; required: boolean }[] }
 export interface FactorySopDraft { workflow: { id: string; name: string; description: string; version: number; nodes: FactorySopNode[]; edges: { id: string; source: string; target: string; when: string }[] }; roles: FactoryRoleSnapshot[] }
 export interface FactorySopTemplate { id: string; baseId: string; builtin?: boolean; revision: number; draft: FactorySopDraft; versions: { version: number; publishedAt: string; workflow?: FactorySopDraft['workflow']; roles?: FactorySopDraft['roles'] }[] }
 

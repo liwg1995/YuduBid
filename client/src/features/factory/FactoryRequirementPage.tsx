@@ -108,8 +108,8 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     setCreating(true); setTitle(''); setDescription(''); setRetry(''); setNote(''); setArtifactId('');
     if (workflow) { setWorkflowId(workflow); if (workflow === 'issue-fix-production' || workflows.find(item => item.id === workflow)?.source.derivedFrom === 'issue-fix-production') setSourceMode('existing'); }
   }
-  async function openTask(nextId: string) {
-    if(!await leave.current())return;
+  async function openTask(nextId: string, saved = false) {
+    if(!saved&&!await leave.current())return;
     setTask(undefined); setId(nextId); setArtifactId(''); setNote(''); setRetry(''); setDetailTab('artifacts'); setReviewOpen(false);
   }
   async function closeCreate() { if (!busy && await leave.current()) setCreating(false); }
@@ -157,6 +157,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
       </div>
       {!task.parentRequirementId && task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <><FactoryRepositoryDeliveryPanel key={task.id} task={task} /><FactoryMultiDelivery key={task.id+'-multi'} task={task}/></>}
       {task.parentRequirementId&&<div className="factory-req-notice factory-sub-sop-parent"><strong>当前为子流程</strong><p>共享父流程源码工作区；本流程完成后交接声明产物，由父流程继续评审和交付。</p>{task.parentHandoff&&<p>承接前序资料 {task.parentHandoff.artifacts.length} 份{task.parentHandoff.input?'；补充要求：'+task.parentHandoff.input:'，沿用父流程需求。'}</p>}<button onClick={()=>openTask(task.parentRequirementId!)}>返回父流程</button></div>}
+      {!!task.previews?.length&&<section className="factory-sub-sop-runs" aria-label="应用预览"><header><strong>静态应用预览</strong><small>本机构建快照 · 浏览器会话30分钟有效</small></header>{task.previews.map(preview=><div key={preview.id}><span><strong>{task.nodes.find(node=>node.id===preview.nodeId)?.name}</strong><small>{time(preview.createdAt)} · {preview.entry} · {preview.bytes} 字节</small></span><button disabled={busy} onClick={()=>void act(()=>api().requirementPreviewOpen({id:task.id,previewId:preview.id}))}>打开应用预览</button></div>)}</section>}
       <FactorySubSopRuns task={task} onOpen={openTask}/>
       {task.error && <div role="alert" className="factory-req-notice" data-tone="error"><strong>流程停在{currentNode?.name}</strong><p>{task.error}</p><small>查看执行记录定位原因，处理后可重试当前节点或返回上游。</small></div>}
       <div className="factory-req-run-layout">
@@ -186,7 +187,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     </AppDialog>
     {editorId && <FactorySopEditor id={editorId} onClose={() => { setEditorId(undefined); void api().requirementWorkflows().then(setWorkflows).catch(err => showToast(String(err), 'error')); }} />}
     <AppDialog open={creating} onOpenChange={open => { if (!open) void closeCreate(); }} title="新建需求" description="描述目标，选择交付流程。创建后由你决定何时启动。" cardClassName="factory-page factory-req-dialog" preventClose={busy} actions={<><span className="factory-req-foot-note">创建不会调用模型或修改代码</span><button disabled={busy} onClick={() => void closeCreate()}>取消</button><button className="factory-primary" type="submit" form="factory-requirement-create" disabled={busy || !title.trim() || !description.trim() || (sourceMode === 'existing' && !sourceId)}>{busy ? '正在创建…' : '创建需求'}<ArrowRightIcon /></button></>}>
-      <form id="factory-requirement-create" className="factory-req-create-form" onSubmit={event => { event.preventDefault(); void act(async () => { const created = await api().requirementCreate({ title, description, workflowId, sourceMode, sourceProjectId: sourceMode === 'existing' ? sourceId : undefined }); setCreating(false); if (view !== 'tasks') { pendingSelection.current = created; onNavigate('factory-tasks'); } else openTask(created); setTitle(''); setDescription(''); }); }}>
+      <form id="factory-requirement-create" className="factory-req-create-form" onSubmit={event => { event.preventDefault(); void act(async () => { const created = await api().requirementCreate({ title, description, workflowId, sourceMode, sourceProjectId: sourceMode === 'existing' ? sourceId : undefined }); setCreating(false); if (view !== 'tasks') { pendingSelection.current = created; onNavigate('factory-tasks'); } else void openTask(created,true); setTitle(''); setDescription(''); }); }}>
         <label>需求标题<input aria-label="需求标题" value={title} maxLength={100} required placeholder="例如：为订单增加批量导出功能" onChange={event => setTitle(event.target.value)} /></label>
         <label className="factory-req-composer">需求描述<textarea aria-label="需求描述" value={description} rows={4} maxLength={12000} required placeholder="要解决什么问题？期望什么结果？补充功能范围、使用场景和约束。" onChange={event => setDescription(event.target.value)} /><small>{description.length} / 12000</small></label>
         <label>SOP流程<select aria-label="需求SOP" value={workflowId} onChange={event => { setWorkflowId(event.target.value); if (event.target.value === 'issue-fix-production' || workflows.find(item => item.id === event.target.value)?.source.derivedFrom === 'issue-fix-production') setSourceMode('existing'); }}>{workflows.map(workflow => <option key={workflow.id} value={workflow.id} disabled={workflow.published === false}>{workflow.name}{workflow.published === false ? "（草稿）" : ""}</option>)}</select></label>

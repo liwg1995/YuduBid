@@ -13,7 +13,7 @@ export function moveFactorySopNode(draft: FactorySopDraft, id: string, predecess
   const list = factorySopSequence(draft);
   const core = ['clarify', 'design', 'implement', 'review', 'test', 'accept', 'mr', 'deliver'];
   const node = list.find(item => item.id === id);
-  if (!node || core.includes(id) || !['agent','script','sop'].includes(node.type) || node.parallelGroup) throw Error('只能调整个人辅助节点的执行顺序。');
+  if (!node || core.includes(id) || !['agent','script','sop','preview'].includes(node.type) || node.parallelGroup) throw Error('只能调整个人辅助节点的执行顺序。');
   const remaining = list.filter(item => item.id !== id);
   const index = remaining.findIndex(item => item.id === predecessor);
   const review = remaining.findIndex(item => item.id === 'review');
