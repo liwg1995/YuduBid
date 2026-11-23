@@ -212,7 +212,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     execution.promise = (async () => {
       try {
         run.result = await runFactoryModelCoding({ aiService: selectedAiService, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, signal: controller.signal,
-          onStep: (step) => { run.output += JSON.stringify(step) + '\n'; persist(); },
+          onStep: (step) => { run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
             run: async (script) => {
               if (controller.signal.aborted || !run.allowScripts) throw Error('当前节点不允许运行项目脚本。');

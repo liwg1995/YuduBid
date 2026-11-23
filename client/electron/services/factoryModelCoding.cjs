@@ -1,3 +1,4 @@
+const {factoryModelChat}=require('./factoryModelRateRetry.cjs');
 const { factoryCodingPrompt } = require('./factoryCodingPrompt.cjs');
 async function runFactoryModelCoding({ aiService, request, review, artifactPath, allowScripts, tools, signal, onStep }) {
   if (!aiService?.chat) throw Error('文本模型服务不可用，请检查设置中的文本模型配置。');
@@ -8,7 +9,7 @@ async function runFactoryModelCoding({ aiService, request, review, artifactPath,
   for (let turn = 1; turn <= 24; turn++) {
     if (signal.aborted) throw Error('编码执行已停止。');
     if (messages.reduce((sum, item) => sum + item.content.length, 0) > 120000) throw Error('本轮代码上下文超过12万字符，请缩小开发范围。');
-    const raw = await aiService.chat({ messages, temperature: 0.2, reject_truncated_output: true, signal, progressLabel: review ? '代码独立评审' : '代码实现', logTitle: '软件工程 · 文本模型编码' });
+    const raw = await factoryModelChat({ aiService, onWait: step=>onStep({turn,...step}), payload: { messages, temperature: 0.2, reject_truncated_output: true, signal, progressLabel: review ? '代码独立评审' : '代码实现', logTitle: '软件工程 · 文本模型编码' } });
     if (signal.aborted) throw Error('编码执行已停止。');
     if (typeof raw !== 'string' || raw.length > 300000) throw Error('模型响应无效或过长。');
     let action;
