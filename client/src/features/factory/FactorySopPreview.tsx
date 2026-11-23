@@ -24,8 +24,8 @@ export default function FactorySopPreview({ id, onClose }: { id: string; onClose
         <h3>{draft.workflow.name} · {version}</h3><p>{draft.workflow.description}</p>
         <ol>{nodes.map((node, index) => <li key={node.id}>
           <strong>{index + 1}. {node.type === 'approval' ? '交付复核' : node.name}</strong>
-          <p>{node.type === 'approval' ? '个人复核' : '自动处理'}{node.parallelGroup ? ' · 并行处理' : ''}</p>
-          {node.artifactOutputs?.map(output => <p key={output.path}>阶段产物：{output.path}</p>)}
+          <p>{node.type === 'approval' ? '个人复核' : node.type === 'script' ? '本机脚本' : '自动处理'}{node.parallelGroup ? ' · 并行处理' : ''}</p>
+          {node.script && <p>运行器：{node.script.runner} · {node.script.mode==='inline'?'SOP内嵌脚本':node.script.file} · 超时 {node.script.timeoutSeconds} 秒<br/>参数：{JSON.stringify(node.script.args)}</p>}{node.script?.mode==='inline'&&<details><summary>查看脚本内容</summary><pre>{node.script.code}</pre></details>}{node.artifactOutputs?.map(output => <p key={output.path}>阶段产物：{output.path}</p>)}
           {draft.roles.find(role=>role.id===node.agentId)?.skills?.map(skill=><p key={skill.id}>Skill：{skill.name} · v{skill.revision}</p>)}
           {draft.roles.find(role=>role.id===node.agentId)?.mcpBindings?.map(server=><p key={server.serverId}>MCP：{server.name} · v{server.revision} · {server.tools.map(tool=>tool.name).join('、')}</p>)}
           {node.rejectTo && <p>复核退回：{nodes.find(item => item.id === node.rejectTo)?.name || node.rejectTo}</p>}

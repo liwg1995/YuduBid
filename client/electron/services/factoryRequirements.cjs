@@ -79,6 +79,15 @@ function createFactoryRequirements({app,projects}){
     }
     const count=value.attempts.filter(item=>item.nodeId===node.id&&item.round===value.round).length;
     if(count>=(node.maxAttempts||1))throw Error('当前节点已达到重试上限，请明确重试或返回上游节点。');
+    if(node.type==='script'){
+     const runId=projects.sop.startScript({id:value.projectId,owner:id,node});
+     value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
+     const run=await projects.sop.waitRun(value.projectId,runId);
+     value=read(id);if(value.status!=='running')return;
+     if(run.status!=='passed'){if(count+1<node.maxAttempts)continue;throw Error(run.error||'脚本执行失败，退出码：'+run.exitCode);}
+     projects.sop.writeScriptReport({id:value.projectId,owner:id,node,runId});
+     value.artifacts.push(artifact(value,node,run));value.cursor++;delete value.error;save(value);continue;
+    }
     const before=['clarify','design','review'].includes(node.id)?await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source')):undefined;
     const role=(value.roles||sourceRoles[value.workflow.id]||[]).find(item=>item.id===node.agentId);
     if(!role?.prompt)throw Error('源模板角色定义缺失，不能运行该节点。');

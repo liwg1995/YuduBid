@@ -22,14 +22,16 @@ function validate(draft, base, strict = false) {
   for (const [index, node] of nodes.entries()) {
     if (typeof node.name !== 'string' || !node.name.trim() || node.name.length > 80 || !Number.isInteger(node.maxAttempts) || node.maxAttempts < 1 || node.maxAttempts > 3) throw Error('节点名称或重试次数无效。');
     if (!node.position || !Number.isFinite(node.position.x) || !Number.isFinite(node.position.y) || node.position.x < 0 || node.position.x > 6000 || node.position.y < 0 || node.position.y > 6000) throw Error('节点位置超出画布范围。');
+    if(node.type!=='script'&&node.script!==undefined)throw Error('只有脚本节点可配置脚本。');
     const assignedRole=roles.get(node.agentId);if(assignedRole?.executor&&!['inherit','model'].includes(assignedRole.executor)&&(node.id!=='implement'||assignedRole.kind==='text'))throw Error('仅开发实现节点可以使用本地CLI。');
     if (node.id === 'mr' && (node.agentId !== base.nodes.find(item=>item.id==='mr')?.agentId || roles.get(node.agentId)?.prompt !== baselineRoles[base.id]?.find(role=>role.id===node.agentId)?.prompt)) throw Error('仓库交付节点由系统处理，不能改写其执行指令。');
     const core = base.nodes.find(item => item.id === node.id);
     if (core && (node.type !== core.type || JSON.stringify(node.artifactOutputs) !== JSON.stringify(core.artifactOutputs))) throw Error('原始节点类型和产物路径需要保持一致。');
-    if (node.type === 'approval') { if (!core || !nodes.slice(0,index).some(item => item.id === node.rejectTo && item.type === 'agent')) throw Error('个人复核必须退回到前序处理节点。'); }
-    else if (node.type === 'agent') {
+    if (node.type === 'approval') { if (!core || !nodes.slice(0,index).some(item => item.id === node.rejectTo && ['agent','script'].includes(item.type))) throw Error('个人复核必须退回到前序处理节点。'); }
+    else if (node.type === 'agent' || node.type === 'script') {
       if (!core && index >= nodes.findIndex(item => item.id === 'review')) throw Error('新增辅助节点需放在独立评审之前，以便后续检查覆盖其结果。');
-      const role = roles.get(node.agentId);if(node.parallelGroup&&role?.executor&&!['inherit','model'].includes(role.executor))throw Error('并行辅助组仅支持文本模型角色。'); if (!role || (strict && !role.prompt.trim())) throw Error('请为每个处理节点填写执行指令。');
+      if (node.type === 'script') { if(core || node.agentId || node.parallelGroup) throw Error('脚本节点不绑定角色，也不加入模型并行组。'); require('./factorySopScript.cjs').validateScript(node.script,strict); }
+      const role = roles.get(node.agentId);if(node.parallelGroup&&role?.executor&&!['inherit','model'].includes(role.executor))throw Error('并行辅助组仅支持文本模型角色。'); if (node.type === 'agent' && (!role || (strict && !role.prompt.trim()))) throw Error('请为每个处理节点填写执行指令。');
       if (!Array.isArray(node.artifactOutputs) || node.artifactOutputs.length !== 1) throw Error('每个节点需指定一个Markdown产物。');
       const output = node.artifactOutputs[0].path; if (!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(output) || outputs.has(output)) throw Error('产物需为不重复的工作区根目录Markdown文件名。'); outputs.add(output);
     } else throw Error('节点类型无效。');

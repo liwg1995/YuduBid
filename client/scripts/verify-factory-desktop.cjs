@@ -608,6 +608,13 @@ async function openTask() {
     await button('新增辅助节点');await uiWait(`document.querySelector('input[aria-label="与前一个辅助节点并行"]')`);
     await evaluate(`document.querySelector('input[aria-label="与前一个辅助节点并行"]').click()`);
     await evaluate(`document.querySelector('input[aria-label="与前一个辅助节点并行"]').scrollIntoView({block:'center'})`);await captureRequirement('并行组配置');
+    await button('新增脚本节点');await uiWait(`document.querySelector('textarea[aria-label="SOP脚本内容"]')`);
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="SOP脚本内容"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,"const assert=require('node:assert/strict');assert.equal(require('./sum.cjs')(2,3),5);console.log('DESKTOP_SCRIPT 实际检查通过');");input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="SOP执行前置节点"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'implement');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    assert.equal(await evaluate(`document.querySelectorAll('.factory-sop-properties select[aria-label="节点角色库"],.factory-sop-properties textarea[aria-label="SOP角色指令"]').length`),0,'脚本节点不重复配置角色/模型');
+    for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('select[aria-label="脚本运行器"]').scrollIntoView({block:'start'})`);await captureRequirement('脚本节点-'+theme+'-'+width);}
+    await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+
     await button('保存草稿'); await uiWait('Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="保存草稿")?.disabled && !Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="发布版本")?.disabled');
     await button('发布版本');await button('确认发布 v1'); await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 1 个版本")');
     await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP用途说明"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'第二版：增加可追溯交付说明');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -618,10 +625,10 @@ async function openTask() {
     await evaluate(`(()=>{const select=document.querySelector('select[aria-label="比较目标版本"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'1');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await uiWait('document.querySelector(".factory-sop-compare")?.textContent.includes("没有内容或布局差异")');
     await button('返回流程编辑');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
-    const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查SOP");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,10);
+    const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查SOP");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,11);
     const storedSop=await evaluate('window.yibiao.factory.sopGet('+JSON.stringify(personalSop.id)+')');assert(storedSop.draft.workflow.nodes.find(node=>node.id.startsWith('step_')).position.x>290,'节点拖动已持久化');assert(storedSop.draft.workflow.edges.some(edge=>edge.source==='design'&&edge.target.startsWith('step_')),'辅助节点执行前置已持久化');
     await button('关闭'); await uiWait('!document.querySelector(".factory-sop-dialog")');await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="新建需求")');
-    console.log('个人SOP桌面通过：复制、辅助节点、真实指针拖动、草稿、发布、三种宽度三主题画布。');
+    console.log('个人SOP桌面通过：复制、辅助/脚本节点、真实指针拖动、草稿、发布、三种宽度三主题画布及脚本配置。');
 
     await button('新建需求');
     await uiWait('document.querySelector("input[aria-label=需求标题]")');
@@ -651,8 +658,15 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("已交付")');
     await captureRequirement('运行详情-交付完成');
     const requirement=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementList();return window.yibiao.factory.requirementGet(list.find(item=>item.title==="需求驱动加法交付").id);})()');
-    assert(desktopMcpCalls>0,'角色实际调用MCP');assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_SKILL')),'Skill正文进入角色运行');assert.equal(requirement.workflow.id,personalSop.id);assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_ROLE')));assert.equal(requirement.artifacts.length,9);assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId==='design')<requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_'))<requirement.artifacts.findIndex(item=>item.nodeId==='implement'));assert.equal(requirement.attempts.filter(item=>item.projectId).length,2);assert.equal(new Set(requirement.attempts.filter(item=>item.projectId).map(item=>item.projectId)).size,2);
+    assert(desktopMcpCalls>0,'角色实际调用MCP');assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_SKILL')),'Skill正文进入角色运行');assert.equal(requirement.workflow.id,personalSop.id);assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_ROLE')));assert.equal(requirement.artifacts.length,10);assert(requirement.workspace.runs.some(run=>run.kind==='script'&&run.exitCode===0&&run.output.includes('DESKTOP_SCRIPT')));assert(requirement.artifacts.some(item=>item.content.includes('DESKTOP_SCRIPT')));assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId==='design')<requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_'))<requirement.artifacts.findIndex(item=>item.nodeId==='implement'));assert.equal(requirement.attempts.filter(item=>item.projectId).length,2);assert.equal(new Set(requirement.attempts.filter(item=>item.projectId).map(item=>item.projectId)).size,2);
     assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
+    await evaluate(`Array.from(document.querySelectorAll('.factory-req-tabs button')).find(button=>button.textContent.startsWith('执行记录')).click()`);
+    await uiWait(`document.querySelector('.factory-req-runs')?.textContent.includes('本机脚本')`);
+    await evaluate(`(()=>{const item=Array.from(document.querySelectorAll('.factory-req-runs details')).find(item=>item.textContent.includes('DESKTOP_SCRIPT'));item.open=true;item.scrollIntoView({block:'center'});})()`);
+    assert(await evaluate(`document.querySelector('.factory-req-runs').textContent.includes('退出码 0')`),'脚本执行记录展示真实退出码');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`Array.from(document.querySelectorAll('.factory-req-runs details')).find(item=>item.textContent.includes('DESKTOP_SCRIPT')).scrollIntoView({block:'center'})`);await captureRequirement('脚本实际执行记录-'+width);}
+    await send('Emulation.clearDeviceMetricsOverride');
+
     const deliveryRepo = path.join(root, '仓库交付源'); const deliveryRemote = path.join(root, '仓库交付远程.git'); fs.mkdirSync(deliveryRepo);
     const gitDelivery = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), ...args], { cwd, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
     gitDelivery(root, 'init', '--bare', deliveryRemote); gitDelivery(deliveryRepo, 'init', '--initial-branch=main'); gitDelivery(deliveryRepo, 'config', 'user.name', '桌面测试'); gitDelivery(deliveryRepo, 'config', 'user.email', 'fixture@example.invalid');

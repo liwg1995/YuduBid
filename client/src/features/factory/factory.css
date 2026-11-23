@@ -1474,3 +1474,9 @@
 .factory-mcp-review-body article { display:grid; gap:14px; border:1px solid var(--yb-border); border-radius:8px; padding:16px; min-width:0; overflow-wrap:anywhere; }
 .factory-mcp-review-body header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; }
 .factory-mcp-review-body pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; margin:0; padding:12px; font-size:12px; }
+
+.factory-sop-script-fields { display: grid; gap: 16px; min-width: 0; }
+.factory-sop-script-fields label { display: grid; gap: 8px; min-width: 0; }
+.factory-sop-properties .factory-sop-script-fields textarea { min-height: 88px; font-family: ui-monospace, monospace; }
+.factory-sop-properties .factory-sop-script-fields textarea[aria-label="SOP脚本内容"] { min-height: 180px; }
+.factory-sop-script-fields .factory-field-hint { margin: 0; overflow-wrap: anywhere; }

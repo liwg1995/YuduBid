@@ -127,6 +127,9 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     child?.mcpControl?.abort();
     if (child?.controller) { child.controller.abort(); return; }
     if (!child?.pid) return;
+    // Script nodes have no CLI session to preserve. Kill the group immediately,
+    // including subprocesses that ignore SIGTERM after their parent exits.
+    if (child.factoryRun?.kind === 'script' && process.platform !== 'win32') { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } return; }
     if (process.platform === 'win32') { const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); killer.on('error', () => child.kill()); }
     else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } }
   }
@@ -285,10 +288,12 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if(!options.alreadySaved){project.runs.push(run); save(project);}
     const env = options.env || environment();
     let child;
-    try { child = spawn(command, args, { cwd: run.kind === 'coding' ? rootOf(project) : fileOf(project, project.scriptDirectory || ''), env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
+    try { child = spawn(command, args, { cwd: options.cwd || (run.kind === 'coding' ? rootOf(project) : fileOf(project, project.scriptDirectory || '')), env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
     catch (error) { options.cleanup?.();run.status = 'failed'; run.error = options.redact?options.redact(error.message):error.message; run.finishedAt = now(); const latest=read(id);const index=latest.runs.findIndex(item=>item.id===run.id);if(index>=0)latest.runs[index]=run;save(latest);active.delete(run.id);return run.id; }
     active.set(run.id, child);
     let lastSave = 0; let finished = false;
+    const timeout = options.timeoutMs ? setTimeout(() => { run.timedOut = true; run.error = '脚本执行超时（' + options.timeoutMs / 1000 + '秒）。'; stopProcess(child); }, options.timeoutMs) : undefined;
+    timeout?.unref();
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     function append(chunk) {
       run.output += options.redactChunk?options.redactChunk(chunk):chunk;
@@ -300,8 +305,9 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       if (index >= 0) latest.runs[index] = run; save(latest);
     }
     function finish(code, error) {
-      if (finished) return; finished = true;run.output+=options.flush?.()||'';if(run.mcpCalls?.length)run.output+='\n'+run.mcpCalls.map(step=>JSON.stringify(step)).join('\n')+'\n';if(options.cleanup?.()===false)error='CLI临时配置清理失败，请重启客户端后检查。';
+      if (finished) return; finished = true;clearTimeout(timeout);if(run.timedOut)error=run.error;run.output+=options.flush?.()||'';if(run.mcpCalls?.length)run.output+='\n'+run.mcpCalls.map(step=>JSON.stringify(step)).join('\n')+'\n';if(options.cleanup?.()===false)error='CLI临时配置清理失败，请重启客户端后检查。';
       run.status = run.status === 'stopping' ? 'stopped' : !error && code === 0 ? 'passed' : 'failed';
+      if(run.kind==='script'&&error?.includes('ENOENT'))error='脚本运行器未安装或不在PATH中，请安装 '+run.scriptConfig.runner+' 后重试。';
       run.exitCode = code; run.finishedAt = now(); if (error) run.error = options.redact?options.redact(error):error;
       if (run.kind === 'coding') {
         const parsed = executorResult(run.executor || 'codex', run.output);
@@ -336,6 +342,14 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (child) await new Promise((resolve) => { child.once('close', resolve); child.once('error', resolve); });
     return read(id).runs.find((run) => run.id === runId);
   }
+  function startSopScript({ id, owner, node }) {
+    const project = read(id);
+    if (sopOwners.get(id) !== owner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区未取得当前需求的执行权。');
+    const { prepareScript } = require('./factorySopScript.cjs');
+    const prepared = prepareScript(node.script, relative => fileOf(project, relative));
+    const run = { id: randomUUID(), sopOwner: owner, kind: 'script', script: node.name, command: node.script.runner + ' ' + (node.script.mode==='inline'?'SOP内嵌脚本':node.script.file), scriptConfig: structuredClone(node.script), scriptHash: prepared.scriptHash, status: 'running', startedAt: now(), output: '', truncated: false };
+    return launch(project, run, prepared.command, prepared.args, undefined, { cwd: prepared.cwd, env: { ...Object.fromEntries(Object.entries(environment()).filter(([key])=>/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|LANG|LC_.*|SystemRoot|WINDIR|ComSpec|PATHEXT|CI|NO_COLOR|FORCE_COLOR)$/i.test(key))), ...prepared.env }, timeoutMs: node.script.timeoutSeconds * 1000 });
+  }
   function startExternal({ id, owner, controller, request }) {
     const project = read(id);
     if (sopOwners.get(id) !== owner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区未取得当前需求的执行权。');
@@ -354,7 +368,14 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     createParallelWorkspace: () => { const project=createRequirementWorkspace(randomUUID());const stored=read(project.id);stored.requirementPrepared=true;stored.scriptDirectory='source';save(stored);return get(project.id); },
     runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
     stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },
-    startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
+    writeScriptReport: ({ id, owner, node, runId }) => {
+      const project=read(id),run=project.runs.find(item=>item.id===runId),relative=node.artifactOutputs?.[0]?.path;
+      if(sopOwners.get(id)!==owner||run?.sopOwner!==owner||run.status!=='passed'||run.kind!=='script'||!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(relative))throw Error('脚本执行报告状态无效。');
+      const target=path.join(rootOf(project),relative);
+      if(fs.existsSync(target)||fs.lstatSync(target,{throwIfNoEntry:false}))fileOf(project,relative);
+      const temporary=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temporary,require('./factorySopScript.cjs').scriptReport(node,run),{encoding:'utf8',flag:'wx'});fs.renameSync(temporary,target);}finally{fs.rmSync(temporary,{force:true});}
+    },
+    startScript: startSopScript, startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
     prepare: async (requirementId, sourceProjectId) => {
       const target = createRequirementWorkspace(requirementId); const stored = read(target.id);
       if (!stored.requirementPrepared) {
