@@ -3,7 +3,7 @@ const { executors, executorInfo, executorArgs, executorResult } = require('./fac
 const { runFactoryModelCoding } = require('./factoryModelCoding.cjs');
 const { createFactoryCodingDelivery } = require('./factoryCodingDelivery.cjs');
 const { codingDiagnostic } = require('./factoryCodingDiagnostics.cjs');
-const { assertCliMcp } = require('./factoryCliMcpPolicy.cjs');
+const { assertCliMcp,cliMcpCapability,cliMcpFlags } = require('./factoryCliMcpPolicy.cjs');
 const { factoryCodingPrompt } = require('./factoryCodingPrompt.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -184,8 +184,12 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       const version = await invoke(['--version']);
       if (!version.stdout.trim()) throw Error('empty-version');
       if (!codingExecutable) { const help = await invoke(info.help); if (info.flags.some((flag) => !help.stdout.includes(flag))) return { executor, available: false, version: version.stdout.trim().slice(0, 300), installUrl: info.installUrl, reason: info.name + '存在，但当前版本缺少所需非交互参数，请升级后重试。' }; }
-      let mcp={available:false,reason:'此CLI尚未接入角色MCP。'};
-      if(['codex','claude'].includes(executor)){try{const help=codingExecutable?'--config --ephemeral --mcp-config --strict-mcp-config --setting-sources --allowedTools --no-session-persistence':(await invoke(info.help)).stdout;const flags=executor==='codex'?['--config','--ephemeral']:['--mcp-config','--strict-mcp-config','--setting-sources','--allowedTools','--no-session-persistence'];const listsTools=executor!=='codex'||codingExecutable||(await invoke(['mcp','list','--help'])).stdout.includes('--json');mcp={available:Boolean(listsTools)&&flags.every(flag=>help.includes(flag)),reason:'当前版本缺少角色MCP隔离参数，请升级后重新检测。'};}catch{mcp.reason='无法读取角色MCP参数，请重新检测。';}}
+      let mcp={available:false,reason:'无法读取角色MCP参数，请重新检测。'};
+      try {
+        const help=codingExecutable?(cliMcpFlags[executor]||[]).join(' '):(await invoke(info.help)).stdout;
+        mcp=cliMcpCapability(executor,help,codingExecutable?'2.0.25':version.stdout);
+        if(executor==='codex'&&!codingExecutable&&!(await invoke(['mcp','list','--help'])).stdout.includes('--json'))mcp={available:false,reason:'当前Codex缺少MCP目录检测参数，请升级。'};
+      }catch{/* 普通CLI可用性与MCP能力分开显示 */}
       const stat = fs.statSync(executable); detections.set(executor, { path: executable, time: Date.now(), mtime: stat.mtimeMs, size: stat.size,mcp });
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now(),mcp };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
@@ -262,7 +266,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const controller=new AbortController();const handle={controller,factoryRun:run};
     project.runs.push(run);active.set(run.id,handle);save(project);
     handle.promise=(async()=>{let prepared;try{
-      prepared=await cliMcp.prepare({id:run.id,executor:run.executor,bindings:run.mcpBindings,signal:controller.signal,environment:environment(),onCall:step=>{(run.mcpCalls||=[]).push({...step,at:now()});const latest=read(project.id);latest.runs[latest.runs.findIndex(item=>item.id===run.id)]=run;save(latest);}});
+      prepared=await cliMcp.prepare({id:run.id,executor:run.executor,bindings:run.mcpBindings,signal:controller.signal,environment:environment(),workspace:rootOf(project),onCall:step=>{(run.mcpCalls||=[]).push({...step,at:now()});const latest=read(project.id);latest.runs[latest.runs.findIndex(item=>item.id===run.id)]=run;save(latest);}});
       if(controller.signal.aborted)throw Error('开发任务已停止。');
       const command=codingCommand(run.model,false,run.executor,prepared.args);
       if(!codingExecutable&&run.executor==='codex'){

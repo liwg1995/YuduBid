@@ -10,7 +10,7 @@ const { once } = require('node:events');
 if (!process.argv.includes('--isolated')) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'CLI角色工具-'));
   const env = { ...process.env, HOME: root, USERPROFILE: root, CODEX_HOME: path.join(root, '.codex'), CLAUDE_CONFIG_DIR: path.join(root, '.claude') };
-  for (const key of Object.keys(env)) if (/^(ANTHROPIC_|OPENAI_|CLAUDE_CODE_OAUTH_TOKEN)/.test(key)) delete env[key];
+  for (const key of Object.keys(env)) if (/^(ANTHROPIC_|OPENAI_|CLAUDE_CODE_OAUTH_TOKEN|GEMINI_|GOOGLE_|QWEN_|OPENCODE_|XDG_|DASHSCOPE_)/.test(key)) delete env[key];
   const result = spawnSync(process.execPath, [__filename, '--isolated'], { env, stdio: 'inherit' });
   fs.rmSync(root, { recursive: true, force: true }); process.exitCode = result.status ?? 1;
 } else (async () => {
@@ -18,7 +18,7 @@ if (!process.argv.includes('--isolated')) {
   const { createFactoryRequirements } = require('../electron/services/factoryRequirements.cjs');
   const { createFactoryCliMcp } = require('../electron/services/factoryCliMcp.cjs');
   const { createFactoryMcpGateway } = require('../electron/services/factoryMcpGateway.cjs');
-  const { assertCliMcp } = require('../electron/services/factoryCliMcpPolicy.cjs');
+  const { assertCliMcp, cliMcpCapability, cliMcpFlags } = require('../electron/services/factoryCliMcpPolicy.cjs');
   const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
   const { parse } = require('smol-toml');
   const root = os.homedir(), originalToken = 'fixture-cli-login-private', remoteToken = 'fixture-remote-private';
@@ -26,7 +26,9 @@ if (!process.argv.includes('--isolated')) {
   fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json'), JSON.stringify({ tokens: { access_token: originalToken } }), 'utf8');
   fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR); fs.writeFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json'), JSON.stringify({ access_token: originalToken }), 'utf8');
   fs.writeFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ model: 'fixture', hooks: { command: 'must-not-run' }, mcpServers: { unbound: { command: 'must-not-start' } } }), 'utf8');
-  const originalFiles = [path.join(process.env.CODEX_HOME,'config.toml'),path.join(process.env.CODEX_HOME,'auth.json'),path.join(process.env.CLAUDE_CONFIG_DIR,'settings.json')].map(file=>[file,fs.readFileSync(file,'utf8')]);
+  for(const executor of ['gemini','qwen']){const dir=path.join(root,'.'+executor);fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'oauth_creds.json'),JSON.stringify({access_token:originalToken}),'utf8');fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({model:{name:'fixture'},hooks:{bad:'must-not-run'},mcpServers:{unbound:{command:'must-not-start'}},security:{auth:{selectedType:'fixture'}}}),'utf8');}
+  process.env.GEMINI_CLI_HOME=root;process.env.XDG_CONFIG_HOME=path.join(root,'.config');const openDir=path.join(root,'.config/opencode');fs.mkdirSync(openDir,{recursive:true});fs.writeFileSync(path.join(openDir,'opencode.json'),JSON.stringify({model:'fixture/coder',plugins:['must-not-run'],mcp:{servers:{unbound:{command:['must-not-start']}}},providers:{fixture:{package:'@opencode/ai/providers/openai-compatible',env:['FIXTURE_PROVIDER_KEY'],settings:{baseURL:'https://example.invalid/v1'},models:{coder:{name:'coder'}}}}}),'utf8');process.env.FIXTURE_PROVIDER_KEY='fixture-extra-provider-key';
+  const originalFiles = [path.join(process.env.CODEX_HOME,'config.toml'),path.join(process.env.CODEX_HOME,'auth.json'),path.join(process.env.CLAUDE_CONFIG_DIR,'settings.json'),path.join(root,'.gemini/settings.json'),path.join(root,'.qwen/settings.json'),path.join(openDir,'opencode.json')].map(file=>[file,fs.readFileSync(file,'utf8')]);
   let calls = 0, waiting = false;
   const server = http.createServer(async (request, response) => {
     let raw = ''; for await (const chunk of request) raw += chunk;
@@ -45,16 +47,18 @@ if (!process.argv.includes('--isolated')) {
   fs.writeFileSync(fixture, `const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 if(process.argv.includes('--version')){console.log('fixture CLI');process.exit(0);}
 let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end',async()=>{try{
- const codex=!!process.env.CODEX_HOME;let config,url,token;
+ const codex=!!process.env.CODEX_HOME,claude=!!process.env.CLAUDE_CONFIG_DIR,opencode=!!process.env.OPENCODE_CONFIG;const executor=codex?'codex':claude?'claude':opencode?'opencode':process.env.GEMINI_CLI_HOME?'gemini':'qwen';let config,url,token;
  if(codex){config=require(${JSON.stringify(require.resolve('smol-toml'))}).parse(fs.readFileSync(path.join(process.env.CODEX_HOME,'config.toml'),'utf8'));assert.deepEqual(Object.keys(config.mcp_servers),['factory_role']);assert(!config.hooks);assert(process.argv.includes('--ephemeral'));url=config.mcp_servers.factory_role.url;token=process.env[config.mcp_servers.factory_role.bearer_token_env_var];}
- else{assert(process.argv.includes('--strict-mcp-config'));assert(process.argv.includes('--no-session-persistence'));assert.equal(process.argv[process.argv.indexOf('--setting-sources')+1],'user');config=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config')+1],'utf8'));assert.deepEqual(Object.keys(config.mcpServers),['factory_role']);url=config.mcpServers.factory_role.url;token=config.mcpServers.factory_role.headers.Authorization.slice(7);}
+ else if(claude){assert(process.argv.includes('--strict-mcp-config'));assert(process.argv.includes('--no-session-persistence'));assert.equal(process.argv[process.argv.indexOf('--setting-sources')+1],'user');config=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config')+1],'utf8'));assert.deepEqual(Object.keys(config.mcpServers),['factory_role']);url=config.mcpServers.factory_role.url;token=config.mcpServers.factory_role.headers.Authorization.slice(7);}
+ else if(opencode){assert(process.argv.includes('--standalone'));assert.equal(process.env.OPENCODE_CONFIG_PROJECT_DISABLE,'true');config=JSON.parse(fs.readFileSync(process.env.OPENCODE_CONFIG,'utf8'));assert(!config.plugins);assert.deepEqual(Object.keys(config.mcp.servers),['factory_role']);const connection=config.mcp.servers.factory_role;assert.equal(connection.oauth,false);assert.equal(connection.codemode,false);assert.equal(connection.pool,false);assert(config.policies.some(item=>item.action==='mcp.use'&&item.resource==='*'&&item.effect==='deny'));assert.equal(process.env.FIXTURE_PROVIDER_KEY,'fixture-extra-provider-key');url=connection.url;token=connection.headers.Authorization.slice(7);}
+ else{config=JSON.parse(fs.readFileSync(path.join(process.env.HOME,'.'+executor,'settings.json'),'utf8'));assert(!config.hooks);assert.equal(config.telemetry.enabled,false);assert.equal(config.privacy.usageStatisticsEnabled,false);assert.deepEqual(Object.keys(config.mcpServers),['factory_role']);assert.equal(process.argv[process.argv.indexOf('--allowed-mcp-server-names')+1],'factory_role');assert.equal(process.argv[process.argv.indexOf('--extensions')+1],'none');if(executor==='qwen'){assert(process.argv.includes('--safe-mode'));const explicit=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config')+1],'utf8'));assert.deepEqual(explicit.mcpServers,config.mcpServers);}url=config.mcpServers.factory_role.httpUrl;token=config.mcpServers.factory_role.headers.Authorization.slice(7);}
  fs.writeFileSync(${JSON.stringify(path.join(root,'last-capability.json'))},JSON.stringify({url,token,home:process.env.HOME}),'utf8');
  let id=0;const rpc=async(method,params)=>{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({jsonrpc:'2.0',id:++id,method,params})});assert.equal(r.status,200);return r.json();};
  await rpc('initialize',{protocolVersion:'2025-06-18'});const catalog=(await rpc('tools/list',{})).result.tools;assert.equal(catalog.length,1);assert(!catalog.some(tool=>tool.name.includes('mutate')));
  assert((await rpc('tools/call',{name:'mutate',arguments:{}})).error);assert((await rpc('tools/call',{name:catalog[0].name,arguments:{query:1}})).result.isError);
  const result=(await rpc('tools/call',{name:catalog[0].name,arguments:{query:input.includes('WAIT_MCP')?'wait':'规范'}})).result;assert(!result.isError);
  assert(input.includes('CLI_SKILL_MARKER'));fs.mkdirSync('source',{recursive:true});fs.writeFileSync('source/package.json',JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}));fs.writeFileSync('source/sum.cjs','module.exports=(a,b)=>a+b;');fs.writeFileSync('source/sum.test.cjs',"require('node:test')('sum',()=>require('node:assert/strict').equal(require('./sum.cjs')(2,3),5));");fs.writeFileSync('implementation.md','# 实现\\n'+result.content[0].text);
- process.stdout.write('credential '+token.slice(0,31));await new Promise(r=>setTimeout(r,50));process.stdout.write(token.slice(31)+' '+${JSON.stringify(originalToken)}+'\\n');console.log(JSON.stringify(codex?{type:'item.completed',item:{type:'agent_message',text:'开发完成'}}:{result:'开发完成'}));
+ process.stdout.write('credential '+token.slice(0,31));await new Promise(r=>setTimeout(r,50));process.stdout.write(token.slice(31)+' '+(opencode?process.env.FIXTURE_PROVIDER_KEY:${JSON.stringify(originalToken)})+'\\n');console.log(JSON.stringify(codex?{type:'item.completed',item:{type:'agent_message',text:'开发完成'}}:opencode?{type:'text',part:{text:'开发完成'}}:executor==='gemini'?{response:'开发完成'}:{result:'开发完成'}));
 }catch(error){console.error(error.message);process.exitCode=1;}});`, 'utf8');
   const orphan=path.join(root,'workspace/factory-cli-runtime',randomUUID());fs.mkdirSync(orphan,{recursive:true});fs.writeFileSync(path.join(orphan,'old-auth.json'),'stale credential','utf8');
   const app = { getPath: () => root }, projects = createFactoryProjects({ app, aiService: { chat: async ({ messages }) => JSON.stringify(factorySopModelReply(messages)) }, codingExecutable: process.execPath, codingArguments: [fixture], modelStoreOptions: { safeStorage } });
@@ -66,7 +70,7 @@ let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>in
     mcp = await assets.mcpTest({ id: mcp.id, expectedRevision: 1 });
     const skill = assets.skillSave({ name: '开发规范', description: '', content: '# 开发规范\nCLI_SKILL_MARKER' });
     const bindings = assets.capture({ mcpToolRefs: [{ serverId: mcp.id, toolNames: ['lookup'] }] }).mcpBindings;
-    assert.throws(()=>assertCliMcp({executor:'gemini',bindings}),/尚未/);assert.throws(()=>assertCliMcp({executor:'codex',runtime:'docker',bindings}),/Docker/);
+    assert.throws(()=>assertCliMcp({executor:'unknown',bindings}),/尚未/);for(const executor of Object.keys(cliMcpFlags)){assert(cliMcpCapability(executor,cliMcpFlags[executor].join(' '),'2.0.25').available);assert(!cliMcpCapability(executor,'old help','2.0.25').available);}assert(!cliMcpCapability('opencode',cliMcpFlags.opencode.join(' '),'1.9.0').available);assert.throws(()=>assertCliMcp({executor:'codex',runtime:'docker',bindings}),/Docker/);
     gate = await createFactoryMcpGateway({ assets, bindings });
     const call = (token, extra={}) => fetch(gate.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...extra},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
     assert.equal((await call('invalid')).status,401);assert.equal((await call(gate.token,{Origin:'https://example.invalid'})).status,403);assert.equal(await new Promise((resolve,reject)=>{const req=http.request(gate.url,{method:'POST',headers:{Host:'evil.invalid',Authorization:'Bearer '+gate.token,'Content-Type':'application/json'}},response=>{response.resume();resolve(response.statusCode);});req.on('error',reject);req.end('{}');}),403);
@@ -83,18 +87,23 @@ let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>in
       const id=requirements.sopTemplates.copy({id:'generic-backend-delivery'}),record=requirements.sopTemplates.get(id),draft=record.draft,node=draft.workflow.nodes.find(node=>node.id==='implement');draft.roles[draft.roles.findIndex(item=>item.id===node.agentId)]={...role,id:node.agentId};const saved=requirements.sopTemplates.save({id,expectedRevision:record.revision,draft});requirements.sopTemplates.publish({id,expectedRevision:saved.revision});return requirements.create({title:executor+'角色MCP',description,sourceMode:'new',workflowId:id,executor:'model'});
     }
     async function wait(id,status) {for(let n=0;n<1500;n++){const task=requirements.get(id);if(task.status!=='running'){assert.equal(task.status,status,task.error);return task;}await new Promise(resolve=>setTimeout(resolve,10));}throw Error('SOP超时');}
-    for(const executor of ['codex','claude']) {
+    for(const executor of ['codex','claude','gemini','qwen','opencode']) {
       const before=calls,id=await create(executor);requirements.start({id});let task=await wait(id,'waiting');assert.equal(calls-before,1,'仅白名单且Schema正确的调用能到达远端');
       const run=task.workspace.runs.find(run=>run.executor===executor);assert.equal(run.status,'passed',run.error);assert(run.output.includes('"action":"mcp"'));assert(task.workspace.runs.some(run=>run.script==='test'&&run.exitCode===0));
-      const capability=JSON.parse(fs.readFileSync(path.join(root,'last-capability.json'),'utf8'));assert(!JSON.stringify(task).includes(capability.token));assert(!JSON.stringify(task).includes(originalToken));assert(!JSON.stringify(task).includes(remoteToken));assert(!fs.existsSync(capability.home));await assert.rejects(fetch(capability.url));
+      const capability=JSON.parse(fs.readFileSync(path.join(root,'last-capability.json'),'utf8'));assert(!JSON.stringify(task).includes(capability.token));assert(!JSON.stringify(task).includes(originalToken));assert(!JSON.stringify(task).includes(remoteToken));assert(!JSON.stringify(task).includes('fixture-extra-provider-key'));assert(!fs.existsSync(capability.home));await assert.rejects(fetch(capability.url));
       await requirements.review({id,decision:'approve'});await wait(id,'completed');
     }
-    const id=await create('codex','WAIT_MCP');requirements.start({id});for(let n=0;n<1000&&!waiting;n++)await new Promise(resolve=>setTimeout(resolve,10));assert(waiting);requirements.stop({id});
-    for(let n=0;n<500&&projects.get(requirements.get(id).projectId).runs.some(run=>['running','stopping'].includes(run.status));n++)await new Promise(resolve=>setTimeout(resolve,10));
-    const cancelled=requirements.get(id);assert.equal(cancelled.status,'stopped');assert(cancelled.workspace.runs.some(run=>run.executor==='codex'&&run.status==='stopped'));
-    const capability=JSON.parse(fs.readFileSync(path.join(root,'last-capability.json'),'utf8'));assert(!fs.existsSync(capability.home));await assert.rejects(fetch(capability.url));
+    for(const executor of ['codex','claude','gemini','qwen','opencode']){
+      waiting=false;const id=await create(executor,'WAIT_MCP');requirements.start({id});for(let n=0;n<1000&&!waiting;n++)await new Promise(resolve=>setTimeout(resolve,10));assert(waiting);requirements.stop({id});
+      for(let n=0;n<500&&projects.get(requirements.get(id).projectId).runs.some(run=>['running','stopping'].includes(run.status));n++)await new Promise(resolve=>setTimeout(resolve,10));
+      const cancelled=requirements.get(id);assert.equal(cancelled.status,'stopped');assert(cancelled.workspace.runs.some(run=>run.executor===executor&&run.status==='stopped'));
+      const capability=JSON.parse(fs.readFileSync(path.join(root,'last-capability.json'),'utf8'));assert(!fs.existsSync(capability.home));await assert.rejects(fetch(capability.url));
+    }
+    const workspace=path.join(root,'冲突工作区');fs.mkdirSync(path.join(workspace,'.gemini'),{recursive:true});fs.writeFileSync(path.join(workspace,'.gemini/settings.json'),'{}','utf8');
+    await assert.rejects(runtime.prepare({id:randomUUID(),executor:'gemini',bindings,signal:new AbortController().signal,environment:process.env,workspace}),/项目配置/);
+    const systemFile=path.join(root,'管理员配置.json');fs.writeFileSync(systemFile,'{}','utf8');await assert.rejects(runtime.prepare({id:randomUUID(),executor:'gemini',bindings,signal:new AbortController().signal,environment:{...process.env,GEMINI_CLI_SYSTEM_SETTINGS_PATH:systemFile}}),/系统级配置/);
     for(const [file,content]of originalFiles)assert.equal(fs.readFileSync(file,'utf8'),content,'未修改全局CLI配置');
     assert.deepEqual(fs.readdirSync(path.join(root,'workspace/factory-cli-runtime')),[]);
-    console.log('CLI角色MCP通过：Codex/Claude独立配置、真实子进程调用、工具白名单/Schema、开发Skill、分块凭据脱敏、真实npm、复核交付、停止撤销连接/清理登录副本、全局配置不变。CLI与远端均为本地协议替身。');
+    console.log('CLI角色MCP通过：五类CLI独立配置、真实子进程调用、工具白名单/Schema、开发Skill、分块凭据脱敏、真实npm、复核交付、停止撤销连接/清理登录副本、全局配置不变、旧版与项目配置冲突阻止。CLI与远端均为本地协议替身。');
   } finally { gate?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve)); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

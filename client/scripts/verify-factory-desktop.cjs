@@ -510,6 +510,12 @@ async function openTask() {
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=默认文本模型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(modelResourceId)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');await button('保存默认配置');await uiWait('Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="保存默认配置")?.disabled');
     await button('添加开发CLI');await uiWait('document.querySelector("input[aria-label=开发CLI配置名称]")');
     await evaluate('(()=>{const input=document.querySelector("input[aria-label=开发CLI配置名称]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"仅开发Codex");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
+    for(const executor of ['gemini','qwen','opencode']){
+      await evaluate('(()=>{const select=document.querySelector("select[aria-label=开发CLI程序]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(executor)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      assert(await evaluate('document.querySelector(".factory-execution-form").textContent.includes("角色MCP")'),'新CLI显示MCP使用说明');
+      for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('开发CLI说明-'+executor+'-'+width);}
+    }
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=开发CLI程序]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"codex");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('开发执行器配置-'+width);}
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=开发CLI运行环境]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"docker");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     await captureRequirement('可选Docker开发执行器');

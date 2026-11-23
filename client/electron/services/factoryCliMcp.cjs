@@ -11,7 +11,7 @@ function createFactoryCliMcp({ app, assets }) {
   // Interrupted runs cannot reuse a capability or retain copied authentication.
   let cleanupBlocked=false;
   if(fs.existsSync(root)){if(fs.lstatSync(root).isSymbolicLink()||!fs.lstatSync(root).isDirectory())cleanupBlocked=true;else for(const id of fs.readdirSync(root))if(/^[a-f\d-]{36}$/i.test(id)){try{fs.rmSync(path.join(root,id),{recursive:true,force:true});}catch{cleanupBlocked=true;}}}
-  async function prepare({ id, executor, bindings, signal, environment, onCall }) {
+  async function prepare({ id, executor, bindings, signal, environment, onCall, workspace }) {
     assertCliMcp({ executor, bindings });
     if(cleanupBlocked)throw Error('上次CLI临时配置未能清理。请关闭遗留CLI进程并重启客户端；可先使用文本模型。');
     const directory = path.join(root, id), home = path.join(directory, 'home');
@@ -30,7 +30,7 @@ function createFactoryCliMcp({ app, assets }) {
     function write(file, value) { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, value, { encoding: 'utf8', mode: 0o600, flag: 'wx' }); }
     function collect(value, key = '') { if (value && typeof value==='object' && /headers/i.test(key)) { for(const item of Object.values(value)) if(typeof item==='string'&&item){secrets.push(item);const bearer=/^Bearer\s+(.+)$/i.exec(item);if(bearer)secrets.push(bearer[1]);}return; } if (typeof value === 'string' && value && /key|token|secret|password|authorization/i.test(key)) secrets.push(value); else if (value && typeof value === 'object') for (const [name, item] of Object.entries(value)) collect(item, name); }
     const env = {};
-    for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'TERM', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS']) if (environment[key]) env[key] = environment[key];
+    for (const key of ['PATH', 'Path', 'SystemRoot', 'ProgramData', 'WINDIR', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'TERM', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS']) if (environment[key]) env[key] = environment[key];
     Object.assign(env, { HOME: home, USERPROFILE: home, TMPDIR: path.join(directory, 'tmp'), TEMP: path.join(directory, 'tmp'), TMP: path.join(directory, 'tmp'), NO_COLOR: '1', CI: '1' });
     fs.mkdirSync(env.TMPDIR, { mode: 0o700 });
     try {
@@ -51,11 +51,12 @@ function createFactoryCliMcp({ app, assets }) {
         settings.mcp_servers = { factory_role: { url: gateway.url, bearer_token_env_var: 'FACTORY_ROLE_MCP_TOKEN', enabled_tools: gateway.tools.map(tool => tool.name), required: true } };
         write(path.join(env.CODEX_HOME, 'config.toml'), stringify(settings));
         args = ['--ephemeral'];
-      } else {
+      } else if(executor==='claude') {
         prepareProfile('claude', home, env, secrets);
         const config = path.join(directory, 'mcp.json'); write(config, JSON.stringify({ mcpServers: { factory_role: { type: 'http', url: gateway.url, headers: { Authorization: 'Bearer ' + gateway.token } } } }));
         args = ['--strict-mcp-config', '--mcp-config', config, '--setting-sources', 'user', '--allowedTools', 'mcp__factory_role__*', '--no-session-persistence'];
       }
+      if(!['codex','claude'].includes(executor))args=require('./factoryCliMcpProfiles.cjs').prepareCliMcpProfile({executor,home,directory,env,environment,secrets,gateway,workspace});
       if (signal.aborted) throw Error('工具执行已停止。');
       return { args, env, cleanup, redact, directory, redactChunk(chunk){pending=redact(pending+chunk);const length=Math.max(0,pending.length-Math.max(...secrets.map(value=>value.length),1));const output=pending.slice(0,length);pending=pending.slice(length);return output;},flush(){const output=redact(pending);pending='';return output;} };
     } catch (error) { cleanup(); throw Error(redact(error.message)); }
