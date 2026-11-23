@@ -4,19 +4,29 @@ const { randomUUID } = require('node:crypto');
 const { createConfigStore } = require('./configStore.cjs');
 function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-coding-model');
-  const pointer = path.join(root, 'selection.json');
-  function selection() { return fs.existsSync(pointer) ? JSON.parse(fs.readFileSync(pointer, 'utf8')) : { mode: 'global', revision: 0 }; }
+  function pointer(scope) {
+    if (scope !== undefined && (typeof scope !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(scope))) throw Error('角色模型配置编号无效。');
+    return path.join(root, scope ? 'role-'+scope+'.json' : 'selection.json');
+  }
+  function selection(scope) { const file=pointer(scope); return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { mode: 'global', revision: 0 }; }
+  function assertTested(token) {
+    if (!token || token.mode!=='custom' || !Number.isInteger(token.revision) || token.revision<1) throw Error('角色独立模型尚未配置并检测。');
+    profile(token.profileId);
+    const file=path.join(root,token.profileId,'connection-tested.json');
+    if(!fs.existsSync(file)||JSON.parse(fs.readFileSync(file,'utf8')).revision!==token.revision)throw Error('请先检测已保存的角色模型，再保存角色。');
+    return token;
+  }
   function profile(profileId) {
     if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(profileId)) throw Error('编程模型版本无效。');
     return createConfigStore({ getPath: () => path.join(root, profileId) }, storageOptions);
   }
-  function get() {
-    const value = selection(); const config = value.profileId ? profile(value.profileId).load() : undefined;
+  function get(scope) {
+    const value = selection(scope); const config = value.profileId ? profile(value.profileId).load() : undefined;
     const active = config?.text_model_profiles?.[config.text_model_provider];
-    return { mode: value.mode, revision: value.revision, provider: config?.text_model_provider || 'custom', baseUrl: config?.base_url || '', modelName: config?.model_name || '', hasApiKey: Boolean(config?.api_key), outputLimit: active?.output_token_limit || 8192, requestMode: active?.request_mode || 'normal' };
+    return { tested: Boolean(value.profileId && fs.existsSync(path.join(root,value.profileId,'connection-tested.json'))), mode: value.mode, revision: value.revision, provider: config?.text_model_provider || 'custom', baseUrl: config?.base_url || '', modelName: config?.model_name || '', hasApiKey: Boolean(config?.api_key), outputLimit: active?.output_token_limit || 8192, requestMode: active?.request_mode || 'normal' };
   }
   function save(input) {
-    const current = selection();
+    const current = selection(input.scope);
     if (input.expectedRevision !== current.revision) throw Error('编程模型配置已变化，请重新加载后保存。');
     if (!['global', 'custom'].includes(input.mode)) throw Error('请选择模型配置来源。');
     let profileId = current.profileId;
@@ -38,10 +48,11 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
       if (!result.success) throw Error(result.message || '编程模型保存失败。');
     }
     const next = { mode: input.mode, revision: current.revision + 1, ...(profileId && { profileId }) };
-    fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(pointer + '.tmp', JSON.stringify(next), 'utf8'); fs.renameSync(pointer + '.tmp', pointer);
-    return get();
+    const file=pointer(input.scope);
+    fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(next), 'utf8'); fs.renameSync(file + '.tmp', file);
+    return get(input.scope);
   }
-  function capture() { const value = selection(); return { mode: value.mode, revision: value.revision, ...(value.mode === 'custom' && { profileId: value.profileId }) }; }
+  function capture(scope) { const value = selection(scope); return { mode: value.mode, revision: value.revision, ...(value.mode === 'custom' && { profileId: value.profileId }) }; }
   function resolve(token = capture()) {
     if (token.mode === 'global') return { service: aiService, metadata: { mode: 'global', revision: token.revision } };
     const config = profile(token.profileId).load();
@@ -49,12 +60,15 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     const service = aiService.withTextConfig(config);
     return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: { chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } } };
   }
-  async function test() {
-    const token = capture(); const { service } = resolve(token);
+  async function test(scope) {
+    const token = capture(scope); const { service } = resolve(token);
     if (!service?.chat) throw Error('文本模型服务不可用。');
-    await service.chat({ messages: [{ role: 'user', content: '连接测试，请只回复OK。' }], reject_truncated_output: true, logTitle: '软件工程 · 编程模型连接测试', progressLabel: '编程模型连接测试' });
+    await service.chat({ messages: [{ role: 'user', content: '连接测试，请只回复OK。' }], reject_truncated_output: true, logTitle: scope ? '软件工程 · 角色模型连接测试' : '软件工程 · 编程模型连接测试', progressLabel: scope ? '角色模型连接测试' : '编程模型连接测试' });
+    const current=capture(scope);
+    if(JSON.stringify(current)!==JSON.stringify(token))throw Error('检测期间配置已变化，请重新检测。');
+    if(token.mode==='custom')fs.writeFileSync(path.join(root,token.profileId,'connection-tested.json'),JSON.stringify({revision:token.revision,at:new Date().toISOString()}),'utf8');
     return { success: true, message: '模型连接成功。连接测试不代表代码能力或完整工具流程已通过。', revision: token.revision };
   }
-  return { get, save, capture, resolve, test };
+  return { get, save, capture, resolve, test, assertTested };
 }
 module.exports = { createFactoryCodingModelConfig };

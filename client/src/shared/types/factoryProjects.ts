@@ -28,6 +28,6 @@ export interface FactoryCodingDelivery {
 }
 
 export interface FactoryCodingModelConfig {
-  mode: 'global' | 'custom'; revision: number; provider: 'custom' | 'ollama'; baseUrl: string; modelName: string; hasApiKey: boolean; outputLimit: number; requestMode: 'normal' | 'stream';
+  tested?: boolean; mode: 'global' | 'custom'; revision: number; provider: 'custom' | 'ollama'; baseUrl: string; modelName: string; hasApiKey: boolean; outputLimit: number; requestMode: 'normal' | 'stream';
 }
-export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 'revision' | 'hasApiKey'> { expectedRevision: number; apiKey?: string; clearApiKey?: boolean }
+export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 'revision' | 'hasApiKey' | 'tested'> { scope?: string; expectedRevision: number; apiKey?: string; clearApiKey?: boolean }

@@ -7,6 +7,8 @@ try {
   const { factorySopDiff } = require('../src/features/factory/factorySopDiff.ts');
   const a = { workflow: { name: '流程', description: '', nodes: [{ id: 'design', name: '设计', type: 'agent', agentId: 'designer', maxAttempts: 2, position: { x: 0, y: 0 } }, { id: 'accept', name: '复核', type: 'approval', rejectTo: 'design' }], edges: [{ id: 'a', source: 'design', target: 'accept', when: 'success' }] }, roles: [{ id: 'designer', prompt: '第一版指令' }] };
   assert.deepEqual(factorySopDiff(a, structuredClone(a)), []);
+  const modelChange=structuredClone(a);modelChange.roles[0].textModelSelection={mode:'custom',revision:1,profileId:'00000000-0000-0000-0000-000000000001'};modelChange.roles[0].textModelName='独立设计模型';assert(factorySopDiff(a,modelChange).some(change=>change.field==='角色执行配置'));
+
   const b = structuredClone(a); b.workflow.nodes.reverse(); b.workflow.edges[0].id = 'new-id';
   assert.deepEqual(factorySopDiff(a, b), [], '数组存储顺序与连线编号不等于执行变化');
   b.workflow.nodes.find(n => n.id === 'design').position.x = 40;

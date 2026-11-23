@@ -1,5 +1,5 @@
 import type { FactoryCodingExecutor, FactoryProject } from './factoryProjects';
-export interface FactoryRequirementNode { roleName?: string; roleExecutor?: string; parallelGroup?: string; id: string; name: string; type: string; artifact?: string; rejectTo?: string }
+export interface FactoryRequirementNode { roleName?: string; roleExecutor?: string; roleModel?: string; parallelGroup?: string; id: string; name: string; type: string; artifact?: string; rejectTo?: string }
 export interface FactoryRequirementWorkflow { id: string; name: string; description?: string; version: number; published?: boolean; builtin?: boolean; source: { repository: string; path: string; sha: string; derivedFrom?: string; custom?: boolean }; nodes: FactoryRequirementNode[] }
 export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pushed' | 'linked' | 'open' | 'closed' | 'merged' | 'changed' | 'attention'; status: string; remote?: string; branch?: string; commit?: string; pullRequestUrl?: string; checkedAt?: string; branchExists?: boolean; draft?: boolean; error?: string; localCommittedAt?: string; pushedAt?: string }
 export interface FactoryRequirementSummary { repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
@@ -25,5 +25,6 @@ export interface FactorySopNode { parallelGroup?: string; id: string; name: stri
 export interface FactorySopDraft { workflow: { id: string; name: string; description: string; version: number; nodes: FactorySopNode[]; edges: { id: string; source: string; target: string; when: string }[] }; roles: FactoryRoleSnapshot[] }
 export interface FactorySopTemplate { id: string; baseId: string; builtin?: boolean; revision: number; draft: FactorySopDraft; versions: { version: number; publishedAt: string; workflow?: FactorySopDraft['workflow']; roles?: FactorySopDraft['roles'] }[] }
 
-export interface FactoryRole {id:string;name:string;description:string;prompt:string;executor:'inherit'|import('./factoryProjects').FactoryCodingExecutor;model?:string;artifactPath:string;revision:number;builtin?:boolean;updatedAt?:string;archived?:boolean}
-export interface FactoryRoleSnapshot {id:string;prompt:string;executor?:FactoryRole['executor'];model?:string;libraryId?:string;libraryRevision?:number;name?:string}
+export interface FactoryRoleTextModelSelection {mode:'custom';revision:number;profileId:string}
+export interface FactoryRole {textModelScope?:string;textModelSelection?:FactoryRoleTextModelSelection;textModelName?:string;id:string;name:string;description:string;prompt:string;executor:'inherit'|import('./factoryProjects').FactoryCodingExecutor;model?:string;artifactPath:string;revision:number;builtin?:boolean;updatedAt?:string;archived?:boolean}
+export interface FactoryRoleSnapshot {textModelSelection?:FactoryRoleTextModelSelection;textModelName?:string;id:string;prompt:string;executor?:FactoryRole['executor'];model?:string;libraryId?:string;libraryRevision?:number;name?:string}

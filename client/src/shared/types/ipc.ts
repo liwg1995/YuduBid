@@ -347,9 +347,9 @@ export interface YuDuBidBridge {
     requirementStart(payload: { id: string; target?: string }): Promise<void>;
     requirementStop(payload: { id: string }): Promise<void>;
     requirementReview(payload: { id: string; decision: 'approve' | 'return'; note?: string }): Promise<void>;
-    codingModelGet(): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
+    codingModelGet(scope?: string): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
     codingModelSave(payload: import('./factoryProjects').FactoryCodingModelInput): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
-    codingModelTest(): Promise<{ success: boolean; message: string; revision: number }>;
+    codingModelTest(scope?: string): Promise<{ success: boolean; message: string; revision: number }>;
     projectStartDelivery(payload: { id: string; request: string; model?: string; executor?: import('./factoryProjects').FactoryCodingExecutor; script: string; packageHash: string }): Promise<string>;
     projectStopDelivery(payload: { id: string; deliveryId: string }): Promise<void>;
     projectReviewDelivery(payload: { id: string; deliveryId: string; decision: 'approve' | 'return'; note?: string }): Promise<void>;

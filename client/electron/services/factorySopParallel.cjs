@@ -37,7 +37,7 @@ function createFactorySopParallel({ app, projects }) {
       if (control.stopped) throw Error('并行组已停止。');
       const tasks = nodes.map(async (node, index) => {
         const branch = value.branches[index];
-        const runId = projects.sop.startCoding({ id: branch.projectId, sopOwner: owner, request: node.request, executor: 'model', codingModelSelection, artifactPath: node.artifactPath, artifactOnly: true });
+        const runId = projects.sop.startCoding({ id: branch.projectId, sopOwner: owner, request: node.request, executor: 'model', codingModelSelection: node.codingModelSelection || codingModelSelection, artifactPath: node.artifactPath, artifactOnly: true });
         branch.runId = runId; branch.status = 'running';
         try { onBranchStart?.({ nodeId: node.id, projectId: branch.projectId, runId }); } catch (error) { projects.stop({ id: branch.projectId, runId }); await projects.sop.waitRun(branch.projectId,runId); throw error; }
         const run = await projects.sop.waitRun(branch.projectId, runId);

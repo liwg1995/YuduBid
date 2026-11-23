@@ -1407,3 +1407,8 @@
 .factory-git-list-heading > div { display: flex; flex-wrap: wrap; gap: 10px; }
 .factory-git-list-heading button { min-height: 36px; }
 @media(max-width:560px) { .factory-git-list-heading { align-items: flex-start; flex-direction: column; } }
+
+.factory-role-model { display: grid; gap: 12px; padding: 16px; min-width: 0; border: 1px solid var(--yb-border); border-radius: 8px; }
+.factory-role-model > button { justify-self: start; min-height: 40px; }
+
+.factory-role-dialog.factory-dialog-suspended { visibility: hidden; pointer-events: none; }
