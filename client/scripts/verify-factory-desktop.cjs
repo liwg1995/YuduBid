@@ -424,9 +424,20 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     }
     await captureRequirement('需求列表-空状态');
-    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="流程模板").click()'); await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(b=>b.textContent.trim()==="编辑个人副本")'); await button('编辑个人副本');
+    await button('角色库');await uiWait('document.querySelector(".factory-role-library")');await button('新建个人角色');
+    await evaluate(`(()=>{for(const [label,value]of Object.entries({'角色名称':'个人设计规范角色','角色用途':'桌面复用验证','角色适用产物':'design.md'})){const input=document.querySelector('input[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const prompt=document.querySelector('textarea[aria-label="角色指令"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prompt,'阅读requirement.md，编制{{artifact}}，任务{{input}}，仓库{{repository}}。角色快照标记DESKTOP_ROLE。');prompt.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await button('保存角色');await uiWait('Array.from(document.querySelectorAll(".factory-role-library button")).some(button=>button.textContent.trim()==="移出角色")');
+    const roleId=await evaluate('(async()=>{const roles=await window.yibiao.factory.rolesList();return roles.find(role=>role.name==="个人设计规范角色").id})()');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('角色库-'+width);}
+    await button('完成');await uiWait('!document.querySelector(".factory-role-dialog")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
+
+    await send('Page.navigate',{url:rendererUrl+'/?section=factory-templates'}); await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(b=>b.textContent.trim()==="编辑个人副本")'); await button('编辑个人副本');
     await uiWait('document.querySelector(".factory-sop-dialog input[aria-label=SOP名称]")');
     await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'个人辅助检查SOP');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+
+    await evaluate(`document.querySelector('button[aria-label="编辑节点 方案设计"]').click()`);await uiWait(`document.querySelector('select[aria-label="节点角色库"]')`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="节点角色库"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(roleId)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);await button('应用到当前节点');await uiWait('document.querySelector(".factory-sop-properties")?.textContent.includes("已引用：个人设计规范角色")');
+    await evaluate(`document.querySelector('button[aria-label="编辑节点 需求定型"]').click()`);
     await button('新增辅助节点'); await uiWait(`document.querySelector('button[aria-label="编辑节点 辅助处理"]')`);
     for(const width of [1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人SOP编辑-'+width+'-'+theme); } }
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
@@ -488,7 +499,7 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("已交付")');
     await captureRequirement('运行详情-交付完成');
     const requirement=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementList();return window.yibiao.factory.requirementGet(list.find(item=>item.title==="需求驱动加法交付").id);})()');
-    assert.equal(requirement.workflow.id,personalSop.id);assert.equal(requirement.artifacts.length,9);assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId==='design')<requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_'))<requirement.artifacts.findIndex(item=>item.nodeId==='implement'));assert.equal(requirement.attempts.filter(item=>item.projectId).length,2);assert.equal(new Set(requirement.attempts.filter(item=>item.projectId).map(item=>item.projectId)).size,2);
+    assert.equal(requirement.workflow.id,personalSop.id);assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_ROLE')));assert.equal(requirement.artifacts.length,9);assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId==='design')<requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_'))<requirement.artifacts.findIndex(item=>item.nodeId==='implement'));assert.equal(requirement.attempts.filter(item=>item.projectId).length,2);assert.equal(new Set(requirement.attempts.filter(item=>item.projectId).map(item=>item.projectId)).size,2);
     assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
     const deliveryRepo = path.join(root, '仓库交付源'); const deliveryRemote = path.join(root, '仓库交付远程.git'); fs.mkdirSync(deliveryRepo);
     const gitDelivery = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), ...args], { cwd, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();

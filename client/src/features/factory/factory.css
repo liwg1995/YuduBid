@@ -1328,3 +1328,17 @@
 .factory-page .factory-multi-target-options input { width: 16px; height: 16px; padding: 0; margin: 2px 0; flex: 0 0 16px; }
 .factory-git-managed-row span > button { justify-self: start; }
 .factory-git-manager-body .factory-git-managed-row { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; }
+
+.factory-page.factory-role-dialog { width: min(940px,calc(100vw - 40px)); height: min(820px,calc(100dvh - 48px)); }
+.factory-role-library { display: grid; grid-template-columns: 250px minmax(0,1fr); gap: 20px; padding: 20px; overflow: auto; min-height: 0; }
+.factory-role-library aside, .factory-role-library form, .factory-role-library label { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.factory-role-library form { gap: 16px; }
+.factory-role-library small { font-size: 12px; color: var(--yb-text-soft); }
+.factory-role-list { display: grid; gap: 8px; max-height: 480px; overflow: auto; }
+.factory-role-list button { display: grid; gap: 6px; text-align: start; white-space: normal; }
+.factory-role-picker { display: grid; gap: 10px; border: 1px solid var(--yb-border); border-radius: 8px; padding: 12px; }
+@media(max-width:700px) { .factory-role-library { grid-template-columns: minmax(0,1fr); } .factory-role-list { max-height: 180px; } }
+
+.factory-role-dialog .factory-role-list { align-content: start; }
+.factory-role-dialog .factory-role-list button { height: auto; min-height: 66px; padding: 10px 12px; align-content: center; justify-items: start; }
+.factory-role-dialog .factory-role-list small { white-space: normal; line-height: 1.5; }

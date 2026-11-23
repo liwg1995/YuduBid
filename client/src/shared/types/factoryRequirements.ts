@@ -1,5 +1,5 @@
 import type { FactoryCodingExecutor, FactoryProject } from './factoryProjects';
-export interface FactoryRequirementNode { parallelGroup?: string; id: string; name: string; type: string; artifact?: string; rejectTo?: string }
+export interface FactoryRequirementNode { roleName?: string; roleExecutor?: string; parallelGroup?: string; id: string; name: string; type: string; artifact?: string; rejectTo?: string }
 export interface FactoryRequirementWorkflow { id: string; name: string; description?: string; version: number; published?: boolean; builtin?: boolean; source: { repository: string; path: string; sha: string; derivedFrom?: string; custom?: boolean }; nodes: FactoryRequirementNode[] }
 export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pushed' | 'linked' | 'open' | 'closed' | 'merged' | 'changed' | 'attention'; status: string; remote?: string; branch?: string; commit?: string; pullRequestUrl?: string; checkedAt?: string; branchExists?: boolean; draft?: boolean; error?: string; localCommittedAt?: string; pushedAt?: string }
 export interface FactoryRequirementSummary { repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
@@ -22,5 +22,8 @@ export interface FactoryRepositoryBinding { repositoryPath?: string; localOnly?:
 export interface FactoryRepositoryDelivery extends Partial<FactoryRepositoryBinding> { id: string; status: string; remoteStatus?: FactoryRepositoryRemoteStatus; remoteCheckError?: string; scm?: FactoryScmConnection; pullRequestDraft?: boolean; previewId?: string; commit?: string; sourceHash?: string; stat?: string; diff?: string; preparedAt?: string; localCommittedAt?: string; pushedAt?: string; pullRequestUrl?: string; error?: string }
 
 export interface FactorySopNode { parallelGroup?: string; id: string; name: string; type: 'agent' | 'approval'; agentId?: string; maxAttempts: number; rejectTo?: string; position: { x: number; y: number }; artifactOutputs?: { name: string; path: string; mediaType: string; required: boolean }[] }
-export interface FactorySopDraft { workflow: { id: string; name: string; description: string; version: number; nodes: FactorySopNode[]; edges: { id: string; source: string; target: string; when: string }[] }; roles: { id: string; prompt: string }[] }
+export interface FactorySopDraft { workflow: { id: string; name: string; description: string; version: number; nodes: FactorySopNode[]; edges: { id: string; source: string; target: string; when: string }[] }; roles: FactoryRoleSnapshot[] }
 export interface FactorySopTemplate { id: string; baseId: string; builtin?: boolean; revision: number; draft: FactorySopDraft; versions: { version: number; publishedAt: string; workflow?: FactorySopDraft['workflow']; roles?: FactorySopDraft['roles'] }[] }
+
+export interface FactoryRole {id:string;name:string;description:string;prompt:string;executor:'inherit'|import('./factoryProjects').FactoryCodingExecutor;model?:string;artifactPath:string;revision:number;builtin?:boolean;updatedAt?:string;archived?:boolean}
+export interface FactoryRoleSnapshot {id:string;prompt:string;executor?:FactoryRole['executor'];model?:string;libraryId?:string;libraryRevision?:number;name?:string}

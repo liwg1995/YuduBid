@@ -319,6 +319,9 @@ export interface YuDuBidBridge {
     conversationSend(payload: { id: string; text: string }): Promise<void>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationDraft(payload: { id: string; text: string }): Promise<void>;
+    rolesList():Promise<import('./factoryRequirements').FactoryRole[]>;
+    rolesSave(payload: Omit<import('./factoryRequirements').FactoryRole,'id'|'revision'> & {id?:string;expectedRevision?:number}):Promise<import('./factoryRequirements').FactoryRole>;
+    rolesRemove(payload:{id:string;expectedRevision:number}):Promise<void>;
     sopGet(id: string): Promise<import('./factoryRequirements').FactorySopTemplate>;
     sopCopy(payload: { id: string }): Promise<string>;
     sopSave(payload: { id: string; expectedRevision: number; draft: import('./factoryRequirements').FactorySopDraft }): Promise<import('./factoryRequirements').FactorySopTemplate>;

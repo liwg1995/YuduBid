@@ -18,6 +18,7 @@ export function factorySopDiff(before: FactorySopDraft, after: FactorySopDraft):
     add(name, '阶段产物', a.artifactOutputs, b.artifactOutputs);
     add(name, '最多执行次数', a.maxAttempts, b.maxAttempts);
     add(name, '复核返工目标', a.rejectTo, b.rejectTo);
+    const oldRole=before.roles.find(role=>role.id===a.agentId),newRole=after.roles.find(role=>role.id===b.agentId);add(name,'角色来源',{id:oldRole?.libraryId,revision:oldRole?.libraryRevision,name:oldRole?.name},{id:newRole?.libraryId,revision:newRole?.libraryRevision,name:newRole?.name});add(name,'角色执行配置',{executor:oldRole?.executor||'inherit',model:oldRole?.model},{executor:newRole?.executor||'inherit',model:newRole?.model});
     add(name, '角色指令', before.roles.find(role => role.id === a.agentId)?.prompt, after.roles.find(role => role.id === b.agentId)?.prompt);
     add(name, '画布位置', a.position, b.position, true);
   }

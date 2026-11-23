@@ -8,6 +8,9 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
   ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
+  ipcMain.handle('factory:roles-list',()=>service.requirements.roleLibrary.list());
+  ipcMain.handle('factory:roles-save',(_event,payload)=>service.requirements.roleLibrary.save(payload));
+  ipcMain.handle('factory:roles-remove',(_event,payload)=>service.requirements.roleLibrary.remove(payload));
   ipcMain.handle('factory:sop-get', (_event, id) => service.requirements.sopTemplates.get(id));
   ipcMain.handle('factory:sop-copy', (_event, payload) => service.requirements.sopTemplates.copy(payload));
   ipcMain.handle('factory:sop-save', (_event, payload) => service.requirements.sopTemplates.save(payload));

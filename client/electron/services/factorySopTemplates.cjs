@@ -17,7 +17,7 @@ function validate(draft, base, strict = false) {
   if (nodes.filter(node => originalIds.has(node.id)).map(node => node.id).join(',') !== original.map(node => node.id).join(',')) throw Error('须保留LoopForge原始节点及先后顺序。');
   if (nodes[0].id !== 'clarify' || nodes.at(-1).id !== 'deliver') throw Error('需求定型必须在第一步，交付汇总必须在最后。');
   const roles = new Map(); if (!Array.isArray(draft.roles) || draft.roles.length > 30) throw Error('角色定义无效。');
-  for (const role of draft.roles) { if (typeof role.id !== 'string' || roles.has(role.id) || typeof role.prompt !== 'string' || role.prompt.length > 16000) throw Error('角色编号重复或指令过长。'); roles.set(role.id, role); }
+  for (const role of draft.roles) { if (typeof role.id !== 'string' || roles.has(role.id) || typeof role.prompt !== 'string' || role.prompt.length > 16000) throw Error('角色编号重复或指令过长。'); if(role.executor&&!['inherit','model','codex','claude','gemini','opencode','qwen'].includes(role.executor))throw Error('角色执行方式无效。');if(role.model&&(!/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(role.model)||['inherit','model',undefined].includes(role.executor)))throw Error('角色模型配置无效。');roles.set(role.id, role); }
   const outputs = new Set();
   for (const [index, node] of nodes.entries()) {
     if (typeof node.name !== 'string' || !node.name.trim() || node.name.length > 80 || !Number.isInteger(node.maxAttempts) || node.maxAttempts < 1 || node.maxAttempts > 3) throw Error('节点名称或重试次数无效。');
@@ -28,7 +28,7 @@ function validate(draft, base, strict = false) {
     if (node.type === 'approval') { if (!core || !nodes.slice(0,index).some(item => item.id === node.rejectTo && item.type === 'agent')) throw Error('个人复核必须退回到前序处理节点。'); }
     else if (node.type === 'agent') {
       if (!core && index >= nodes.findIndex(item => item.id === 'review')) throw Error('新增辅助节点需放在独立评审之前，以便后续检查覆盖其结果。');
-      const role = roles.get(node.agentId); if (!role || (strict && !role.prompt.trim())) throw Error('请为每个处理节点填写执行指令。');
+      const role = roles.get(node.agentId);if(node.parallelGroup&&role?.executor&&!['inherit','model'].includes(role.executor))throw Error('并行辅助组仅支持文本模型角色。'); if (!role || (strict && !role.prompt.trim())) throw Error('请为每个处理节点填写执行指令。');
       if (!Array.isArray(node.artifactOutputs) || node.artifactOutputs.length !== 1) throw Error('每个节点需指定一个Markdown产物。');
       const output = node.artifactOutputs[0].path; if (!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(output) || outputs.has(output)) throw Error('产物需为不重复的工作区根目录Markdown文件名。'); outputs.add(output);
     } else throw Error('节点类型无效。');
