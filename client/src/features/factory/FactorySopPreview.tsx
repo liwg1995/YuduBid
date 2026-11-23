@@ -1,0 +1,35 @@
+import { useEffect, useState } from 'react';
+import AppDialog from '../../shared/ui/AppDialog';
+import type { FactorySopDraft } from '../../shared/types/factoryRequirements';
+import { factorySopSequence } from './factorySopOrder';
+
+export default function FactorySopPreview({ id, onClose }: { id: string; onClose: () => void }) {
+  const [draft, setDraft] = useState<FactorySopDraft>();
+  const [version, setVersion] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let disposed = false;
+    void window.yibiao!.factory.sopGet(id).then(record => {
+      if (disposed) return;
+      const published = record.versions.at(-1);
+      setDraft(published?.workflow && published.roles ? { workflow: published.workflow, roles: published.roles } : record.draft);
+      setVersion(published ? `已发布 v${published.version}` : '未发布草稿');
+    }).catch(reason => { if (!disposed) setError(String(reason)); });
+    return () => { disposed = true; };
+  }, [id]);
+  const nodes = draft ? factorySopSequence(draft) : [];
+  return <AppDialog open onOpenChange={open => { if (!open) onClose(); }} title="模板预览" description="查看本地模板的执行阶段、产物与角色指令。" cardClassName="factory-page factory-req-dialog" actions={<button onClick={onClose}>关闭预览</button>}>
+    <div className="factory-template-preview-body">
+      {error ? <p role="alert">{error}</p> : !draft ? <p role="status">正在读取模板…</p> : <>
+        <h3>{draft.workflow.name} · {version}</h3><p>{draft.workflow.description}</p>
+        <ol>{nodes.map((node, index) => <li key={node.id}>
+          <strong>{index + 1}. {node.type === 'approval' ? '交付复核' : node.name}</strong>
+          <p>{node.type === 'approval' ? '个人复核' : '自动处理'}{node.parallelGroup ? ' · 并行处理' : ''}</p>
+          {node.artifactOutputs?.map(output => <p key={output.path}>阶段产物：{output.path}</p>)}
+          {node.rejectTo && <p>复核退回：{nodes.find(item => item.id === node.rejectTo)?.name || node.rejectTo}</p>}
+          {draft.roles.find(role => role.id === node.agentId)?.prompt && <details><summary>查看角色执行指令</summary><pre>{draft.roles.find(role => role.id === node.agentId)?.prompt}</pre></details>}
+        </li>)}</ol>
+      </>}
+    </div>
+  </AppDialog>;
+}

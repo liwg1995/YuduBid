@@ -1,3 +1,4 @@
+import FactorySopPreview from './FactorySopPreview';
 import FactoryRoleLibrary from './FactoryRoleLibrary';
 import FactoryMultiDelivery from './FactoryMultiDelivery';
 import FactoryGitManager from './FactoryGitManager';
@@ -38,6 +39,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const [sources, setSources] = useState<FactoryProjectSummary[]>([]);
   const [executors, setExecutors] = useState<FactoryCliExecutor[]>([]);
   const [id, setId] = useState<string>();
+  const [previewId, setPreviewId] = useState<string>();
   const [task, setTask] = useState<FactoryRequirement>();
   const [creating, setCreating] = useState(false);
   const [editorId, setEditorId] = useState<string>();
@@ -137,7 +139,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
         <p>{workflowDescriptions[workflow.id] || workflow.description}</p>
         <ol className="factory-req-flow-preview">{workflow.nodes.map(node => <li key={node.id} data-human={node.type === 'approval' || undefined}>{node.name}</li>)}</ol>
         <details><summary>阶段产物与复核返工目标</summary><ul>{workflow.nodes.map(node => <li key={node.id}>{node.name}<span>{node.artifact || `退回至 ${workflow.nodes.find(n => n.id === node.rejectTo)?.name || '上游'}`}</span></li>)}</ul></details>
-        <div className="factory-req-template-foot"><a href={`https://github.com/Tencent/LoopForge/blob/main/${workflow.source.path}`} target="_blank" rel="noreferrer">查看原始模板</a><div className="factory-actions"><button disabled={busy} onClick={() => void act(async () => { const next = workflow.builtin === false ? workflow.id : await api().sopCopy({ id: workflow.id }); setEditorId(next); })}>{workflow.builtin === false ? '编辑SOP' : '编辑个人副本'}</button><button disabled={workflow.published === false} onClick={() => newRequirement(workflow.id)}>使用此SOP<ArrowRightIcon /></button></div></div>
+        <div className="factory-req-template-foot"><button className="factory-template-preview-link" onClick={() => setPreviewId(workflow.id)}>预览模板</button><div className="factory-actions"><button disabled={busy} onClick={() => void act(async () => { const next = workflow.builtin === false ? workflow.id : await api().sopCopy({ id: workflow.id }); setEditorId(next); })}>{workflow.builtin === false ? '编辑SOP' : '编辑个人副本'}</button><button disabled={workflow.published === false} onClick={() => newRequirement(workflow.id)}>使用此SOP<ArrowRightIcon /></button></div></div>
       </article>)}
     </div> : id ? task ? <div className="factory-req-detail">
       <button className="factory-req-back" onClick={() => setId(undefined)}><ArrowLeftIcon />返回需求列表</button>
@@ -198,6 +200,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
         {selectedWorkflow && <details className="factory-req-preview"><summary>查看流程 · {selectedWorkflow.nodes.length} 个节点</summary><ol className="factory-req-flow-preview">{selectedWorkflow.nodes.map(node => <li key={node.id}>{node.name}</li>)}</ol></details>}
       </form>
     </AppDialog>
+    {previewId&&<FactorySopPreview id={previewId} onClose={()=>setPreviewId(undefined)}/>}
     {rolesOpen&&<FactoryRoleLibrary onClose={()=>setRolesOpen(false)}/>}
     {gitManager&&<FactoryGitManager onClose={()=>setGitManager(false)}/>}
     <AppDialog open={settings} onOpenChange={open => { if (!open) void (async () => { if (await leave.current()) setSettings(false); })(); }} title="编程模型" description="为软件工程选择适合编码的模型，独立于全局文本模型。" cardClassName="factory-page factory-req-dialog factory-req-model-dialog" actions={<button onClick={() => void (async () => { if (await leave.current()) setSettings(false); })()}>完成</button>}>

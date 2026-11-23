@@ -1247,10 +1247,10 @@
 .factory-sop-canvas > svg { position: absolute; inset: 0; pointer-events: none; color: var(--yb-text-muted); }
 .factory-sop-canvas > svg > path { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .factory-sop-canvas > svg > path.is-return { stroke: var(--yb-primary); stroke-dasharray: 5 4; }
-.factory-page button.factory-sop-node { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; width: 200px; height: 76px; padding: 10px 12px; text-align: start; background: var(--yb-card-bg); touch-action: none; user-select: none; cursor: grab; }
+.factory-page button.factory-sop-node { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; width: 200px; height: 76px; line-height: 16px; padding: 10px 12px; text-align: start; background: var(--yb-card-bg); touch-action: none; user-select: none; cursor: grab; }
 .factory-page button.factory-sop-node[aria-pressed="true"] { border-color: var(--yb-primary); box-shadow: 0 0 0 1px var(--yb-primary); }
-.factory-sop-node small, .factory-sop-node span { font-size: 10px; color: var(--yb-text-soft); }
-.factory-sop-node strong { font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.factory-sop-node small, .factory-sop-node span { flex: 0 0 auto; max-width: 100%; font-size: 10px; line-height: 14px; color: var(--yb-text-soft); }
+.factory-sop-node strong { flex: 0 0 auto; line-height: 18px; font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .factory-sop-properties { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow: auto; padding: 20px; border-left: 1px solid var(--yb-border-soft); }
 .factory-sop-properties > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .factory-sop-properties > header small { font-size: 11px; color: var(--yb-text-soft); }
@@ -1342,3 +1342,25 @@
 .factory-role-dialog .factory-role-list { align-content: start; }
 .factory-role-dialog .factory-role-list button { height: auto; min-height: 66px; padding: 10px 12px; align-content: center; justify-items: start; }
 .factory-role-dialog .factory-role-list small { white-space: normal; line-height: 1.5; }
+
+/* Scroll panels must never shrink form rows to fit their viewport. */
+.factory-sop-properties > * { flex: 0 0 auto; }
+.factory-sop-properties label { grid-auto-rows: max-content; align-content: start; }
+.factory-sop-dialog :is(input:not([type="checkbox"]), select) { min-height: 40px; height: auto; line-height: 20px; }
+.factory-sop-dialog textarea { flex-shrink: 0; }
+.factory-sop-node span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.factory-page button.factory-template-preview-link { padding: 8px 0; height: auto; border: 0; background: transparent; color: var(--yb-primary); }
+.factory-template-preview-body { min-height: 0; overflow: auto; padding: 20px 24px; display: grid; gap: 16px; }
+.factory-template-preview-body > p { color: var(--yb-text-soft); }
+.factory-template-preview-body ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.factory-template-preview-body li { border: 1px solid var(--yb-border); border-radius: 10px; padding: 16px; display: grid; gap: 8px; min-width: 0; }
+.factory-template-preview-body li p { font-size: 12px; overflow-wrap: anywhere; }
+.factory-template-preview-body summary { cursor: pointer; font-size: 12px; }
+.factory-template-preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 12px; line-height: 1.7; padding: 12px; background: var(--yb-control-bg); border-radius: 8px; }
+
+.factory-sop-body { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+@media (max-width: 900px) {
+  .factory-sop-body { display: block; overflow-y: auto; }
+  .factory-sop-layout { height: 600px; grid-template-rows: 260px minmax(0,1fr); }
+  .factory-sop-compare { min-height: 320px; }
+}

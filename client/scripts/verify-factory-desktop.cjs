@@ -421,6 +421,24 @@ async function openTask() {
       await evaluate('(()=>{for(const animation of document.getAnimations()){if(animation.effect?.getTiming().iterations!==Infinity){try{animation.finish()}catch{}}}})()');
       const layout=await evaluate('(()=>{const node=document.querySelector(".factory-req-dialog[role=dialog]")||document.querySelector(".factory-requirement-page");return {overflow:node.scrollWidth>node.clientWidth+1,width:node.getBoundingClientRect().width,viewport:innerWidth};})()');
       assert(!layout.overflow&&layout.width<=layout.viewport,'需求界面不横向溢出：'+name);
+      const clipping = await evaluate(`(() => {
+        const issues=[];
+        for(const node of document.querySelectorAll('.factory-sop-node')) {
+          const box=node.getBoundingClientRect();
+          for(const child of node.children) {const rect=child.getBoundingClientRect();if(rect.top<box.top+7||rect.bottom>box.bottom-7||child.scrollHeight>child.clientHeight+1)issues.push('节点文字裁切:'+node.textContent);}
+        }
+        const pane=document.querySelector('.factory-sop-properties');
+        if(pane) {
+          const children=[...pane.children];
+          for(let i=1;i<children.length;i++)if(children[i].getBoundingClientRect().top<children[i-1].getBoundingClientRect().bottom+10)issues.push('属性行间距不足:'+i);
+          for(const label of pane.querySelectorAll('label')) {
+            const box=label.getBoundingClientRect();
+            for(const control of label.querySelectorAll('input,select,textarea'))if(control.getBoundingClientRect().bottom>box.bottom+1)issues.push('控件超出表单行:'+control.getAttribute('aria-label'));
+          }
+        }
+        return issues;
+      })()`);
+      assert.deepEqual(clipping,[], '文字和表单行不裁切、不重叠：'+name);
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     }
     await captureRequirement('需求列表-空状态');
@@ -431,7 +449,11 @@ async function openTask() {
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('角色库-'+width);}
     await button('完成');await uiWait('!document.querySelector(".factory-role-dialog")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
 
-    await send('Page.navigate',{url:rendererUrl+'/?section=factory-templates'}); await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(b=>b.textContent.trim()==="编辑个人副本")'); await button('编辑个人副本');
+    await send('Page.navigate',{url:rendererUrl+'/?section=factory-templates'}); await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(b=>b.textContent.trim()==="编辑个人副本")'); assert.equal(await evaluate('Array.from(document.querySelectorAll("a")).filter(a=>a.href.includes("github.com/Tencent/LoopForge")).length'),0,'模板无源码仓库跳转');
+    await button('预览模板');await uiWait('document.querySelector(".factory-template-preview-body li")');
+    assert(await evaluate('document.querySelector(".factory-template-preview-body").textContent.includes("requirement.md")'),'本地模板显示阶段产物');
+    await captureRequirement('本地模板预览');await button('关闭预览');
+    await button('编辑个人副本');
     await uiWait('document.querySelector(".factory-sop-dialog input[aria-label=SOP名称]")');
     await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'个人辅助检查SOP');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 
@@ -439,7 +461,9 @@ async function openTask() {
     await evaluate(`(()=>{const select=document.querySelector('select[aria-label="节点角色库"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(roleId)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);await button('应用到当前节点');await uiWait('document.querySelector(".factory-sop-properties")?.textContent.includes("已引用：个人设计规范角色")');
     await evaluate(`document.querySelector('button[aria-label="编辑节点 需求定型"]').click()`);
     await button('新增辅助节点'); await uiWait(`document.querySelector('button[aria-label="编辑节点 辅助处理"]')`);
-    for(const width of [1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人SOP编辑-'+width+'-'+theme); } }
+    for(const width of [1512,1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人SOP编辑-'+width+'-'+theme); } }
+    await evaluate('document.querySelector(".factory-sop-properties").scrollIntoView({block:"end"})');
+    await captureRequirement('个人SOP属性-窄窗口');
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
     await evaluate(`(()=>{const viewport=document.querySelector('.factory-sop-viewport');viewport.scrollLeft=240;viewport.scrollTop=0;})()`);
     const dragPoint=await evaluate(`(()=>{const b=document.querySelector('button[aria-label="编辑节点 辅助处理"]').getBoundingClientRect();return{x:b.left+70,y:b.top+30};})()`);
@@ -461,7 +485,7 @@ async function openTask() {
     const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查SOP");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,10);
     const storedSop=await evaluate('window.yibiao.factory.sopGet('+JSON.stringify(personalSop.id)+')');assert(storedSop.draft.workflow.nodes.find(node=>node.id.startsWith('step_')).position.x>290,'节点拖动已持久化');assert(storedSop.draft.workflow.edges.some(edge=>edge.source==='design'&&edge.target.startsWith('step_')),'辅助节点执行前置已持久化');
     await button('关闭'); await uiWait('!document.querySelector(".factory-sop-dialog")');await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="新建需求")');
-    console.log('个人SOP桌面通过：复制、辅助节点、真实指针拖动、草稿、发布、两种宽度三主题画布。');
+    console.log('个人SOP桌面通过：复制、辅助节点、真实指针拖动、草稿、发布、三种宽度三主题画布。');
 
     await button('新建需求');
     await uiWait('document.querySelector("input[aria-label=需求标题]")');
