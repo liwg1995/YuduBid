@@ -10,7 +10,7 @@ const output = value => process.stdout.write(value + '\n');
 if (args[0] === 'context') output(args[1] === 'show' ? 'fixture-local' : 'unix:///fixture/docker.sock');
 else if (args[0] === 'version') output('28.0.0');
 else if (args[0] === 'image') output(JSON.stringify({ Id: imageId, Os: 'linux' }));
-else if (args[0] === 'run') output(args.at(-1) === '--version' ? 'codex fixture 1' : 'SESSION_ID --json');
+else if (args[0] === 'run') output(args.includes('node')?'v22.0.0':args.at(-1) === '--version' ? 'codex fixture 1' : 'SESSION_ID --json');
 else if (args[0] === 'create') {
   const name = args[args.indexOf('--name') + 1];
   if ((args[args.indexOf('--entrypoint') + 1] === 'codex' && !args.includes('sandbox_mode="danger-full-access"')) || !args.includes('--read-only')) throw Error('Codex必须使用容器外层隔离约定');
@@ -18,7 +18,7 @@ else if (args[0] === 'create') {
 } else if (args[0] === 'start') {
   const stored = JSON.parse(fs.readFileSync(path.join(root, args.at(-1) + '.json'), 'utf8'));
   let prompt = ''; process.stdin.on('data', chunk => prompt += chunk);
-  process.stdin.on('end', () => {
+  process.stdin.on('end', async () => {
     const resume = stored.indexOf('resume');
     const sessionId = resume >= 0 ? stored[resume + 1] : randomUUID();
     const mount = stored.find(arg => arg.startsWith('type=bind,') && arg.includes('target=/workspace'));
@@ -31,6 +31,9 @@ else if (args[0] === 'create') {
       const result = require('node:child_process').spawnSync('npm', ['run', script], { cwd: path.join(workspace,'source'), encoding:'utf8' });
       process.stdout.write(result.stdout || '');process.stderr.write(result.stderr || '');process.exitCode = result.status ?? 1;return;
     }
+    const homeMount=stored.find(arg=>arg.startsWith('type=bind,')&&arg.includes('target=/home/agent'));
+    const home=homeMount.slice('type=bind,source='.length).split(',target=')[0];
+    if(fs.existsSync(path.join(home,'.codex/role-mcp.cjs'))){const client=require(process.env.FACTORY_DOCKER_MCP_CLIENT).createFactoryMcpClient({transport:'stdio',command:process.execPath,args:[path.join(home,'.codex/role-mcp.cjs')],environment:{FACTORY_MCP_RELAY:path.join(home,'.codex/relay')}},{timeoutMs:10000});try{const tools=await client.listTools();const result=await client.callTool(tools[0].name,{});if(!result.content[0].text.includes('工具规范'))throw Error('工具未执行');fs.writeFileSync(path.join(root,'mcp-used'),'yes','utf8');}finally{client.close();}}
     let content;
     const phase = prompt.match(/^当前节点：([^。]+)/)?.[1];
     if (phase) {

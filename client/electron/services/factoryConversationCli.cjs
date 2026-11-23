@@ -34,13 +34,13 @@ function createFactoryConversationCli({ app, projects }) {
     try { const isolation = await probeNativeSandbox(probeRoot); return { ...cli, available: cli.available && isolation.available, supported: true, isolation, reason: isolation.available ? undefined : isolation.message }; }
     finally { fs.rmSync(probeRoot, { recursive: true, force: true }); }
   }
-  async function run({ id, executor = 'codex', prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint, script, readOnlySource = false }) {
+  async function run({ id, executor = 'codex', prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint, script, readOnlySource = false, mcpProfile }) {
     if (script !== undefined && (runtime !== 'docker' || typeof script !== 'string' || !/^[a-z\d][a-z\d:._-]{0,79}$/i.test(script))) throw Error('容器脚本名称无效。');
     if (!uuid.test(id) || (sessionId && !validSession(executor, sessionId))) throw Error('CLI会话编号无效。');
     if (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)) throw Error('CLI模型标识格式无效。');
     if (!supported.includes(executor) || (runtime === 'docker' && executor !== 'codex')) throw Error('该CLI尚未接入所选对话环境。');
-    const detected = await status(executor, { runtime, dockerImage: dockerImageId, signal }); if (signal.aborted) throw Error('回复已停止。'); if (!detected.available) throw Error(detected.reason);
-    const sessionRoot = path.join(root, id); const home = path.join(sessionRoot, script ? 'test-home' : 'home'); const temporary = path.join(sessionRoot, script ? 'test-tmp' : 'tmp'); const discussion = path.join(sessionRoot, 'discussion');
+    const detected = await status(executor, { runtime, dockerImage: dockerImageId, signal }); if (signal.aborted) throw Error('回复已停止。'); if (!detected.available) throw Error(detected.reason);if(mcpProfile&&!detected.isolation?.mcp?.available)throw Error(detected.isolation?.mcp?.reason||'镜像角色MCP能力检测未通过。');
+    const sessionRoot = path.join(root, id); const home = mcpProfile?.env.HOME || path.join(sessionRoot, script ? 'test-home' : 'home'); const temporary = path.join(sessionRoot, script ? 'test-tmp' : 'tmp'); const discussion = path.join(sessionRoot, 'discussion');
     for (const dir of [sessionRoot, home, temporary, discussion]) {
       if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(dir).isDirectory())) throw Error('CLI运行目录已变化，请新建对话。');
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -50,7 +50,7 @@ function createFactoryConversationCli({ app, projects }) {
     fs.mkdirSync(cliHome, { recursive: true, mode: 0o700 });
     const originalHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
     const secrets = [];
-    for (const name of script || executor !== 'codex' ? [] : ['auth.json', 'config.toml']) {
+    for (const name of script || mcpProfile || executor !== 'codex' ? [] : ['auth.json', 'config.toml']) {
       const source = path.join(originalHome, name); const target = path.join(cliHome, name);
       try { const stat = fs.lstatSync(target); if (stat.isSymbolicLink() || !stat.isFile()) throw Error('CLI配置文件路径已变化，请新建对话。'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (!fs.existsSync(target) && fs.existsSync(source) && fs.lstatSync(source).isFile()) fs.writeFileSync(target, fs.readFileSync(source, 'utf8'), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
@@ -63,7 +63,7 @@ function createFactoryConversationCli({ app, projects }) {
     if (script) { delete env.OPENAI_API_KEY; delete env.OPENAI_BASE_URL; }
     const configPath = path.join(cliHome, 'config.toml');
     if (fs.existsSync(configPath)) for (const match of fs.readFileSync(configPath, 'utf8').matchAll(/(?:api_key|token|password|secret)\s*=\s*["']([^"']+)["']/gi)) if (match[1].length > 8) secrets.push(match[1]);
-    const redact = value => secrets.reduce((text, secret) => text.split(secret).join('[凭据已隐藏]'), value);
+    const redact = value => mcpProfile?mcpProfile.redact(value):secrets.reduce((text, secret) => text.split(secret).join('[凭据已隐藏]'), value);
     Object.assign(env, { HOME: home, CODEX_HOME: cliHome, TMPDIR: temporary, TMP: temporary, TEMP: temporary, NO_COLOR: '1', CI: '1' });
     const cwd = workspace ? fs.realpathSync(workspace) : discussion;
     // Docker提供外层隔离；不要求容器额外授予bwrap/命名空间权限。原生执行仍保留原本的Codex沙箱模式。

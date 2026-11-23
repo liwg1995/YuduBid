@@ -350,7 +350,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
   let parallel;
-  const service = { roleAssets, sop: {
+  const service = { roleAssets, cliMcp, sop: {
     createParallelWorkspace: () => { const project=createRequirementWorkspace(randomUUID());const stored=read(project.id);stored.requirementPrepared=true;stored.scriptDirectory='source';save(stored);return get(project.id); },
     runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
     stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },

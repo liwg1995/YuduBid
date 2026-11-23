@@ -73,7 +73,10 @@ function createFactoryDockerRuntime({ executeFile = execute, locate = findDocker
       const cliVersion = (await inspectCli(['--version'])).stdout.trim();
       const help = (await inspectCli(['exec', 'resume', '--help'])).stdout;
       if (!cliVersion || !help.includes('--json') || !help.includes('SESSION_ID')) throw Error('codex');
-      return { available: true, kind: 'docker', command, context, endpoint, imageId, version: cliVersion, message: `Docker ${version} 与镜像内Codex检测通过。仅挂载本会话HOME和工作区。`, installUrl };
+      let mcp={available:false,reason:'镜像缺少Node.js，角色MCP需要Node 18或以上。'};
+      const nodeProbe='factory-chat-probe-'+randomUUID();
+      try{const result=await invoke(['run','--rm','--name',nodeProbe,'--pull','never','--network','none','--read-only','--entrypoint','node',imageId,'--version']);mcp.available=Number(/^v(\d+)\./.exec(result.stdout.trim())?.[1]||0)>=18;}catch{}finally{await executeFile(command,['rm','--force','--volumes',nodeProbe],{env,encoding:'utf8',timeout:10000,maxBuffer:10000,windowsHide:true}).catch(()=>{});}
+      return { available: true, kind: 'docker', command, context, endpoint, imageId, version: cliVersion, mcp, message: `Docker ${version} 与镜像内Codex检测通过。仅挂载本会话HOME和工作区。`, installUrl };
     } catch { return { available: false, kind: 'docker', message: '镜像中Codex不可执行或缺少所需续接协议。请检查镜像的Codex安装、平台架构及版本。', installUrl }; }
   }
   async function prepare({ detected, imageId, expectedEndpoint, home, workspace, writable, args, entrypoint, readOnlySource, environment, signal }) {

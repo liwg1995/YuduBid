@@ -14,7 +14,8 @@ function cliMcpCapability(executor, help, version) {
 }
 function assertCliMcp({ executor, runtime = 'native', bindings = [] }) {
   if (!bindings.length || executor === 'model') return;
-  if (runtime !== 'native') throw Error('Docker开发环境尚未接入角色MCP，请使用本机环境或清空MCP绑定。');
+  if(runtime==='docker'&&executor==='codex')return;
+  if (runtime !== 'native') throw Error('Docker角色MCP仅支持Codex。');
   if (!cliMcpExecutors.includes(executor)) throw Error('此CLI尚未接入角色MCP，请选择已支持的本机CLI或文本模型。');
 }
 module.exports = { cliMcpExecutors, cliMcpFlags, cliMcpCapability, assertCliMcp };

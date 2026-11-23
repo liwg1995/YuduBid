@@ -89,7 +89,7 @@ function createFactoryRequirements({app,projects}){
     if(!(value.runtime==='docker'&&node.id==='implement')&&effectiveExecutor!=='model'){const detected=await projects.codingStatus(effectiveExecutor);if(!detected.available)throw Error(detected.reason||'角色CLI检测未通过');}
     let run;
     if(value.runtime==='docker'&&node.id==='implement'){
-     const {runId,promise}=docker.runNode({...value,executor:effectiveExecutor,model:nodeModel},node,request);
+     const {runId,promise}=docker.runNode({...value,executor:effectiveExecutor,model:nodeModel,mcpBindings:role.mcpBindings||[]},node,request);
      value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
      run=await promise;
     }else{
