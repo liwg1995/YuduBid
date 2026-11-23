@@ -22,6 +22,7 @@ function validate(draft, base, strict = false) {
   for (const [index, node] of nodes.entries()) {
     if (typeof node.name !== 'string' || !node.name.trim() || node.name.length > 80 || !Number.isInteger(node.maxAttempts) || node.maxAttempts < 1 || node.maxAttempts > 3) throw Error('节点名称或重试次数无效。');
     if (!node.position || !Number.isFinite(node.position.x) || !Number.isFinite(node.position.y) || node.position.x < 0 || node.position.x > 6000 || node.position.y < 0 || node.position.y > 6000) throw Error('节点位置超出画布范围。');
+    const assignedRole=roles.get(node.agentId);if(assignedRole?.executor&&!['inherit','model'].includes(assignedRole.executor)&&(node.id!=='implement'||assignedRole.kind==='text'))throw Error('仅开发实现节点可以使用本地CLI。');
     if (node.id === 'mr' && (node.agentId !== base.nodes.find(item=>item.id==='mr')?.agentId || roles.get(node.agentId)?.prompt !== baselineRoles[base.id]?.find(role=>role.id===node.agentId)?.prompt)) throw Error('仓库交付节点由系统处理，不能改写其执行指令。');
     const core = base.nodes.find(item => item.id === node.id);
     if (core && (node.type !== core.type || JSON.stringify(node.artifactOutputs) !== JSON.stringify(core.artifactOutputs))) throw Error('原始节点类型和产物路径需要保持一致。');

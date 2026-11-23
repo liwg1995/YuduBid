@@ -19,7 +19,8 @@ const { codingDiagnostic } = require('../electron/services/factoryCodingDiagnost
  fs.writeFileSync(path.join(repo,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
  fs.writeFileSync(path.join(repo,'sum.cjs'),'module.exports=(a,b)=>a-b;','utf8');
  fs.writeFileSync(path.join(repo,'sum.test.cjs'),"const assert=require('node:assert/strict');require('node:test')('sum',()=>assert.equal(require('./sum.cjs')(2,3),5));",'utf8');
- const options={app:{getPath:()=>path.join(root,'state')},dialog:{showOpenDialog:async()=>({filePaths:[repo]})},codingExecutable:process.execPath,codingArguments:[cli]};
+ const aiService={chat:async({messages})=>{const task=JSON.parse(messages[1].content).task;const actions=messages.filter(m=>m.role==='assistant').map(m=>{try{return JSON.parse(m.content)}catch{return {}}});if(!actions.some(a=>a.action==='read'))return JSON.stringify({action:'read',path:'sum.cjs'});if(task.includes('INVALID_REVIEW'))return JSON.stringify({action:'finish',summary:'评审结论无效',decision:'invalid',issues:[]});const changes=task.includes('REVIEW_CHANGES')&&Number(fs.readFileSync(path.join(repo,'.cache/count'),'utf8'))===1;return JSON.stringify({action:'finish',summary:'已实际读取代码',decision:changes?'changes':'approve',issues:changes?['sum.cjs 请修订边界']:[]});}};
+ const options={aiService,app:{getPath:()=>path.join(root,'state')},dialog:{showOpenDialog:async()=>({filePaths:[repo]})},codingExecutable:process.execPath,codingArguments:[cli]};
  const service=createFactoryProjects(options); const project=await service.open();const id=project.id;await service.codingStatus('codex');
  const start=(request)=>service.delivery.start({id,request,model:'fixture-model',script:'test',packageHash:project.packageHash});
  async function settled(){for(let n=0;n<300;n++){const p=service.get(id);if(p.delivery.status!=='running')return p;await delay(50);}throw Error('流程等待超时');}
@@ -29,7 +30,7 @@ const { codingDiagnostic } = require('../electron/services/factoryCodingDiagnost
   let value=await settled();assert.equal(value.delivery.status,'waiting');assert.equal(value.delivery.attempt,2);
   assert.equal(value.runs.filter(run=>run.deliveryId===first&&run.script==='test').length,2);
   assert(value.runs.some(run=>run.script==='test'&&run.status==='failed'));assert(value.runs.some(run=>run.script==='test'&&run.status==='passed'));
-  assert.equal(value.runs[0].model,'fixture-model');
+  assert.equal(value.runs[0].model,'fixture-model');assert(value.runs.filter(run=>run.review).every(run=>run.executor==='model'));
   fs.appendFileSync(path.join(repo,'sum.cjs'),'// external');
   await assert.rejects(()=>service.delivery.review({id,deliveryId:first,decision:'approve'}),/源码已变化/);
   await service.delivery.review({id,deliveryId:first,decision:'return',note:'恢复并重新核对代码'});
@@ -41,7 +42,7 @@ const { codingDiagnostic } = require('../electron/services/factoryCodingDiagnost
   start('REVIEW_CHANGES 修订代码');value=await settled();assert.equal(value.delivery.status,'waiting');assert.equal(value.delivery.attempt,2);service.delivery.stop({id,deliveryId:value.delivery.id});
   assert.equal(service.get(id).deliveryHistory.length,1);
   start('ALWAYS_FAIL');value=await settled();assert.equal(value.delivery.status,'failed');assert.equal(value.delivery.attempt,2);
-  start('INVALID_REVIEW');value=await settled();assert.equal(value.delivery.status,'failed');assert(value.delivery.error.includes('结构化'));
+  start('INVALID_REVIEW');value=await settled();assert.equal(value.delivery.status,'failed');assert(/评审.*(格式|结构化)|结论格式/.test(value.delivery.error));
   start('MODEL_ERROR');value=await settled();assert.equal(value.delivery.status,'failed');assert.equal(value.runs.at(-1).diagnostic.code,'model-unavailable');
   const hold=start('HOLD');await delay(150);service.delivery.stop({id,deliveryId:hold});await delay(300);assert.equal(service.get(id).delivery.status,'stopped');
   const storage=path.join(options.app.getPath(),'workspace','factory-projects',id+'.json');const saved=JSON.parse(fs.readFileSync(storage,'utf8'));saved.delivery.status='running';fs.writeFileSync(storage,JSON.stringify(saved),'utf8');

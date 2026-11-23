@@ -1412,3 +1412,27 @@
 .factory-role-model > button { justify-self: start; min-height: 40px; }
 
 .factory-role-dialog.factory-dialog-suspended { visibility: hidden; pointer-events: none; }
+.factory-page.factory-execution-dialog { width: min(900px,calc(100vw - 40px)); max-height: calc(100dvh - 48px); }
+.factory-execution-body { display: grid; gap: 24px; padding: 20px 24px; min-height: 0; overflow: auto; }
+.factory-execution-defaults, .factory-execution-form { display: grid; gap: 16px; min-width: 0; }
+.factory-execution-body label { display: grid; gap: 8px; min-width: 0; font-size: 12px; }
+.factory-execution-body :is(input,select) { width: 100%; min-width: 0; }
+.factory-execution-list { display: grid; gap: 12px; padding-top: 20px; border-top: 1px solid var(--yb-border-soft); }
+.factory-execution-list > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.factory-execution-list article { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 16px; border: 1px solid var(--yb-border); border-radius: 8px; padding: 14px; }
+.factory-execution-list article > div:first-child { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.factory-execution-list small { color: var(--yb-text-soft); font-size: 12px; }
+.factory-execution-row-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.factory-execution-form > button { justify-self: end; }
+@media(max-width:560px) { .factory-execution-body { padding: 16px; } .factory-execution-list article { grid-template-columns: minmax(0,1fr); } .factory-execution-row-actions { justify-content: flex-end; } }
+
+.factory-coding-model-fields { display: grid; gap: 20px; min-width: 0; }
+.factory-req-model-dialog > .factory-coding-model-settings { flex: 1; min-height: 0; overflow: hidden; padding: 0; }
+.factory-req-model-dialog .factory-coding-model-body { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 0; }
+.factory-req-model-dialog .factory-coding-model-fields { overflow: auto; min-height: 0; padding: 20px 24px; }
+.factory-req-model-dialog .factory-coding-model-footer { flex: 0 0 auto; padding: 16px 24px; }
+@media(max-width:560px) { .factory-req-model-dialog .factory-coding-model-fields { padding: 16px; } .factory-req-model-dialog .factory-coding-model-footer { padding: 16px; } }
+
+.factory-req-model-dialog > .factory-coding-model-settings { display: flex; flex-direction: column; }
+.factory-req-model-dialog .factory-coding-model-body { height: auto; flex: 1; }
+.factory-req-model-dialog .factory-coding-model-fields { flex: 1; }

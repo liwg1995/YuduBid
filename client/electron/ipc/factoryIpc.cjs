@@ -8,6 +8,11 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
   ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
+  ipcMain.handle('factory:execution-resources',()=>service.requirements.resources.list());
+  ipcMain.handle('factory:execution-cli-save',(_event,input)=>service.requirements.resources.saveCli(input));
+  ipcMain.handle('factory:execution-cli-test',(_event,id)=>service.requirements.resources.testCli(id));
+  ipcMain.handle('factory:execution-defaults',()=>service.requirements.resources.defaults());
+  ipcMain.handle('factory:execution-defaults-save',(_event,input)=>service.requirements.resources.saveDefaults(input));
   ipcMain.handle('factory:roles-list',()=>service.requirements.roleLibrary.list());
   ipcMain.handle('factory:roles-save',(_event,payload)=>service.requirements.roleLibrary.save(payload));
   ipcMain.handle('factory:roles-remove',(_event,payload)=>service.requirements.roleLibrary.remove(payload));

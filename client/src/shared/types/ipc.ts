@@ -319,6 +319,11 @@ export interface YuDuBidBridge {
     conversationSend(payload: { id: string; text: string }): Promise<void>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationDraft(payload: { id: string; text: string }): Promise<void>;
+    executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
+    executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
+    executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;
+    executionDefaults():Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
+    executionDefaultsSave(input:import('./factoryRequirements').FactoryExecutionDefaults):Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
     rolesList():Promise<import('./factoryRequirements').FactoryRole[]>;
     rolesSave(payload: Omit<import('./factoryRequirements').FactoryRole,'id'|'revision'> & {id?:string;expectedRevision?:number}):Promise<import('./factoryRequirements').FactoryRole>;
     rolesRemove(payload:{id:string;expectedRevision:number}):Promise<void>;

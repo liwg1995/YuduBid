@@ -21,9 +21,9 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     return createConfigStore({ getPath: () => path.join(root, profileId) }, storageOptions);
   }
   function get(scope) {
-    const value = selection(scope); const config = value.profileId ? profile(value.profileId).load() : undefined;
+    const value = selection(scope); const effective=!scope&&value.resourceScope?selection(value.resourceScope):value; const config = effective.profileId ? profile(effective.profileId).load() : undefined;
     const active = config?.text_model_profiles?.[config.text_model_provider];
-    return { tested: Boolean(value.profileId && fs.existsSync(path.join(root,value.profileId,'connection-tested.json'))), mode: value.mode, revision: value.revision, provider: config?.text_model_provider || 'custom', baseUrl: config?.base_url || '', modelName: config?.model_name || '', hasApiKey: Boolean(config?.api_key), outputLimit: active?.output_token_limit || 8192, requestMode: active?.request_mode || 'normal' };
+    return { name:value.name||config?.model_name||'', tested: Boolean(effective.profileId && fs.existsSync(path.join(root,effective.profileId,'connection-tested.json'))), mode: value.mode, revision: value.revision, provider: config?.text_model_provider || 'custom', baseUrl: config?.base_url || '', modelName: config?.model_name || '', hasApiKey: Boolean(config?.api_key), outputLimit: active?.output_token_limit || 8192, requestMode: active?.request_mode || 'normal' };
   }
   function save(input) {
     const current = selection(input.scope);
@@ -47,12 +47,24 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
       const result = profile(profileId).save({ text_model_provider: provider, base_url: input.baseUrl.trim(), model_name: input.modelName.trim(), api_key: apiKey, text_model_profiles: { [provider]: { base_url: input.baseUrl.trim(), model_name: input.modelName.trim(), api_key: apiKey, output_token_limit: output, request_mode: input.requestMode, concurrency_limit: 1 } } });
       if (!result.success) throw Error(result.message || '编程模型保存失败。');
     }
-    const next = { mode: input.mode, revision: current.revision + 1, ...(profileId && { profileId }) };
+    const next = { name: typeof input.name==='string'?input.name.trim().slice(0,80):current.name, mode: input.mode, revision: current.revision + 1, ...(profileId && { profileId }) };
     const file=pointer(input.scope);
     fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(next), 'utf8'); fs.renameSync(file + '.tmp', file);
     return get(input.scope);
   }
-  function capture(scope) { const value = selection(scope); return { mode: value.mode, revision: value.revision, ...(value.mode === 'custom' && { profileId: value.profileId }) }; }
+  function capture(scope) { const selected=selection(scope);if(!scope&&selected.resourceScope)return assertTested(capture(selected.resourceScope));const value=selected; return { mode: value.mode, revision: value.profileRevision ?? value.revision, ...(value.mode === 'custom' && { profileId: value.profileId }) }; }
+  function listResources() {
+    if(!fs.existsSync(root))return [];
+    const active=selection();
+    const scopes=fs.readdirSync(root).filter(name=>/^role-[a-f\d-]{36}\.json$/i.test(name)).map(name=>name.slice(5,-5));
+    if(!active.resourceScope&&active.mode==='custom'&&active.profileId&&!scopes.some(scope=>selection(scope).profileId===active.profileId)){
+      const scope=randomUUID();const value={mode:'custom',revision:active.profileRevision??active.revision,profileId:active.profileId,name:get().modelName};fs.writeFileSync(pointer(scope),JSON.stringify(value),'utf8');scopes.push(scope);
+    }
+    if(!active.resourceScope&&active.mode==='custom'){const scope=scopes.find(scope=>selection(scope).profileId===active.profileId);if(scope){fs.writeFileSync(pointer()+'.tmp',JSON.stringify({...active,resourceScope:scope}),'utf8');fs.renameSync(pointer()+'.tmp',pointer());}}
+    return scopes.filter(scope=>selection(scope).mode==='custom').map(scope=>{const value=selection(scope),config=get(scope);return {id:scope,name:value.name||config.modelName,revision:value.revision,tested:config.tested,modelName:config.modelName,baseUrl:config.baseUrl};});
+  }
+  function defaultResourceId(){const active=selection();if(active.resourceScope)return active.resourceScope;if(active.mode==='global')return 'global';return listResources().find(item=>selection(item.id).profileId===active.profileId)?.id||'global';}
+  function setDefaultResource(id){const current=selection();let next;if(id==='global')next={mode:'global',revision:current.revision+1};else{const token=assertTested(capture(id));next={mode:'custom',resourceScope:id,revision:current.revision+1,profileId:token.profileId,profileRevision:token.revision};}fs.mkdirSync(root,{recursive:true});fs.writeFileSync(pointer()+'.tmp',JSON.stringify(next),'utf8');fs.renameSync(pointer()+'.tmp',pointer());}
   function resolve(token = capture()) {
     if (token.mode === 'global') return { service: aiService, metadata: { mode: 'global', revision: token.revision } };
     const config = profile(token.profileId).load();
@@ -61,6 +73,7 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: { chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } } };
   }
   async function test(scope) {
+    scope ||= selection().resourceScope;
     const token = capture(scope); const { service } = resolve(token);
     if (!service?.chat) throw Error('文本模型服务不可用。');
     await service.chat({ messages: [{ role: 'user', content: '连接测试，请只回复OK。' }], reject_truncated_output: true, logTitle: scope ? '软件工程 · 角色模型连接测试' : '软件工程 · 编程模型连接测试', progressLabel: scope ? '角色模型连接测试' : '编程模型连接测试' });
@@ -69,6 +82,6 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     if(token.mode==='custom')fs.writeFileSync(path.join(root,token.profileId,'connection-tested.json'),JSON.stringify({revision:token.revision,at:new Date().toISOString()}),'utf8');
     return { success: true, message: '模型连接成功。连接测试不代表代码能力或完整工具流程已通过。', revision: token.revision };
   }
-  return { get, save, capture, resolve, test, assertTested };
+  return { get, save, capture, resolve, test, assertTested, listResources, defaultResourceId, setDefaultResource };
 }
 module.exports = { createFactoryCodingModelConfig };

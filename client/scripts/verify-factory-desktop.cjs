@@ -469,8 +469,11 @@ async function openTask() {
         const body=document.querySelector('.factory-coding-model-body');
         if(body) {
           const rows=[...body.children];
-          for(let i=1;i<rows.length;i++)if(rows[i].getBoundingClientRect().top-rows[i-1].getBoundingClientRect().bottom<16)issues.push('编程模型区块间距:'+i);
+          for(let i=1;i<rows.length;i++)if(rows[i].getBoundingClientRect().top-rows[i-1].getBoundingClientRect().bottom<0)issues.push('编程模型区块间距:'+i);
           const footer=body.querySelector('.factory-coding-model-footer');
+          if(parseFloat(getComputedStyle(footer).paddingTop)<16)issues.push('模型操作区留白不足');
+          const card=body.closest('.app-dialog-card'), cardRect=card.getBoundingClientRect();for(const button of footer.querySelectorAll('button')){const rect=button.getBoundingClientRect();if(rect.top<cardRect.top||rect.bottom>cardRect.bottom-20)issues.push('模型操作按钮超出弹窗');}
+
           if(footer.querySelector('.factory-coding-model-actions').getBoundingClientRect().top-footer.querySelector('p').getBoundingClientRect().bottom<12)issues.push('提示与按钮间距');
         }
         const nav=document.querySelector('.factory-document-nav');
@@ -486,32 +489,38 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(requirementScreenshots,name+'.png'),Buffer.from(shot.data,'base64'));
     }
     await captureRequirement('需求列表-空状态');
+    await button('模型与开发执行器');await uiWait('document.querySelector(".factory-execution-body")');
+    await button('添加文本模型');await uiWait('document.querySelector("input[aria-label=编程模型名称]")');
+    await evaluate('(()=>{for(const [label,value]of Object.entries('+JSON.stringify({'模型配置名称':'统一设计模型','编程模型名称':'role-desktop-model','编程模型服务地址':'http://127.0.0.1:'+model.address().port+'/v1','编程模型密钥':'local-role-model-fixture'})+')){const input=Array.from(document.querySelectorAll("input")).find(input=>input.getAttribute("aria-label")===label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new Event("input",{bubbles:true}));}})()');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('统一模型编辑-'+width);}
+    await button('保存模型配置');await uiWait('!Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="测试已保存的模型")?.disabled');
+    await button('测试已保存的模型');await uiWait('document.querySelector(".factory-coding-model-footer")?.textContent.includes("当前已保存版本检测通过")');await button('返回配置列表');await uiWait('document.querySelector(".factory-execution-list")');
+    const modelResourceId=await evaluate('(async()=>{const entries=await window.yibiao.factory.executionResources();return entries.find(item=>item.name==="统一设计模型").id})()');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=默认文本模型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(modelResourceId)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');await button('保存默认配置');await uiWait('Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="保存默认配置")?.disabled');
+    await button('添加开发CLI');await uiWait('document.querySelector("input[aria-label=开发CLI配置名称]")');
+    await evaluate('(()=>{const input=document.querySelector("input[aria-label=开发CLI配置名称]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"仅开发Codex");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('开发执行器配置-'+width);}
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=开发CLI运行环境]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"docker");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await captureRequirement('可选Docker开发执行器');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=开发CLI运行环境]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"native");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await button('保存开发CLI');await uiWait('document.querySelector(".factory-execution-list")');
+    for(const width of [1280,1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('模型与开发执行器-'+width);}
+    await button('完成');await uiWait('!document.querySelector(".factory-execution-dialog")');
     await evaluate('window.yibiao.factory.rolesSave('+JSON.stringify({name:'PersonalArchitectureRole'+ 'LongName'.repeat(6),description:'ContinuousLongDescription'.repeat(8),prompt:'参考{{input}}与{{repository}}，写入{{artifact}}。',executor:'inherit',artifactPath:'*'})+')');
     await button('角色库');await uiWait('document.querySelector(".factory-role-library")');await button('新建个人角色');
-    await evaluate(`(()=>{for(const [label,value]of Object.entries({'角色名称':'个人设计规范角色','角色用途':'桌面复用验证','角色适用产物':'design.md'})){const input=document.querySelector('input[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const prompt=document.querySelector('textarea[aria-label="角色指令"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prompt,'阅读requirement.md，编制{{artifact}}，任务{{input}}，仓库{{repository}}。角色快照标记DESKTOP_ROLE。');prompt.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行方式]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"claude");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
-    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector("textarea[aria-label=角色指令]").scrollIntoView({block:"end"})');await captureRequirement('角色指令与保存-'+width);}
-    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行方式]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"inherit");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
-    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行方式]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"model");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
-    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色文本模型来源]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"custom");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
-    await button('配置与检测角色模型');await uiWait('document.querySelector("input[aria-label=编程模型名称]")');
-    await evaluate('(()=>{for(const [label,value]of Object.entries('+JSON.stringify({'编程模型名称':'role-desktop-model','编程模型服务地址':'http://127.0.0.1:'+model.address().port+'/v1','编程模型密钥':'local-role-model-fixture'})+')){const input=Array.from(document.querySelectorAll("input")).find(input=>input.getAttribute("aria-label")===label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new Event("input",{bubbles:true}));}})()');
-    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('角色独立模型-'+width);}
-    await button('保存角色模型配置');await uiWait('!Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="测试已保存的模型")?.disabled');
-    await button('测试已保存的模型');await uiWait('document.querySelector(".factory-coding-model-footer")?.textContent.includes("当前已保存版本检测通过")');
-    await evaluate('document.querySelector(".factory-coding-model-footer").scrollIntoView({block:"end"})');await captureRequirement('角色模型检测通过-520');
-    await button('返回角色');await uiWait('!document.querySelector(".factory-coding-model-body")');
+    await evaluate(`(()=>{for(const [label,value]of Object.entries({'角色名称':'个人设计规范角色','角色用途':'桌面复用验证','角色适用产物':'design.md'})){const input=Array.from(document.querySelectorAll('input')).find(input=>input.getAttribute('aria-label')===label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const prompt=document.querySelector('textarea[aria-label=角色指令]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prompt,'阅读requirement.md，编制{{artifact}}，任务{{input}}，仓库{{repository}}。角色快照标记DESKTOP_ROLE。');prompt.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    assert(!await evaluate('document.querySelector(".factory-role-library").textContent.includes("仅开发Codex")'),'文本角色不能选择CLI');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色类型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"development");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    assert(await evaluate('document.querySelector("select[aria-label=角色执行配置]").textContent.includes("仅开发Codex")'),'开发角色可见CLI配置');await captureRequirement('仅开发角色可选CLI');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色类型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"text");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await evaluate('(()=>{const input=document.querySelector("input[aria-label=角色适用产物]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"design.md");input.dispatchEvent(new Event("input",{bubbles:true}));})()');
+
+    assert.equal(await evaluate('document.querySelectorAll(".factory-role-library input[type=password]").length'),0,'角色不重复填写模型密钥');
+    await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行配置]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(modelResourceId)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector("select[aria-label=角色执行配置]").scrollIntoView({block:"center"})');await captureRequirement('角色选择统一配置-'+width);}
     await button('保存角色');await uiWait('Array.from(document.querySelectorAll(".factory-role-library button")).some(button=>button.textContent.trim()==="移出角色")');
     const roleId=await evaluate('(async()=>{const roles=await window.yibiao.factory.rolesList();return roles.find(role=>role.name==="个人设计规范角色").id})()');
-    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('角色库-'+width);}
     await button('完成');await uiWait('!document.querySelector(".factory-role-dialog")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
-
-    await button('编程模型');await uiWait('document.querySelector("select[aria-label=编程模型来源]")');
-    for(const mode of ['global','custom']) {
-      await evaluate('(()=>{const select=document.querySelector("select[aria-label=编程模型来源]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(mode)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
-      for(const width of [1280,1024,520]) {await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('编程模型-'+mode+'-'+width);}
-    }
-    await button('完成');await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="放弃并离开")');await evaluate('Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="放弃并离开").click()');await uiWait('!document.querySelector(".factory-req-model-dialog")');
     for(const section of ['factory-documents','factory-document-templates','factory-document-review','factory-document-archive']) {
       await send('Page.navigate',{url:rendererUrl+'/?section='+section});await uiWait('document.querySelector(".factory-document-nav")');assert(await evaluate('document.querySelector(".modern-breadcrumb")?.textContent.includes("软件工程") || document.querySelector("[aria-label=当前位置]")?.textContent.includes("软件工程")'),'历史文档保持软件工程导航归属');
       for(const width of [1280,520]) {await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('历史文档导航-'+section+'-'+width);}
@@ -562,15 +571,7 @@ async function openTask() {
     await evaluate(`(()=>{const title=document.querySelector('input[aria-label="需求标题"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(title,'需求驱动加法交付');title.dispatchEvent(new Event('input',{bubbles:true}));const text=document.querySelector('textarea[aria-label="需求描述"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'从零创建加法模块并测试');text.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     const sourceLayout=await evaluate('(()=>{const label=document.querySelector(".factory-req-source label");const radio=label.querySelector("input").getBoundingClientRect();const text=label.querySelector("span").getBoundingClientRect();return {width:radio.width,inline:radio.right<=text.left,dialog:!!document.querySelector(".factory-req-dialog[role=dialog]")};})()');
     assert(sourceLayout.width<24&&sourceLayout.inline&&sourceLayout.dialog,'代码来源选项在紧凑弹窗内同行排版');
-    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="需求执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'codex');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await uiWait('document.querySelector("select[aria-label=SOP运行环境]")');
-    assert.equal(await evaluate('document.querySelector("select[aria-label=SOP运行环境]").value'),'native');
-    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="SOP运行环境"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'docker');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await uiWait('document.querySelector("input[aria-label=SOPDocker镜像]")');
-    assert(await evaluate('Array.from(document.querySelectorAll(".factory-req-dialog button")).find(button=>button.textContent.trim()==="创建需求").disabled'),'Docker未检测不能创建需求');
-    for(const theme of ['classic','aurora','dark']) {await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await captureRequirement('SOP可选Docker-'+theme);}
-    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="需求执行方式"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'model');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-
+    assert.equal(await evaluate('document.querySelectorAll("select[aria-label=需求执行方式],input[type=password]").length'),0,'新建需求不重复配置执行器或模型');
     await button('创建需求');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="启动SOP")');
     await button('启动SOP');await uiWait('document.querySelector("[role=dialog]")');

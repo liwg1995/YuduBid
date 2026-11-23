@@ -4,8 +4,10 @@ const baseline=require('./factoryLoopForgeWorkflows.json');const {factorySourceF
 const now=()=>new Date().toISOString();
 const {createFactorySopDocker}=require('./factorySopDocker.cjs');
 const sourceRoles=require('./factoryLoopForgeRoles.json');
+const {nodeExecutor}=require('./factoryRolePolicy.cjs');
 function createFactoryRequirements({app,projects}){
- const roleLibrary=require('./factoryRoles.cjs').createFactoryRoles({app,codingModel:projects.codingModel});
+ const resources=require('./factoryExecutionResources.cjs').createFactoryExecutionResources({app,projects});
+ const roleLibrary=require('./factoryRoles.cjs').createFactoryRoles({app,codingModel:projects.codingModel,resources});
  const docker=createFactorySopDocker({app,projects});
  const sopTemplates=require('./factorySopTemplates.cjs').createFactorySopTemplates({app});
  const repository=require('./factoryRepositoryDelivery.cjs').createFactoryRepositoryDelivery({app,projects,requirement:id=>read(id)});
@@ -17,24 +19,41 @@ function createFactoryRequirements({app,projects}){
  function workflows(){const entries=[...baseline.workflows.map(workflow=>({workflow,source:baseline.source,published:true,builtin:true})),...sopTemplates.list().map(value=>({workflow:(value.versions.at(-1)||value.draft).workflow,source:{...baseline.source,derivedFrom:value.baseId,custom:true},published:value.versions.length>0,builtin:false}))];return entries.map(({workflow:w,source,published,builtin})=>({id:w.id,name:w.name,description:w.description,version:w.version,published,builtin,source,nodes:ordered(w).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,parallelGroup:n.parallelGroup,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo}))}));}
  function get(id){const value=read(id);const workspace=value.projectId?projects.get(value.projectId):undefined;if(workspace){for(const projectId of new Set(value.attempts.map(item=>item.projectId).filter(Boolean)))workspace.runs.push(...projects.get(projectId).runs);}return {...value,nodes:ordered(value.workflow).map(n=>({id:n.id,name:n.type==='approval'?'交付复核':n.name,type:n.type,parallelGroup:n.parallelGroup,roleName:value.roles?.find(role=>role.id===n.agentId)?.name,roleExecutor:value.roles?.find(role=>role.id===n.agentId)?.executor,roleModel:value.roles?.find(role=>role.id===n.agentId)?.textModelName||value.roles?.find(role=>role.id===n.agentId)?.model,artifact:n.artifactOutputs?.[0]?.path,rejectTo:n.rejectTo})),workspace,repositoryDelivery:repository.get(id),repositoryTargets:repository.targets(id)};}
  function list(){if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,status,updatedAt,workflow,cursor})=>({id,title,status,updatedAt,workflowName:workflow.name,repository:status==='completed'?repository.summary(id):undefined,stage:ordered(workflow)[cursor]?.type==='approval'?'交付复核':ordered(workflow)[cursor]?.name}));}
- function create({title,description,workflowId,sourceMode,sourceProjectId,executor='model',model,runtime='native',dockerImage}){
+ function create({title,description,workflowId,sourceMode,sourceProjectId,executor,model,runtime,dockerImage}){
   const selected=sopTemplates.resolve(workflowId);const workflow=selected.workflow;
+  const developmentNode=workflow.nodes.find(node=>node.id==='implement');const developmentRole=selected.roles.find(role=>role.id===developmentNode?.agentId);
+  const explicitDevelopment=developmentRole?.executor&&developmentRole.executor!=='inherit';
+  const defaultDevelopment=!executor&&!explicitDevelopment&&developmentNode&&developmentRole?.kind!=='text'?resources.developmentDefault():undefined;
+  executor ||= defaultDevelopment?.executor||'model';model ||= defaultDevelopment?.model;runtime ||= defaultDevelopment?.runtime||'native';dockerImage ||= defaultDevelopment?.dockerImageId||defaultDevelopment?.dockerImage;
+  if(explicitDevelopment){executor=developmentRole.executor;model=developmentRole.model;runtime=developmentRole.runtime||'native';dockerImage=developmentRole.dockerImageId||developmentRole.dockerImage;}
+  if(!developmentNode||developmentRole?.kind==='text'){executor='model';model=undefined;runtime='native';dockerImage=undefined;}
   if(typeof title!=='string'||!title.trim()||title.length>100||typeof description!=='string'||!description.trim()||description.length>12000)throw Error('请填写需求标题和需求描述。');
   if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
   if((workflowId==='issue-fix-production'||selected.source.derivedFrom==='issue-fix-production')&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
   if(sourceMode==='existing')projects.get(sourceProjectId);
-  for(const node of workflow.nodes){const role=selected.roles.find(role=>role.id===node.agentId);const effective=role?.executor&&role.executor!=='inherit'?role.executor:executor;if(role?.textModelSelection){if(effective!=='model')throw Error('独立文本模型角色执行方式无效。');projects.codingModel.assertTested(role.textModelSelection);}if(node.parallelGroup&&effective!=='model')throw Error('并行辅助组的角色必须使用文本模型。');if(runtime==='docker'&&effective!=='codex')throw Error('Docker SOP不支持非Codex角色。');}
-  if(workflow.nodes.some(node=>node.parallelGroup)&&(executor!=='model'||runtime!=='native'))throw Error('并行辅助节点当前仅支持文本模型与本机执行。');
+  for(const node of workflow.nodes){const role=selected.roles.find(role=>role.id===node.agentId);const effective=nodeExecutor(node,role,executor);if(role?.textModelSelection){if(effective!=='model')throw Error('独立文本模型角色执行方式无效。');projects.codingModel.assertTested(role.textModelSelection);}if(node.parallelGroup&&effective!=='model')throw Error('并行辅助组的角色必须使用文本模型。');if(runtime==='docker'&&node.id==='implement'&&effective!=='codex')throw Error('Docker SOP不支持非Codex角色。');}
+
   if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
   if(!['native','docker'].includes(runtime)||(runtime==='docker'&&executor!=='codex'))throw Error('当前SOP执行方式不支持所选运行环境。');
-  function record(extra={}){const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,runtime,...extra,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(selected.roles)),source:selected.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;}
+  function record(extra={}){const id=randomUUID();save({id,title:title.trim(),description:description.trim(),sourceMode,sourceProjectId:sourceMode==='existing'?sourceProjectId:undefined,executor,model,developmentModelSelection:defaultDevelopment?.textModelSelection,developmentResourceName:defaultDevelopment?.resourceName,runtime,codingModelSelection:projects.codingModel.capture(),...extra,workflow:JSON.parse(JSON.stringify(workflow)),roles:JSON.parse(JSON.stringify(selected.roles)),source:selected.source,status:'ready',cursor:0,attempts:[],artifacts:[],createdAt:now()});return id;}
   if(runtime==='docker')return docker.status(dockerImage).then(detected=>{if(!detected.available)throw Error(detected.reason);return record({dockerImage,dockerImageId:detected.isolation.imageId,dockerEndpoint:detected.isolation.endpoint});});
   return record();
  }
  function artifact(value,node,run){const project=projects.get(value.projectId);const relative=node.artifactOutputs[0].path;const output=projects.readFile({id:project.id,file:relative});if(output.content.trim().length<4)throw Error('节点产物为空：'+relative);const stat=fs.statSync(path.join(project.root,relative));if((run.executor==='model'&&!run.writtenFiles?.includes(relative))||stat.mtimeMs<Date.parse(run.startedAt))throw Error('节点没有更新本轮产物：'+relative);return {id:randomUUID(),nodeId:node.id,path:relative,content:output.content,hash:output.hash,runId:run.id,at:now()};}
  async function execute(id){
   try{
-   let value=read(id);if(!value.projectId){const project=await projects.sop.prepare(id,value.sourceProjectId);value=read(id);if(value.status!=='running')return;value.projectId=project.id;save(value);}
+   let value=read(id);
+   const sequence=ordered(value.workflow),development=sequence.find(node=>node.id==='implement');
+   if(development&&value.cursor<=sequence.indexOf(development)){
+    const executor=nodeExecutor(development,value.roles?.find(role=>role.id===development.agentId),value.executor);
+    if(executor!=='model'){
+     const detected=value.runtime==='docker'?await docker.status(value.dockerImageId):await projects.codingStatus(executor);
+     if(!detected.available)throw Error(detected.reason||'开发执行器自动检测未通过，请检查统一配置。');
+     if(value.runtime==='docker'&&(detected.isolation.imageId!==value.dockerImageId||detected.isolation.endpoint!==value.dockerEndpoint))throw Error('开发容器环境已变化，请恢复原环境或重新创建需求。');
+    }
+   }
+   value=read(id);if(value.status!=='running')return;
+   if(!value.projectId){const project=await projects.sop.prepare(id,value.sourceProjectId);value=read(id);if(value.status!=='running')return;value.projectId=project.id;save(value);}
    projects.sop.acquire(value.projectId,id);
    while(true){value=read(id);if(value.status!=='running')return;const node=ordered(value.workflow)[value.cursor];
     if(!node){value.status='completed';value.finishedAt=now();save(value);projects.sop.release(value.projectId,id);return;}
@@ -62,17 +81,17 @@ function createFactoryRequirements({app,projects}){
     if(!role?.prompt)throw Error('源模板角色定义缺失，不能运行该节点。');
     const instruction=role.prompt.replace(/\{\{artifact\}\}/g,node.artifactOutputs[0].path).replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'本任务源码目录source/；未绑定远程仓库交付目标。');
     const request='当前节点：'+node.name+'。任务：'+value.description+'\n'+instruction+(value.note?'\n个人复核返工意见：'+value.note:'')+'\n源码目录为source/，阶段文档保存在工作区根目录；必须读取本任务前序文档作为依据。'+(node.id==='review'?'\n文件评审完成后，最后给出JSON结论decision=approve/changes/blocked与issues；有阻塞问题不能approve。':'');
-    const nodeExecutor=role.executor&&role.executor!=='inherit'?role.executor:value.executor;
+    const effectiveExecutor=nodeExecutor(node,role,value.executor);
     const nodeModel=role.executor&&role.executor!=='inherit'?role.model:value.model;
-    if(value.runtime==='docker'&&nodeExecutor!=='codex')throw Error('Docker角色仅支持Codex；请使用本机环境或调整角色。');
-    if(value.runtime!=='docker'&&nodeExecutor!=='model'){const detected=await projects.codingStatus(nodeExecutor);if(!detected.available)throw Error(detected.reason||'角色CLI检测未通过');}
+    if(value.runtime==='docker'&&node.id==='implement'&&effectiveExecutor!=='codex')throw Error('Docker角色仅支持Codex；请使用本机环境或调整角色。');
+    if(!(value.runtime==='docker'&&node.id==='implement')&&effectiveExecutor!=='model'){const detected=await projects.codingStatus(effectiveExecutor);if(!detected.available)throw Error(detected.reason||'角色CLI检测未通过');}
     let run;
-    if(value.runtime==='docker'){
-     const {runId,promise}=docker.runNode({...value,executor:nodeExecutor,model:nodeModel},node,request);
+    if(value.runtime==='docker'&&node.id==='implement'){
+     const {runId,promise}=docker.runNode({...value,executor:effectiveExecutor,model:nodeModel},node,request);
      value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
      run=await promise;
     }else{
-    const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,request,executor:nodeExecutor,model:nodeModel,codingModelSelection:role.textModelSelection||value.codingModelSelection,review:node.id==='review'&&nodeExecutor==='model',artifactPath:node.artifactOutputs[0].path,artifactOnly:['clarify','design'].includes(node.id),allowScripts:node.id==='test'});
+    const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,request,executor:effectiveExecutor,model:nodeModel,codingModelSelection:role.textModelSelection||(node.id==='implement'&&(!role.executor||role.executor==='inherit')?value.developmentModelSelection:undefined)||value.codingModelSelection,review:node.id==='review'&&effectiveExecutor==='model',artifactPath:node.artifactOutputs[0].path,artifactOnly:['clarify','design'].includes(node.id),allowScripts:node.id==='test'});
     value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
     run=await projects.sop.waitRun(value.projectId,runId);
 
@@ -92,7 +111,8 @@ function createFactoryRequirements({app,projects}){
  }
  function start({id,target}){const value=read(id);if(!['ready','failed','interrupted','stopped'].includes(value.status)||active.has(id))throw Error('当前需求不能重复启动。');
   if(target){const nodes=ordered(value.workflow);const index=nodes.findIndex(item=>item.id===target);if(index<0||index>value.cursor)throw Error('只能重试当前或前序节点。');value.cursor=nodes[index].parallelGroup?nodes.findIndex(item=>item.parallelGroup===nodes[index].parallelGroup):index;}
-  value.round=(value.round||0)+1;value.status='running';value.codingModelSelection=projects.codingModel.capture();delete value.error;active.add(id);save(value);void execute(id);
+  for(const node of ordered(value.workflow))nodeExecutor(node,value.roles?.find(role=>role.id===node.agentId),value.executor);
+  value.round=(value.round||0)+1;value.status='running';value.codingModelSelection ||= projects.codingModel.capture();delete value.error;active.add(id);save(value);void execute(id);
  }
  function stop({id}){const value=read(id);if(!['running','waiting'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';save(value);if(value.projectId){try{projects.sop.stopParallelAuxiliary(value.projectId);}catch{}for(const run of projects.get(value.projectId).runs.filter(item=>item.sopOwner===id&&['running','stopping'].includes(item.status)))projects.stop({id:value.projectId,runId:run.id});projects.sop.release(value.projectId,id);}}
  async function review({id,decision,note=''}){const value=read(id);if(value.status!=='waiting'||active.has(id))throw Error('当前没有待复核节点。');if(typeof note!=='string'||note.length>4000)throw Error('复核意见不能超过4000字。');const node=ordered(value.workflow)[value.cursor];
@@ -100,6 +120,6 @@ function createFactoryRequirements({app,projects}){
   else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');const target=ordered(value.workflow)[value.cursor];if(target.parallelGroup)value.cursor=ordered(value.workflow).findIndex(item=>item.parallelGroup===target.parallelGroup);value.note=note.trim();value.round++;}
   else throw Error('复核操作无效。');value.status='running';delete value.sourceHash;active.add(id);save(value);void execute(id);
  }
- return {roleLibrary,list,get,create,start,stop,review,workflows,repository,sopTemplates};
+ return {resources,roleLibrary,list,get,create,start,stop,review,workflows,repository,sopTemplates};
 }
 module.exports={createFactoryRequirements};

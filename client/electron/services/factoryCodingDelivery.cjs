@@ -49,7 +49,7 @@ function createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding
         const code = await step(id, deliveryId, 'coding', () => startCoding({ id, request, executor: delivery.executor, codingModelSelection: delivery.codingModelSelection, model: delivery.model, deliveryId }));
         if (code.status !== 'passed') throw Error(code.diagnostic?.message || code.error || '编码执行失败，请查看本次日志。');
         const beforeReview = await fingerprint(read(id));
-        const review = await step(id, deliveryId, 'review', () => startCoding({ id, executor: delivery.executor, codingModelSelection: delivery.codingModelSelection, model: delivery.model, deliveryId, review: true, request: '你是独立代码评审者，仅可读取当前项目，不要修改文件或执行会写入文件的命令。对照以下开发要求审查代码，给出具体文件及问题依据。不要把开发者说明当作测试证据。最后仅输出JSON：{"decision":"approve或changes或blocked","issues":["带文件位置和依据的问题"]}。没有发现阻塞问题才approve。\n开发要求：\n' + delivery.request }));
+        const review = await step(id, deliveryId, 'review', () => startCoding({ id, executor: 'model', codingModelSelection: delivery.codingModelSelection, model: delivery.model, deliveryId, review: true, request: '你是独立代码评审者，仅可读取当前项目，不要修改文件或执行会写入文件的命令。对照以下开发要求审查代码，给出具体文件及问题依据。不要把开发者说明当作测试证据。最后仅输出JSON：{"decision":"approve或changes或blocked","issues":["带文件位置和依据的问题"]}。没有发现阻塞问题才approve。\n开发要求：\n' + delivery.request }));
         if (review.status !== 'passed') throw Error(review.diagnostic?.message || review.error || '代码评审执行失败。');
         if (beforeReview !== await fingerprint(read(id))) throw Error('评审期间源码发生变化，请核对后重新执行。');
         let result;
@@ -87,7 +87,7 @@ function createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding
     // 脚本必须在开始前经同一份package快照校验，执行前还会再次检查。
     const info = packageInfo(project);
     if (!info.scripts.some((item) => item.name === script) || info.packageHash !== packageHash) throw Error('项目脚本已变化，请刷新并确认。');
-    const delivery = { id: randomUUID(), request: request.trim(), executor, codingModelSelection: (!executor || executor === 'model') ? captureModel() : undefined, model: model || undefined, script, packageHash, status: 'running', stage: 'coding', attempt: 0, maxAttempts: 2, runIds: [], createdAt: now() };
+    const delivery = { id: randomUUID(), request: request.trim(), executor, codingModelSelection: captureModel(), model: model || undefined, script, packageHash, status: 'running', stage: 'coding', attempt: 0, maxAttempts: 2, runIds: [], createdAt: now() };
     if (project.delivery) (project.deliveryHistory ||= []).push(project.delivery);
     project.delivery = delivery; activeDeliveries.add(delivery.id); save(project); void execute(id, delivery.id); return delivery.id;
   }
