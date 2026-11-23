@@ -6,8 +6,9 @@ const {createFactorySopDocker}=require('./factorySopDocker.cjs');
 const sourceRoles=require('./factoryLoopForgeRoles.json');
 const {nodeExecutor}=require('./factoryRolePolicy.cjs');
 function createFactoryRequirements({app,projects}){
+ const assets=projects.roleAssets;
  const resources=require('./factoryExecutionResources.cjs').createFactoryExecutionResources({app,projects});
- const roleLibrary=require('./factoryRoles.cjs').createFactoryRoles({app,codingModel:projects.codingModel,resources});
+ const roleLibrary=require('./factoryRoles.cjs').createFactoryRoles({app,codingModel:projects.codingModel,resources,assets});
  const docker=createFactorySopDocker({app,projects});
  const sopTemplates=require('./factorySopTemplates.cjs').createFactorySopTemplates({app});
  const repository=require('./factoryRepositoryDelivery.cjs').createFactoryRepositoryDelivery({app,projects,requirement:id=>read(id)});
@@ -31,7 +32,7 @@ function createFactoryRequirements({app,projects}){
   if(!['new','existing'].includes(sourceMode))throw Error('请选择从零创建或已有源码。');
   if((workflowId==='issue-fix-production'||selected.source.derivedFrom==='issue-fix-production')&&sourceMode!=='existing')throw Error('缺陷修复必须提供待修复源码。');
   if(sourceMode==='existing')projects.get(sourceProjectId);
-  for(const node of workflow.nodes){const role=selected.roles.find(role=>role.id===node.agentId);const effective=nodeExecutor(node,role,executor);if(role?.textModelSelection){if(effective!=='model')throw Error('独立文本模型角色执行方式无效。');projects.codingModel.assertTested(role.textModelSelection);}if(node.parallelGroup&&effective!=='model')throw Error('并行辅助组的角色必须使用文本模型。');if(runtime==='docker'&&node.id==='implement'&&effective!=='codex')throw Error('Docker SOP不支持非Codex角色。');}
+  for(const node of workflow.nodes){const role=selected.roles.find(role=>role.id===node.agentId);const effective=nodeExecutor(node,role,executor);if(role)assets?.verify(role);if(role?.mcpBindings?.length&&effective!=='model')throw Error('本地CLI尚未接入角色MCP绑定，请为此角色选择文本模型。');if(role?.textModelSelection){if(effective!=='model')throw Error('独立文本模型角色执行方式无效。');projects.codingModel.assertTested(role.textModelSelection);}if(node.parallelGroup&&effective!=='model')throw Error('并行辅助组的角色必须使用文本模型。');if(runtime==='docker'&&node.id==='implement'&&effective!=='codex')throw Error('Docker SOP不支持非Codex角色。');}
 
   if(executor!=='model'&&!projects.executors().some(item=>item.id===executor))throw Error('执行器无效。');
   if(!['native','docker'].includes(runtime)||(runtime==='docker'&&executor!=='codex'))throw Error('当前SOP执行方式不支持所选运行环境。');
@@ -63,7 +64,7 @@ function createFactoryRequirements({app,projects}){
      for(const item of group)if(value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length>=item.maxAttempts)throw Error('并行组已达到重试上限，请明确重试。');
      const beforeCounts=group.map(item=>value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length);
      try{
-      const result=await projects.sop.runParallelAuxiliary({projectId:value.projectId,owner:id,codingModelSelection:value.codingModelSelection,nodes:group.map(item=>{const role=value.roles.find(role=>role.id===item.agentId);return {codingModelSelection:role.textModelSelection||value.codingModelSelection,id:item.id,artifactPath:item.artifactOutputs[0].path,request:'当前节点：'+item.name+'。任务：'+value.description+'\n'+role.prompt.replace(/\{\{artifact\}\}/g,item.artifactOutputs[0].path).replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'源码目录source/，仅供读取。')+'\n并行辅助节点：仅生成声明的Markdown产物；读取前序阶段资料，不得依赖同组产物，不得修改源码。'+(value.note?'\n复核返工意见：'+value.note:'')};}),onBranchStart:attempt=>{const latest=read(id);latest.attempts.push({...attempt,round:latest.round,at:now()});save(latest);}});
+      const result=await projects.sop.runParallelAuxiliary({projectId:value.projectId,owner:id,codingModelSelection:value.codingModelSelection,nodes:group.map(item=>{const role=value.roles.find(role=>role.id===item.agentId);return {codingModelSelection:role.textModelSelection||value.codingModelSelection,id:item.id,artifactPath:item.artifactOutputs[0].path,mcpBindings:role.mcpBindings||[],request:'当前节点：'+item.name+'。任务：'+value.description+'\n'+role.prompt.replace(/\{\{artifact\}\}/g,item.artifactOutputs[0].path).replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'源码目录source/，仅供读取。')+(assets?.instructions(role.skills)||'')+'\n并行辅助节点：仅生成声明的Markdown产物；读取前序阶段资料，不得依赖同组产物，不得修改源码。'+(value.note?'\n复核返工意见：'+value.note:'')};}),onBranchStart:attempt=>{const latest=read(id);latest.attempts.push({...attempt,round:latest.round,at:now()});save(latest);}});
       value=read(id);if(value.status!=='running')return;
       value.artifacts.push(...result.artifacts.map(item=>({...item,id:randomUUID(),at:now()})));value.cursor+=group.length;delete value.error;save(value);continue;
      }catch(error){value=read(id);if(value.status!=='running')return;if(factoryModelBlocked(error))throw error;if(group.every((item,index)=>{const count=value.attempts.filter(attempt=>attempt.nodeId===item.id&&attempt.round===value.round).length;return count>beforeCounts[index]&&count<item.maxAttempts;}))continue;throw error;}
@@ -80,7 +81,7 @@ function createFactoryRequirements({app,projects}){
     const role=(value.roles||sourceRoles[value.workflow.id]||[]).find(item=>item.id===node.agentId);
     if(!role?.prompt)throw Error('源模板角色定义缺失，不能运行该节点。');
     const instruction=role.prompt.replace(/\{\{artifact\}\}/g,node.artifactOutputs[0].path).replace(/\{\{input\}\}/g,()=>value.description).replace(/\{\{repository\}\}/g,'本任务源码目录source/；未绑定远程仓库交付目标。');
-    const request='当前节点：'+node.name+'。任务：'+value.description+'\n'+instruction+(value.note?'\n个人复核返工意见：'+value.note:'')+'\n源码目录为source/，阶段文档保存在工作区根目录；必须读取本任务前序文档作为依据。'+(node.id==='review'?'\n文件评审完成后，最后给出JSON结论decision=approve/changes/blocked与issues；有阻塞问题不能approve。':'');
+    const request='当前节点：'+node.name+'。任务：'+value.description+'\n'+instruction+(assets?.instructions(role.skills)||'')+(value.note?'\n个人复核返工意见：'+value.note:'')+'\n源码目录为source/，阶段文档保存在工作区根目录；必须读取本任务前序文档作为依据。'+(node.id==='review'?'\n文件评审完成后，最后给出JSON结论decision=approve/changes/blocked与issues；有阻塞问题不能approve。':'');
     const effectiveExecutor=nodeExecutor(node,role,value.executor);
     const nodeModel=role.executor&&role.executor!=='inherit'?role.model:value.model;
     if(value.runtime==='docker'&&node.id==='implement'&&effectiveExecutor!=='codex')throw Error('Docker角色仅支持Codex；请使用本机环境或调整角色。');
@@ -91,7 +92,7 @@ function createFactoryRequirements({app,projects}){
      value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
      run=await promise;
     }else{
-    const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,request,executor:effectiveExecutor,model:nodeModel,codingModelSelection:role.textModelSelection||(node.id==='implement'&&(!role.executor||role.executor==='inherit')?value.developmentModelSelection:undefined)||value.codingModelSelection,review:node.id==='review'&&effectiveExecutor==='model',artifactPath:node.artifactOutputs[0].path,artifactOnly:['clarify','design'].includes(node.id),allowScripts:node.id==='test'});
+    const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,request,executor:effectiveExecutor,model:nodeModel,mcpBindings:role.mcpBindings||[],codingModelSelection:role.textModelSelection||(node.id==='implement'&&(!role.executor||role.executor==='inherit')?value.developmentModelSelection:undefined)||value.codingModelSelection,review:node.id==='review'&&effectiveExecutor==='model',artifactPath:node.artifactOutputs[0].path,artifactOnly:['clarify','design'].includes(node.id),allowScripts:node.id==='test'});
     value.attempts.push({nodeId:node.id,runId,round:value.round,at:now()});save(value);
     run=await projects.sop.waitRun(value.projectId,runId);
 
@@ -111,7 +112,7 @@ function createFactoryRequirements({app,projects}){
  }
  function start({id,target}){const value=read(id);if(!['ready','failed','interrupted','stopped'].includes(value.status)||active.has(id))throw Error('当前需求不能重复启动。');
   if(target){const nodes=ordered(value.workflow);const index=nodes.findIndex(item=>item.id===target);if(index<0||index>value.cursor)throw Error('只能重试当前或前序节点。');value.cursor=nodes[index].parallelGroup?nodes.findIndex(item=>item.parallelGroup===nodes[index].parallelGroup):index;}
-  for(const node of ordered(value.workflow))nodeExecutor(node,value.roles?.find(role=>role.id===node.agentId),value.executor);
+  for(const node of ordered(value.workflow)){const role=value.roles?.find(role=>role.id===node.agentId);const executor=nodeExecutor(node,role,value.executor);if(role)assets?.verify(role);if(role?.mcpBindings?.length&&executor!=='model')throw Error('本地CLI尚未接入角色MCP绑定。');}
   value.round=(value.round||0)+1;value.status='running';value.codingModelSelection ||= projects.codingModel.capture();delete value.error;active.add(id);save(value);void execute(id);
  }
  function stop({id}){const value=read(id);if(!['running','waiting'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';save(value);if(value.projectId){try{projects.sop.stopParallelAuxiliary(value.projectId);}catch{}for(const run of projects.get(value.projectId).runs.filter(item=>item.sopOwner===id&&['running','stopping'].includes(item.status)))projects.stop({id:value.projectId,runId:run.id});projects.sop.release(value.projectId,id);}}
@@ -120,6 +121,6 @@ function createFactoryRequirements({app,projects}){
   else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');const target=ordered(value.workflow)[value.cursor];if(target.parallelGroup)value.cursor=ordered(value.workflow).findIndex(item=>item.parallelGroup===target.parallelGroup);value.note=note.trim();value.round++;}
   else throw Error('复核操作无效。');value.status='running';delete value.sourceHash;active.add(id);save(value);void execute(id);
  }
- return {resources,roleLibrary,list,get,create,start,stop,review,workflows,repository,sopTemplates};
+ return {assets,resources,roleLibrary,list,get,create,start,stop,review,workflows,repository,sopTemplates};
 }
 module.exports={createFactoryRequirements};

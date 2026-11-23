@@ -1436,3 +1436,29 @@
 .factory-req-model-dialog > .factory-coding-model-settings { display: flex; flex-direction: column; }
 .factory-req-model-dialog .factory-coding-model-body { height: auto; flex: 1; }
 .factory-req-model-dialog .factory-coding-model-fields { flex: 1; }
+.factory-page.factory-asset-dialog { width: min(1000px,calc(100vw - 40px)); height: min(820px,calc(100dvh - 48px)); }
+.factory-asset-tabs { display: flex; gap: 8px; flex: 0 0 auto; padding: 12px 24px; border-bottom: 1px solid var(--yb-border-soft); }
+.factory-asset-tabs button[aria-pressed="true"], .factory-asset-list button[aria-pressed="true"] { border-color: var(--yb-primary); color: var(--yb-primary); }
+.factory-assets-body { display: grid; grid-template-columns: 230px minmax(0,1fr); align-content: start; align-items: start; gap: 24px; padding: 20px 24px; min-height: 0; overflow: auto; }
+.factory-assets-body aside, .factory-asset-list, .factory-asset-editor { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.factory-asset-list { max-height: 420px; overflow: auto; }
+.factory-asset-list button { display: grid; gap: 6px; height: auto; min-height: 66px; padding: 10px 12px; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.factory-asset-list small, .factory-assets-body small, .factory-role-tools small { color: var(--yb-text-soft); font-size: 11px; line-height: 1.6; }
+.factory-asset-editor { gap: 16px; }
+.factory-asset-editor label { display: grid; gap: 8px; min-width: 0; font-size: 12px; }
+.factory-asset-editor :is(input,select,textarea) { min-width: 0; width: 100%; }
+.factory-asset-editor textarea { min-height: 80px; max-height: 400px; line-height: 1.7; resize: vertical; }
+.factory-asset-preview-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.factory-asset-markdown { padding: 16px; border: 1px solid var(--yb-border); border-radius: 8px; overflow-wrap: anywhere; min-width: 0; }
+.factory-mcp-catalog { display: grid; gap: 12px; min-width: 0; }
+.factory-mcp-catalog summary, .factory-role-mcp-picker summary { cursor: pointer; overflow-wrap: anywhere; }
+.factory-mcp-catalog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; max-height: 200px; overflow: auto; }
+.factory-role-tools { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--yb-border); border-radius: 8px; min-width: 0; margin: 0; }
+.factory-role-tools legend { font-size: 13px; padding: 0 6px; }
+.factory-role-tools > button { justify-self: start; }
+.factory-role-library .factory-role-tool-option, .factory-asset-editor .factory-asset-checkbox { display: flex; align-items: flex-start; gap: 10px; line-height: 1.7; }
+.factory-role-library .factory-role-tool-option input, .factory-asset-editor .factory-asset-checkbox input { width: 16px; height: 16px; min-height: 16px; flex: 0 0 16px; padding: 0; margin: 2px 0 0; }
+.factory-role-tool-option span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.factory-role-mcp-picker { display: grid; padding: 12px; border: 1px solid var(--yb-border-soft); border-radius: 6px; }
+.factory-role-mcp-picker label { margin-top: 12px; }
+@media(max-width:760px) { .factory-assets-body { grid-template-columns: minmax(0,1fr); padding: 16px; } .factory-asset-list { max-height: 160px; } .factory-asset-tabs { padding-inline: 16px; } }

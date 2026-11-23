@@ -26,6 +26,8 @@ export default function FactorySopPreview({ id, onClose }: { id: string; onClose
           <strong>{index + 1}. {node.type === 'approval' ? '交付复核' : node.name}</strong>
           <p>{node.type === 'approval' ? '个人复核' : '自动处理'}{node.parallelGroup ? ' · 并行处理' : ''}</p>
           {node.artifactOutputs?.map(output => <p key={output.path}>阶段产物：{output.path}</p>)}
+          {draft.roles.find(role=>role.id===node.agentId)?.skills?.map(skill=><p key={skill.id}>Skill：{skill.name} · v{skill.revision}</p>)}
+          {draft.roles.find(role=>role.id===node.agentId)?.mcpBindings?.map(server=><p key={server.serverId}>MCP：{server.name} · v{server.revision} · {server.tools.map(tool=>tool.name).join('、')}</p>)}
           {node.rejectTo && <p>复核退回：{nodes.find(item => item.id === node.rejectTo)?.name || node.rejectTo}</p>}
           {draft.roles.find(role => role.id === node.agentId)?.prompt && <details><summary>查看角色执行指令</summary><pre>{draft.roles.find(role => role.id === node.agentId)?.prompt}</pre></details>}
         </li>)}</ol>

@@ -1,3 +1,4 @@
+import FactoryRoleAssets from './FactoryRoleAssets';
 import FactorySopPreview from './FactorySopPreview';
 import FactoryRoleLibrary from './FactoryRoleLibrary';
 import FactoryMultiDelivery from './FactoryMultiDelivery';
@@ -44,6 +45,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const [creating, setCreating] = useState(false);
   const [editorId, setEditorId] = useState<string>();
   const [rolesOpen,setRolesOpen]=useState(false);
+  const [assetsOpen,setAssetsOpen]=useState(false);
   const [gitManager,setGitManager] = useState(false);
   const [settings, setSettings] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -120,7 +122,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
       <div className="factory-actions">
-        <button className="factory-req-quiet" onClick={()=>setRolesOpen(true)}>角色库</button><button className="factory-req-quiet" onClick={()=>setGitManager(true)}>Git仓库</button><button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />模型与开发执行器</button>
+        <button className="factory-req-quiet" onClick={()=>setRolesOpen(true)}>角色库</button><button className="factory-req-quiet" onClick={()=>setAssetsOpen(true)}>技能与MCP</button><button className="factory-req-quiet" onClick={()=>setGitManager(true)}>Git仓库</button><button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />模型与开发执行器</button>
         <button className="factory-req-quiet" onClick={() => onNavigate('factory-documents')}>历史文档任务</button>
         {view === 'tasks' && <button className="factory-primary" disabled={busy} onClick={() => newRequirement()}><PlusIcon />新建需求</button>}
       </div>
@@ -191,6 +193,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
       </form>
     </AppDialog>
     {previewId&&<FactorySopPreview id={previewId} onClose={()=>setPreviewId(undefined)}/>}
+    {assetsOpen&&<FactoryRoleAssets onClose={()=>setAssetsOpen(false)}/>}
     {rolesOpen&&<FactoryRoleLibrary onClose={()=>setRolesOpen(false)}/>}
     {gitManager&&<FactoryGitManager onClose={()=>setGitManager(false)}/>}
     {settings&&<FactoryExecutionSettings onClose={()=>setSettings(false)} onDirty={setModelDirty}/>}

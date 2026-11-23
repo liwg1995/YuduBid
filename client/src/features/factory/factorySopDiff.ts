@@ -19,6 +19,7 @@ export function factorySopDiff(before: FactorySopDraft, after: FactorySopDraft):
     add(name, '最多执行次数', a.maxAttempts, b.maxAttempts);
     add(name, '复核返工目标', a.rejectTo, b.rejectTo);
     const oldRole=before.roles.find(role=>role.id===a.agentId),newRole=after.roles.find(role=>role.id===b.agentId);add(name,'角色来源',{id:oldRole?.libraryId,revision:oldRole?.libraryRevision,name:oldRole?.name},{id:newRole?.libraryId,revision:newRole?.libraryRevision,name:newRole?.name});add(name,'角色执行配置',{executor:oldRole?.executor||'inherit',model:oldRole?.model,resourceName:oldRole?.resourceName,resourceRevision:oldRole?.resourceRevision,runtime:oldRole?.runtime,dockerImage:oldRole?.dockerImage,dockerImageId:oldRole?.dockerImageId,textModelSelection:oldRole?.textModelSelection,textModelName:oldRole?.textModelName},{executor:newRole?.executor||'inherit',model:newRole?.model,resourceName:newRole?.resourceName,resourceRevision:newRole?.resourceRevision,runtime:newRole?.runtime,dockerImage:newRole?.dockerImage,dockerImageId:newRole?.dockerImageId,textModelSelection:newRole?.textModelSelection,textModelName:newRole?.textModelName});
+    add(name,'角色Skills',oldRole?.skills||[],newRole?.skills||[]);add(name,'角色MCP工具',oldRole?.mcpBindings||[],newRole?.mcpBindings||[]);
     add(name, '角色指令', before.roles.find(role => role.id === a.agentId)?.prompt, after.roles.find(role => role.id === b.agentId)?.prompt);
     add(name, '画布位置', a.position, b.position, true);
   }

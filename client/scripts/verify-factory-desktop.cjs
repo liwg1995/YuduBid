@@ -24,6 +24,7 @@ let holdNext = false;
 let truncateNext = false;
 let releaseInterrupted;
 const calls = [];
+let desktopMcpId, desktopMcpCalls = 0;
 let processLog = '';
 
 async function waitFor(check, label) {
@@ -63,6 +64,12 @@ const model = http.createServer(async (request, response) => {
     let raw = '';
     for await (const chunk of request) raw += chunk;
     const body = JSON.parse(raw);
+    if (request.url === '/mcp') {
+      if(body.id===undefined){response.writeHead(202);response.end();return;}
+      const result=body.method==='initialize'?{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'desktop-tools',version:'1'}}:body.method==='tools/list'?{tools:[{name:'lookup',description:'只读工程规范',inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false},annotations:{readOnlyHint:true}},{name:'mutate',description:'不可绑定写工具',inputSchema:{type:'object'},annotations:{readOnlyHint:false}}]}:{content:[{type:'text',text:'工程规范已查询'}]};
+      if(body.method==='tools/call')desktopMcpCalls++;
+      response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({jsonrpc:'2.0',id:body.id,result}));return;
+    }
     const instruction = body.messages[0].content;
     calls.push(instruction);
     if (calls.length === 1 && process.env.FACTORY_VERIFY_FOCUS !== 'software-engineering') await new Promise((resolve) => { releaseFirst = resolve; });
@@ -78,6 +85,10 @@ const model = http.createServer(async (request, response) => {
     }
     if (instruction.includes('你是个人软件工程工作台')) { response.writeHead(200, {'Content-Type':'application/json'}); response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'})}}]})); return; }
     if (instruction.includes('你通过以下JSON工具操作实际项目')) {
+      const roleTask=JSON.parse(body.messages[1].content).task;
+      if(desktopMcpId&&roleTask.includes('DESKTOP_ROLE')&&!body.messages.some(item=>item.role==='assistant'&&JSON.parse(item.content).action==='mcp')){
+        response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'mcp',server:desktopMcpId,tool:'lookup',arguments:{query:'设计规范'}})},finish_reason:'stop'}]}));return;
+      }
       const sop=require('./factory-sop-model-fixture.cjs').factorySopModelReply(body.messages);
       if(sop){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(sop)},finish_reason:'stop'}]}));return;}
       const actions=body.messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content));
@@ -506,6 +517,16 @@ async function openTask() {
     await button('保存开发CLI');await uiWait('document.querySelector(".factory-execution-list")');
     for(const width of [1280,1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('模型与开发执行器-'+width);}
     await button('完成');await uiWait('!document.querySelector(".factory-execution-dialog")');
+    await button('技能与MCP');await uiWait('document.querySelector(".factory-asset-dialog")');await button('新建Skill');
+    await evaluate(`(()=>{for(const [label,value]of Object.entries({'工具资产名称':'个人设计技能','工具资产用途':'统一规范，复用于设计角色'})){const input=document.querySelector('input[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const text=document.querySelector('textarea[aria-label="Skill指令"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'# 设计规范\\nDESKTOP_SKILL：设计应覆盖异常与验证条件。');text.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('Skill目录编辑-'+width);}
+    await button('保存Skill');await uiWait('document.querySelector(".factory-asset-list")?.textContent.includes("个人设计技能")');
+    await button('预览Markdown');await captureRequirement('Skill正文预览');await button('MCP服务');await button('新建MCP服务');
+    await evaluate('(()=>{for(const [label,value]of Object.entries('+JSON.stringify({'工具资产名称':'本地只读规范','工具资产用途':'检测与调用联调','MCP服务地址':'http://127.0.0.1:'+model.address().port+'/mcp'})+')){const input=document.querySelector("input[aria-label="+JSON.stringify(label)+"]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new Event("input",{bubbles:true}));}})()');
+    await button('保存MCP');await uiWait('!Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="检测工具")?.disabled');await button('检测工具');await uiWait('document.querySelector(".factory-mcp-catalog")?.textContent.includes("lookup")');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-mcp-catalog").scrollIntoView({block:"center"})');await captureRequirement('MCP检测目录-'+width);}
+    desktopMcpId=await evaluate('(async()=>{const data=await window.yibiao.factory.roleAssetsList();return data.mcpServers.find(item=>item.name==="本地只读规范").id})()');
+    await button('完成');await uiWait('!document.querySelector(".factory-asset-dialog")');
     await evaluate('window.yibiao.factory.rolesSave('+JSON.stringify({name:'PersonalArchitectureRole'+ 'LongName'.repeat(6),description:'ContinuousLongDescription'.repeat(8),prompt:'参考{{input}}与{{repository}}，写入{{artifact}}。',executor:'inherit',artifactPath:'*'})+')');
     await button('角色库');await uiWait('document.querySelector(".factory-role-library")');await button('新建个人角色');
     await evaluate(`(()=>{for(const [label,value]of Object.entries({'角色名称':'个人设计规范角色','角色用途':'桌面复用验证','角色适用产物':'design.md'})){const input=Array.from(document.querySelectorAll('input')).find(input=>input.getAttribute('aria-label')===label);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const prompt=document.querySelector('textarea[aria-label=角色指令]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prompt,'阅读requirement.md，编制{{artifact}}，任务{{input}}，仓库{{repository}}。角色快照标记DESKTOP_ROLE。');prompt.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -518,6 +539,11 @@ async function openTask() {
     assert.equal(await evaluate('document.querySelectorAll(".factory-role-library input[type=password]").length'),0,'角色不重复填写模型密钥');
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行配置]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(modelResourceId)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector("select[aria-label=角色执行配置]").scrollIntoView({block:"center"})');await captureRequirement('角色选择统一配置-'+width);}
+    await evaluate(`document.querySelector('input[aria-label="绑定Skill 个人设计技能"]').click()`);
+    await evaluate('document.querySelector(".factory-role-mcp-picker").open=true');
+    await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click()`);
+    assert.equal(await evaluate('document.querySelectorAll("input[aria-label*=mutate]").length'),0,'非只读工具不能绑定');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-role-tools").scrollIntoView({block:"center"})');await captureRequirement('角色绑定技能工具-'+width);}
     await button('保存角色');await uiWait('Array.from(document.querySelectorAll(".factory-role-library button")).some(button=>button.textContent.trim()==="移出角色")');
     const roleId=await evaluate('(async()=>{const roles=await window.yibiao.factory.rolesList();return roles.find(role=>role.name==="个人设计规范角色").id})()');
     await button('完成');await uiWait('!document.querySelector(".factory-role-dialog")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
@@ -592,7 +618,7 @@ async function openTask() {
     await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("已交付")');
     await captureRequirement('运行详情-交付完成');
     const requirement=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementList();return window.yibiao.factory.requirementGet(list.find(item=>item.title==="需求驱动加法交付").id);})()');
-    assert.equal(requirement.workflow.id,personalSop.id);assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_ROLE')));assert.equal(requirement.artifacts.length,9);assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId==='design')<requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_'))<requirement.artifacts.findIndex(item=>item.nodeId==='implement'));assert.equal(requirement.attempts.filter(item=>item.projectId).length,2);assert.equal(new Set(requirement.attempts.filter(item=>item.projectId).map(item=>item.projectId)).size,2);
+    assert(desktopMcpCalls>0,'角色实际调用MCP');assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_SKILL')),'Skill正文进入角色运行');assert.equal(requirement.workflow.id,personalSop.id);assert(requirement.workspace.runs.some(run=>run.request?.includes('DESKTOP_ROLE')));assert.equal(requirement.artifacts.length,9);assert(requirement.artifacts.some(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId==='design')<requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_')));assert(requirement.artifacts.findIndex(item=>item.nodeId.startsWith('step_'))<requirement.artifacts.findIndex(item=>item.nodeId==='implement'));assert.equal(requirement.attempts.filter(item=>item.projectId).length,2);assert.equal(new Set(requirement.attempts.filter(item=>item.projectId).map(item=>item.projectId)).size,2);
     assert(requirement.workspace.runs.some(item=>item.parentRunId&&item.exitCode===0));
     const deliveryRepo = path.join(root, '仓库交付源'); const deliveryRemote = path.join(root, '仓库交付远程.git'); fs.mkdirSync(deliveryRepo);
     const gitDelivery = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), ...args], { cwd, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();

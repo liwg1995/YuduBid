@@ -22,6 +22,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   const activeDeliveries = new Set();
   const detections = new Map();
   const sopOwners = new Map();
+  const roleAssets = require('./factoryRoleAssets.cjs').createFactoryRoleAssets({app,dialog,safeStorage:modelStoreOptions?.safeStorage});
   const codingModel = createFactoryCodingModelConfig({ app, aiService, storageOptions: modelStoreOptions });
   function location(id) { if (!uuid.test(String(id))) throw Error('项目编号无效。'); return path.join(store, id + '.json'); }
   function save(project) {
@@ -182,7 +183,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now() };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ id, request, model, review = false, deliveryId, codingModelSelection, artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
+  function startCoding({ id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     const project = read(id);
     if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求SOP。');
     if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
@@ -190,7 +191,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (typeof request !== 'string' || !request.trim() || request.length > (sopOwner ? 64000 : 12000)) throw Error(sopOwner ? 'SOP节点输入超过64000字，请缩小需求或角色指令。' : '请填写 12000 字以内的开发任务。');
     if (model !== undefined && (typeof model !== 'string' || (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)))) throw Error('模型标识格式无效。');
     if (executor !== 'model' && !executors.some((item) => item.id === executor)) throw Error('编码执行方式无效。');
-    const run = { id: randomUUID(), executor, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
+    roleAssets.verify({mcpBindings});if(executor!=='model'&&mcpBindings.length)throw Error('本地CLI尚未接入角色MCP绑定，请选择文本模型执行器。');
+    const run = { id: randomUUID(), executor, mcpBindings, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     const command = codingCommand(model, review, executor);
     run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
@@ -200,7 +202,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const id = project.id;
     run.script = run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
     project.runs.push(run); save(project);
-    const controller = new AbortController(); const execution = { controller, factoryRun: run };
+    const controller = new AbortController(); const mcp=roleAssets.session(run.mcpBindings,controller.signal);const execution = { controller, factoryRun: run };
     active.set(run.id, execution);
     function persist() { const latest = read(id); const index = latest.runs.findIndex((item) => item.id === run.id); latest.runs[index] = run; save(latest); }
     function newTarget(relative) {
@@ -211,9 +213,10 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     }
     execution.promise = (async () => {
       try {
-        run.result = await runFactoryModelCoding({ aiService: selectedAiService, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, signal: controller.signal,
+        run.result = await runFactoryModelCoding({ aiService: selectedAiService, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
           onStep: (step) => { run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
+            mcp: input => mcp.call(input),
             run: async (script) => {
               if (controller.signal.aborted || !run.allowScripts) throw Error('当前节点不允许运行项目脚本。');
               const current = get(id); const childId = start({ id, script, packageHash: current.packageHash, parentRunId: run.id });
@@ -242,7 +245,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (run.allowScripts && !run.optionalScripts) { const checked = read(id).runs.filter((item) => run.scriptRuns?.includes(item.id)); const last = new Map(checked.map((item) => [item.script, item])); if (!checked.length || [...last.values()].some((item) => item.status !== 'passed')) throw Error('没有全部通过的真实项目脚本记录，测试节点不能判为完成。'); }
         run.status = controller.signal.aborted ? 'stopped' : 'passed';
       } catch (error) { run.status = controller.signal.aborted ? 'stopped' : 'failed'; run.error = error.message || String(error); }
-      finally { run.finishedAt = now(); persist(); active.delete(run.id); }
+      finally { mcp.close();run.finishedAt = now(); persist(); active.delete(run.id); }
     })();
     return run.id;
   }
@@ -316,7 +319,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
   let parallel;
-  const service = { sop: {
+  const service = { roleAssets, sop: {
     createParallelWorkspace: () => { const project=createRequirementWorkspace(randomUUID());const stored=read(project.id);stored.requirementPrepared=true;stored.scriptDirectory='source';save(stored);return get(project.id); },
     runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
     stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },

@@ -13,6 +13,14 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:execution-cli-test',(_event,id)=>service.requirements.resources.testCli(id));
   ipcMain.handle('factory:execution-defaults',()=>service.requirements.resources.defaults());
   ipcMain.handle('factory:execution-defaults-save',(_event,input)=>service.requirements.resources.saveDefaults(input));
+  ipcMain.handle('factory:role-assets-list',()=>service.requirements.assets.list());
+  ipcMain.handle('factory:role-asset-get',(_event,input)=>service.requirements.assets.get(input));
+  ipcMain.handle('factory:role-skill-save',(_event,input)=>service.requirements.assets.skillSave(input));
+  ipcMain.handle('factory:role-skill-import',()=>service.requirements.assets.skillImport());
+  ipcMain.handle('factory:role-mcp-save',(_event,input)=>service.requirements.assets.mcpSave(input));
+  ipcMain.handle('factory:role-mcp-test',(_event,input)=>service.requirements.assets.mcpTest(input));
+  ipcMain.handle('factory:role-mcp-test-stop',(_event,input)=>service.requirements.assets.mcpTestStop(input));
+  ipcMain.handle('factory:role-asset-remove',(_event,input)=>service.requirements.assets.remove(input));
   ipcMain.handle('factory:roles-list',()=>service.requirements.roleLibrary.list());
   ipcMain.handle('factory:roles-save',(_event,payload)=>service.requirements.roleLibrary.save(payload));
   ipcMain.handle('factory:roles-remove',(_event,payload)=>service.requirements.roleLibrary.remove(payload));

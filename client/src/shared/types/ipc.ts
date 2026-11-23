@@ -324,6 +324,15 @@ export interface YuDuBidBridge {
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionDefaults():Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
     executionDefaultsSave(input:import('./factoryRequirements').FactoryExecutionDefaults):Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
+    roleAssetsList():Promise<import('./factoryRoleAssets').FactoryRoleAssets>;
+    roleAssetGet(input:{kind:'skill';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
+    roleAssetGet(input:{kind:'mcp';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactoryMcpServer>;
+    roleSkillSave(input:{id?:string;expectedRevision?:number;name:string;description:string;content:string}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
+    roleSkillImport():Promise<import('./factoryRoleAssets').FactorySkillSnapshot|null>;
+    roleMcpSave(input:import('./factoryRoleAssets').FactoryMcpInput):Promise<import('./factoryRoleAssets').FactoryMcpServer>;
+    roleMcpTest(input:{id:string;expectedRevision:number}):Promise<import('./factoryRoleAssets').FactoryMcpServer>;
+    roleMcpTestStop(input:{id:string}):Promise<void>;
+    roleAssetRemove(input:{kind:'skill'|'mcp';id:string;expectedRevision:number}):Promise<void>;
     rolesList():Promise<import('./factoryRequirements').FactoryRole[]>;
     rolesSave(payload: Omit<import('./factoryRequirements').FactoryRole,'id'|'revision'> & {id?:string;expectedRevision?:number}):Promise<import('./factoryRequirements').FactoryRole>;
     rolesRemove(payload:{id:string;expectedRevision:number}):Promise<void>;
