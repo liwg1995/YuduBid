@@ -319,6 +319,12 @@ export interface YuDuBidBridge {
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
     conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean; mode?:'send'|'queue'|'steer'; requestId?:string; expectedMessageId?:string }): Promise<{id:string;status:'started'|'queued'|'cancelled'}>;
+    schedulesList():Promise<import('./factoryConversations').FactorySchedule[]>;
+    schedulesSave(input:import('./factoryConversations').FactoryScheduleInput):Promise<import('./factoryConversations').FactorySchedule>;
+    schedulesToggle(input:{id:string;expectedRevision:number;enabled:boolean}):Promise<import('./factoryConversations').FactorySchedule>;
+    schedulesRun(input:{id:string}):Promise<string>;
+    schedulesStop(input:{id:string;runId?:string}):Promise<void>;
+    schedulesRemove(input:{id:string;expectedRevision:number}):Promise<void>;
     conversationTakeover(payload:{requirementId:string}):Promise<string>;
     conversationCheckpoint(payload:{id:string}):Promise<import('./factoryConversations').FactoryCheckpoint>;
     conversationCheckpointList(id:string):Promise<import('./factoryConversations').FactoryCheckpoint[]>;

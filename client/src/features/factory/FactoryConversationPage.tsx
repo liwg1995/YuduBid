@@ -1,3 +1,4 @@
+import FactorySchedules from './FactorySchedules';
 import FactoryCheckpoints from './FactoryCheckpoints';
 import FactoryConversationQueue from './FactoryConversationQueue';
 import FactoryMcpReviews from './FactoryMcpReviews';
@@ -71,7 +72,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   }
 
   return <section className="factory-page factory-chat-page">
-    <header className="factory-header"><div><h1>AI 工作台</h1><p className="factory-page-description">先讨论，需要操作代码时再准备工作区。同一对话继续使用已有文件。</p></div><div className="factory-actions"><FactoryMcpReviews/><button onClick={() => onNavigate('factory-tasks')}>查看需求 SOP</button></div></header>
+    <header className="factory-header"><div><h1>AI 工作台</h1><p className="factory-page-description">先讨论，需要操作代码时再准备工作区。同一对话继续使用已有文件。</p></div><div className="factory-actions"><FactorySchedules onOpen={(kind,next)=>{if(kind==='conversation')void act(()=>select(next));else {localStorage.setItem('factory-active-requirement',next);onNavigate('factory-tasks');}}}/><FactoryMcpReviews/><button onClick={() => onNavigate('factory-tasks')}>查看需求 SOP</button></div></header>
     {error && <p role="alert" className="factory-error">{error}</p>}
     <div className="factory-chat-layout">
       <aside className="factory-chat-sidebar"><button disabled={busy} onClick={() => openCreate()}><PlusIcon />新建对话</button><nav aria-label="开发对话">{items.map(item => <button key={item.id} aria-current={id === item.id ? 'true' : undefined} disabled={busy} onClick={() => void act(() => select(item.id))}><strong>{item.title}</strong><small>{item.status==='running'?`正在处理${item.queuedCount?' · 待发 '+item.queuedCount+' 条':''}`:item.queuedCount?`待继续 · ${item.queuedCount} 条消息`:new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button>)}</nav></aside>

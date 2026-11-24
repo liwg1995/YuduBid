@@ -8,6 +8,12 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-reference-catalog',()=>service.conversations.referenceCatalog());
   ipcMain.handle('factory:conversation-reference-preview',(_event,ref)=>service.conversations.referencePreview(ref));
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
+  ipcMain.handle('factory:schedules-list',()=>service.schedules.list());
+  ipcMain.handle('factory:schedules-save',(_event,input)=>service.schedules.save(input));
+  ipcMain.handle('factory:schedules-toggle',(_event,input)=>service.schedules.toggle(input));
+  ipcMain.handle('factory:schedules-run',(_event,input)=>service.schedules.runNow(input));
+  ipcMain.handle('factory:schedules-stop',(_event,input)=>service.schedules.stopRun(input));
+  ipcMain.handle('factory:schedules-remove',(_event,input)=>service.schedules.remove(input));
   ipcMain.handle('factory:conversation-takeover',(_event,input)=>service.conversations.takeover(input));
   ipcMain.handle('factory:conversation-checkpoint',(_event,input)=>service.conversations.checkpoint(input));
   ipcMain.handle('factory:conversation-checkpoint-list',(_event,id)=>service.conversations.checkpointList(id));

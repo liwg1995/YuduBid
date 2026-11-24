@@ -19,3 +19,6 @@ export interface FactoryConversation extends FactoryConversationSummary {
 export interface FactoryConversationCliStatus { executor: string; available: boolean; supported: boolean; version?: string; reason?: string; installUrl?: string; isolation?: { available: boolean; kind?: string; message: string; imageId?: string; endpoint?: string } }
 
 export interface FactoryCheckpoint {id:string;name:string;at:string;bytes:number;fileCount:number;projectId:string}
+
+export interface FactoryScheduleInput {id?:string;expectedRevision?:number;name:string;text:string;kind:'conversation'|'sop';repeat:'once'|'interval'|'daily';intervalMinutes?:number;time?:string;at?:string;timeoutMinutes:number;sourceProjectId?:string;workflowId?:string;enabled:boolean}
+export interface FactorySchedule extends FactoryScheduleInput {id:string;revision:number;nextAt?:number;timezone:string;runs:{id:string;kind:'conversation'|'sop';status:string;targetId?:string;startedAt:string;error?:string}[]}

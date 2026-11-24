@@ -1559,3 +1559,15 @@
 .factory-checkpoint-list article { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; padding:16px; border:1px solid var(--yb-border); border-radius:var(--yb-radius-md); }
 .factory-checkpoint-list article > div { display:grid; gap:8px; min-width:0; }
 .factory-checkpoint-list small { color:var(--yb-text-soft); line-height:1.7; }
+
+.factory-schedule-form, .factory-schedule-list {display:grid; gap:20px; padding:24px; overflow:auto; min-height:0;}
+.factory-schedule-form label {display:grid; gap:8px;}
+.factory-schedule-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px;}
+.factory-schedule-form .factory-schedule-enabled {display:flex; align-items:center; gap:10px;}
+.factory-schedule-enabled input {width:16px; min-height:16px; height:16px;}
+.factory-schedule-list article {display:grid; gap:16px; border:1px solid var(--yb-border); border-radius:var(--yb-radius-md); padding:16px;}
+.factory-schedule-list header {display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between;}
+.factory-schedule-list header > div:first-child, .factory-schedule-run {display:grid; gap:8px;}
+.factory-schedule-list small, .factory-schedule-form small {color:var(--yb-text-soft); line-height:1.7;}
+.factory-schedule-run {padding:14px 0; border-bottom:1px solid var(--yb-border);}
+@media(max-width:560px){.factory-schedule-fields{grid-template-columns:minmax(0,1fr);}}

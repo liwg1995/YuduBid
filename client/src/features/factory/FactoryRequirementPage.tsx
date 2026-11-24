@@ -74,6 +74,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const dirty = (creating && Boolean(title.trim() || description.trim())) || (task?.status === 'waiting' && Boolean(note.trim()));
   const leave = useRef(async () => true);
   leave.current = async () => !(dirty || modelDirty) || await confirm({ title: '还有未保存内容', description: '离开将放弃未保存的需求、复核意见或编程模型配置修改。', confirmLabel: '放弃并离开' });
+  useEffect(()=>{const active=localStorage.getItem('factory-active-requirement');if(active){localStorage.removeItem('factory-active-requirement');void openTask(active);}},[]);
   useEffect(() => registerNavigationBlocker(() => leave.current()), []);
   useEffect(() => {
     let disposed = false;
