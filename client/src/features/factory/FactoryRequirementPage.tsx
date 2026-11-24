@@ -1,3 +1,4 @@
+import FactoryCheckpoints from './FactoryCheckpoints';
 import FactoryDevelopmentPreview from './FactoryDevelopmentPreview';
 import FactorySubSopRuns from './FactorySubSopRuns';
 import FactoryMcpReviews from './FactoryMcpReviews';
@@ -23,7 +24,7 @@ import FactoryExecutionSettings from './FactoryExecutionSettings';
 import './factory.css';
 
 const api = () => window.yibiao!.factory;
-const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待我复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
+const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待我复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', paused:'已暂停',pausing:'正在保存检查点', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
 const headings = { tasks: '任务工作台', templates: '流程模板', review: '待我复核', archive: '交付档案' };
 const descriptions = { tasks: '从一条需求开始，跟进方案、代码与交付结果。', templates: '选择适合任务的 SOP，查看节点、阶段产物与返工路径。', review: '流程在个人复核处暂停。核对产物后继续交付，或退回修改。', archive: '查看已完成的需求、源码及各阶段交付记录。' };
 const workflowDescriptions: Record<string, string> = {
@@ -120,7 +121,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const artifact = task?.artifacts.find(item => item.id === artifactId) || task?.artifacts.at(-1);
   const hasCode = task?.nodes.some(node => node.id === 'implement');
   const currentNode = task?.nodes[task.cursor];
-  const canStart = task && !task.parentRequirementId && ['ready', 'failed', 'interrupted', 'stopped'].includes(task.status);
+  const canStart = task && !task.parentRequirementId && ['ready', 'failed', 'interrupted', 'stopped','paused'].includes(task.status);
 
   return <section className="factory-page factory-requirement-page"><FactoryMcpReviews/>
     {!id && <header className="factory-header">
@@ -151,8 +152,9 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
           {canStart && <button className="factory-primary" disabled={busy || modelDirty} onClick={() => void act(async () => {
             if (!await confirm({ title: '启动需求SOP？', description: hasCode ? '将按模板执行需求、设计、实现与检查，在独立工作区修改代码并按需运行项目脚本；个人复核处会暂停。' : '将完成需求定型、方案设计和独立评审，在个人复核处暂停，通过后形成交付汇总。', confirmLabel: '启动流程' })) return;
             await api().requirementStart({ id: task.id, target: retry || undefined });
-          })}><PlayIcon />{task.status === 'ready' ? '启动SOP' : '重试流程'}</button>}
+          })}><PlayIcon />{task.status === 'ready' ? '启动SOP' : task.status==='paused'?'继续SOP':'重试流程'}</button>}
           {task.status === 'waiting' && <button className="factory-primary" onClick={() => setReviewOpen(true)}><CheckIcon />进行复核</button>}
+          {task.workspace&&!task.parentRequirementId&&<><FactoryCheckpoints id={task.id} kind="requirement" canSave={!['running','pausing'].includes(task.status)} onRestore={openTask}/>{['running','waiting'].includes(task.status)&&<button disabled={busy} onClick={()=>void act(async()=>{await api().requirementPause({id:task.id});})}>暂停并保存检查点</button>}{['paused','stopped','failed','interrupted'].includes(task.status)&&<button disabled={busy} onClick={()=>void act(async()=>{const next=await api().conversationTakeover({requirementId:task.id});localStorage.setItem('factory-active-conversation',next);onNavigate('factory-chat');})}>从对话接管</button>}</>}
           {['running', 'waiting'].includes(task.status) && <button disabled={busy} onClick={() => void act(() => api().requirementStop({ id: task.id }))}><StopIcon />停止流程</button>}
         </div>
       </div>

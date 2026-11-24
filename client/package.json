@@ -38,6 +38,7 @@
     "verify:factory-repository": "node scripts/verify-factory-repository-delivery.cjs",
     "verify:factory-multi-cli": "node scripts/verify-factory-multi-cli.cjs",
     "verify:factory-conversation-cli": "node scripts/verify-factory-conversation-cli.cjs",
+    "verify:factory-checkpoints": "node scripts/verify-factory-checkpoints.cjs",
     "verify:factory-conversation-queue": "node scripts/verify-factory-conversation-queue.cjs && node scripts/verify-factory-conversation-queue-workspace.cjs && node scripts/verify-factory-conversation-queue-cli.cjs",
     "verify:factory-conversation-development": "node scripts/verify-factory-conversation-development.cjs",
     "verify:factory-conversations": "node scripts/verify-factory-conversations.cjs",

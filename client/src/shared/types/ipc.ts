@@ -319,6 +319,14 @@ export interface YuDuBidBridge {
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
     conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean; mode?:'send'|'queue'|'steer'; requestId?:string; expectedMessageId?:string }): Promise<{id:string;status:'started'|'queued'|'cancelled'}>;
+    conversationTakeover(payload:{requirementId:string}):Promise<string>;
+    conversationCheckpoint(payload:{id:string}):Promise<import('./factoryConversations').FactoryCheckpoint>;
+    conversationCheckpointList(id:string):Promise<import('./factoryConversations').FactoryCheckpoint[]>;
+    conversationCheckpointRestore(payload:{id:string;checkpointId:string}):Promise<string>;
+    requirementPause(payload:{id:string}):Promise<import('./factoryConversations').FactoryCheckpoint>;
+    requirementCheckpoint(payload:{id:string}):Promise<import('./factoryConversations').FactoryCheckpoint>;
+    requirementCheckpointList(id:string):Promise<import('./factoryConversations').FactoryCheckpoint[]>;
+    requirementCheckpointRestore(payload:{id:string;checkpointId:string}):Promise<string>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationQueueAction(payload:{id:string;action:'resume'|'cancel'|'edit'|'steer';itemId?:string;expectedRevision?:number;text?:string;expectedMessageId?:string}):Promise<void>;
     conversationDraft(payload: { id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;

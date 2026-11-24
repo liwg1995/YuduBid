@@ -1554,3 +1554,8 @@
 .factory-chat-composer > .factory-chat-composer-body { display: block; margin: 0; min-height: 0; overflow-y: auto; }
 .factory-chat-composer-footer { flex-shrink: 0; padding-top: 10px; }
 @container factory-content (max-width: 760px) { .factory-chat-composer { max-height: none; overflow: visible; } .factory-chat-composer > .factory-chat-composer-body { overflow: visible; } .factory-chat-sidebar { max-height: 144px; } .factory-chat-sidebar nav button { flex-shrink: 0; min-height: 58px; } }
+
+.factory-checkpoint-list { display:grid; gap:16px; padding:24px; min-height:0; overflow:auto; }
+.factory-checkpoint-list article { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; padding:16px; border:1px solid var(--yb-border); border-radius:var(--yb-radius-md); }
+.factory-checkpoint-list article > div { display:grid; gap:8px; min-width:0; }
+.factory-checkpoint-list small { color:var(--yb-text-soft); line-height:1.7; }

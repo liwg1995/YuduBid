@@ -54,6 +54,11 @@ function createFactoryConversations({ app, projects, requirements }) {
   function createRecord({ sourceProjectId, executor, model, runtime, dockerImage, dockerImageId, dockerEndpoint }) {
     const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, runtime, dockerImage, dockerImageId, dockerEndpoint, model: executor !== 'model' ? model : undefined, createdAt: now() }); return id;
   }
+  function takeover({requirementId}) {
+    const source=requirements.handoff({id:requirementId});const id=create();const value=read(id);value.projectId=source.projectId;value.takeoverRequirementId=requirementId;value.title=('接管 · '+source.title).slice(0,40);value.takeoverContext=source.description;save(value);return id;
+  }
+  async function checkpoint({id}){const value=read(id);if(active.has(id)||!value.projectId)throw Error('请先停止当前回复，再保存工作区检查点。');return projects.checkpoints.capture({projectId:value.projectId,owner:id,name:'对话 · '+value.title,context:{kind:'conversation',value}});}
+  async function restoreCheckpoint({id,checkpointId}){const restored=await projects.checkpoints.restore({id:checkpointId,owner:id});if(restored.context.kind!=='conversation')throw Error('检查点类型不匹配。');const value=restored.context.value;value.id=randomUUID();value.projectId=restored.project.id;value.title=('恢复 · '+value.title).slice(0,40);value.status='idle';value.queuePaused=true;delete value.steerId;delete value.runId;delete value.cliSessions;delete value.takeoverRequirementId;value.checkpointOrigin=checkpointId;save(value);return value.id;}
   function draft({ id, text, references }) {
     if (text!==undefined&&(typeof text !== 'string' || text.length > 8000)) throw Error('草稿不能超过8000字。');
     const value = read(id); if(text!==undefined)value.draft=text;if(references!==undefined)value.draftReferences=resources.capture(references).map(({data,...meta})=>meta);save(value);
@@ -148,7 +153,7 @@ function createFactoryConversations({ app, projects, requirements }) {
       if (JSON.stringify(context).length > 80000) throw Error('当前对话上下文超过8万字符，请新建对话并明确交接要点；现有消息和工作区仍保留。');
       const service = value.executor && value.executor !== 'model' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
       const chatRequest = { signal: controller.signal, reject_truncated_output: true, messages: [
-        { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。仅可调用引用资料中canDelegate=true的角色；需要已引用的角色协助时返回{action:"delegate",roleId:"本轮引用的角色ID",task:"独立分析任务"}，最多调用3次，文本角色仅获得本轮资料进行只读分析；开发角色只有用户本轮明确允许开发时才能调用，并在会话工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。') +(value.executor&&value.executor!=='model'?'。当前CLI对话不支持delegate动作。':'')+ '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
+        { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。仅可调用引用资料中canDelegate=true的角色；需要已引用的角色协助时返回{action:"delegate",roleId:"本轮引用的角色ID",task:"独立分析任务"}，最多调用3次，文本角色仅获得本轮资料进行只读分析；开发角色只有用户本轮明确允许开发时才能调用，并在会话工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。')+(value.takeoverContext?'。接管的SOP需求依据：'+value.takeoverContext:'') +(value.executor&&value.executor!=='model'?'。当前CLI对话不支持delegate动作。':'')+ '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
       ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' };
       async function cliTurn(mode, prompt, workspace) {
         const current = read(id);
@@ -244,6 +249,6 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!active.has(id))throw Error('当前没有运行中的回复。');
     value.queuePaused=true;delete value.steerId;save(value);halt(id);
   }
-  return { referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  return { referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

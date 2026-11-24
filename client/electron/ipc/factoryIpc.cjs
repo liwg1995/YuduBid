@@ -8,6 +8,14 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-reference-catalog',()=>service.conversations.referenceCatalog());
   ipcMain.handle('factory:conversation-reference-preview',(_event,ref)=>service.conversations.referencePreview(ref));
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
+  ipcMain.handle('factory:conversation-takeover',(_event,input)=>service.conversations.takeover(input));
+  ipcMain.handle('factory:conversation-checkpoint',(_event,input)=>service.conversations.checkpoint(input));
+  ipcMain.handle('factory:conversation-checkpoint-list',(_event,id)=>service.conversations.checkpointList(id));
+  ipcMain.handle('factory:conversation-checkpoint-restore',(_event,input)=>service.conversations.restoreCheckpoint(input));
+  ipcMain.handle('factory:requirement-pause',(_event,input)=>service.requirements.pause(input));
+  ipcMain.handle('factory:requirement-checkpoint',(_event,input)=>service.requirements.checkpoint(input));
+  ipcMain.handle('factory:requirement-checkpoint-list',(_event,id)=>service.requirements.checkpointList(id));
+  ipcMain.handle('factory:requirement-checkpoint-restore',(_event,input)=>service.requirements.restoreCheckpoint(input));
   ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
   ipcMain.handle('factory:conversation-queue-action', (_event, payload) => service.conversations.queueAction(payload));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));

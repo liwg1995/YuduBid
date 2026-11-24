@@ -339,7 +339,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   async function waitRun(id, runId) {
     const child = active.get(runId);
     if (child?.promise) { await child.promise; return read(id).runs.find((run) => run.id === runId); }
-    if (child) await new Promise((resolve) => { child.once('close', resolve); child.once('error', resolve); });
+    if (child?.controller && !child.once) { while(active.has(runId)) await new Promise(resolve=>setTimeout(resolve,20)); }
+    else if (child) await new Promise((resolve) => { child.once('close', resolve); child.once('error', resolve); });
     return read(id).runs.find((run) => run.id === runId);
   }
   function startSopScript({ id, owner, node }) {
@@ -389,6 +390,9 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return launch(project,run,process.platform==='win32'?(process.env.ComSpec||'cmd.exe'):'npm',process.platform==='win32'?['/d','/s','/c','npm.cmd '+args.join(' ')]:args,undefined,{env});
     },
     startScript: startSopScript, startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,
+    importSnapshot: ({stage,project})=>{
+      const parent=path.join(app.getPath('userData'),'workspace','factory-code');fs.mkdirSync(parent,{recursive:true});const target=path.join(parent,randomUUID());fs.mkdirSync(path.join(stage,'source'),{recursive:true});fs.renameSync(stage,target);const restored=register(target),value=read(restored.id);value.requirementPrepared=true;value.scriptDirectory=project.scriptDirectory||'source';value.runs=project.runs||[];value.name=project.name+' · 检查点副本';save(value);return get(value.id);
+    },
     prepare: async (requirementId, sourceProjectId) => {
       const target = createRequirementWorkspace(requirementId); const stored = read(target.id);
       if (!stored.requirementPrepared) {
@@ -412,6 +416,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     acquire: (id, owner) => { const project = read(id); if ((sopOwners.has(id) && sopOwners.get(id) !== owner) || project.runs.some((run) => ['running', 'stopping'].includes(run.status)) || ['running', 'waiting'].includes(project.delivery?.status)) throw Error('工作区正被其他运行使用。'); sopOwners.set(id, owner); },
     release: (id, owner) => { if (sopOwners.get(id) === owner) sopOwners.delete(id); },
   }, codingModel, list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
+  service.checkpoints=require('./factoryCheckpoints.cjs').createFactoryCheckpoints({app,projects:service});
   return service;
 }
 module.exports = { createFactoryProjects };

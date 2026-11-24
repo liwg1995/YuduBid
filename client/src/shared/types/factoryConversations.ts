@@ -17,3 +17,5 @@ export interface FactoryConversation extends FactoryConversationSummary {
 }
 
 export interface FactoryConversationCliStatus { executor: string; available: boolean; supported: boolean; version?: string; reason?: string; installUrl?: string; isolation?: { available: boolean; kind?: string; message: string; imageId?: string; endpoint?: string } }
+
+export interface FactoryCheckpoint {id:string;name:string;at:string;bytes:number;fileCount:number;projectId:string}
