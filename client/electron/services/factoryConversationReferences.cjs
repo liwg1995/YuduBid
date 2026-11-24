@@ -1,7 +1,7 @@
 function safeAddress(value){if(!value)return '';try{const url=new URL(value);url.username='';url.password='';url.search='';url.hash='';return url.toString();}catch{return String(value).split(/[?#]/)[0];}}
 function createConversationReferences({requirements,projects}){
  function catalog(){if(!requirements)return [];return [
- ...requirements.roleLibrary.list().filter(item=>!item.archived).map(item=>({kind:'role',id:item.id,name:item.name,revision:item.revision,description:item.description})),
+ ...requirements.roleLibrary.list().filter(item=>!item.archived).map(item=>({kind:'role',roleKind:item.kind,id:item.id,name:item.name,revision:item.revision,description:item.description})),
  ...requirements.assets.list().skills.map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description})),
  ...requirements.list().filter(item=>!item.parentRequirementId).map(item=>({kind:'requirement',id:item.id,name:item.title,description:item.status})),
  ...requirements.workflows().filter(item=>item.published).map(item=>({kind:'sop',id:item.id,name:item.name,revision:item.version,description:item.description})),
@@ -16,7 +16,7 @@ function createConversationReferences({requirements,projects}){
  else if(ref.id.startsWith('git:')){const item=requirements.repository.managedConnections().find(item=>'git:'+item.id===ref.id);data={provider:item.provider,repository:safeAddress(item.repository),remote:safeAddress(item.remote),webUrl:safeAddress(item.webUrl),localOnly:item.localOnly};}
  else {const project=projects.get(ref.id);data={name:project.name,scripts:project.scripts,files:projects.files({id:ref.id}),readme:[]};for(const file of ['README.md','source/README.md'])try{data.readme.push(projects.readFile({id:ref.id,file}));}catch{}}
  return {...meta,data};});if(JSON.stringify(result).length>60000)throw Error('引用内容超过6万字符，请减少资源或选择更小的任务。');return result;}
- function context(refs){return refs.map(item=>{if(item.kind==='role')return {kind:item.kind,id:item.id,name:item.name,revision:item.revision,canDelegate:item.data.kind!=='development'&&['inherit','model',undefined].includes(item.data.executor),prompt:item.data.prompt};return item;});}
+ function context(refs,allowDevelopment=false){return refs.map(item=>{if(item.kind==='role')return {kind:item.kind,id:item.id,name:item.name,revision:item.revision,canDelegate:item.data.kind==='development'?allowDevelopment:['inherit','model',undefined].includes(item.data.executor),roleKind:item.data.kind,prompt:item.data.prompt};return item;});}
  return {catalog,capture,context};
 }
 module.exports={createConversationReferences};

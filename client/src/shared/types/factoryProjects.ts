@@ -8,6 +8,7 @@ export interface FactoryCommandRun {
   executor?: FactoryCodingExecutor; model?: string; review?: boolean; deliveryId?: string; diagnostic?: { code: string; message: string; suggestion: string };
   isolation?: 'docker'; scriptEvidence?: { script: string; isolation: string; status: string; exitCode: number | null; at: string; output?: string }[];
   kind?: 'coding' | 'script'; scriptHash?: string; scriptConfig?: import('./factoryRequirements').FactorySopScript; timedOut?: boolean; request?: string; result?: string;
+  parentRunId?: string;
   id: string; script: string; command: string;
   status: 'running' | 'stopping' | 'passed' | 'failed' | 'stopped' | 'interrupted';
   startedAt: string; finishedAt?: string; exitCode?: number | null; output: string; truncated: boolean; error?: string;

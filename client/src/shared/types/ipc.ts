@@ -318,7 +318,7 @@ export interface YuDuBidBridge {
     conversationCreate(payload?: { sourceProjectId?: string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
-    conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
+    conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean }): Promise<void>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationDraft(payload: { id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
