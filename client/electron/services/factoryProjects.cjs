@@ -19,6 +19,7 @@ const now = () => new Date().toISOString();
 const limit = 256 * 1024;
 function createFactoryProjects({ app, dialog, codingExecutable, codingArguments, aiService, modelStoreOptions }) {
   const store = path.join(app.getPath('userData'), 'workspace', 'factory-projects');
+  const usage=require('./factoryUsage.cjs').createFactoryUsage({app});
   const active = new Map();
   const activeDeliveries = new Set();
   const detections = new Map();
@@ -229,7 +230,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     }
     execution.promise = (async () => {
       try {
-        run.result = await runFactoryModelCoding({ aiService: selectedAiService, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
+        run.result = await runFactoryModelCoding({ aiService: {chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
           onStep: (step) => { run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
             mcp: input => mcp.call(input),
@@ -269,7 +270,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const controller=new AbortController();const handle={controller,factoryRun:run};
     project.runs.push(run);active.set(run.id,handle);save(project);
     handle.promise=(async()=>{let prepared;try{
-      prepared=await cliMcp.prepare({id:run.id,executor:run.executor,bindings:run.mcpBindings,signal:controller.signal,environment:environment(),workspace:rootOf(project),onCall:step=>{(run.mcpCalls||=[]).push({...step,at:now()});const latest=read(project.id);latest.runs[latest.runs.findIndex(item=>item.id===run.id)]=run;save(latest);}});
+      prepared=await cliMcp.prepare({id:run.id,executor:run.executor,bindings:run.mcpBindings,context:{projectId:project.id,runId:run.id,projectName:project.name,requestLabel:run.request.split('\n')[0].slice(0,120)},signal:controller.signal,environment:environment(),workspace:rootOf(project),onCall:step=>{(run.mcpCalls||=[]).push({...step,at:now()});const latest=read(project.id);latest.runs[latest.runs.findIndex(item=>item.id===run.id)]=run;save(latest);}});
       if(controller.signal.aborted)throw Error('开发任务已停止。');
       const command=codingCommand(run.model,false,run.executor,prepared.args);
       if(!codingExecutable&&run.executor==='codex'){
@@ -314,6 +315,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (parsed.result) run.result = parsed.result;
         if (run.status === 'passed' && (!parsed.result || typeof parsed.result !== 'string')) { run.status = 'failed'; run.error = '所选CLI未返回可识别的最终结果，请核对版本及输出协议。'; }
         if (parsed.error) { run.status = run.status === 'stopped' ? 'stopped' : 'failed'; run.error = parsed.error; }
+        try{usage.record({id:run.id,executor:run.executor,model:run.model,status:run.status,...usage.cliUsage(run.executor,run.output),context:{projectId:id,runId:run.id},label:run.script});}catch(error){console.error('[factory-usage]',error.message);}
         if (run.status === 'failed') run.diagnostic = codingDiagnostic(run.output, run.error);
         if (run.error?.includes('ENOENT')) run.error = '无法启动所选CLI，请重新检测安装与PATH。';
       }
@@ -365,7 +367,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
   let parallel;
-  const service = { roleAssets, cliMcp, sop: {
+  const service = { usage, roleAssets, cliMcp, sop: {
     createParallelWorkspace: () => { const project=createRequirementWorkspace(randomUUID());const stored=read(project.id);stored.requirementPrepared=true;stored.scriptDirectory='source';save(stored);return get(project.id); },
     runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
     stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },

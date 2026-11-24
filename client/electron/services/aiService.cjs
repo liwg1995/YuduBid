@@ -1005,7 +1005,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
     }));
     responseData = result.data;
     const content = result.content;
-    request.responseMetaCallback?.({ finishReason: result.finishReason || '', outputChars: content.length });
+    request.responseMetaCallback?.({ finishReason: result.finishReason || '', outputChars: content.length, usage:responseData?.usage, model:config.model_name, provider:config.text_model_provider });
     if (request.reject_truncated_output && result.finishReason === 'length') {
       throw new Error('模型输出达到 Token 上限被截断，本次结果未保存。请提高输出上限后重试。');
     }

@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createConfigStore } = require('./configStore.cjs');
 function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} }) {
+  const usage=require('./factoryUsage.cjs').createFactoryUsage({app});
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-coding-model');
   function pointer(scope) {
     if (scope !== undefined && (typeof scope !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(scope))) throw Error('角色模型配置编号无效。');
@@ -66,11 +67,11 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
   function defaultResourceId(){const active=selection();if(active.resourceScope)return active.resourceScope;if(active.mode==='global')return 'global';return listResources().find(item=>selection(item.id).profileId===active.profileId)?.id||'global';}
   function setDefaultResource(id){const current=selection();let next;if(id==='global')next={mode:'global',revision:current.revision+1};else{const token=assertTested(capture(id));next={mode:'custom',resourceScope:id,revision:current.revision+1,profileId:token.profileId,profileRevision:token.revision};}fs.mkdirSync(root,{recursive:true});fs.writeFileSync(pointer()+'.tmp',JSON.stringify(next),'utf8');fs.renameSync(pointer()+'.tmp',pointer());}
   function resolve(token = capture()) {
-    if (token.mode === 'global') return { service: aiService, metadata: { mode: 'global', revision: token.revision } };
+    if (token.mode === 'global') return { service: usage.wrap(aiService), metadata: { mode: 'global', revision: token.revision } };
     const config = profile(token.profileId).load();
     if (!aiService?.withTextConfig) throw Error('当前文本模型服务不支持独立配置，请重启客户端。');
     const service = aiService.withTextConfig(config);
-    return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: { chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } } };
+    return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: usage.wrap({ chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } }, {modelName:config.model_name}) };
   }
   async function test(scope) {
     scope ||= selection().resourceScope;

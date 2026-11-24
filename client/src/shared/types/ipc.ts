@@ -319,6 +319,8 @@ export interface YuDuBidBridge {
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
     conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean; mode?:'send'|'queue'|'steer'; requestId?:string; expectedMessageId?:string }): Promise<{id:string;status:'started'|'queued'|'cancelled'}>;
+    factoryUsageList():Promise<{requests:number;knownRequests:number;totalTokens:number;costKnown:number;records:{id:string;at:string;executor:string;model?:string;provider?:string;status:string;label?:string;context:{projectId?:string;runId?:string;conversationId?:string};tokens:{input:number|null;output:number|null;total:number|null;cached:number|null;reasoning:number|null};cost:{amount:number;currency:string}|null}[]}>;
+    factoryUsageClear():Promise<void>;
     schedulesList():Promise<import('./factoryConversations').FactorySchedule[]>;
     schedulesSave(input:import('./factoryConversations').FactoryScheduleInput):Promise<import('./factoryConversations').FactorySchedule>;
     schedulesToggle(input:{id:string;expectedRevision:number;enabled:boolean}):Promise<import('./factoryConversations').FactorySchedule>;

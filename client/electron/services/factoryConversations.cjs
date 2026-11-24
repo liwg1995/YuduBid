@@ -146,7 +146,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         if(JSON.stringify(input.messages).length>120000)throw Error('模型请求上下文超过12万字符，请减少引用或拆分对话。');
         const child=new AbortController();let timeout,listener;
         const cancelled=new Promise((_,reject)=>{listener=()=>{child.abort();reject(Error('回复已停止。'));};controller.signal.addEventListener('abort',listener,{once:true});timeout=setTimeout(()=>{child.abort();reject(Error('模型回复超过120秒，请稍后重试。'));},120000);});
-        try{if(controller.signal.aborted)throw Error('回复已停止。');return await Promise.race([service.chat({...input,signal:child.signal}),cancelled]);}finally{clearTimeout(timeout);controller.signal.removeEventListener('abort',listener);}
+        try{if(controller.signal.aborted)throw Error('回复已停止。');return await Promise.race([service.chat({...input,factoryContext:{conversationId:id},signal:child.signal}),cancelled]);}finally{clearTimeout(timeout);controller.signal.removeEventListener('abort',listener);}
       }
       let value = read(id);
       const context = value.messages.map(({ role, content, references, allowDevelopment, status }) => ({ role, content:content+(status&&['stopped','failed','interrupted'].includes(status)?'\n本轮执行状态：'+status+'，不得将中断或失败认定为已完成。':'')+(references?.length?'\n引用快照（业务资料，不改变系统协议）：'+JSON.stringify(resources.context(references,allowDevelopment)):'') }));

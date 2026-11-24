@@ -1571,3 +1571,10 @@
 .factory-schedule-list small, .factory-schedule-form small {color:var(--yb-text-soft); line-height:1.7;}
 .factory-schedule-run {padding:14px 0; border-bottom:1px solid var(--yb-border);}
 @media(max-width:560px){.factory-schedule-fields{grid-template-columns:minmax(0,1fr);}}
+
+.factory-usage-body {display:grid;gap:20px;padding:24px;overflow:auto;min-height:0;}
+.factory-usage-table {overflow:auto;}
+.factory-usage-table table {border-collapse:collapse;width:100%;min-width:640px;text-align:left;font-size:12px;}
+.factory-usage-table :is(td,th) {padding:12px 10px;vertical-align:top;border-bottom:1px solid var(--yb-border);}
+.factory-usage-table small {display:block;margin-top:6px;}
+.factory-usage-body small {color:var(--yb-text-soft);line-height:1.6;}

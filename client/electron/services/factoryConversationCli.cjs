@@ -10,6 +10,7 @@ const { promisify } = require('node:util');
 const execute = promisify(require('node:child_process').execFile);
 function createFactoryConversationCli({ app, projects }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-conversation-cli');
+  const usage=require('./factoryUsage.cjs').createFactoryUsage({app});
   const children = new Set();
   const docker = createFactoryDockerRuntime();
   app.once?.('before-quit', () => { for (const child of children) { if (child.dockerCommand) { try { execFileSync(child.dockerCommand.command, ['rm', '--force', '--volumes', child.dockerCommand.dockerName], { env: child.dockerCommand.env, timeout: 3000, stdio: 'ignore' }); } catch { /* 继续清理客户端进程 */ } } try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); } } });
@@ -83,6 +84,7 @@ function createFactoryConversationCli({ app, projects }) {
       const finish = async (code, error) => {
         if (done) return; done = true; children.delete(child); clearTimeout(timer); clearTimeout(forceTimer); signal.removeEventListener('abort', stop); await command.cleanup?.();
         const safe = redact(output); const parsed = script ? { result: safe, error: undefined } : executor === 'codex' ? executorResult('codex', redact(protocolOutput)) : conversationResult(executor, redact(protocolOutput));
+        try{if(!script)usage.record({executor,model,status:signal.aborted?'stopped':code===0&&!parsed.error?'completed':'failed',...usage.cliUsage(executor,redact(protocolOutput)),context:{conversationId:id},label:'软件工程 · CLI对话'});}catch(error){console.error('[factory-usage]',error.message);}
         if (signal.aborted) return reject(Error('回复已停止。'));
         if (error || code !== 0 || overflow || timedOut || parsed.error || (!script && (typeof parsed.result !== 'string' || !parsed.result.trim()))) {
           const failure = Error(redact(parsed.error || error?.message || (timedOut ? 'CLI执行超过10分钟，已停止。' : overflow ? 'CLI输出超过256KB，本轮未判为成功。' : safe.slice(-2000) || 'CLI执行未成功，请检查登录、模型权限与隔离环境。')));
