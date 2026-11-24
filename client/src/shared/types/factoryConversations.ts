@@ -12,7 +12,7 @@ export interface FactoryConversation extends FactoryConversationSummary {
   runtime?: 'native' | 'docker'; dockerImage?: string;
   executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string;
   cliTurns?: { mode: string; at: string; isolation: string; resumed: boolean; exitCode: number }[];
-  draftReferences?:FactoryConversationReference[];roleCalls?:{id:string;messageId:string;roleName:string;revision:number;task:string;status:string;output?:string;error?:string;capability:string;projectId?:string;runId?:string;executor?:string;scriptEvidence?:{script:string;status:string;exitCode?:number}[]}[];
+  draftReferences?:FactoryConversationReference[];roleCalls?:{id:string;messageId:string;roleName:string;revision:number;task:string;status:string;output?:string;error?:string;capability:string;projectId?:string;runId?:string;executor?:string;runtime?:'native'|'docker';scriptEvidence?:{script:string;status:string;exitCode?:number}[]}[];
   draft: string; error?: string; workspace?: FactoryProject; runId?: string;
 }
 

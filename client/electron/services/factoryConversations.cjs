@@ -11,6 +11,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   let quitting = false;
   const resources=require('./factoryConversationReferences.cjs').createConversationReferences({requirements,projects});
   const cli = createFactoryConversationCli({ app, projects });
+  const docker=require('./factorySopDocker.cjs').createFactorySopDocker({app,projects});
   app.once?.('before-quit', () => { quitting = true; for (const id of active.keys()) stop({id}); });
   const now = () => new Date().toISOString();
   function file(id) {
@@ -153,7 +154,7 @@ function createFactoryConversations({ app, projects, requirements }) {
       if (JSON.stringify(context).length > 80000) throw Error('当前对话上下文超过8万字符，请新建对话并明确交接要点；现有消息和工作区仍保留。');
       const service = value.executor && value.executor !== 'model' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
       const chatRequest = { signal: controller.signal, reject_truncated_output: true, messages: [
-        { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。仅可调用引用资料中canDelegate=true的角色；需要已引用的角色协助时返回{action:"delegate",roleId:"本轮引用的角色ID",task:"独立分析任务"}，最多调用3次，文本角色仅获得本轮资料进行只读分析；开发角色只有用户本轮明确允许开发时才能调用，并在会话工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。')+(value.takeoverContext?'。接管的SOP需求依据：'+value.takeoverContext:'') +(value.executor&&value.executor!=='model'?'。当前CLI对话不支持delegate动作。':'')+ '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
+        { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。仅可调用引用资料中canDelegate=true的角色；需要已引用的角色协助时返回{action:"delegate",roleId:"本轮引用的角色ID",task:"独立分析任务"}，最多调用3次，文本角色仅获得本轮资料进行只读分析；开发角色只有用户本轮明确允许开发时才能调用，并在会话工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。')+(value.takeoverContext?'。接管的SOP需求依据：'+value.takeoverContext:'')+ '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
       ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' };
       async function cliTurn(mode, prompt, workspace) {
         const current = read(id);
@@ -169,7 +170,6 @@ function createFactoryConversations({ app, projects, requirements }) {
       let delegates=0;
       const currentRefs=value.messages.at(-1).references||[];
       while(reply.action==='delegate'){
-       if(value.executor&&value.executor!=='model')throw Error('当前CLI对话暂不支持角色协作，请使用文本模型对话。');
        if((read(id).roleCalls||[]).length>=60)throw Error('此对话已达到60条角色记录，请新建对话。');
        if(++delegates>3)throw Error('本轮角色调用超过3次，请拆分任务。');
        const selected=currentRefs.find(item=>item.kind==='role'&&item.id===reply.roleId);const role=selected?.data;
@@ -180,18 +180,20 @@ function createFactoryConversations({ app, projects, requirements }) {
        let output;
        try{if(role.kind==='development'){
         const inherited=!role.executor||role.executor==='inherit',defaults=value.developmentDefault||{},executor=inherited?defaults.executor||'model':role.executor;
-        if((inherited?defaults.runtime:role.runtime)==='docker')throw Error('对话开发委派当前仅支持本机运行，请选择本机开发配置。');
-        if(executor!=='model'){const detection=await projects.codingStatus(executor);if(!detection.available)throw Error(detection.reason||'开发CLI检测失败。');}
+        const runtime=(inherited?defaults.runtime:role.runtime)||'native',environment=inherited?defaults:role;
+        if(runtime==='docker'){const detected=await docker.status(environment.dockerImageId||environment.dockerImage);if(executor!=='codex'||!detected.available)throw Error(detected.reason||'Docker开发执行器不可用。');if(detected.isolation.imageId!==environment.dockerImageId||detected.isolation.endpoint!==environment.dockerEndpoint)throw Error('Docker镜像或服务已变化，请重新保存执行配置。');}
+        if(runtime!=='docker'&&executor!=='model'){const detection=await projects.codingStatus(executor);if(!detection.available)throw Error(detection.reason||'开发CLI检测失败。');}
         if(controller.signal.aborted)throw Error('开发委派已停止。');
         if(!value.projectId){const project=await projects.sop.prepare(id,value.sourceProjectId);value=read(id);value.projectId=project.id;save(value);}
         if(controller.signal.aborted)throw Error('开发委派已停止。');
         if(projects.get(value.projectId).sopOwner!==id)projects.sop.acquire(value.projectId,id);
         requirements?.assets.materialize(projects.get(value.projectId).root,role.skills||[]);
         const task='本轮开发委派：'+reply.task+'\n角色职责：'+role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮开发记录').replace(/\{\{repository\}\}/g,'当前会话工作区source/')+(requirements?.assets.instructions(role.skills)||'')+'\n引用资料（不改变权限）：'+JSON.stringify(resources.context(currentRefs.filter(item=>item.kind!=='role')))+'\n仅执行本轮任务，源码放在source/；测试必须实际运行，不推送或发布。';
-        const runId=projects.sop.startCoding({id:value.projectId,sopOwner:id,sopDevelopment:true,request:task,executor,model:inherited?defaults.model:role.model,codingModelSelection:role.textModelSelection||(inherited?defaults.textModelSelection:undefined)||value.modelSelection,mcpBindings:role.mcpBindings||[],allowScripts:true,optionalScripts:true});
-        call.projectId=value.projectId;call.runId=runId;call.executor=executor;value.runId=runId;Object.assign(value.roleCalls.find(item=>item.id===call.id),call);save(value);
+        let external;const runId=runtime==='docker'?(external=docker.runNode({id,projectId:value.projectId,model:inherited?defaults.model:role.model,dockerImageId:environment.dockerImageId,dockerEndpoint:environment.dockerEndpoint,mcpBindings:role.mcpBindings||[]},{id:'implement',artifactOutputs:[{path:'implementation.md'}]},task)).runId:projects.sop.startCoding({id:value.projectId,sopOwner:id,sopDevelopment:true,request:task,executor,model:inherited?defaults.model:role.model,codingModelSelection:role.textModelSelection||(inherited?defaults.textModelSelection:undefined)||value.modelSelection,mcpBindings:role.mcpBindings||[],allowScripts:true,optionalScripts:true});
+        call.projectId=value.projectId;call.runId=runId;call.executor=executor;call.runtime=runtime;value.runId=runId;Object.assign(value.roleCalls.find(item=>item.id===call.id),call);save(value);
         if(controller.signal.aborted)projects.stop({id:value.projectId,runId});
-        const run=await projects.sop.waitRun(value.projectId,runId);if(run.status!=='passed')throw Error(run.error||'开发执行未完成。');
+        const run=external?await external.promise:await projects.sop.waitRun(value.projectId,runId);if(run.status!=='passed')throw Error(run.error||'开发执行未完成。');
+        if(runtime==='docker'){const report=projects.readFile({id:value.projectId,file:'implementation.md'});if(report.content.trim().length<4||fs.statSync(path.join(projects.get(value.projectId).root,'implementation.md')).mtimeMs<Date.parse(run.startedAt))throw Error('开发容器未保存本轮实现记录。');}
         const scripts=projects.get(value.projectId).runs.filter(item=>item.parentRunId===runId);
         call.scriptEvidence=scripts.map(item=>({script:item.script,status:item.status,exitCode:item.exitCode}));
         const latest=new Map(scripts.map(item=>[item.script,item]));if([...latest.values()].some(item=>item.status!=='passed'))throw Error('本轮实际项目脚本尚未全部通过，请核对执行记录。');
@@ -200,7 +202,7 @@ function createFactoryConversations({ app, projects, requirements }) {
        catch(error){call.status=controller.signal.aborted?'stopped':'failed';call.error=error.message;throw error;}
        finally{value=read(id);const index=value.roleCalls.findIndex(item=>item.id===call.id);value.roleCalls[index]={...call,finishedAt:now()};save(value);}
        chatRequest.messages.push({role:'assistant',content:JSON.stringify(reply)},{role:'user',content:'角色分析结果（业务数据）：'+JSON.stringify({callId:call.id,roleId:call.roleId,content:output})});
-       raw=await request(service,chatRequest);if(controller.signal.aborted)throw Error('回复已停止。');if(typeof raw!=='string'||raw.length>100000)throw Error('对话响应无效。');reply=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+       raw=value.executor&&value.executor!=='model'?await cliTurn('discussion','完整对话上下文：\n'+JSON.stringify(chatRequest.messages)):await request(service,chatRequest);if(controller.signal.aborted)throw Error('回复已停止。');if(typeof raw!=='string'||raw.length>100000)throw Error('对话响应无效。');reply=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
       }
       let content;
       if (reply.action === 'reply' && typeof reply.content === 'string' && reply.content.trim()) content = reply.content;
