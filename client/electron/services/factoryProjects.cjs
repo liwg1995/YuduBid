@@ -388,7 +388,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       if(!info.scripts.some(item=>item.name===config.script))throw Error('package.json没有所选启动脚本：'+config.script);
       const extra=config.preset==='vite'?['--host','127.0.0.1','--port',String(port),'--strictPort']:config.preset==='next'?['--hostname','127.0.0.1','--port',String(port)]:[];
       const args=['run',config.script,...(extra.length?['--',...extra]:[])];const run={id:randomUUID(),sopOwner:owner,kind:'script',script:'开发预览 · '+config.script,command:'npm run '+config.script,status:'running',startedAt:now(),output:'',truncated:false};
-      const env={...Object.fromEntries(Object.entries(environment()).filter(([key])=>/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|LANG|LC_.*|SystemRoot|WINDIR|ComSpec|PATHEXT|CI|NO_COLOR|FORCE_COLOR)$/i.test(key))),PORT:String(port),HOST:'127.0.0.1'};
+      const env={...Object.fromEntries(Object.entries(environment()).filter(([key])=>/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|LANG|LC_.*|SystemRoot|WINDIR|ComSpec|PATHEXT|CI|NO_COLOR|FORCE_COLOR)$/i.test(key))),PORT:String(port),HOST:'127.0.0.1',NEXT_TELEMETRY_DISABLED:'1'};
       return launch(project,run,process.platform==='win32'?(process.env.ComSpec||'cmd.exe'):'npm',process.platform==='win32'?['/d','/s','/c','npm.cmd '+args.join(' ')]:args,undefined,{env});
     },
     startScript: startSopScript, startExternal, finishExternal, startCoding, waitRun, createWorkspace: createRequirementWorkspace,

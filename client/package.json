@@ -38,6 +38,8 @@
     "verify:factory-repository": "node scripts/verify-factory-repository-delivery.cjs",
     "verify:factory-multi-cli": "node scripts/verify-factory-multi-cli.cjs",
     "verify:factory-conversation-cli": "node scripts/verify-factory-conversation-cli.cjs",
+    "verify:factory-frameworks": "node scripts/verify-factory-frameworks.cjs",
+    "verify:factory-environment": "node scripts/verify-factory-environment.cjs",
     "verify:factory-collaboration-runtimes": "node scripts/verify-factory-collaboration-runtimes.cjs",
     "verify:factory-cli-mcp-write": "node scripts/verify-factory-cli-mcp-write.cjs",
     "verify:factory-usage": "node scripts/verify-factory-usage.cjs",
