@@ -581,8 +581,10 @@ async function openTask() {
       await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色执行配置]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,'+JSON.stringify(nativeCli.id)+');select.dispatchEvent(new Event("change",{bubbles:true}));})()');
       await evaluate(`document.querySelector('.factory-role-mcp-picker').open=true;document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click()`);
       assert(await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').checked`),'开发CLI可绑定已检测只读MCP');
+      assert.equal(await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 mutate"]').disabled`),false,'开发CLI可绑定需复核的可写工具');await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 mutate"]').click()`);assert(await evaluate(`document.querySelector('.factory-role-tools').textContent.includes('断线或停止')`));
+
       for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-role-tools").scrollIntoView({block:"center"})');await captureRequirement('CLI角色原生MCP-'+theme+'-'+width);}
-      await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click()`);
+      await evaluate(`document.querySelector('input[aria-label="绑定MCP 本地只读规范 lookup"]').click();document.querySelector('input[aria-label="绑定MCP 本地只读规范 mutate"]').click()`);
     }
     await evaluate('(()=>{const select=document.querySelector("select[aria-label=角色类型]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(select,"text");select.dispatchEvent(new Event("change",{bubbles:true}));})()');
     await evaluate('(()=>{const input=document.querySelector("input[aria-label=角色适用产物]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"design.md");input.dispatchEvent(new Event("input",{bubbles:true}));})()');

@@ -10,7 +10,7 @@ function createFactorySopDocker({ app, projects }) {
     const promise = (async () => {
     try {
       const project = projects.get(value.projectId);
-      if(value.mcpBindings?.length)mcpProfile=await require('./factoryDockerMcp.cjs').prepareFactoryDockerMcp({runtime:projects.cliMcp,id:runId,bindings:value.mcpBindings,signal:controller.signal,environment:process.env});
+      if(value.mcpBindings?.length)mcpProfile=await require('./factoryDockerMcp.cjs').prepareFactoryDockerMcp({runtime:projects.cliMcp,id:runId,bindings:value.mcpBindings,context:{projectId:project.id,runId,projectName:project.name,requestLabel:request.split('\n')[0].slice(0,120)},signal:controller.signal,environment:process.env});
       const options = { mcpProfile, id: runId, workspace: project.root, writable: true, runtime: 'docker', dockerImageId: value.dockerImageId, dockerEndpoint: value.dockerEndpoint, model: value.model, signal: controller.signal };
       const result = await runner.run({ ...options, readOnlySource: ['clarify', 'design', 'review'].includes(node.id), prompt: request + '\n必须实际更新本节点产物：' + node.artifactOutputs[0].path + '。只执行当前角色职责；不发起后续节点。' });
       let content = result.content;

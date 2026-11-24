@@ -38,6 +38,7 @@
     "verify:factory-repository": "node scripts/verify-factory-repository-delivery.cjs",
     "verify:factory-multi-cli": "node scripts/verify-factory-multi-cli.cjs",
     "verify:factory-conversation-cli": "node scripts/verify-factory-conversation-cli.cjs",
+    "verify:factory-cli-mcp-write": "node scripts/verify-factory-cli-mcp-write.cjs",
     "verify:factory-usage": "node scripts/verify-factory-usage.cjs",
     "verify:factory-schedules": "node scripts/verify-factory-schedules.cjs",
     "verify:factory-checkpoints": "node scripts/verify-factory-checkpoints.cjs",

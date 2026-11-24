@@ -11,7 +11,7 @@ function createFactoryCliMcp({ app, assets }) {
   // Interrupted runs cannot reuse a capability or retain copied authentication.
   let cleanupBlocked=false;
   if(fs.existsSync(root)){if(fs.lstatSync(root).isSymbolicLink()||!fs.lstatSync(root).isDirectory())cleanupBlocked=true;else for(const id of fs.readdirSync(root))if(/^[a-f\d-]{36}$/i.test(id)){try{fs.rmSync(path.join(root,id),{recursive:true,force:true});}catch{cleanupBlocked=true;}}}
-  async function prepare({ id, executor, bindings, signal, environment, onCall, workspace }) {
+  async function prepare({ id, executor, bindings, signal, environment, onCall, workspace, context }) {
     assertCliMcp({ executor, bindings });
     if(cleanupBlocked)throw Error('上次CLI临时配置未能清理。请关闭遗留CLI进程并重启客户端；可先使用文本模型。');
     const directory = path.join(root, id), home = path.join(directory, 'home');
@@ -34,7 +34,7 @@ function createFactoryCliMcp({ app, assets }) {
     Object.assign(env, { HOME: home, USERPROFILE: home, TMPDIR: path.join(directory, 'tmp'), TEMP: path.join(directory, 'tmp'), TMP: path.join(directory, 'tmp'), NO_COLOR: '1', CI: '1' });
     fs.mkdirSync(env.TMPDIR, { mode: 0o700 });
     try {
-      gateway = await createFactoryMcpGateway({ assets, bindings, signal, onCall }); secrets.push(gateway.token);if(signal.aborted)throw Error('工具执行已停止。');
+      gateway = await createFactoryMcpGateway({ assets, bindings, signal, context, onCall }); secrets.push(gateway.token);if(signal.aborted)throw Error('工具执行已停止。');
       let args = [];
       if (executor === 'codex') {
         const original = environment.CODEX_HOME || path.join(os.homedir(), '.codex');
