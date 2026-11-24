@@ -41,6 +41,7 @@ const bridge = {
     conversationReferencePreview: (ref) => invoke('factory:conversation-reference-preview', ref),
     conversationSend: (payload) => invoke('factory:conversation-send', payload),
     conversationStop: (payload) => invoke('factory:conversation-stop', payload),
+    conversationQueueAction: (payload) => invoke('factory:conversation-queue-action', payload),
     conversationDraft: (payload) => invoke('factory:conversation-draft', payload),
     executionResources: () => invoke('factory:execution-resources'),
     executionCliSave: input => invoke('factory:execution-cli-save',input),

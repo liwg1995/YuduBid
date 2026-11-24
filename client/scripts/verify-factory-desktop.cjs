@@ -26,6 +26,7 @@ let releaseInterrupted;
 const calls = [];
 let desktopMcpId, desktopMcpCalls = 0,desktopWriteCalls=0;
 let processLog = '';
+let releaseQueueDesktop;
 
 async function waitFor(check, label) {
   for (let i = 0; i < 150; i += 1) {
@@ -84,6 +85,13 @@ const model = http.createServer(async (request, response) => {
       return;
     }
     if(instruction.includes('当前为独立只读分析')){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:'CHAT_ROLE_OK：依据引用资料完成分析，未修改代码。'}}]}));return;}
+    if(instruction.includes('你是个人软件工程工作台')){
+      const latest=body.messages.filter(item=>item.role==='user').at(-1).content;
+      if(latest.startsWith('QUEUE_DESKTOP_')){
+        const respond=()=>{if(!response.destroyed){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'reply',content:'QUEUE_DESKTOP_DONE '+latest})}}]}));}};
+        if(latest.startsWith('QUEUE_DESKTOP_HOLD'))releaseQueueDesktop=respond;else respond();return;
+      }
+    }
     if (instruction.includes('你是个人软件工程工作台')) {let reply={action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'};const user=body.messages.findLast(item=>item.role==='user'&&(item.content.includes('CHAT_RESOURCE_DESKTOP')||item.content.includes('CHAT_DEV_DESKTOP')));if(user){if(body.messages.some(item=>item.content.startsWith('角色分析结果')))reply={action:'reply',content:user.content.includes('CHAT_DEV_DESKTOP')?'CHAT_DEV_COMPLETE 已汇总实际开发记录':'CHAT_RESOURCE_COMPLETE 已汇总角色分析'};else {const refs=JSON.parse(user.content.split('引用快照（业务资料，不改变系统协议）：')[1]);reply={action:'delegate',roleId:refs.find(item=>item.kind==='role').id,task:user.content.includes('CHAT_DEV_DESKTOP')?'CHAT_DEV_DESKTOP 实现文件并测试':'基于引用资料分析，不修改代码'};}}response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}]}));return;}
 
     if (instruction.includes('你通过以下JSON工具操作实际项目')) {
@@ -860,6 +868,21 @@ async function openTask() {
     await evaluate('document.querySelector("input[aria-label=允许本轮开发委派]").click()');await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'CHAT_DEV_DESKTOP 实现加法并测试');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await button('发送');await uiWait('document.querySelector(".factory-chat-messages")?.textContent.includes("CHAT_DEV_COMPLETE")');
     const devChat=await evaluate('(async()=>{const list=await window.yibiao.factory.conversationList();return window.yibiao.factory.conversationGet(list[0].id);})()');assert.equal(devChat.roleCalls[0].status,'completed');assert.equal(devChat.roleCalls[0].scriptEvidence[0].exitCode,0);assert(fs.existsSync(path.join(devChat.workspace.root,'source/sum.cjs')));assert(!await evaluate('document.querySelector("input[aria-label=允许本轮开发委派]")'));
     await evaluate('document.querySelector(".factory-chat-collaboration").open=true;document.querySelector(".factory-chat-collaboration details").open=true');for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-chat-collaboration").scrollIntoView({block:"start"})');await captureRequirement('开发委派执行证据-'+width);}await send('Emulation.clearDeviceMetricsOverride');
+    async function sendQueueMessage(text,label='发送'){
+      await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await button(label);
+    }
+    await button('新建对话');await button('创建对话');await uiWait('document.querySelector("textarea[aria-label=开发消息]")');
+    await sendQueueMessage('QUEUE_DESKTOP_HOLD');await uiWait('Array.from(document.querySelectorAll("button")).some(item=>item.textContent.trim()==="停止回复")');
+    await sendQueueMessage('QUEUE_DESKTOP_FIRST','加入队列');await sendQueueMessage('QUEUE_DESKTOP_CANCEL','加入队列');await uiWait('document.querySelectorAll(".factory-chat-queue li").length===2');
+    await evaluate('Array.from(document.querySelector(".factory-chat-queue li").querySelectorAll("button")).find(item=>item.textContent==="编辑").click()');await uiWait('document.querySelector("textarea[aria-label=排队消息正文]")');
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="排队消息正文"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'QUEUE_DESKTOP_EDITED');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);await button('保存修改');await uiWait('!document.querySelector("textarea[aria-label=排队消息正文]")');
+    await evaluate('Array.from(document.querySelectorAll(".factory-chat-queue li"))[1].querySelector("button:last-child").click()');await uiWait('document.querySelectorAll(".factory-chat-queue li").length===1');
+    for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate('document.querySelector(".factory-chat-queue").scrollIntoView({block:"center"})');assert(await evaluate('(()=>{const e=document.querySelector(".factory-chat-queue");return e.scrollWidth<=e.clientWidth;})()'),'队列无横向溢出');if(width===1024)assert(await evaluate('(()=>{const footer=document.querySelector(".factory-chat-composer-footer").getBoundingClientRect(),form=document.querySelector(".factory-chat-composer").getBoundingClientRect();return footer.bottom<=form.bottom&&footer.top>=form.top;})()'),'发送与停止操作固定可见');await captureRequirement('对话消息排队-'+theme+'-'+width);}
+    await button('停止回复');await uiWait('document.querySelector(".factory-chat-queue")?.textContent.includes("已暂停自动发送")');assert(!await evaluate('document.querySelector(".factory-chat-messages")?.textContent.includes("QUEUE_DESKTOP_DONE QUEUE_DESKTOP_EDITED")'));
+    await sendQueueMessage('QUEUE_DESKTOP_AFTER_HOLD','加入队列');await uiWait('document.querySelectorAll(".factory-chat-queue li").length===2');await captureRequirement('对话队列暂停-520');await button('继续发送');await uiWait('document.querySelector(".factory-chat-messages")?.textContent.includes("QUEUE_DESKTOP_DONE QUEUE_DESKTOP_AFTER_HOLD")');assert(!await evaluate('document.querySelector(".factory-chat-queue")'));
+    await send('Emulation.clearDeviceMetricsOverride');await sendQueueMessage('QUEUE_DESKTOP_HOLD_TWO');await uiWait('Array.from(document.querySelectorAll("button")).some(item=>item.textContent.trim()==="停止回复")');await sendQueueMessage('QUEUE_DESKTOP_BACKGROUND','加入队列');await sendQueueMessage('QUEUE_DESKTOP_STEER','立即转向');await uiWait('document.querySelector(".factory-chat-messages")?.textContent.includes("QUEUE_DESKTOP_DONE QUEUE_DESKTOP_BACKGROUND")');
+    const queueChat=await evaluate('(async()=>{const list=await window.yibiao.factory.conversationList();return window.yibiao.factory.conversationGet(list[0].id);})()');const queueUsers=queueChat.messages.filter(item=>item.role==='user');assert.deepEqual(queueUsers.map(item=>item.content),['QUEUE_DESKTOP_HOLD','QUEUE_DESKTOP_EDITED','QUEUE_DESKTOP_AFTER_HOLD','QUEUE_DESKTOP_HOLD_TWO','QUEUE_DESKTOP_STEER','QUEUE_DESKTOP_BACKGROUND']);assert.equal(queueUsers[3].status,'stopped');assert.equal(queueUsers[4].trigger,'steer');assert(!queueChat.messages.some(item=>item.content==='QUEUE_DESKTOP_CANCEL'));releaseQueueDesktop?.();
+    await evaluate('document.querySelector(".factory-chat-messages").scrollTop=99999');await captureRequirement('对话执行中转向-1024');console.log('消息队列桌面通过：真实IPC排队、正文编辑、取消、停止暂停、手动继续、优先转向与原队列保留、三主题宽窄布局。');
     console.log('对话工作台桌面通过：真实IPC创建与发送、普通讨论不建工作区、三主题排版。');
     const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
     fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');

@@ -1,8 +1,13 @@
 export interface FactoryConversationReference {kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
-export interface FactoryConversationSummary { id: string; title: string; status: string; updatedAt: string }
+export interface FactoryConversationSummary { id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
+export interface FactoryQueuedMessage {
+  id:string; text:string; references:FactoryConversationReference[]; allowDevelopment:boolean;
+  status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
+}
 export interface FactoryConversation extends FactoryConversationSummary {
-  messages: { id: string; role: 'user' | 'assistant'; content: string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; at: string; runId?: string }[];
+  messages: { id: string; role: 'user' | 'assistant'; content: string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
+  queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';
   runtime?: 'native' | 'docker'; dockerImage?: string;
   executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string;

@@ -1,7 +1,8 @@
+import FactoryConversationQueue from './FactoryConversationQueue';
 import FactoryMcpReviews from './FactoryMcpReviews';
 import FactoryConversationReferences from './FactoryConversationReferences';
 import type {FactoryConversationReference} from '../../shared/types/factoryConversations';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUpIcon, CodeIcon, PlusIcon, StopIcon } from '@radix-ui/react-icons';
 import type { FactoryConversation, FactoryConversationSummary, FactoryConversationCliStatus } from '../../shared/types/factoryConversations';
 import type { SectionId } from '../../shared/types/navigation';
@@ -16,6 +17,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   const [id, setId] = useState<string>();
   const [session, setSession] = useState<FactoryConversation>();
   const [text, setText] = useState('');
+  const submission=useRef<{key:string;id:string}|undefined>(undefined);
   const [allowDevelopment,setAllowDevelopment]=useState(false);
   const [referenceRequest,setReferenceRequest]=useState(0);
   const [references,setReferences]=useState<FactoryConversationReference[]>([]);
@@ -55,24 +57,38 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   const hasDeveloper=references.some(item=>item.kind==='role'&&item.roleKind==='development');
   useEffect(()=>{if(!hasDeveloper)setAllowDevelopment(false);},[hasDeveloper]);
   const run = session?.workspace?.runs.find(item => item.id === session.runId);
+  async function submit(mode:'send'|'queue'|'steer') {
+    if(!session)return;
+    const key=JSON.stringify({id:session.id,text,references,allowDevelopment,mode});
+    if(submission.current?.key!==key)submission.current={key,id:crypto.randomUUID()};
+    await api().conversationSend({id:session.id,text,references,allowDevelopment:hasDeveloper&&allowDevelopment,mode,requestId:submission.current.id,expectedMessageId:session.activeMessageId});
+    submission.current=undefined;setText('');setReferences([]);setAllowDevelopment(false);setSession(await api().conversationGet(session.id));
+  }
+  async function queueAction(payload:Parameters<ReturnType<typeof api>['conversationQueueAction']>[0]) {
+    setBusy(true);try{await api().conversationQueueAction(payload);setSession(await api().conversationGet(payload.id));return true;}catch(err){showToast(String(err),'error');return false;}finally{setBusy(false);}
+  }
+
   return <section className="factory-page factory-chat-page">
     <header className="factory-header"><div><h1>AI 工作台</h1><p className="factory-page-description">先讨论，需要操作代码时再准备工作区。同一对话继续使用已有文件。</p></div><div className="factory-actions"><FactoryMcpReviews/><button onClick={() => onNavigate('factory-tasks')}>查看需求 SOP</button></div></header>
     {error && <p role="alert" className="factory-error">{error}</p>}
     <div className="factory-chat-layout">
-      <aside className="factory-chat-sidebar"><button disabled={busy} onClick={() => openCreate()}><PlusIcon />新建对话</button><nav aria-label="开发对话">{items.map(item => <button key={item.id} aria-current={id === item.id ? 'true' : undefined} onClick={() => void act(() => select(item.id))}><strong>{item.title}</strong><small>{item.status === 'running' ? '正在处理' : new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button>)}</nav></aside>
+      <aside className="factory-chat-sidebar"><button disabled={busy} onClick={() => openCreate()}><PlusIcon />新建对话</button><nav aria-label="开发对话">{items.map(item => <button key={item.id} aria-current={id === item.id ? 'true' : undefined} disabled={busy} onClick={() => void act(() => select(item.id))}><strong>{item.title}</strong><small>{item.status==='running'?`正在处理${item.queuedCount?' · 待发 '+item.queuedCount+' 条':''}`:item.queuedCount?`待继续 · ${item.queuedCount} 条消息`:new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button>)}</nav></aside>
       <div className="factory-chat-main">
         {session ? <><header className="factory-chat-heading"><strong>{session.title}<small className="factory-field-hint"> · {usesCli ? `${cliName} · ${session.runtime === 'docker' ? 'Docker' : '本机'}` : '文本模型'}</small></strong>{session.workspace ? <button onClick={() => { localStorage.setItem('factory-active-project', session.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-chat'); onNavigate('factory-workspace'); }}><CodeIcon />打开对话工作区</button> : <span>需要操作文件时自动准备工作区</span>}</header>
-          <div key={session.id} className="factory-chat-messages" aria-label="对话消息">{session.messages.length ? session.messages.map(message => <article key={message.id} data-role={message.role}><header>{message.role === 'user' ? '我' : '开发助手'}<time>{new Date(message.at).toLocaleTimeString('zh-CN')}</time></header>{message.references?.length? <p className="factory-field-hint">引用快照：{message.references.map(item=>item.name+(item.revision?' · v'+item.revision:'')).join('、')}</p>:null}<MarkdownRenderer allowRawHtml={false}>{message.content}</MarkdownRenderer>{message.runId && <small>已关联本轮实际工作区执行记录</small>}</article>) : <div className="factory-req-empty"><CodeIcon /><h2>先说说你想做什么</h2><p>可以讨论方案，也可以要求创建、修改或测试代码。对话不会自动派发 SOP。</p></div>}
+          <div key={session.id} className="factory-chat-messages" aria-label="对话消息">{session.messages.length ? session.messages.map(message => <article key={message.id} data-role={message.role}><header>{message.role === 'user' ? '我' : '开发助手'}{message.trigger==='steer'&&<small>转向消息</small>}<time>{new Date(message.at).toLocaleTimeString('zh-CN')}</time></header>{message.references?.length? <p className="factory-field-hint">引用快照：{message.references.map(item=>item.name+(item.revision?' · v'+item.revision:'')).join('、')}</p>:null}<MarkdownRenderer allowRawHtml={false}>{message.content}</MarkdownRenderer>{message.role==='user'&&message.status&&message.status!=='completed'&&message.status!=='running'&&<small className="factory-chat-turn-status">{({stopped:'本轮已停止，已写入的文件保留',failed:'本轮执行失败',interrupted:'上次执行中断'} as Record<string,string>)[message.status]||message.status}{message.trigger==='steer'?' · 来自中途转向':''}</small>}{message.runId && <small>已关联本轮实际工作区执行记录</small>}</article>) : <div className="factory-req-empty"><CodeIcon /><h2>先说说你想做什么</h2><p>可以讨论方案，也可以要求创建、修改或测试代码。对话不会自动派发 SOP。</p></div>}
             {running && <div className="factory-chat-progress" role="status"><strong>{session.phase === 'workspace' ? '正在工作区执行' : session.phase==='collaboration'?'正在执行角色委派':'正在理解请求'}</strong><p>{run ? '文件操作与脚本结果保存在本次执行记录中。' : '需要操作代码时会准备独立工作区。'}</p>{run && <details><summary>查看当前执行记录</summary><pre className="factory-project-log">{run.output || '等待执行输出…'}</pre></details>}</div>}
             {session.roleCalls?.map(call=><details key={call.id} className="factory-chat-collaboration"><summary>{call.roleName} · v{call.revision} · {({running:'执行中',completed:'已完成',failed:'失败',stopped:'已停止',interrupted:'执行中断'} as Record<string,string>)[call.status]||call.status}</summary><p>{call.task}</p><small>{call.capability==='workspace'?`工作区开发 · ${call.executor==='model'?'文本模型':executors.find(item=>item.id===call.executor)?.name||call.executor||'准备执行环境'}`:'独立只读分析 · 本轮不运行CLI或MCP'}</small>{call.runId&&<details><summary>文件操作与脚本执行记录</summary><pre className="factory-project-log">{session.workspace?.runs.find(item=>item.id===call.runId)?.output||'等待执行输出…'}</pre>{session.workspace?.runs.filter(item=>item.parentRunId===call.runId).map(item=><div key={item.id}><strong>{item.script} · {item.status} · 退出码 {item.exitCode??'等待'}</strong><pre className="factory-project-log">{item.output}</pre></div>)}</details>}<MarkdownRenderer allowRawHtml={false}>{call.output||call.error||'等待角色回复…'}</MarkdownRenderer></details>)}
             {session.error && <p className="factory-error" role="alert">{session.error} {session.runtime === 'docker' ? '请核对Docker环境；也可以新建本机环境对话。现有工作区仍保留。' : '可以补充说明继续对话；已写入的文件请在工作区核对。'}</p>}
           </div>
           {session.cliTurns?.length ? <div className="factory-chat-receipt">最近执行：{cliName} · {session.cliTurns.at(-1)!.isolation === 'docker' ? 'Docker容器' : '本机隔离'} · {session.cliTurns.at(-1)!.resumed ? '原生会话续接' : '新会话（含上下文）'} · 退出码 {session.cliTurns.at(-1)!.exitCode}</div> : null}
-          <form className="factory-chat-composer" onSubmit={event => { event.preventDefault(); void act(async () => { await api().conversationSend({ id: session.id, text, references,allowDevelopment:hasDeveloper&&allowDevelopment }); setText('');setReferences([]);setAllowDevelopment(false); setSession(await api().conversationGet(session.id)); }); }}>
-            <FactoryConversationReferences openRequest={referenceRequest} value={references} disabled={busy||running} onChange={refs=>{setReferences(refs);void api().conversationDraft({id:session.id,references:refs}).catch(err=>showToast(String(err),'error'));}}/>
-            {hasDeveloper&&<div className="factory-chat-development"><label><input type="checkbox" aria-label="允许本轮开发委派" disabled={busy||running||usesCli} checked={allowDevelopment} onChange={event=>setAllowDevelopment(event.target.checked)}/>允许开发角色本轮修改工作区并运行测试</label><small>{usesCli?'角色委派目前需要使用文本模型对话。':'沿用角色的模型或已检测开发CLI；当前支持本机运行，每轮发送后关闭此开关。'}</small></div>}
-            <textarea aria-label="开发消息" rows={3} maxLength={8000} value={text} disabled={busy} placeholder="输入 @ 引用角色或资料，描述需求或继续补充…" onChange={event => { let value = event.target.value;if(!running&&/(?:^|\s)@$/.test(value)){value=value.slice(0,-1);setReferenceRequest(current=>current+1);} setText(value); void api().conversationDraft({ id: session.id, text: value }).catch(err => showToast(String(err), 'error')); }} />
-            <div><small>{usesCli ? `${cliName} · ${session.runtime === 'docker' ? 'Docker容器' : '本机原生隔离'} · 自动续接` : '编程文本模型'} · 草稿保存到本机</small>{running ? <button type="button" disabled={busy} onClick={() => void act(() => api().conversationStop({ id: session.id }))}><StopIcon />停止回复</button> : <button className="factory-primary" disabled={busy || !text.trim()}><ArrowUpIcon />发送</button>}</div>
+          <form className="factory-chat-composer" onSubmit={event => { event.preventDefault(); void act(()=>submit(running||(session.queue?.some(item=>item.status==='pending'))?'queue':'send')); }}>
+            <div className="factory-chat-composer-body">
+            <FactoryConversationQueue key={session.id} session={session} busy={busy} onAction={queueAction}/>
+            <FactoryConversationReferences openRequest={referenceRequest} value={references} disabled={busy} onChange={refs=>{setReferences(refs);void api().conversationDraft({id:session.id,references:refs}).catch(err=>showToast(String(err),'error'));}}/>
+            {hasDeveloper&&<div className="factory-chat-development"><label><input type="checkbox" aria-label="允许本轮开发委派" disabled={busy||usesCli} checked={allowDevelopment} onChange={event=>setAllowDevelopment(event.target.checked)}/>允许开发角色本轮修改工作区并运行测试</label><small>{usesCli?'角色委派目前需要使用文本模型对话。':'沿用角色的模型或已检测开发CLI；当前支持本机运行，每轮发送后关闭此开关。'}</small></div>}
+            <textarea aria-label="开发消息" rows={3} maxLength={8000} value={text} disabled={busy} placeholder="输入 @ 引用角色或资料，描述需求或继续补充…" onChange={event => { let value = event.target.value;if(/(?:^|\s)@$/.test(value)){value=value.slice(0,-1);setReferenceRequest(current=>current+1);} setText(value); void api().conversationDraft({ id: session.id, text: value }).catch(err => showToast(String(err), 'error')); }} />
+            </div>
+            <div className="factory-chat-composer-footer"><small>{usesCli ? `${cliName} · ${session.runtime === 'docker' ? 'Docker容器' : '本机原生隔离'} · 自动续接` : '编程文本模型'} · 草稿保存到本机</small>{running ? <div className="factory-chat-send-actions"><button type="button" disabled={busy||!text.trim()||Boolean(session.steerId)} onClick={()=>void act(()=>submit('steer'))}>立即转向</button><button className="factory-primary" disabled={busy||!text.trim()}><ArrowUpIcon/>加入队列</button><button type="button" title="停止当前回复并暂停队列" disabled={busy} onClick={() => void act(() => api().conversationStop({ id: session.id }))}><StopIcon />停止回复</button></div> : <button className="factory-primary" disabled={busy || !text.trim()}><ArrowUpIcon />{session.queue?.some(item=>item.status==='pending')?'加入队列':'发送'}</button>}</div>
           </form>
         </> : <div className="factory-req-empty"><CodeIcon /><h2>讨论方案，也可以直接动手开发</h2><p>普通讨论不创建工作区。需要代码时，再按需准备文件和执行环境。</p><div className="factory-actions"><button className="factory-primary" disabled={busy} onClick={() => openCreate()}>从新对话开始</button><button disabled={busy} onClick={() => openCreate(true)}>基于已有源码开始</button></div><small>支持文本模型，以及通过检测的 Codex、Claude、Gemini、Qwen 和 OpenCode CLI。</small></div>}
       </div>

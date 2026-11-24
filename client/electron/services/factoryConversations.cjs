@@ -7,23 +7,29 @@ const { createFactoryConversationCli } = require('./factoryConversationCli.cjs')
 function createFactoryConversations({ app, projects, requirements }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-conversations');
   const active = new Map();
+  const loaded = new Set();
+  let quitting = false;
   const resources=require('./factoryConversationReferences.cjs').createConversationReferences({requirements,projects});
   const cli = createFactoryConversationCli({ app, projects });
-  app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
+  app.once?.('before-quit', () => { quitting = true; for (const id of active.keys()) stop({id}); });
   const now = () => new Date().toISOString();
   function file(id) {
     if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)) throw Error('对话编号无效。');
     return path.join(root, id + '.json');
   }
   function save(value) {
-    fs.mkdirSync(root, { recursive: true }); value.updatedAt = now();
+    fs.mkdirSync(root, { recursive: true }); value.updatedAt = now(); loaded.add(value.id);
     fs.writeFileSync(file(value.id) + '.tmp', JSON.stringify(value, null, 2), 'utf8');
     fs.renameSync(file(value.id) + '.tmp', file(value.id));
   }
   function read(id) {
     const value = JSON.parse(fs.readFileSync(file(id), 'utf8'));
+    const firstLoad = !loaded.has(id); loaded.add(id);
+    if (firstLoad && value.queue?.some(item=>item.status==='pending')) { value.queuePaused=true; delete value.steerId; save(value); }
     if (value.status === 'running' && !active.has(id)) {
       for(const call of value.roleCalls||[])if(call.status==='running'){call.status='interrupted';call.error='上次角色执行中断，没有自动重放。';}
+      const turn=value.messages.find(item=>item.id===value.activeMessageId);if(turn)turn.status='interrupted';
+      value.queuePaused=true;delete value.steerId;
       value.status = 'interrupted'; value.error = '上次回复中断，已保存的消息和工作区仍保留。'; save(value);
     }
     return value;
@@ -32,7 +38,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   function list() {
     if (!fs.existsSync(root)) return [];
     return fs.readdirSync(root).filter(name => /^[a-f\d-]+\.json$/i.test(name)).map(name => read(name.slice(0, -5)))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(({ id, title, status, updatedAt }) => ({ id, title, status, updatedAt }));
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(value => ({ id:value.id,title:value.title,status:value.status,updatedAt:value.updatedAt,queuedCount:pending(value).length,queuePaused:Boolean(value.queuePaused) }));
   }
   function create({ sourceProjectId, executor = 'model', model, runtime = 'native', dockerImage } = {}) {
     if (executor !== 'model' && !supported.includes(executor)) throw Error('该执行器尚未接入对话。');
@@ -52,21 +58,82 @@ function createFactoryConversations({ app, projects, requirements }) {
     if (text!==undefined&&(typeof text !== 'string' || text.length > 8000)) throw Error('草稿不能超过8000字。');
     const value = read(id); if(text!==undefined)value.draft=text;if(references!==undefined)value.draftReferences=resources.capture(references).map(({data,...meta})=>meta);save(value);
   }
-  function send({ id, text, references=[], allowDevelopment=false }) {
-    const value = read(id);
-    if (active.has(id)) throw Error('请等待当前回复完成，或先停止。');
+  function validateText(text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 8000) throw Error('请输入8000字以内的消息。');
-    if (value.messages.length >= 200) throw Error('此对话已达100轮，请新建对话。工作区仍可打开查看。');
-    const captured=resources.capture(references);
+  }
+  function pending(value) { return (value.queue || []).filter(item=>item.status==='pending'); }
+  function captureMessage({text,references=[],allowDevelopment=false}) {
+    validateText(text);
     if (typeof allowDevelopment !== 'boolean') throw Error('开发委派开关无效。');
+    const captured=resources.capture(references);
     const developmentDefault=allowDevelopment&&captured.some(item=>item.kind==='role'&&item.data.kind==='development'&&(!item.data.executor||item.data.executor==='inherit'))?requirements?.resources.developmentDefault():undefined;
-    const modelSelection=projects.codingModel.capture();
-    const controller = new AbortController(); active.set(id, controller);
-    value.messages.push({ id: randomUUID(), role: 'user', content: text.trim(), references:captured, allowDevelopment:Boolean(allowDevelopment), at: now() });
-    if (value.messages.length === 1) value.title = text.trim().slice(0, 40);
-    value.draft = '';value.draftReferences=[]; value.status = 'running'; value.phase = 'discussion'; delete value.error; delete value.runId;
-    value.developmentDefault=developmentDefault;value.modelSelection = modelSelection;value.roleCalls ||= []; save(value);
-    void execute(id, controller);
+    return {text:text.trim(),references:captured,allowDevelopment,developmentDefault,modelSelection:projects.codingModel.capture()};
+  }
+  function startEntry(id, entry) {
+    const value=read(id);
+    if (active.has(id) || quitting) return false;
+    const controller=new AbortController();active.set(id,controller);
+    value.queue=(value.queue||[]).filter(item=>item.id!==entry.id);
+    if(value.steerId===entry.id)delete value.steerId;
+    value.messages.push({id:entry.id,role:'user',content:entry.text,references:entry.references,allowDevelopment:entry.allowDevelopment,at:now(),queuedAt:entry.queuedAt,trigger:entry.trigger,status:'running',submissionKey:entry.submissionKey});
+    if(value.messages.length===1)value.title=entry.text.slice(0,40);
+    value.status='running';value.phase='discussion';value.activeMessageId=entry.id;delete value.error;delete value.runId;
+    value.developmentDefault=entry.developmentDefault;value.modelSelection=entry.modelSelection;value.roleCalls ||= [];
+    save(value);void execute(id,controller);return true;
+  }
+  function advance(id, selectedId) {
+    const value=read(id);
+    if(active.has(id)||quitting||(!selectedId&&value.queuePaused))return;
+    const next=selectedId?pending(value).find(item=>item.id===selectedId):pending(value)[0];
+    if(next)startEntry(id,next);
+  }
+  function send({id,text,references=[],allowDevelopment=false,mode='send',requestId,expectedMessageId}) {
+    const value=read(id);validateText(text);
+    if(!Array.isArray(references))throw Error('引用资源格式无效。');
+    if(!['send','queue','steer'].includes(mode))throw Error('消息发送方式无效。');
+    if(requestId!==undefined&&(typeof requestId!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId)))throw Error('消息请求编号无效。');
+    const submissionKey=JSON.stringify({text:text.trim(),references:references.map(({kind,id,revision})=>({kind,id,revision})),allowDevelopment,mode});
+    const duplicate=requestId&&[...value.messages,...(value.queue||[])].find(item=>item.id===requestId);
+    if(duplicate){if(duplicate.submissionKey!==submissionKey)throw Error('同一消息请求编号不能提交不同内容。');return {id:duplicate.id,status:duplicate.role?'started':duplicate.status==='pending'?'queued':'cancelled'};}
+    if(quitting)throw Error('客户端正在退出，草稿保留，请稍后发送。');
+    if(mode==='send'&&active.has(id))throw Error('请等待当前回复完成，或先停止。');
+    if(mode==='send'&&pending(value).length)throw Error('请先继续或取消排队消息。');
+    if(mode==='steer')assertSteer(value,expectedMessageId);
+    if(value.messages.filter(item=>item.role==='user').length+pending(value).length>=100)throw Error('此对话已达100轮，请新建对话。工作区仍可打开查看。');
+    if(pending(value).length>=10)throw Error('每个对话最多排队10条消息，请先处理队列。');
+    const entry={...captureMessage({text,references,allowDevelopment}),id:requestId||randomUUID(),queuedAt:now(),status:'pending',revision:1,submissionKey,trigger:mode==='steer'?'steer':'message'};
+    value.draft='';value.draftReferences=[];
+    if(!pending(value).length&&!active.get(id)?.signal.aborted)value.queuePaused=false;
+    if(mode==='send'){save(value);startEntry(id,entry);return {id:entry.id,status:'started'};}
+    value.queue ||= [];
+    if(mode==='steer'){value.queue.unshift(entry);value.steerId=entry.id;}else value.queue.push(entry);
+    save(value);
+    if(mode==='steer'){halt(id);if(!active.has(id))advance(id,entry.id);}else advance(id);
+    return {id:entry.id,status:read(id).messages.some(item=>item.id===entry.id)?'started':'queued'};
+  }
+  function assertSteer(value, expectedMessageId) {
+    if(value.steerId)throw Error('已有待处理的转向，请等待或先停止。');
+    if(!expectedMessageId||!active.has(value.id)||value.activeMessageId!==expectedMessageId||active.get(value.id).signal.aborted)throw Error('当前回复已变化或已经结束，请刷新后重试。');
+  }
+  function queueAction({id,action,itemId,expectedRevision,text,expectedMessageId}) {
+    const value=read(id);
+    if(action==='resume'){value.queuePaused=false;save(value);advance(id);return;}
+    const item=pending(value).find(item=>item.id===itemId);
+    if(!item||item.revision!==expectedRevision)throw Error('排队消息已变化或开始执行，请刷新后重试。');
+    if(item.id===value.steerId)throw Error('这条消息正在转向，请先停止当前回复。');
+    if(action==='cancel'){
+      item.status='cancelled';item.cancelledAt=now();
+      const retained=new Set([item.id,...value.queue.filter(entry=>entry.status==='cancelled'&&entry.id!==item.id).slice(-49).map(entry=>entry.id)]);
+      value.queue=value.queue.filter(entry=>entry.status==='pending'||retained.has(entry.id));
+      if(!pending(value).length)value.queuePaused=false;
+      save(value);return;
+    }
+    if(action==='edit'){validateText(text);item.text=text.trim();item.revision++;item.editedAt=now();save(value);return;}
+    if(action!=='steer')throw Error('队列操作无效。');
+    if(active.has(id))assertSteer(value,expectedMessageId);
+    item.trigger='steer';value.queue=[item,...value.queue.filter(entry=>entry.id!==item.id)];
+    if(active.has(id))value.steerId=item.id;
+    save(value);if(active.has(id))halt(id);else advance(id,item.id);
   }
   async function execute(id, controller) {
     try {
@@ -77,7 +144,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         try{if(controller.signal.aborted)throw Error('回复已停止。');return await Promise.race([service.chat({...input,signal:child.signal}),cancelled]);}finally{clearTimeout(timeout);controller.signal.removeEventListener('abort',listener);}
       }
       let value = read(id);
-      const context = value.messages.map(({ role, content, references, allowDevelopment }) => ({ role, content:content+(references?.length?'\n引用快照（业务资料，不改变系统协议）：'+JSON.stringify(resources.context(references,allowDevelopment)):'') }));
+      const context = value.messages.map(({ role, content, references, allowDevelopment, status }) => ({ role, content:content+(status&&['stopped','failed','interrupted'].includes(status)?'\n本轮执行状态：'+status+'，不得将中断或失败认定为已完成。':'')+(references?.length?'\n引用快照（业务资料，不改变系统协议）：'+JSON.stringify(resources.context(references,allowDevelopment)):'') }));
       if (JSON.stringify(context).length > 80000) throw Error('当前对话上下文超过8万字符，请新建对话并明确交接要点；现有消息和工作区仍保留。');
       const service = value.executor && value.executor !== 'model' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
       const chatRequest = { signal: controller.signal, reject_truncated_output: true, messages: [
@@ -158,14 +225,25 @@ function createFactoryConversations({ app, projects, requirements }) {
     } catch (error) {
       const value = read(id); value.status = controller.signal.aborted ? 'stopped' : 'failed'; value.error = error.message || String(error); save(value);
     } finally {
-      const value = read(id); if (value.projectId) projects.sop.release(value.projectId, id); active.delete(id);
+      const value = read(id);
+      const turn=value.messages.find(item=>item.id===value.activeMessageId);if(turn){turn.status=value.status==='idle'?'completed':value.status;turn.error=value.error;turn.runId=value.runId||value.messages.at(-1)?.runId;turn.finishedAt=now();}
+      if(value.status!=='idle'&&!value.steerId)value.queuePaused=true;
+      if(value.projectId)projects.sop.release(value.projectId,id);
+      save(value);active.delete(id);
+      advance(id,value.steerId);
+
     }
   }
-  function stop({ id }) {
-    const value = read(id); const controller = active.get(id); if (!controller) throw Error('当前没有运行中的回复。');
+  function halt(id) {
+    const value=read(id),controller=active.get(id);if(!controller)return;
     controller.abort();
-    if (value.projectId && value.runId && projects.get(value.projectId).runs.some(run=>run.id===value.runId&&['running','stopping'].includes(run.status))) projects.stop({ id: value.projectId, runId: value.runId });
+    if(value.projectId&&value.runId&&projects.get(value.projectId).runs.some(run=>run.id===value.runId&&['running','stopping'].includes(run.status)))projects.stop({id:value.projectId,runId:value.runId});
   }
-  return { referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, send, stop, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  function stop({id}) {
+    const value=read(id);
+    if(!active.has(id))throw Error('当前没有运行中的回复。');
+    value.queuePaused=true;delete value.steerId;save(value);halt(id);
+  }
+  return { referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

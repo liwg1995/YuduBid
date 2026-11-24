@@ -1513,11 +1513,11 @@
 .factory-reference-filters :is(input,select) { width: 100%; min-height: 40px; }
 @media(max-width:650px) { .factory-reference-filters { grid-template-columns: minmax(0,1fr); } }
 
-.factory-chat-composer > .factory-chat-references { display: grid; gap: 10px; margin: 0 0 14px; }
+.factory-chat-composer-body > .factory-chat-references { display: grid; gap: 10px; margin: 0 0 14px; }
 .factory-chat-references .factory-actions { justify-content: flex-start; max-height: 100px; overflow: auto; }
 .factory-chat-references .factory-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 
-.factory-chat-composer > .factory-chat-development { display: grid; justify-content: stretch; gap: 8px; margin: 0 0 16px; padding: 12px; border: 1px solid var(--yb-control-border); border-radius: var(--yb-radius-md); }
+.factory-chat-composer-body > .factory-chat-development { display: grid; justify-content: stretch; gap: 8px; margin: 0 0 16px; padding: 12px; border: 1px solid var(--yb-control-border); border-radius: var(--yb-radius-md); }
 .factory-chat-development label { display: flex; align-items: flex-start; gap: 10px; line-height: 1.6; cursor: pointer; }
 .factory-page .factory-chat-development input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; padding: 0; flex: 0 0 16px; margin: 4px 0 0; }
 .factory-chat-collaboration > small { display: block; margin: 12px 0; }
@@ -1539,3 +1539,18 @@
 .factory-chat-messages > .factory-req-empty { min-height: 0; padding: 0; gap: 8px; }
 .factory-chat-messages > .factory-req-empty > svg { display: none; }
 .factory-chat-messages > .factory-req-empty h2 { font-size: 15px; }
+
+.factory-chat-composer-body > .factory-chat-queue { margin: 0 0 14px; padding: 12px; border: 1px solid var(--yb-control-border); border-radius: var(--yb-radius-md); }
+.factory-chat-queue > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.factory-chat-queue > header > div { display: grid; gap: 4px; }
+.factory-chat-queue ol { display: grid; gap: 10px; list-style: none; margin: 12px 0 0; padding: 0; max-height: 180px; overflow-y: auto; }
+.factory-chat-queue li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px; background: var(--yb-card-bg); border-radius: var(--yb-radius-md); }
+.factory-chat-queue li > div:first-child { display: grid; gap: 4px; min-width: 0; flex: 1 1 160px; }
+.factory-chat-queue li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.factory-chat-queue-actions, .factory-chat-send-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.factory-chat-queue-edit { display: grid; gap: 10px; padding: 20px 24px; }
+.factory-chat-turn-status { display: block; margin-top: 12px; }
+.factory-chat-composer { display: flex; flex-direction: column; min-height: 0; max-height: 70%; overflow: hidden; }
+.factory-chat-composer > .factory-chat-composer-body { display: block; margin: 0; min-height: 0; overflow-y: auto; }
+.factory-chat-composer-footer { flex-shrink: 0; padding-top: 10px; }
+@container factory-content (max-width: 760px) { .factory-chat-composer { max-height: none; overflow: visible; } .factory-chat-composer > .factory-chat-composer-body { overflow: visible; } .factory-chat-sidebar { max-height: 144px; } .factory-chat-sidebar nav button { flex-shrink: 0; min-height: 58px; } }
