@@ -6,8 +6,10 @@ export interface FactoryQueuedMessage {
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
 }
 export interface FactoryConversation extends FactoryConversationSummary {
+  live?: {messageId:string;content:string;reasoning:string;status:string};
+  contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
   requirements?:{id:string;title:string;status:string}[];
-  messages: { id: string; role: 'user' | 'assistant'; content: string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
+  messages: { id: string; role: 'user' | 'assistant'; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';
   runtime?: 'native' | 'docker'; dockerImage?: string;

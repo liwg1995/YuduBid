@@ -1,0 +1,22 @@
+// Strict JSON only: invalid responses are never interpreted as executable actions.
+function parseConversationAction(raw) {
+  if (typeof raw !== 'string' || raw.length > 100000) throw Error('模型回复为空或过长。');
+  const value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+  if (!value || Array.isArray(value) || typeof value !== 'object') throw Error('回复必须是单个对象。');
+  if (value.action === 'reply' && typeof value.content === 'string' && value.content.trim()) return value;
+  if (['workspace', 'delegate'].includes(value.action) && typeof value.task === 'string' && value.task.trim() && value.task.length <= 8000 && (value.action !== 'delegate' || typeof value.roleId === 'string')) return value;
+  throw Error('回复操作或字段无效。');
+}
+function previewReply(raw) {
+  if (!/"action"\s*:\s*"reply"/.test(raw)) return '';
+  const match = /"content"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(raw);
+  if (!match) return '';
+  let text = match[1];
+  // A network chunk can end inside a JSON escape. Wait for the next chunk.
+  for (let trim = 0; trim <= 6 && text.length; trim++, text = text.slice(0, -1)) {
+    try { return JSON.parse('"' + text + '"'); } catch {}
+  }
+  return '';
+}
+const formatInstruction = '响应必须是严格JSON，所有属性名和字符串用双引号。合法示例：{"action":"reply","content":"中文回复"}、{"action":"workspace","task":"本轮任务"}、{"action":"delegate","roleId":"已引用角色ID","task":"独立任务"}。不要输出JavaScript对象、注释、解释或代码围栏。';
+module.exports = { parseConversationAction, previewReply, formatInstruction };

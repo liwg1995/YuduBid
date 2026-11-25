@@ -827,7 +827,7 @@ function createChatRequestBody(config, request, options = {}) {
     const providerLimit = config.text_model_provider === 'sensenova' ? SENSENOVA_OUTPUT_LIMITS[config.model_name] : undefined;
     body[field] = Math.floor(providerLimit ? Math.min(outputLimit, providerLimit) : outputLimit);
   }
-  if (profile.request_mode === 'stream') body.stream = true;
+  if (request.stream === true || profile.request_mode === 'stream') body.stream = true;
 
   if (request.chat_template_kwargs && typeof request.chat_template_kwargs === 'object') {
     body.chat_template_kwargs = request.chat_template_kwargs;
@@ -854,49 +854,55 @@ function createChatRequestBody(config, request, options = {}) {
   return body;
 }
 
-async function readChatResponse(response, onChunk) {
+async function readChatResponse(response, onChunk, onDelta) {
   const contentType = response.headers.get('content-type') || '';
-  let raw = '';
-  if (response.body?.getReader) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    const chunks = [];
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value?.byteLength) {
-        onChunk?.();
-        chunks.push(decoder.decode(value, { stream: true }));
-      }
-    }
-    chunks.push(decoder.decode());
-    raw = chunks.join('');
-  } else {
-    raw = await response.text();
-    onChunk?.();
-  }
-  if (!contentType.includes('text/event-stream') && !raw.trimStart().startsWith('data:')) {
-    const data = JSON.parse(raw);
-    if (data.error) throw new Error(data.error.message || String(data.error));
-    return { data, content: data.choices?.[0]?.message?.content || '', finishReason: data.choices?.[0]?.finish_reason };
-  }
-  let content = '';
-  let finishReason = '';
-  let usage = null;
-  let parsedChunks = 0;
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.startsWith('data:')) continue;
+  let raw = '', pending = '', content = '', reasoning = '', finishReason = '', usage = null, parsedChunks = 0;
+  let streaming = contentType.includes('text/event-stream');
+  function consume(line) {
+    if (!line.startsWith('data:')) return;
     const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') continue;
+    if (!payload || payload === '[DONE]') return;
     let chunk;
-    try { chunk = JSON.parse(payload); } catch { continue; }
-    parsedChunks += 1;
-    if (chunk.error) throw new Error(chunk.error.message || '流式请求失败');
-    content += chunk.choices?.[0]?.delta?.content || '';
+    try { chunk = JSON.parse(payload); } catch { throw Error('流式响应数据格式不完整，请重试。'); }
+    parsedChunks++;
+    if (chunk.error) throw Error(chunk.error.message || '流式请求失败');
+    const delta = chunk.choices?.[0]?.delta || {};
+    content += typeof delta.content === 'string' ? delta.content : '';
+    reasoning += typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
     finishReason = chunk.choices?.[0]?.finish_reason || finishReason;
     usage = chunk.usage || usage;
+    onDelta?.({ content, reasoning });
   }
-  if (!parsedChunks) throw new Error('流式响应没有可解析的数据，请改用普通请求重试');
+  function append(text) {
+    raw += text;
+    if (!streaming && raw.trimStart().startsWith('data:')) { streaming = true; pending = raw; }
+    else if (streaming) pending += text;
+    if (streaming) {
+      const lines = pending.split(/\r?\n/); pending = lines.pop();
+      for (const line of lines) consume(line);
+    }
+  }
+  if (response.body?.getReader) {
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value?.byteLength) { onChunk?.(); append(decoder.decode(value, { stream: true })); }
+      }
+      append(decoder.decode());
+    } catch (error) { await reader.cancel().catch(() => {}); throw error; }
+    finally { reader.releaseLock(); }
+  } else { append(await response.text()); onChunk?.(); }
+  if (!streaming) {
+    const data = JSON.parse(raw);
+    if (data.error) throw Error(data.error.message || String(data.error));
+    const message = data.choices?.[0]?.message || {};
+    onDelta?.({ content: message.content || '', reasoning: message.reasoning_content || '' });
+    return { data, content: message.content || '', finishReason: data.choices?.[0]?.finish_reason };
+  }
+  if (pending) consume(pending);
+  if (!parsedChunks) throw Error('流式响应没有可解析的数据，请改用普通请求重试');
   return { data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, finishReason };
 }
 
@@ -986,7 +992,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         return await timeout.run(readChatResponse(response, () => {
           timeout.touch();
           notifyAiResponse();
-        }));
+        }, request.streamCallback));
       } catch (error) {
         if (request.signal?.aborted) {
           throw markAiRequestError(error, { retryable: false });

@@ -1513,7 +1513,7 @@
 .factory-reference-filters :is(input,select) { width: 100%; min-height: 40px; }
 @media(max-width:650px) { .factory-reference-filters { grid-template-columns: minmax(0,1fr); } }
 
-.factory-chat-composer-body > .factory-chat-references { display: grid; gap: 10px; margin: 0 0 14px; }
+.factory-chat-composer-body > .factory-chat-references { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
 .factory-chat-references .factory-actions { justify-content: flex-start; max-height: 100px; overflow: auto; }
 .factory-chat-references .factory-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 
@@ -1591,3 +1591,46 @@
 .factory-chat-sidebar nav .factory-chat-delete:hover:not(:disabled) { color:var(--yb-danger, #dc5252); background:var(--yb-control-bg); }
 .factory-chat-delete svg { width:15px; height:15px; }
 @container factory-content (max-width:760px) { .factory-chat-list-row { flex-shrink:0; width:190px; } .factory-chat-sidebar nav .factory-chat-select { min-width:0; } }
+
+/* Conversation reading takes priority; the composer starts at two lines. */
+.factory-chat-page > .factory-header { margin-bottom: 0; }
+.factory-page .factory-chat-composer textarea { display: block; min-height: 40px; height: 40px; max-height: 120px; line-height: 1.6; padding: 4px 0; }
+.factory-chat-composer { max-height: 36%; margin-bottom: 16px; }
+.factory-chat-references .factory-actions:empty { display: none; }
+.factory-chat-references > .factory-reference-help { flex: 1 1 220px; min-width: 0; line-height: 1.5; }
+.factory-chat-references > button { min-height: 32px; padding: 5px 10px; }
+.factory-chat-input-hints { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.factory-chat-input-hints small { min-width: 0; }
+.factory-chat-composer-footer { gap: 12px; }
+.factory-chat-thinking, .factory-chat-context { padding: 10px 12px; margin: 0 0 12px; background: var(--yb-control-bg); border: 1px solid var(--yb-border-soft); border-radius: var(--yb-radius-md); color: var(--yb-text-soft); font-size: 12px; }
+.factory-chat-thinking summary, .factory-chat-context summary { cursor: pointer; line-height: 1.6; }
+.factory-chat-thinking pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.7; max-height: 260px; overflow: auto; }
+.factory-chat-context { max-width: 800px; margin: 12px auto; }
+.factory-chat-live { border-left: 2px solid var(--yb-primary); padding-left: 16px; }
+@container factory-content (max-width: 760px) {
+ .factory-chat-main { overflow: hidden; }
+ .factory-chat-messages { flex: 1 1 0; min-height: 100px; overflow: auto; }
+ .factory-chat-composer { max-height: 42%; overflow: hidden; }
+ .factory-chat-composer > .factory-chat-composer-body { overflow: auto; }
+ .factory-chat-references > .factory-reference-help { display: none; }
+ .factory-chat-input-hints small:last-child { display: none; }
+}
+@container factory-content (max-width: 760px) {
+ .factory-chat-page > .factory-header { gap: 8px; margin: 0; }
+ .factory-chat-page > .factory-header .factory-page-description { display: none; }
+ .factory-chat-page > .factory-header .factory-actions { gap: 6px; }
+ .factory-chat-page > .factory-header button { min-height: 30px; padding: 5px 8px; font-size: 11px; }
+ .factory-chat-sidebar { max-height: 96px; padding: 8px 12px; gap: 4px; }
+ .factory-chat-sidebar > button { min-height: 30px; padding: 4px 8px; }
+ .factory-chat-sidebar nav button { min-height: 40px; padding: 4px 8px; }
+ .factory-chat-heading { padding: 8px 12px; gap: 6px 10px; }
+ .factory-chat-heading button { min-height: 30px; padding: 5px 8px; font-size: 11px; }
+ .factory-chat-composer button { min-height: 32px; padding: 5px 10px; }
+ .factory-chat-composer { padding: 10px; margin-bottom: 10px; }
+}
+
+.factory-chat-composer { padding: 10px; }
+.factory-chat-composer > .factory-chat-composer-footer { margin-top: 6px; padding-top: 6px; }
+.factory-chat-composer-body > .factory-chat-references { margin-bottom: 6px; }
+.factory-chat-input-hints { flex: 1; }
+.factory-chat-input-hints small { flex: 0 1 auto; line-height: 1.5; }
