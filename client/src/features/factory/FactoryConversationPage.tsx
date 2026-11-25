@@ -1,3 +1,4 @@
+import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import FactoryConversationTask from './FactoryConversationTask';
 import FactoryUsage from './FactoryUsage';
 import FactorySchedules from './FactorySchedules';
@@ -7,7 +8,7 @@ import FactoryMcpReviews from './FactoryMcpReviews';
 import FactoryConversationReferences from './FactoryConversationReferences';
 import type {FactoryConversationReference} from '../../shared/types/factoryConversations';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpIcon, CodeIcon, PlusIcon, StopIcon } from '@radix-ui/react-icons';
+import { ArrowUpIcon, CodeIcon, PlusIcon, StopIcon, TrashIcon } from '@radix-ui/react-icons';
 import type { FactoryConversation, FactoryConversationSummary, FactoryConversationCliStatus } from '../../shared/types/factoryConversations';
 import type { SectionId } from '../../shared/types/navigation';
 import AppDialog from '../../shared/ui/AppDialog';
@@ -17,6 +18,7 @@ import './factory.css';
 const api = () => window.yibiao!.factory;
 export default function FactoryConversationPage({ onNavigate }: { onNavigate: (section: SectionId) => void }) {
   const { showToast } = useToast();
+  const {confirm}=useAppDialog();
   const [items, setItems] = useState<FactoryConversationSummary[]>([]);
   const [id, setId] = useState<string>();
   const [session, setSession] = useState<FactoryConversation>();
@@ -51,6 +53,10 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   async function act(action: () => Promise<void>) {
     setBusy(true); try { await action(); } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); } finally { setBusy(false); }
   }
+  async function removeConversation(item:FactoryConversationSummary) {
+    if(!await confirm({title:'删除对话？',description:'将删除“'+item.title+'”的聊天记录、草稿和待发消息。源码工作区、检查点和关联SOP任务保留；任务已引用的对话摘录也会保留。此操作无法撤销。',confirmLabel:'删除对话'}))return;
+    await act(async()=>{await api().conversationRemove({id:item.id});if(id===item.id){setId(undefined);setSession(undefined);setText('');setReferences([]);setAllowDevelopment(false);setTaskOpen(false);submission.current=undefined;}if(localStorage.getItem('factory-active-conversation')===item.id)localStorage.removeItem('factory-active-conversation');setItems(await api().conversationList());showToast('对话已删除。','success');});
+  }
   async function select(nextId: string) { const value = await api().conversationGet(nextId); setId(nextId); setAllowDevelopment(false); setSession(value); setText(value.draft);setReferences(value.draftReferences||[]); }
   async function create(existing = false) {
     let sourceProjectId: string | undefined;
@@ -79,7 +85,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
     <header className="factory-header"><div><h1>开发对话</h1><p className="factory-page-description">直接描述目标，和助手一起澄清需求、迭代代码；需要固定阶段交付时，从对话创建SOP任务。</p></div><div className="factory-actions"><FactoryUsage/><FactorySchedules onOpen={(kind,next)=>{if(kind==='conversation')void act(()=>select(next));else {localStorage.setItem('factory-active-requirement',next);onNavigate('factory-tasks');}}}/><FactoryMcpReviews/><button onClick={() => onNavigate('factory-tasks')}>SOP任务列表</button></div></header>
     {error && <p role="alert" className="factory-error">{error}</p>}
     <div className="factory-chat-layout">
-      <aside className="factory-chat-sidebar"><button disabled={busy} onClick={() => openCreate()}><PlusIcon />新建对话</button><nav aria-label="开发对话">{items.map(item => <button key={item.id} aria-current={id === item.id ? 'true' : undefined} disabled={busy} onClick={() => void act(() => select(item.id))}><strong>{item.title}</strong><small>{item.status==='running'?`正在处理${item.queuedCount?' · 待发 '+item.queuedCount+' 条':''}`:item.queuedCount?`待继续 · ${item.queuedCount} 条消息`:new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button>)}</nav></aside>
+      <aside className="factory-chat-sidebar"><button disabled={busy} onClick={() => openCreate()}><PlusIcon />新建对话</button><nav aria-label="开发对话">{items.map(item => <div className="factory-chat-list-row" key={item.id} data-selected={id===item.id}><button className="factory-chat-select" aria-current={id === item.id ? 'true' : undefined} disabled={busy} onClick={() => void act(() => select(item.id))}><strong>{item.title}</strong><small>{item.status==='running'?`正在处理${item.queuedCount?' · 待发 '+item.queuedCount+' 条':''}`:item.queuedCount?`待继续 · ${item.queuedCount} 条消息`:new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button><button className="factory-chat-delete" type="button" aria-label={'删除对话 '+item.title} title={item.status==='running'?'请先停止回复再删除':'删除对话'} disabled={busy||item.status==='running'} onClick={()=>void removeConversation(item)}><TrashIcon/></button></div>)}</nav></aside>
       <div className="factory-chat-main">
         {session ? <><header className="factory-chat-heading"><strong>{session.title}<small className="factory-field-hint"> · {usesCli ? `${cliName} · ${session.runtime === 'docker' ? 'Docker' : '本机'}` : '文本模型'}</small></strong><div className="factory-actions"><button className="factory-primary" disabled={busy||running||!session.messages.length||session.queue?.some(item=>item.status==='pending')} title="先结束当前回复并处理待发队列，再整理任务" onClick={()=>setTaskOpen(true)}>从对话创建SOP任务</button></div>{session.workspace ? <div className="factory-actions"><FactoryCheckpoints id={session.id} kind="conversation" canSave={!running} onRestore={next=>{void act(()=>select(next));}}/><button onClick={() => { localStorage.setItem('factory-active-project', session.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-chat'); onNavigate('factory-workspace'); }}><CodeIcon />打开对话工作区</button></div> : <span>需要操作文件时自动准备工作区</span>}</header>
           {session.requirements?.length ? <nav className="factory-chat-task-links" aria-label="关联SOP任务"><span>由本对话创建</span>{session.requirements.map(item=><button key={item.id} onClick={()=>openTask(item.id)}>{item.title} · 查看任务</button>)}</nav>:null}

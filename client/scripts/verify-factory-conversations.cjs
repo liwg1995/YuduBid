@@ -31,8 +31,8 @@ const { createFactoryConversations } = require('../electron/services/factoryConv
    assert.equal(fs.readFileSync(path.join(value.workspace.root, 'source/note.txt'), 'utf8'), '已实现');
    service.send({ id, text: '继续修改' }); value = await wait(id); assert.equal(value.workspace.id, projectId); assert.equal(value.status, 'idle', value.error);
    assert.equal(value.messages.length, 6); assert.equal(value.workspace.runs.length, 2);
-   pause = true; service.send({ id, text: '等待停止' }); service.stop({ id }); value = await wait(id); assert.equal(value.status, 'stopped'); assert.equal(value.messages.length, 7);
-   assert.throws(() => service.get('../非法'), /编号/); assert.equal(service.list().length, 1);
+   pause = true; service.send({ id, text: '等待停止' }); assert.throws(()=>service.remove({id}),/先停止/); service.stop({ id }); value = await wait(id); assert.equal(value.status, 'stopped'); assert.equal(value.messages.length, 7);
+   assert.throws(() => service.get('../非法'), /编号/); assert.equal(service.list().length, 1);service.remove({id});assert.equal(service.list().length,0);assert(!fs.existsSync(path.join(root,'workspace/factory-conversations',id+'.json')));assert.throws(()=>service.get(id),/已删除/);assert.throws(()=>service.draft({id,text:'不能复活'}),/已删除/);assert(fs.existsSync(path.join(value.workspace.root,'source/note.txt')));assert.equal(createFactoryConversations({app,projects}).list().length,0);
    console.log('对话草稿落盘、普通讨论按需工作区、真实文件写入、连续轮次复用、重复发送拦截、停止与重启读取通过。');
  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

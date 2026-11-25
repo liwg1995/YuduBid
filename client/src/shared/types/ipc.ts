@@ -328,6 +328,7 @@ export interface YuDuBidBridge {
     schedulesStop(input:{id:string;runId?:string}):Promise<void>;
     schedulesRemove(input:{id:string;expectedRevision:number}):Promise<void>;
     conversationRequirementCreate(payload:{id:string;title:string;description:string;workflowId:string;expectedMessageId:string;requestId:string}):Promise<string>;
+    conversationRemove(payload:{id:string}):Promise<void>;
     conversationTakeover(payload:{requirementId:string}):Promise<string>;
     conversationCheckpoint(payload:{id:string}):Promise<import('./factoryConversations').FactoryCheckpoint>;
     conversationCheckpointList(id:string):Promise<import('./factoryConversations').FactoryCheckpoint[]>;

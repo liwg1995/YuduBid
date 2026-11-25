@@ -25,7 +25,8 @@ function createFactoryConversations({ app, projects, requirements }) {
     fs.renameSync(file(value.id) + '.tmp', file(value.id));
   }
   function read(id) {
-    const value = JSON.parse(fs.readFileSync(file(id), 'utf8'));
+    const location=file(id);if(!fs.existsSync(location))throw Error('对话已删除或不存在。');
+    const value = JSON.parse(fs.readFileSync(location, 'utf8'));
     const firstLoad = !loaded.has(id); loaded.add(id);
     if (firstLoad && value.queue?.some(item=>item.status==='pending')) { value.queuePaused=true; delete value.steerId; save(value); }
     if (value.status === 'running' && !active.has(id)) {
@@ -35,6 +36,11 @@ function createFactoryConversations({ app, projects, requirements }) {
       value.status = 'interrupted'; value.error = '上次回复中断，已保存的消息和工作区仍保留。'; save(value);
     }
     return value;
+  }
+  function remove({id}) {
+    const value=read(id);
+    if(active.has(id)||promoting.has(id)||value.status==='running')throw Error('请先停止当前回复并等待任务结束，再删除对话。');
+    fs.unlinkSync(file(id));loaded.delete(id);
   }
   function get(id) { const value = read(id); return { ...value, requirements:requirements?.list().filter(item=>item.originConversation?.id===id).map(({id,title,status})=>({id,title,status}))||[], workspace: value.projectId ? projects.get(value.projectId) : undefined }; }
   function list() {
@@ -277,6 +283,6 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!active.has(id))throw Error('当前没有运行中的回复。');
     value.queuePaused=true;delete value.steerId;save(value);halt(id);
   }
-  return { createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  return { remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };
