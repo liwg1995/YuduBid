@@ -33,6 +33,7 @@ function invoke(channel, ...args) {
 
 const bridge = {
   factory: {
+    onConversationUpdate: callback => {const listener=(_event,value)=>callback(value);ipcRenderer.on('factory:conversation-update',listener);return()=>ipcRenderer.removeListener('factory:conversation-update',listener);},
     conversationCliStatus: (executor, options) => invoke('factory:conversation-cli-status', { executor, ...options }),
     conversationList: (payload) => invoke('factory:conversation-list', payload),
     conversationGet: (payload) => invoke('factory:conversation-get', payload),

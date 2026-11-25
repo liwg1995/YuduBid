@@ -1,6 +1,8 @@
-const { ipcMain } = require('electron');
+const { ipcMain, BrowserWindow, app } = require('electron');
 
 function registerFactoryIpc(service) {
+  const unsubscribe=service.conversations.subscribe(event=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:conversation-update',event);});
+  app.once('will-quit',unsubscribe);
   ipcMain.handle('factory:conversation-cli-status', (_event, executor) => service.conversations.cliStatus(executor));
   ipcMain.handle('factory:conversation-remove',(_event,input)=>service.conversations.remove(input));
   ipcMain.handle('factory:conversation-list', (_event, payload) => service.conversations.list(payload));

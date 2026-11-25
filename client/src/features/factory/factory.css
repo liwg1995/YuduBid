@@ -1670,3 +1670,6 @@
 .factory-chat-composer-body > .factory-chat-references { display:flex; flex-wrap:wrap; gap:8px 12px; }
 .factory-chat-references > .factory-reference-chips { flex:1 1 100%; }
 .factory-chat-references > .factory-reference-help { flex:1 1 240px; }
+
+.factory-chat-messages .factory-chat-live { border: 0; padding-left: 0; }
+.factory-chat-waiting { color:var(--yb-text-soft); font-size:13px; }

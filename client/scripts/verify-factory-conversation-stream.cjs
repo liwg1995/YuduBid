@@ -41,17 +41,18 @@ const { previewReply } = require('../electron/services/factoryConversationProtoc
    input.streamCallback?.({content:'{"action":"reply","content":"流式正文"}',reasoning:'依据用户目标整理回复。'});
    return JSON.stringify({action:'reply',content:'流式正文'});
   }};
-  const projects=createFactoryProjects({app,aiService:serviceAi});const conversations=createFactoryConversations({app,projects});
+  const projects=createFactoryProjects({app,aiService:serviceAi});const conversations=createFactoryConversations({app,projects});const events=[];const unsubscribe=conversations.subscribe(event=>events.push(JSON.parse(JSON.stringify(event))));
   async function wait(id){for(let i=0;i<200;i++){const v=conversations.get(id);if(v.status!=='running')return v;await delay(10);}throw Error('超时');}
   const id=conversations.create();conversations.send({id,text:'开始开发'});let value=await wait(id);
   assert.equal(value.status,'idle',value.error);assert.equal(requests,2);assert(!value.workspace);assert.equal(value.messages.at(-1).reasoning,'依据用户目标整理回复。');
-  mode='hold';conversations.send({id,text:'验证中途停止'});await delay(350);value=conversations.get(id);assert.equal(value.status,'running');assert.equal(value.live.content,'尚未完成');conversations.stop({id});value=await wait(id);assert.equal(value.status,'stopped');assert.equal(value.messages.filter(item=>item.role==='assistant').length,1);assert(value.live.reasoning);
+  mode='hold';conversations.send({id,text:'验证中途停止'});await delay(350);value=conversations.get(id);assert.equal(value.status,'running');assert.equal(value.live.content,'尚未完成');assert(events.some(event=>event.live?.content==='尚未完成'),'回复结束前主动推送正文');conversations.stop({id});value=await wait(id);assert.equal(value.status,'stopped');assert.equal(value.messages.filter(item=>item.role==='assistant').length,1);assert(value.live.reasoning);
   mode='broken';requests=0;conversations.send({id,text:'格式错误不可执行'});value=await wait(id);assert.equal(value.status,'failed');assert.match(value.error,/操作格式/);assert.equal(requests,3);assert(!value.workspace);
   mode='ok';const file=path.join(root,'workspace/factory-conversations',id+'.json');const saved=JSON.parse(fs.readFileSync(file,'utf8'));
   saved.messages=Array.from({length:16},(_,i)=>({id:'message-'+i,role:i%2?'assistant':'user',content:'此前已确认的需求'+i+'。'.repeat(4900),at:new Date().toISOString()}));
   saved.status='idle';fs.writeFileSync(file,JSON.stringify(saved),'utf8');
   conversations.send({id,text:'继续，保留约束'});value=await wait(id);assert.equal(value.status,'idle',value.error);assert(summaries>0);assert(value.contextSummary.messageCount>0);assert.equal(value.messages.length,18);assert(JSON.stringify(routed).length<40000);assert(routed.some(m=>m.content.includes('较早对话摘要')));assert(routed.at(-1).content.includes('继续，保留约束'));
   const restarted=createFactoryConversations({app,projects});assert.equal(restarted.get(id).contextSummary.content,value.contextSummary.content);
-  console.log('通过：实际HTTP分块即时正文与模型思考、UTF-8/换行/转义、格式纠正、连续异常不执行指令、摘要压缩与原文保留、摘要重启持久化。');
+  unsubscribe();const eventCount=events.length;conversations.draft({id,text:'订阅清理验证'});assert.equal(events.length,eventCount);
+  console.log('通过：主动推送及取消订阅、实际HTTP分块即时正文与模型思考、UTF-8/换行/转义、格式纠正、连续异常不执行指令、摘要压缩与原文保留、摘要重启持久化。');
  }finally{model.closeAllConnections();await new Promise(resolve=>model.close(resolve));fs.rmSync(root,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});
