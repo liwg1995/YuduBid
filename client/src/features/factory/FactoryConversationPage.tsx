@@ -99,7 +99,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
     const key=JSON.stringify({id:session.id,text,references,allowDevelopment,mode});
     if(submission.current?.key!==key)submission.current={key,id:crypto.randomUUID()};
     await api().conversationSend({id:session.id,text,references,allowDevelopment:hasDeveloper&&allowDevelopment,mode,requestId:submission.current.id,expectedMessageId:session.activeMessageId});
-    submission.current=undefined;setText('');setReferences([]);setAllowDevelopment(false);setSession(await api().conversationGet(session.id));
+    submission.current=undefined;setText('');setAllowDevelopment(false);const next=await api().conversationGet(session.id);setReferences(next.draftReferences||[]);setSession(next);
   }
   async function queueAction(payload:Parameters<ReturnType<typeof api>['conversationQueueAction']>[0]) {
     setBusy(true);try{await api().conversationQueueAction(payload);setSession(await api().conversationGet(payload.id));return true;}catch(err){showToast(String(err),'error');return false;}finally{setBusy(false);}

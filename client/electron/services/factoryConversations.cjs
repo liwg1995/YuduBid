@@ -34,6 +34,12 @@ function createFactoryConversations({ app, projects, requirements }) {
     const location=file(id);if(!fs.existsSync(location))throw Error('对话已删除或不存在。');
     const value = JSON.parse(fs.readFileSync(location, 'utf8'));
     const firstLoad = !loaded.has(id); loaded.add(id);
+    if(value.referenceSelectionVersion!==1){
+      const last=[...value.messages].reverse().find(item=>item.role==='user'&&item.references?.length);
+      const common=new Set((last?.projectContext?.references||[]).map(item=>item.kind+':'+item.id));
+      value.draftReferences=(value.draftReferences?.length?value.draftReferences:(last?.references||[]).filter(item=>!common.has(item.kind+':'+item.id))).map(({data,...meta})=>meta);
+      value.referenceSelectionVersion=1;save(value);
+    }
     if (firstLoad && value.queue?.some(item=>item.status==='pending')) { value.queuePaused=true; delete value.steerId; save(value); }
     if (value.status === 'running' && !active.has(id)) {
       for(const call of value.roleCalls||[])if(call.status==='running'){call.status='interrupted';call.error='上次角色执行中断，没有自动重放。';}
@@ -110,7 +116,7 @@ function createFactoryConversations({ app, projects, requirements }) {
       next.references=resources.capture(projectContext.references).map(({data,...meta})=>meta);
       const settings=path.join(root,'project-'+(value.sourceProjectId||value.projectId||value.id)+'.json');fs.mkdirSync(root,{recursive:true});fs.writeFileSync(settings+'.tmp',JSON.stringify(next),'utf8');fs.renameSync(settings+'.tmp',settings);value.projectContext=next;
     }
-    if(text!==undefined)value.draft=text;if(references!==undefined)value.draftReferences=resources.capture(references).map(({data,...meta})=>meta);save(value);
+    if(text!==undefined)value.draft=text;if(references!==undefined){value.draftReferences=resources.capture(references).map(({data,...meta})=>meta);value.referenceSelectionVersion=1;}save(value);
   }
   function validateText(text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 8000) throw Error('请输入8000字以内的消息。');
@@ -157,7 +163,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(pending(value).length>=10)throw Error('每个对话最多排队10条消息，请先处理队列。');
     const merged=[...(value.projectContext?.references||[]),...references];const unique=[...new Map(merged.map(item=>[item.kind+':'+item.id,item])).values()];
     const entry={...captureMessage({text,references:unique,allowDevelopment}),projectContext:value.projectContext,id:requestId||randomUUID(),queuedAt:now(),status:'pending',revision:1,submissionKey,trigger:mode==='steer'?'steer':'message'};
-    value.draft='';value.draftReferences=[];
+    value.draft='';value.draftReferences=entry.references.filter(item=>references.some(ref=>ref.kind===item.kind&&ref.id===item.id)).map(({data,...meta})=>meta);value.referenceSelectionVersion=1;
     if(!pending(value).length&&!active.get(id)?.signal.aborted)value.queuePaused=false;
     if(mode==='send'){save(value);startEntry(id,entry);return {id:entry.id,status:'started'};}
     value.queue ||= [];
