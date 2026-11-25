@@ -103,7 +103,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   function writeFile({ id, file, content, expectedHash }) {
     const project = read(id);
-    if (sopOwners.has(id)) throw Error('该项目属于需求SOP运行，请先停止流程再手动修改。');
+    if (sopOwners.has(id)) throw Error('该项目属于需求标准流程运行，请先停止流程再手动修改。');
     if (['running', 'waiting'].includes(project.delivery?.status)) throw Error('请先停止开发流程再手动保存代码。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('请先停止当前项目命令再保存代码。');
     if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过 256 KB。');
@@ -136,7 +136,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   function start({ id, script, packageHash, deliveryId, parentRunId }) {
     const project = read(id); const info = packageInfo(project);
-    if (sopOwners.has(id) && (!parentRunId || active.get(parentRunId)?.factoryRun?.sopOwner !== sopOwners.get(id))) throw Error('该项目正在运行需求SOP。');
+    if (sopOwners.has(id) && (!parentRunId || active.get(parentRunId)?.factoryRun?.sopOwner !== sopOwners.get(id))) throw Error('该项目正在运行需求标准流程。');
     if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status) && run.id !== parentRunId)) throw Error('该项目已有命令正在执行。');
     const selected = info.scripts.find((item) => item.name === script);
@@ -200,7 +200,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   }
   function startCoding({ id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     const project = read(id);
-    if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求SOP。');
+    if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求标准流程。');
     if (['running', 'waiting'].includes(project.delivery?.status) && project.delivery.id !== deliveryId) throw Error('请先结束当前开发流程。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('该项目已有命令正在执行。');
     if (typeof request !== 'string' || !request.trim() || request.length > (sopOwner ? 64000 : 12000)) throw Error(sopOwner ? 'SOP节点输入超过64000字，请缩小需求或角色指令。' : '请填写 12000 字以内的开发任务。');
@@ -210,7 +210,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const run = { id: randomUUID(), executor, mcpBindings, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
-    if(mcpBindings.length){if(review||!sopOwner||(!sopDevelopment&&artifactPath!=='implementation.md'))throw Error('仅SOP开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
+    if(mcpBindings.length){if(review||!sopOwner||(!sopDevelopment&&artifactPath!=='implementation.md'))throw Error('仅标准流程开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
     const command = codingCommand(model, review, executor);
     run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
     return launch(project, run, command.command, command.args, review ? run.request : factoryCodingPrompt(run.request));
@@ -372,7 +372,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     runParallelAuxiliary: (input) => { parallel ||= require('./factorySopParallel.cjs').createFactorySopParallel({ app, projects: service }); return parallel.run(input); },
     stopParallelAuxiliary: (id) => { if (!parallel) throw Error('没有运行中的并行组。'); parallel.stop(id); },
     writeArtifact: ({id,owner,file,content})=>{
-      const project=read(id);if(sopOwners.get(id)!==owner||!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(file)||typeof content!=='string'||Buffer.byteLength(content,'utf8')>limit)throw Error('子SOP交接产物或工作区执行权无效。');
+      const project=read(id);if(sopOwners.get(id)!==owner||!/^[a-z][a-z0-9_-]{0,79}\.md$/i.test(file)||typeof content!=='string'||Buffer.byteLength(content,'utf8')>limit)throw Error('子流程交接产物或工作区执行权无效。');
       const target=path.join(rootOf(project),file);if(fs.lstatSync(target,{throwIfNoEntry:false}))fileOf(project,file);const temp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temp,content,{encoding:'utf8',flag:'wx'});fs.renameSync(temp,target);}finally{fs.rmSync(temp,{force:true});}
     },
     writeScriptReport: ({ id, owner, node, runId }) => {

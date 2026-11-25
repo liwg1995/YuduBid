@@ -2,7 +2,7 @@ const fs = require('node:fs'); const path = require('node:path'); const { random
 const baseline = require('./factoryLoopForgeWorkflows.json'); const baselineRoles = require('./factoryLoopForgeRoles.json');
 const clone = value => JSON.parse(JSON.stringify(value));
 function ordered(workflow) {
-  if (!workflow || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges) || workflow.nodes.length < 2 || workflow.nodes.length > 30) throw Error('SOP需包含2～30个节点。');
+  if (!workflow || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges) || workflow.nodes.length < 2 || workflow.nodes.length > 30) throw Error('标准流程需包含2～30个节点。');
   const ids = new Set(workflow.nodes.map(node => node.id)); if (ids.size !== workflow.nodes.length || [...ids].some(id => typeof id !== 'string' || !/^[a-z][a-z0-9_-]{0,79}$/i.test(id))) throw Error('节点编号无效或重复。');
   if (workflow.edges.length !== workflow.nodes.length - 1) throw Error('当前执行器要求一条连续的顺序主线。');
   const incoming = new Set(); const next = new Map();
@@ -22,7 +22,7 @@ function validate(draft, base, strict = false) {
   for (const [index, node] of nodes.entries()) {
     if (typeof node.name !== 'string' || !node.name.trim() || node.name.length > 80 || !Number.isInteger(node.maxAttempts) || node.maxAttempts < 1 || node.maxAttempts > 3) throw Error('节点名称或重试次数无效。');
     if (!node.position || !Number.isFinite(node.position.x) || !Number.isFinite(node.position.y) || node.position.x < 0 || node.position.x > 6000 || node.position.y < 0 || node.position.y > 6000) throw Error('节点位置超出画布范围。');
-    if(node.type!=='sop'&&node.subflow!==undefined)throw Error('只有子SOP节点可配置子流程。');
+    if(node.type!=='sop'&&node.subflow!==undefined)throw Error('只有子流程节点可配置子流程。');
     if(node.type!=='script'&&node.script!==undefined)throw Error('只有脚本节点可配置脚本。');
     if(node.type!=='preview'&&node.preview!==undefined)throw Error('只有预览节点可以设置预览目录。');
     const assignedRole=roles.get(node.agentId);if(assignedRole?.executor&&!['inherit','model'].includes(assignedRole.executor)&&(node.id!=='implement'||assignedRole.kind==='text'))throw Error('仅开发实现节点可以使用本地CLI。');
@@ -33,7 +33,7 @@ function validate(draft, base, strict = false) {
     else if (['agent','script','sop','preview'].includes(node.type)) {
       if (!core && index >= nodes.findIndex(item => item.id === 'review')) throw Error('新增辅助节点需放在独立评审之前，以便后续检查覆盖其结果。');
       if(node.type==='preview'){if(node.maxAttempts!==1)throw Error('预览失败后请明确重试。');if(core||node.agentId||node.parallelGroup)throw Error('预览节点不绑定角色或并行组。');require('./factoryStaticPreview.cjs').validatePreview(node.preview);}
-      if(node.type==='sop'){if(node.maxAttempts!==1)throw Error('子SOP失败后须从父流程明确重试，执行次数只能为1。');if(core||node.agentId||node.parallelGroup)throw Error('子SOP节点不绑定角色，也不加入模型并行组。');require('./factorySubSop.cjs').validateSubSop(node.subflow,strict);}
+      if(node.type==='sop'){if(node.maxAttempts!==1)throw Error('子流程失败后须从父流程明确重试，执行次数只能为1。');if(core||node.agentId||node.parallelGroup)throw Error('子流程节点不绑定角色，也不加入模型并行组。');require('./factorySubSop.cjs').validateSubSop(node.subflow,strict);}
       if (node.type === 'script') { if(core || node.agentId || node.parallelGroup) throw Error('脚本节点不绑定角色，也不加入模型并行组。'); require('./factorySopScript.cjs').validateScript(node.script,strict); }
       const role = roles.get(node.agentId);if(node.parallelGroup&&role?.executor&&!['inherit','model'].includes(role.executor))throw Error('并行辅助组仅支持文本模型角色。'); if (node.type === 'agent' && (!role || (strict && !role.prompt.trim()))) throw Error('请为每个处理节点填写执行指令。');
       if (!Array.isArray(node.artifactOutputs) || node.artifactOutputs.length !== 1) throw Error('每个节点需指定一个Markdown产物。');
@@ -43,19 +43,19 @@ function validate(draft, base, strict = false) {
   const groups = new Map();
   nodes.forEach((node,index)=>{if(node.parallelGroup!==undefined){if(typeof node.parallelGroup!=='string'||!/^parallel_[a-z0-9_-]{1,60}$/i.test(node.parallelGroup)||originalIds.has(node.id)||node.type!=='agent')throw Error('并行组只能包含个人辅助节点。');const entries=groups.get(node.parallelGroup)||[];entries.push(index);groups.set(node.parallelGroup,entries);}});
   for(const indices of groups.values())if(indices.length<2||indices.length>4||indices.some((value,index)=>index>0&&value!==indices[index-1]+1))throw Error('并行组必须由连续的2～4个辅助节点组成。');
-  if (JSON.stringify(draft).length > 600000) throw Error('SOP配置过大。'); return true;
+  if (JSON.stringify(draft).length > 600000) throw Error('标准流程配置过大。'); return true;
 }
 function createFactorySopTemplates({ app }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-sop-templates');
-  const file = id => { if (!/^custom-[a-f\d-]{36}$/i.test(id)) throw Error('自定义SOP编号无效。'); return path.join(root,id+'.json'); };
+  const file = id => { if (!/^custom-[a-f\d-]{36}$/i.test(id)) throw Error('自定义标准流程编号无效。'); return path.join(root,id+'.json'); };
   const read = id => JSON.parse(fs.readFileSync(file(id),'utf8'));
   const write = value => { fs.mkdirSync(root,{recursive:true}); fs.writeFileSync(file(value.id)+'.tmp',JSON.stringify(value),'utf8'); fs.renameSync(file(value.id)+'.tmp',file(value.id)); };
   function get(id) { const source = baseline.workflows.find(item=>item.id===id); if(source)return {id,builtin:true,baseId:id,revision:0,draft:{workflow:clone(source),roles:clone(baselineRoles[id])},versions:[{version:source.version,publishedAt:source.updatedAt}]}; return read(id); }
-  function resolve(id, version) { const builtin=baseline.workflows.find(item=>item.id===id); if(builtin){if(version!==undefined&&version!==builtin.version)throw Error('内置SOP版本不存在。');return {workflow:clone(builtin),roles:clone(baselineRoles[id]),source:baseline.source};} const value=read(id);const latest=version===undefined?value.versions.at(-1):value.versions.find(item=>item.version===version);if(!latest)throw Error('自定义SOP尚未发布，不能启动需求。');return {workflow:clone(latest.workflow),roles:clone(latest.roles),source:{...baseline.source,derivedFrom:value.baseId,custom:true}}; }
+  function resolve(id, version) { const builtin=baseline.workflows.find(item=>item.id===id); if(builtin){if(version!==undefined&&version!==builtin.version)throw Error('内置标准流程版本不存在。');return {workflow:clone(builtin),roles:clone(baselineRoles[id]),source:baseline.source};} const value=read(id);const latest=version===undefined?value.versions.at(-1):value.versions.find(item=>item.version===version);if(!latest)throw Error('自定义标准流程尚未发布，不能启动需求。');return {workflow:clone(latest.workflow),roles:clone(latest.roles),source:{...baseline.source,derivedFrom:value.baseId,custom:true}}; }
   function list() { if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^custom-[a-f\d-]{36}\.json$/i.test(name)).map(name=>read(name.slice(0,-5))); }
   function copy({ id }) { const source=get(id);const nextId='custom-'+randomUUID();const draft=clone(source.draft);draft.workflow.id=nextId;draft.workflow.name+=' · 我的副本';draft.workflow.name=draft.workflow.name.slice(0,80);draft.workflow.version=0;ordered(draft.workflow).forEach((node,index)=>{node.position={x:40+(index%3)*250,y:40+Math.floor(index/3)*140};});draft.workflow.owner='personal';draft.workflow.status='draft';write({id:nextId,baseId:source.baseId,revision:0,draft,versions:[],updatedAt:new Date().toISOString()});return nextId; }
-  function save({ id, expectedRevision, draft }) {const value=read(id);if(value.revision!==expectedRevision)throw Error('SOP已在其他窗口修改，请重新加载后保存。');const next=clone(draft);next.workflow.id=id;validate(next,baseline.workflows.find(item=>item.id===value.baseId));value.draft=next;value.revision++;value.updatedAt=new Date().toISOString();write(value);return value;}
-  function publish({ id, expectedRevision }) {const value=read(id);if(value.revision!==expectedRevision)throw Error('SOP已变化，请重新加载。');validate(value.draft,baseline.workflows.find(item=>item.id===value.baseId),true);const inspected=require('./factorySubSop.cjs').freezeSubSops({workflow:value.draft.workflow,roles:value.draft.roles},resolve);for(const node of value.draft.workflow.nodes)if(node.type==='sop')node.subflow.name=inspected.workflow.nodes.find(item=>item.id===node.id).subflow.name;const version=(value.versions.at(-1)?.version||0)+1;const workflow={...clone(value.draft.workflow),version,status:'published',revision:value.revision};value.versions.push({version,publishedAt:new Date().toISOString(),workflow,roles:clone(value.draft.roles)});value.revision++;write(value);return get(id);}
+  function save({ id, expectedRevision, draft }) {const value=read(id);if(value.revision!==expectedRevision)throw Error('标准流程已在其他窗口修改，请重新加载后保存。');const next=clone(draft);next.workflow.id=id;validate(next,baseline.workflows.find(item=>item.id===value.baseId));value.draft=next;value.revision++;value.updatedAt=new Date().toISOString();write(value);return value;}
+  function publish({ id, expectedRevision }) {const value=read(id);if(value.revision!==expectedRevision)throw Error('标准流程已变化，请重新加载。');validate(value.draft,baseline.workflows.find(item=>item.id===value.baseId),true);const inspected=require('./factorySubSop.cjs').freezeSubSops({workflow:value.draft.workflow,roles:value.draft.roles},resolve);for(const node of value.draft.workflow.nodes)if(node.type==='sop')node.subflow.name=inspected.workflow.nodes.find(item=>item.id===node.id).subflow.name;const version=(value.versions.at(-1)?.version||0)+1;const workflow={...clone(value.draft.workflow),version,status:'published',revision:value.revision};value.versions.push({version,publishedAt:new Date().toISOString(),workflow,roles:clone(value.draft.roles)});value.revision++;write(value);return get(id);}
   return {get,list,resolve,snapshot:(id,version)=>require('./factorySubSop.cjs').freezeSubSops(resolve(id,version),resolve),copy,save,publish};
 }
 module.exports={createFactorySopTemplates,ordered,validate};

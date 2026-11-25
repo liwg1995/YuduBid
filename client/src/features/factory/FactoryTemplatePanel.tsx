@@ -1,3 +1,4 @@
+import { factoryDisplayName } from './factoryDisplayName';
 import { useEffect, useRef, useState } from 'react';
 import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft, FactoryCopyTemplate, FactoryPublishTemplate, FactoryTemplate, FactoryTemplateFields, FactoryTemplateDraftData } from '../../shared/types/factory';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
@@ -173,7 +174,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
             return (
               <article key={item.id} className="factory-panel factory-catalog-card">
                 <div className="factory-catalog-card-meta"><span>{item.builtIn ? '内置模板' : '我的模板'}</span><span>v{item.version}</span></div>
-                <p className="factory-phase-label">{factoryPhaseLabels[item.originId || item.id]}</p><h2>{item.name}</h2>
+                <p className="factory-phase-label">{factoryPhaseLabels[item.originId || item.id]}</p><h2>{factoryDisplayName(item.name)}</h2>
                 <p>{item.description || guide?.description || '使用已定义的步骤编制和评审交付文档。'}</p>
                 <dl className="factory-catalog-card-stats">
                   <div><dt>流程步骤</dt><dd>{item.stages.length}</dd></div>
@@ -217,7 +218,7 @@ export default function FactoryTemplatePanel({ templates, actions, onUse }: { te
         {templates.map((item) => (
           <button key={item.id} type="button" className="factory-task-link" aria-current={item.id === viewed.id ? 'true' : undefined}
             onClick={() => { setSelectedId(item.id); setVersion(null); }}>
-            <strong>{item.name}</strong><small>{item.builtIn ? '内置' : '自定义'} · 最新 v{item.version}</small>
+            <strong>{factoryDisplayName(item.name)}</strong><small>{item.builtIn ? '内置' : '自定义'} · 最新 v{item.version}</small>
           </button>
         ))}
       </nav>

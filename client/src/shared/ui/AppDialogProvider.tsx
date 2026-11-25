@@ -1,4 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { Cross2Icon } from '@radix-ui/react-icons';
+import './AppDialog.css';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 
 export interface AppConfirmOptions {
@@ -110,7 +112,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
             }}
           >
             <div className="app-action-dialog-head">
-              <Dialog.Title>{request?.title || '请确认'}</Dialog.Title>
+              <div className="app-dialog-title-row"><Dialog.Title>{request?.title || '请确认'}</Dialog.Title><Dialog.Close asChild><button className="app-dialog-close" type="button" aria-label="关闭弹窗" title="关闭弹窗"><Cross2Icon aria-hidden="true"/></button></Dialog.Close></div>
               <Dialog.Description className="app-action-dialog-description" tabIndex={0}>{request?.description || ''}</Dialog.Description>
             </div>
             {isPrompt ? (

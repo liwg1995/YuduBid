@@ -1,3 +1,4 @@
+import { factoryDisplayName } from './factoryDisplayName';
 import { useState, type Ref } from 'react';
 import type { FactoryStage, FactoryTemplate } from '../../shared/types/factory';
 import { FactoryConditionSummary } from './FactoryConditionDetails';
@@ -62,10 +63,10 @@ export default function FactoryTemplateCompare({ versions, selected, onEdit, hea
       </div>
       <div className="factory-diff-controls">
         <label>基准版本<select value={leftVersion} onChange={(event) => setLeftVersion(Number(event.target.value))}>
-          {versions.map((template) => <option key={template.version} value={template.version}>v{template.version} · {template.name}</option>)}
+          {versions.map((template) => <option key={template.version} value={template.version}>v{template.version} · {factoryDisplayName(template.name)}</option>)}
         </select></label>
         <label>对照版本<select value={rightVersion} onChange={(event) => setRightVersion(Number(event.target.value))}>
-          {versions.map((template) => <option key={template.version} value={template.version}>v{template.version} · {template.name}</option>)}
+          {versions.map((template) => <option key={template.version} value={template.version}>v{template.version} · {factoryDisplayName(template.name)}</option>)}
         </select></label>
         <button type="button" onClick={() => { setLeftVersion(rightVersion); setRightVersion(leftVersion); }}>交换版本</button>
         <label><input type="checkbox" checked={changesOnly} onChange={(event) => setChangesOnly(event.target.checked)} />仅看变更</label>

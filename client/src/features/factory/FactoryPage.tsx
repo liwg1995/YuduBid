@@ -47,7 +47,7 @@ const headings: Record<FactorySectionId, string> = {
 };
 
 function api() {
-  if (!window.yibiao?.factory) throw new Error('软件工程需要在桌面客户端中运行。');
+  if (!window.yibiao?.factory) throw new Error('软件工厂需要在桌面客户端中运行。');
   return window.yibiao.factory;
 }
 const loadTemplateVersions = async (id: string) => api().listTemplateVersions(id);

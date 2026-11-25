@@ -84,7 +84,7 @@ function createFactoryConversationCli({ app, projects }) {
       const finish = async (code, error) => {
         if (done) return; done = true; children.delete(child); clearTimeout(timer); clearTimeout(forceTimer); signal.removeEventListener('abort', stop); await command.cleanup?.();
         const safe = redact(output); const parsed = script ? { result: safe, error: undefined } : executor === 'codex' ? executorResult('codex', redact(protocolOutput)) : conversationResult(executor, redact(protocolOutput));
-        try{if(!script)usage.record({executor,model,status:signal.aborted?'stopped':code===0&&!parsed.error?'completed':'failed',...usage.cliUsage(executor,redact(protocolOutput)),context:{conversationId:id},label:'软件工程 · CLI对话'});}catch(error){console.error('[factory-usage]',error.message);}
+        try{if(!script)usage.record({executor,model,status:signal.aborted?'stopped':code===0&&!parsed.error?'completed':'failed',...usage.cliUsage(executor,redact(protocolOutput)),context:{conversationId:id},label:'软件工厂 · CLI对话'});}catch(error){console.error('[factory-usage]',error.message);}
         if (signal.aborted) return reject(Error('回复已停止。'));
         if (error || code !== 0 || overflow || timedOut || parsed.error || (!script && (typeof parsed.result !== 'string' || !parsed.result.trim()))) {
           const failure = Error(redact(parsed.error || error?.message || (timedOut ? 'CLI执行超过10分钟，已停止。' : overflow ? 'CLI输出超过256KB，本轮未判为成功。' : safe.slice(-2000) || 'CLI执行未成功，请检查登录、模型权限与隔离环境。')));

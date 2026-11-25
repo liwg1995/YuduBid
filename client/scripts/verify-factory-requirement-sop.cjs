@@ -24,7 +24,7 @@ const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs'
   req.start({id});let task=await wait(id);assert.equal(task.status,'waiting',task.error);assert.equal(task.nodes[task.cursor].id,'accept');
   assert.deepEqual(task.artifacts.map(item=>item.nodeId),['clarify','design','implement','review','test']);
   assert(task.workspace.runs.some(item=>item.parentRunId&&item.script==='test'&&item.exitCode===0));
-  assert.throws(()=>projects.startCoding({id:task.workspace.id,request:'绕过需求运行'}),/需求SOP/);
+  assert.throws(()=>projects.startCoding({id:task.workspace.id,request:'绕过需求运行'}),/需求标准流程/);
   assert.equal(fs.readFileSync(path.join(task.workspace.root,'source','sum.cjs'),'utf8'),'module.exports=(a,b)=>a+b;');
   await req.review({id,decision:'return',note:'重新核对实现与测试'});task=await wait(id);assert.equal(task.status,'waiting',task.error);
   assert.equal(task.attempts.filter(item=>item.nodeId==='clarify').length,1);

@@ -1,3 +1,4 @@
+import { factoryDisplayName } from './factoryDisplayName';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { FactoryDesignSource, FactoryTemplate, FactoryTaskDraft } from '../../shared/types/factory';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
@@ -8,7 +9,7 @@ import { factoryGuides } from './FactoryGuide';
 import { factoryTaskExamples } from './factoryPreparationChecks';
 import { useTemplateVersions } from './FactoryTemplatePanel';
 import { useFactoryCreateDraft } from './useFactoryCreateDraft';
-function api() { if (!window.yibiao?.factory) throw new Error('请在桌面客户端中使用软件工程。'); return window.yibiao.factory; }
+function api() { if (!window.yibiao?.factory) throw new Error('请在桌面客户端中使用软件工厂。'); return window.yibiao.factory; }
 const loadTemplateVersions = (id: string) => api().listTemplateVersions(id);
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': Error: /, '');
 export default function FactoryCreateTask({ templates, source, initialTemplate, onCreate, restored, leaveRef, onRequirements }: {
@@ -86,7 +87,7 @@ export default function FactoryCreateTask({ templates, source, initialTemplate, 
           <label key={template.id}>
             <input type="radio" name="template" value={template.id} checked={selectedTemplate?.id === template.id}
               onChange={() => { setTemplateId(template.id); setTemplateVersion(null); }} />
-            <span><small>{factoryPhaseLabels[template.originId || template.id]}</small><strong>{template.name}</strong><small>{factoryGuides[template.originId || template.id]?.description || template.description}</small></span>
+            <span><small>{factoryPhaseLabels[template.originId || template.id]}</small><strong>{factoryDisplayName(template.name)}</strong><small>{factoryGuides[template.originId || template.id]?.description || template.description}</small></span>
           </label>
         ))}
       </fieldset>

@@ -11,7 +11,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const client = path.resolve(__dirname, '..');
 const vitePort = Number(process.env.FACTORY_VERIFY_PORT || 5173);
 const rendererUrl = 'http://127.0.0.1:' + vitePort;
-const root = fs.mkdtempSync(path.join(os.tmpdir(), '软件工程桌面联调-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), '软件工厂桌面联调-'));
 let vite;
 let electron;
 let socket;
@@ -166,8 +166,8 @@ async function openTask() {
   await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
   await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
-  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="SOP 任务")');
-  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="SOP 任务").click()');
+  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="流程任务")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="流程任务").click()');
   await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="历史文档任务")');
   await button('历史文档任务');
   await uiWait('document.querySelector(".factory-page")');
@@ -443,7 +443,7 @@ async function openTask() {
       await openTask();
       await evaluate(`(async()=>{const config=await window.yibiao.config.load();const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:4};await window.yibiao.config.save({...config,text_model_provider:'custom',...profile,text_model_profiles:{...config.text_model_profiles,custom:profile}});})()`);
     }
-    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="SOP 任务").click()');
+    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="流程任务").click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="新建需求")');
     assert(!await evaluate('Array.from(document.querySelectorAll(".modern-subnav button")).some(button=>button.textContent.trim()==="开发工作区")'));
     const requirementScreenshots=fs.mkdtempSync(path.join(os.tmpdir(),'需求主线界面检查-'));
@@ -601,7 +601,7 @@ async function openTask() {
     const roleId=await evaluate('(async()=>{const roles=await window.yibiao.factory.rolesList();return roles.find(role=>role.name==="个人设计规范角色").id})()');
     await button('完成');await uiWait('!document.querySelector(".factory-role-dialog")');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
     for(const section of ['factory-documents','factory-document-templates','factory-document-review','factory-document-archive']) {
-      await send('Page.navigate',{url:rendererUrl+'/?section='+section});await uiWait('document.querySelector(".factory-document-nav")');assert(await evaluate('document.querySelector(".modern-breadcrumb")?.textContent.includes("软件工程") || document.querySelector("[aria-label=当前位置]")?.textContent.includes("软件工程")'),'历史文档保持软件工程导航归属');
+      await send('Page.navigate',{url:rendererUrl+'/?section='+section});await uiWait('document.querySelector(".factory-document-nav")');assert(await evaluate('document.querySelector(".modern-breadcrumb")?.textContent.includes("软件工厂") || document.querySelector("[aria-label=当前位置]")?.textContent.includes("软件工厂")'),'历史文档保持软件工厂导航归属');
       for(const width of [1280,520]) {await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('历史文档导航-'+section+'-'+width);}
     }
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
@@ -610,8 +610,8 @@ async function openTask() {
     assert(await evaluate('document.querySelector(".factory-template-preview-body").textContent.includes("requirement.md")'),'本地模板显示阶段产物');
     await captureRequirement('本地模板预览');await button('关闭预览');
     await button('编辑个人副本');
-    await uiWait('document.querySelector(".factory-sop-dialog input[aria-label=SOP名称]")');
-    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'个人辅助检查SOP');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await uiWait('document.querySelector(".factory-sop-dialog input[aria-label=标准流程名称]")');
+    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="标准流程名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'个人辅助检查标准流程');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 
     await button('新增预览节点');await uiWait(`document.querySelector('input[aria-label="静态预览目录"]')`);
     for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('静态预览节点配置-'+width);}
@@ -622,64 +622,64 @@ async function openTask() {
     await evaluate(`(()=>{const select=document.querySelector('select[aria-label="节点角色库"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(roleId)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);await button('应用到当前节点');await uiWait('document.querySelector(".factory-sop-properties")?.textContent.includes("已引用：个人设计规范角色")');
     await evaluate(`document.querySelector('button[aria-label="编辑节点 需求定型"]').click()`);
     await button('新增辅助节点'); await uiWait(`document.querySelector('button[aria-label="编辑节点 辅助处理"]')`);
-    for(const width of [1512,1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人SOP编辑-'+width+'-'+theme); } }
+    for(const width of [1512,1024,520]) { await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false}); for(const theme of ['classic','aurora','dark']) { await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')'); await captureRequirement('个人标准流程编辑-'+width+'-'+theme); } }
     await evaluate('document.querySelector(".factory-sop-properties").scrollIntoView({block:"end"})');
-    await captureRequirement('个人SOP属性-窄窗口');
+    await captureRequirement('个人标准流程属性-窄窗口');
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
     await evaluate(`(()=>{const viewport=document.querySelector('.factory-sop-viewport');viewport.scrollLeft=240;viewport.scrollTop=0;})()`);
     const dragPoint=await evaluate(`(()=>{const b=document.querySelector('button[aria-label="编辑节点 辅助处理"]').getBoundingClientRect();return{x:b.left+70,y:b.top+30};})()`);
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...dragPoint,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:dragPoint.x+28,y:dragPoint.y+16,button:'left',clickCount:1});
-    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="SOP执行前置节点"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'design');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="标准流程执行前置节点"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'design');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await button('新增辅助节点');await uiWait(`document.querySelector('input[aria-label="与前一个辅助节点并行"]')`);
     await evaluate(`document.querySelector('input[aria-label="与前一个辅助节点并行"]').click()`);
     await evaluate(`document.querySelector('input[aria-label="与前一个辅助节点并行"]').scrollIntoView({block:'center'})`);await captureRequirement('并行组配置');
-    await button('新增脚本节点');await uiWait(`document.querySelector('textarea[aria-label="SOP脚本内容"]')`);
-    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="SOP脚本内容"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,"const assert=require('node:assert/strict');assert.equal(require('./sum.cjs')(2,3),5);console.log('DESKTOP_SCRIPT 实际检查通过');");input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="SOP执行前置节点"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'implement');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    assert.equal(await evaluate(`document.querySelectorAll('.factory-sop-properties select[aria-label="节点角色库"],.factory-sop-properties textarea[aria-label="SOP角色指令"]').length`),0,'脚本节点不重复配置角色/模型');
+    await button('新增脚本节点');await uiWait(`document.querySelector('textarea[aria-label="标准流程脚本内容"]')`);
+    await evaluate(`(()=>{const input=document.querySelector('textarea[aria-label="标准流程脚本内容"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,"const assert=require('node:assert/strict');assert.equal(require('./sum.cjs')(2,3),5);console.log('DESKTOP_SCRIPT 实际检查通过');");input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="标准流程执行前置节点"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'implement');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    assert.equal(await evaluate(`document.querySelectorAll('.factory-sop-properties select[aria-label="节点角色库"],.factory-sop-properties textarea[aria-label="标准流程角色指令"]').length`),0,'脚本节点不重复配置角色/模型');
     for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('select[aria-label="脚本运行器"]').scrollIntoView({block:'start'})`);await captureRequirement('脚本节点-'+theme+'-'+width);}
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
 
 
-    await button('新增子SOP');await uiWait(`document.querySelector('select[aria-label="子SOP模板"]')?.textContent.includes('通用产品方案')`);
-    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="子SOP模板"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'generic-product-delivery');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await uiWait(`document.querySelector('select[aria-label="子SOP交接产物"]')?.textContent.includes('delivery.md')`);
-    assert.equal(await evaluate(`document.querySelectorAll('.factory-sop-properties select[aria-label="节点角色库"],.factory-sop-properties textarea[aria-label="SOP角色指令"]').length`),0,'子SOP节点不重复配置模型或角色');
-    for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('select[aria-label="子SOP模板"]').scrollIntoView({block:'start'})`);await captureRequirement('子SOP配置-'+theme+'-'+width);}
+    await button('新增子流程');await uiWait(`document.querySelector('select[aria-label="子流程模板"]')?.textContent.includes('通用产品方案')`);
+    await evaluate(`(()=>{const input=document.querySelector('select[aria-label="子流程模板"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(input,'generic-product-delivery');input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await uiWait(`document.querySelector('select[aria-label="子流程交接产物"]')?.textContent.includes('delivery.md')`);
+    assert.equal(await evaluate(`document.querySelectorAll('.factory-sop-properties select[aria-label="节点角色库"],.factory-sop-properties textarea[aria-label="标准流程角色指令"]').length`),0,'子流程节点不重复配置模型或角色');
+    for(const theme of ['classic','aurora','dark'])for(const width of [1024,520]){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('select[aria-label="子流程模板"]').scrollIntoView({block:'start'})`);await captureRequirement('子流程配置-'+theme+'-'+width);}
     await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
     await button('保存草稿'); await uiWait('Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="保存草稿")?.disabled && !Array.from(document.querySelectorAll(".factory-sop-dialog button")).find(b=>b.textContent.trim()==="发布版本")?.disabled');
     await button('发布版本');await button('确认发布 v1'); await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 1 个版本")');
-    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="SOP用途说明"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'第二版：增加可追溯交付说明');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await evaluate(`(()=>{const input=document.querySelector('input[aria-label="标准流程用途说明"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'第二版：增加可追溯交付说明');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await button('版本比较');await uiWait('document.querySelector(".factory-sop-compare")?.textContent.includes("用途说明")');
     await button('返回流程编辑');await button('发布版本');await button('确认发布 v2');await uiWait('document.querySelector(".factory-sop-dialog")?.textContent.includes("已发布 2 个版本")');
     await button('版本比较');
-    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('SOP版本比较-'+width);}
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('标准流程版本比较-'+width);}
     await evaluate(`(()=>{const select=document.querySelector('select[aria-label="比较目标版本"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,'1');select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await uiWait('document.querySelector(".factory-sop-compare")?.textContent.includes("没有内容或布局差异")');
     await button('返回流程编辑');await send('Emulation.setDeviceMetricsOverride',{width:1024,height:760,deviceScaleFactor:1,mobile:false});
-    const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查SOP");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,12);
+    const personalSop=await evaluate('(async()=>{const list=await window.yibiao.factory.requirementWorkflows();return list.find(item=>item.name==="个人辅助检查标准流程");})()');assert(personalSop?.published);assert.equal(personalSop.nodes.length,12);
     const storedSop=await evaluate('window.yibiao.factory.sopGet('+JSON.stringify(personalSop.id)+')');assert(storedSop.draft.workflow.nodes.find(node=>node.id.startsWith('step_')).position.x>290,'节点拖动已持久化');assert(storedSop.draft.workflow.edges.some(edge=>edge.source==='design'&&edge.target.startsWith('step_')),'辅助节点执行前置已持久化');
     await button('关闭'); await uiWait('!document.querySelector(".factory-sop-dialog")');await send('Page.navigate',{url:rendererUrl+'/?section=factory-tasks'});await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()==="新建需求")');
-    console.log('个人SOP桌面通过：复制、辅助/脚本节点、真实指针拖动、草稿、发布、三种宽度三主题画布及脚本配置。');
+    console.log('个人标准流程桌面通过：复制、辅助/脚本节点、真实指针拖动、草稿、发布、三种宽度三主题画布及脚本配置。');
 
     await button('新建需求');
     await uiWait('document.querySelector("input[aria-label=需求标题]")');
     await captureRequirement('创建需求-弹窗');
-    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="需求SOP"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(personalSop.id)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await evaluate(`(()=>{const select=document.querySelector('select[aria-label="需求标准流程"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,${JSON.stringify(personalSop.id)});select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await evaluate(`(()=>{const title=document.querySelector('input[aria-label="需求标题"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(title,'需求驱动加法交付');title.dispatchEvent(new Event('input',{bubbles:true}));const text=document.querySelector('textarea[aria-label="需求描述"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(text,'从零创建加法模块并测试');text.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     const sourceLayout=await evaluate('(()=>{const label=document.querySelector(".factory-req-source label");const radio=label.querySelector("input").getBoundingClientRect();const text=label.querySelector("span").getBoundingClientRect();return {width:radio.width,inline:radio.right<=text.left,dialog:!!document.querySelector(".factory-req-dialog[role=dialog]")};})()');
     assert(sourceLayout.width<24&&sourceLayout.inline&&sourceLayout.dialog,'代码来源选项在紧凑弹窗内同行排版');
     assert.equal(await evaluate('document.querySelectorAll("select[aria-label=需求执行方式],input[type=password]").length'),0,'新建需求不重复配置执行器或模型');
     await button('创建需求');
-    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="启动SOP")');
-    await button('启动SOP');await uiWait('document.querySelector("[role=dialog]")');
+    await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="启动流程")');
+    await button('启动流程');await uiWait('document.querySelector("[role=dialog]")');
     await evaluate('Array.from(document.querySelectorAll("[role=dialog] button")).find(button=>button.textContent.trim()==="启动流程").click()');
 
     await uiWait(`Array.from(document.querySelectorAll('.factory-sub-sop-runs button')).some(button=>button.textContent==='进入子流程复核')`);
-    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('.factory-sub-sop-runs').scrollIntoView({block:'center'})`);await captureRequirement('父流程等待子SOP-'+width);}
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await evaluate(`document.querySelector('.factory-sub-sop-runs').scrollIntoView({block:'center'})`);await captureRequirement('父流程等待子流程-'+width);}
     await button('进入子流程复核');await uiWait(`document.querySelector('.factory-sub-sop-parent')`);
-    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('子SOP运行详情-'+width);}
-    await button('进行复核');await uiWait(`document.querySelector('.factory-req-review')`);await captureRequirement('子SOP个人复核');await button('复核通过并继续交付');
+    for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});await captureRequirement('子流程运行详情-'+width);}
+    await button('进行复核');await uiWait(`document.querySelector('.factory-req-review')`);await captureRequirement('子流程个人复核');await button('复核通过并继续交付');
     await uiWait(`document.querySelector('.factory-req-detail-heading')?.textContent.includes('已完成')`);await button('返回父流程');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="进行复核")');
     assert(await evaluate('!!document.querySelector(".factory-req-timeline")'),'节点进度独立呈现');
@@ -889,7 +889,7 @@ async function openTask() {
     const queueChat=await evaluate('(async()=>{const list=await window.yibiao.factory.conversationList();return window.yibiao.factory.conversationGet(list[0].id);})()');const queueUsers=queueChat.messages.filter(item=>item.role==='user');assert.deepEqual(queueUsers.map(item=>item.content),['QUEUE_DESKTOP_HOLD','QUEUE_DESKTOP_EDITED','QUEUE_DESKTOP_AFTER_HOLD','QUEUE_DESKTOP_HOLD_TWO','QUEUE_DESKTOP_STEER','QUEUE_DESKTOP_BACKGROUND']);assert.equal(queueUsers[3].status,'stopped');assert.equal(queueUsers[4].trigger,'steer');assert(!queueChat.messages.some(item=>item.content==='QUEUE_DESKTOP_CANCEL'));releaseQueueDesktop?.();
     await evaluate('document.querySelector(".factory-chat-messages").scrollTop=99999');await captureRequirement('对话执行中转向-1024');console.log('消息队列桌面通过：真实IPC排队、正文编辑、取消、停止暂停、手动继续、优先转向与原队列保留、三主题宽窄布局。');
     await button('本地定时任务');await button('新建定时任务');await uiWait('document.querySelector("input[aria-label=定时任务名称]")');await evaluate(`(()=>{for(const [selector,value]of [['input[aria-label="定时任务名称"]','个人定时桌面验收'],['textarea[aria-label="定时任务要求"]','只讨论页面方案']]){const input=document.querySelector(selector);Object.getOwnPropertyDescriptor(input instanceof HTMLInputElement?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}})()`);for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await captureRequirement('个人定时任务配置-'+theme+'-'+width);}}await button('保存定时任务');await uiWait('document.querySelector(".factory-schedule-list")?.textContent.includes("个人定时桌面验收")');await button('立即运行一次');await uiWait('document.querySelector(".factory-schedule-list")?.textContent.includes("已完成")');await evaluate('document.querySelector(".factory-schedule-list details").open=true');for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await captureRequirement('个人定时执行记录-'+theme+'-'+width);}}await button('完成');await send('Emulation.clearDeviceMetricsOverride');console.log('本地定时桌面通过：保存停用计划、立即真实执行、结果关联及宽窄配置/历史排版。');
-    await sendQueueMessage('USAGE_DESKTOP');await uiWait('document.querySelector(".factory-chat-messages")?.textContent.includes("USAGE_DESKTOP_DONE")');await button('本地用量');await uiWait('document.querySelector(".factory-usage-body")?.textContent.includes("已知 Token 18")');const usageRecords=await evaluate('window.yibiao.factory.factoryUsageList()');assert(usageRecords.records.some(item=>item.tokens.total===18));assert(usageRecords.records.some(item=>item.tokens.total===null));for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await captureRequirement('软件工程本地用量-'+theme+'-'+width);}}await button('完成');await send('Emulation.clearDeviceMetricsOverride');console.log('本地用量桌面通过：模型API返回真实usage、未知用量区分、结果关联与宽窄表格滚动。');
+    await sendQueueMessage('USAGE_DESKTOP');await uiWait('document.querySelector(".factory-chat-messages")?.textContent.includes("USAGE_DESKTOP_DONE")');await button('本地用量');await uiWait('document.querySelector(".factory-usage-body")?.textContent.includes("已知 Token 18")');const usageRecords=await evaluate('window.yibiao.factory.factoryUsageList()');assert(usageRecords.records.some(item=>item.tokens.total===18));assert(usageRecords.records.some(item=>item.tokens.total===null));for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await captureRequirement('软件工厂本地用量-'+theme+'-'+width);}}await button('完成');await send('Emulation.clearDeviceMetricsOverride');console.log('本地用量桌面通过：模型API返回真实usage、未知用量区分、结果关联与宽窄表格滚动。');
     console.log('对话工作台桌面通过：真实IPC创建与发送、普通讨论不建工作区、三主题排版。');
     const projectRoot = path.join(root, '中文开发项目'); fs.mkdirSync(projectRoot);
     fs.writeFileSync(path.join(projectRoot,'package.json'),JSON.stringify({scripts:{test:'node --test sum.test.cjs'}}),'utf8');
@@ -944,8 +944,8 @@ async function openTask() {
       const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(screenshots,theme+'.png'),Buffer.from(shot.data,'base64'));
     }
     console.log('开发工作区桌面验证通过：代码实际写入、真实npm测试与退出码、已配置文本模型工具流程及源码验收、三主题排版。截图：'+screenshots);
-    if(process.env.FACTORY_VERIFY_FOCUS === 'software-engineering')console.log('软件工程专项联调通过：个人SOP编辑与运行、真实IPC与npm测试、多平台连接配置、仓库预览与本地远程推送、对话及开发工作区。历史文档回归未重复执行。');
-    else console.log('桌面联调通过：历史文档流程、需求SOP、个人模板编辑、仓库交付、对话与开发工作区。');
+    if(process.env.FACTORY_VERIFY_FOCUS === 'software-engineering')console.log('软件工厂专项联调通过：个人标准流程编辑与运行、真实IPC与npm测试、多平台连接配置、仓库预览与本地远程推送、对话及开发工作区。历史文档回归未重复执行。');
+    else console.log('桌面联调通过：历史文档流程、需求标准流程、个人模板编辑、仓库交付、对话与开发工作区。');
   } catch (error) {
     console.error(error);
     if(send)try{const shot=await send('Page.captureScreenshot',{format:'png'});const failureShot=path.join(os.tmpdir(),'factory-desktop-failure-'+process.pid+'.png');fs.writeFileSync(failureShot,Buffer.from(shot.data,'base64'));console.error('失败截图：'+failureShot);console.error(await evaluate('document.body.innerText.slice(-5000)'));}catch{}

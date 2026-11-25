@@ -1,3 +1,4 @@
+import { factoryDisplayName } from './factoryDisplayName';
 import { useState } from 'react';
 import type { FactoryTask } from '../../shared/types/factory';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
@@ -21,7 +22,7 @@ export default function FactoryMaterialsPanel({ task, refresh }: { task: Factory
     {task.importing && <p role="status">正在解析资料，请稍候。离开页面后导入仍会继续。</p>}
     {task.importResult && <div className="factory-import-result" data-status={task.importResult.status} role="status"><strong>{task.importResult.status === 'success' ? '上次导入完成' : '上次导入失败'}</strong><p>{task.importResult.name && task.importResult.name + ' · '}{task.importResult.message}</p><small>{new Date(task.importResult.at).toLocaleString('zh-CN', { hour12: false })}</small></div>}
     {!task.materials.length && <p>尚未导入资料。可通过上方「导入资料」添加，也可仅使用交付要求启动。</p>}
-    {task.materials.map((item) => <div className="factory-material-row" key={item.ref}><div><strong>{item.name}</strong><p className="factory-field-hint">{item.length.toLocaleString()} 字符{item.source && (item.source.kind === 'requirements' ? ' · 引用已验收需求规格 · 版本 ' + item.source.outputId.slice(0, 8) : ' · 引用已验收设计说明')}</p></div><div className="factory-actions">
+    {task.materials.map((item) => <div className="factory-material-row" key={item.ref}><div><strong>{factoryDisplayName(item.name)}</strong><p className="factory-field-hint">{item.length.toLocaleString()} 字符{item.source && (item.source.kind === 'requirements' ? ' · 引用已验收需求规格 · 版本 ' + item.source.outputId.slice(0, 8) : ' · 引用已验收设计说明')}</p></div><div className="factory-actions">
       <button type="button" disabled={busy} onClick={() => void act(async () => { if (!window.yibiao) return; const value = await window.yibiao.factory.getMaterial({ taskId: task.id, ref: item.ref }); setPreview({ ref: item.ref, ...value }); })}>预览正文</button>
       {editable && <button type="button" disabled={busy} onClick={() => void act(async () => {
         if (!await confirm({ title: '移除这份参考资料？', description: '移除后本任务不再使用该资料，原始文件不受影响。需要时可重新导入。', confirmLabel: '移除资料', danger: true })) return;

@@ -9,7 +9,7 @@ function createFactoryCheckpoints({app,projects}){
  function location(id){if(!uuid.test(id))throw Error('检查点编号无效。');return path.join(root,id);}
  async function manifest(id){if((await fs.lstat(location(id))).isSymbolicLink())throw Error('检查点目录不能是链接。');const value=JSON.parse(await fs.readFile(path.join(location(id),'manifest.json'),'utf8'));if(value.id!==id||!Array.isArray(value.files)||value.files.length>5000||JSON.stringify(value.context).length>4*1024*1024)throw Error('检查点元数据无效。');return value;}
  async function list(owner){await fs.mkdir(root,{recursive:true});const result=[];for(const name of await fs.readdir(root))if(uuid.test(name)){const item=await manifest(name);if(item.owner===owner)result.push({id:item.id,name:item.name,at:item.at,bytes:item.bytes,fileCount:item.files.length,projectId:item.project.id});}return result.sort((a,b)=>b.at.localeCompare(a.at));}
- function idle(project){if(!project.requirementPrepared)throw Error('检查点仅适用于软件工程独立工作区。');if(project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('请先暂停任务并等待进程退出。');}
+ function idle(project){if(!project.requirementPrepared)throw Error('检查点仅适用于软件工厂独立工作区。');if(project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('请先暂停任务并等待进程退出。');}
  async function capture({projectId,owner,context,name='工作区检查点'}){
   const project=projects.get(projectId);idle(project);
   if(project.sopOwner&&project.sopOwner!==owner)throw Error('工作区正在被其他任务使用。');

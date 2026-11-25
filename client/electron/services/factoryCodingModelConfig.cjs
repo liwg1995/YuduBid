@@ -77,7 +77,7 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     scope ||= selection().resourceScope;
     const token = capture(scope); const { service } = resolve(token);
     if (!service?.chat) throw Error('文本模型服务不可用。');
-    await service.chat({ messages: [{ role: 'user', content: '连接测试，请只回复OK。' }], reject_truncated_output: true, logTitle: scope ? '软件工程 · 角色模型连接测试' : '软件工程 · 编程模型连接测试', progressLabel: scope ? '角色模型连接测试' : '编程模型连接测试' });
+    await service.chat({ messages: [{ role: 'user', content: '连接测试，请只回复OK。' }], reject_truncated_output: true, logTitle: scope ? '软件工厂 · 角色模型连接测试' : '软件工厂 · 编程模型连接测试', progressLabel: scope ? '角色模型连接测试' : '编程模型连接测试' });
     const current=capture(scope);
     if(JSON.stringify(current)!==JSON.stringify(token))throw Error('检测期间配置已变化，请重新检测。');
     if(token.mode==='custom')fs.writeFileSync(path.join(root,token.profileId,'connection-tested.json'),JSON.stringify({revision:token.revision,at:new Date().toISOString()}),'utf8');

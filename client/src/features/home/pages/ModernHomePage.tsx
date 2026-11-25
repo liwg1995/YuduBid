@@ -56,8 +56,8 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule, 
             <span className="modern-card-arrow" aria-hidden="true">↗</span>
             <span className="modern-card-copy">
               <span className="modern-card-icon" aria-hidden="true"><FactoryIcon /></span>
-              <strong>软件工程</strong>
-              <small>先对话澄清需求，按需转为SOP任务推进开发与交付</small>
+              <strong>软件工厂</strong>
+              <small>先对话澄清需求，按需转为流程任务推进开发与交付</small>
             </span>
           </button>
           {cards.map((item) => {

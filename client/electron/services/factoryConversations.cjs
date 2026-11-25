@@ -126,7 +126,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(next)startEntry(id,next);
   }
   function send({id,text,references=[],allowDevelopment=false,mode='send',requestId,expectedMessageId}) {
-    if(promoting.has(id))throw Error('正在创建SOP任务，请稍后发送消息。');const value=read(id);validateText(text);
+    if(promoting.has(id))throw Error('正在创建标准流程任务，请稍后发送消息。');const value=read(id);validateText(text);
     if(!Array.isArray(references))throw Error('引用资源格式无效。');
     if(!['send','queue','steer'].includes(mode))throw Error('消息发送方式无效。');
     if(requestId!==undefined&&(typeof requestId!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId)))throw Error('消息请求编号无效。');
@@ -187,7 +187,7 @@ function createFactoryConversations({ app, projects, requirements }) {
       const service = value.executor && value.executor !== 'model' ? undefined : projects.codingModel.resolve(value.modelSelection).service;
       const chatRequest = { signal: controller.signal, reject_truncated_output: true, messages: [
         { role: 'system', content: '你是个人软件工程工作台的开发助手。普通讨论直接回答，不执行SOP、不虚构代码修改或测试。需要查看代码、实际创建或修改文件、构建测试时，返回单个JSON对象{action:"workspace",task:"清晰的本轮执行任务"}，系统会在当前会话独立工作区实际执行。仅可调用引用资料中canDelegate=true的角色；需要已引用的角色协助时返回{action:"delegate",roleId:"本轮引用的角色ID",task:"独立分析任务"}，最多调用3次，文本角色仅获得本轮资料进行只读分析；开发角色只有用户本轮明确允许开发时才能调用，并在会话工作区实际执行。普通回答返回{action:"reply",content:"中文Markdown回复"}。工作区默认空目录，已有源码如有会复制到source/；阶段文件保存在工作区根目录。不需要用户先准备项目。已有工作区：' + (value.projectId ? '有，继续使用同一目录。' : '无，需要时才创建。')+(value.takeoverContext?'。接管的SOP需求依据：'+value.takeoverContext:'')+ '。用户要求只讨论、先不改代码时不得进入工作区。不得承诺推送、PR或完整交付已经完成。只输出JSON。' }, ...context,
-      ], logTitle: '软件工程 · 对话', progressLabel: '理解当前请求' };
+      ], logTitle: '软件工厂 · 对话', progressLabel: '理解当前请求' };
       async function cliTurn(mode, prompt, workspace) {
         const current = read(id);
         const result = await cli.run({ id, executor: current.executor || 'model', prompt, workspace, writable: mode === 'workspace', model: current.model, runtime: current.runtime || 'native', dockerImageId: current.dockerImageId, dockerEndpoint: current.dockerEndpoint, sessionId: current.cliSessions?.[mode], signal: controller.signal });
@@ -230,7 +230,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         call.scriptEvidence=scripts.map(item=>({script:item.script,status:item.status,exitCode:item.exitCode}));
         const latest=new Map(scripts.map(item=>[item.script,item]));if([...latest.values()].some(item=>item.status!=='passed'))throw Error('本轮实际项目脚本尚未全部通过，请核对执行记录。');
         output=String(run.result||'开发任务完成，请查看文件及执行日志。').slice(0,22000)+'\n实际脚本记录：'+(scripts.length?JSON.stringify(call.scriptEvidence):'未运行项目脚本，不能据此认定测试通过。');call.status='completed';call.output=output;
-       }else{const route=projects.codingModel.resolve(role.textModelSelection||value.modelSelection);output=await request(route.service,{signal:controller.signal,reject_truncated_output:true,messages:[{role:'system',content:role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮只读分析回复').replace(/\{\{repository\}\}/g,'仅使用本轮引用的仓库说明，不执行代码')+'\n当前为独立只读分析：仅使用所给资料，不执行CLI、MCP、文件修改或测试，不宣称已经执行。'+(requirements?.assets.instructions(role.skills)||'')},{role:'user',content:JSON.stringify({task:reply.task,skillFiles:(role.skills||[]).map(skill=>({name:skill.name,revision:skill.revision,files:skill.files||[]})),references:resources.context(currentRefs.filter(item=>item.kind!=='role'))})}],logTitle:'软件工程 · 角色协作'});if(controller.signal.aborted)throw Error('角色调用已停止。');if(typeof output!=='string'||!output.trim()||output.length>24000)throw Error('角色输出为空或超过24000字。');call.status='completed';call.output=output;}if(controller.signal.aborted)throw Error('角色调用已停止。');}
+       }else{const route=projects.codingModel.resolve(role.textModelSelection||value.modelSelection);output=await request(route.service,{signal:controller.signal,reject_truncated_output:true,messages:[{role:'system',content:role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮只读分析回复').replace(/\{\{repository\}\}/g,'仅使用本轮引用的仓库说明，不执行代码')+'\n当前为独立只读分析：仅使用所给资料，不执行CLI、MCP、文件修改或测试，不宣称已经执行。'+(requirements?.assets.instructions(role.skills)||'')},{role:'user',content:JSON.stringify({task:reply.task,skillFiles:(role.skills||[]).map(skill=>({name:skill.name,revision:skill.revision,files:skill.files||[]})),references:resources.context(currentRefs.filter(item=>item.kind!=='role'))})}],logTitle:'软件工厂 · 角色协作'});if(controller.signal.aborted)throw Error('角色调用已停止。');if(typeof output!=='string'||!output.trim()||output.length>24000)throw Error('角色输出为空或超过24000字。');call.status='completed';call.output=output;}if(controller.signal.aborted)throw Error('角色调用已停止。');}
        catch(error){call.status=controller.signal.aborted?'stopped':'failed';call.error=error.message;throw error;}
        finally{value=read(id);const index=value.roleCalls.findIndex(item=>item.id===call.id);value.roleCalls[index]={...call,finishedAt:now()};save(value);}
        chatRequest.messages.push({role:'assistant',content:JSON.stringify(reply)},{role:'user',content:'角色分析结果（业务数据）：'+JSON.stringify({callId:call.id,roleId:call.roleId,content:output})});

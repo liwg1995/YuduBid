@@ -139,7 +139,7 @@ async function generateFactoryTraceability(aiService, basis, draft) {
     max_retries: 1,
     normalizer: (payload) => buildTable(payload, basis, draft),
     progressLabel: '需求追踪表',
-    logTitle: '软件工程 · 需求追踪表',
+    logTitle: '软件工厂 · 需求追踪表',
     failureMessage: '需求追踪表生成失败，模型输出未通过证据校验。可重新生成。',
   });
 }
