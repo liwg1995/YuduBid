@@ -10,6 +10,7 @@ import HomePage from '../features/home/pages/HomePage';
 import ModernHomePage from '../features/home/pages/ModernHomePage';
 import { getStoredUiAppearance } from '../shared/uiAppearance';
 
+const FactoryResourcesPage = lazy(() => import('../features/factory/FactoryResourcesPage'));
 const FactoryPage = lazy(() => import('../features/factory/FactoryPage'));
 const FactoryConversationPage = lazy(() => import('../features/factory/FactoryConversationPage'));
 const FactoryRequirementPage = lazy(() => import('../features/factory/FactoryRequirementPage'));
@@ -57,6 +58,8 @@ interface AppRouterProps {
 
 function AppRouteContent({ activeSection, developerMode, featureModuleSettings, pluginNavigationTarget, onSectionChange, onRevealModule, onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: AppRouterProps) {
   switch (activeSection) {
+    case 'factory-resources':
+      return getStoredUiAppearance() === 'modern' ? <FactoryResourcesPage /> : null;
     case 'factory-chat':
       return getStoredUiAppearance() === 'modern' ? <FactoryConversationPage onNavigate={onSectionChange} /> : null;
     case 'factory-workspace':

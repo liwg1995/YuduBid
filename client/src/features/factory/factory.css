@@ -1780,3 +1780,23 @@
 .factory-sop-stage-details { margin-top:16px; }
 
 .factory-page.factory-req-dialog.factory-flow-preview-dialog { width:min(900px, calc(100vw - 40px)); }
+
+.factory-resource-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.factory-resource-grid > button { display:flex; flex-direction:column; align-items:flex-start; text-align:left; padding:24px; min-height:170px; background:var(--yb-card-bg); border:1px solid var(--yb-border-soft); border-radius:12px; }
+.factory-resource-grid strong { font-size:17px; }
+.factory-resource-grid p { color:var(--yb-text-soft); line-height:1.7; margin:12px 0; }
+.factory-resource-grid span { color:var(--yb-primary); font-size:12px; margin-top:auto; }
+.factory-page button { transition:background-color .16s,border-color .16s,box-shadow .16s,transform .12s; }
+.factory-page button:not(:disabled):hover { border-color:var(--yb-primary); }
+.factory-page button:not(:disabled):active { transform:translateY(1px); }
+.factory-page.factory-asset-dialog { height:auto; min-height:420px; }
+.factory-asset-dialog .factory-assets-body { position:relative; flex:1; min-height:260px; max-height:60dvh; }
+.factory-asset-empty { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:240px; padding:24px; border:1px dashed var(--yb-border-soft); border-radius:12px; }
+.factory-asset-empty h3 { font-size:17px; margin:0 0 12px; }
+.factory-asset-empty p { font-size:13px; line-height:1.8; color:var(--yb-text-soft); max-width:440px; margin:0 0 20px; }
+.factory-asset-tabs button[aria-pressed="true"] { background:var(--yb-card-bg); box-shadow:inset 0 -2px var(--yb-primary); }
+.factory-asset-progress { grid-column:1/-1; display:flex; gap:10px; align-items:center; font-size:12px; color:var(--yb-text-soft); }
+.factory-asset-progress span { width:13px; height:13px; border:2px solid var(--yb-border-soft); border-top-color:var(--yb-primary); border-radius:50%; animation:factory-asset-spin .8s linear infinite; }
+@keyframes factory-asset-spin { to { transform:rotate(360deg); } }
+@media(max-width:760px) { .factory-resource-grid { grid-template-columns:1fr; } }
+@media(prefers-reduced-motion:reduce) { .factory-page button { transition:none; } .factory-asset-progress span { animation:none; } }

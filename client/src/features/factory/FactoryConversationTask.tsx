@@ -6,16 +6,16 @@ import type { FactoryRequirementWorkflow } from '../../shared/types/factoryRequi
 import AppDialog from '../../shared/ui/AppDialog';
 import { useToast } from '../../shared/ui/ToastProvider';
 
-export default function FactoryConversationTask({session,onClose,onCreated}:{session:FactoryConversation;onClose:()=>void;onCreated:(id:string)=>void}) {
+export default function FactoryConversationTask({session,onClose,onCreated,initialWorkflowId='personal-full-delivery'}:{initialWorkflowId?:string;session:FactoryConversation;onClose:()=>void;onCreated:(id:string)=>void}) {
   const [source]=useState(session);
   const [title,setTitle]=useState(source.title.slice(0,100));
   const [description,setDescription]=useState((source.messages.findLast(item=>item.role==='user')?.content||'').slice(0,4000));
   const [workflows,setWorkflows]=useState<FactoryRequirementWorkflow[]>([]);
-  const [workflowId,setWorkflowId]=useState('personal-full-delivery');
+  const [workflowId,setWorkflowId]=useState(initialWorkflowId);
   const [busy,setBusy]=useState(false);
   const requestId=useRef(crypto.randomUUID());
   const {confirm}=useAppDialog();
-  async function close(){const initial=(source.messages.findLast(item=>item.role==='user')?.content||'').slice(0,4000);if(title!==source.title.slice(0,100)||description!==initial||workflowId!=='personal-full-delivery'){if(!await confirm({title:'放弃未保存的任务要求？',description:'关闭后不会创建任务，原对话和源码仍保留。',confirmLabel:'放弃并关闭'}))return;}onClose();}
+  async function close(){const initial=(source.messages.findLast(item=>item.role==='user')?.content||'').slice(0,4000);if(title!==source.title.slice(0,100)||description!==initial||workflowId!==initialWorkflowId){if(!await confirm({title:'放弃未保存的任务要求？',description:'关闭后不会创建任务，原对话和源码仍保留。',confirmLabel:'放弃并关闭'}))return;}onClose();}
   const {showToast}=useToast();
   useEffect(()=>{let disposed=false;void window.yibiao!.factory.requirementWorkflows().then(items=>{if(!disposed)setWorkflows(items.filter(item=>item.published!==false));}).catch(error=>showToast(String(error),'error'));return()=>{disposed=true;};},[showToast]);
   async function create(){setBusy(true);try{const id=await window.yibiao!.factory.conversationRequirementCreate({id:source.id,title,description,workflowId,requestId:requestId.current,expectedMessageId:source.messages.at(-1)!.id});showToast('流程任务已创建，确认后可手动启动。','success');onCreated(id);}catch(error){showToast(String(error),'error');}finally{setBusy(false);}}

@@ -39,6 +39,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [taskOpen,setTaskOpen]=useState(false);
+  const [taskWorkflow,setTaskWorkflow]=useState('personal-full-delivery');
   function openTask(id:string){localStorage.setItem('factory-active-requirement',id);onNavigate('factory-tasks');}
   const [existingSource, setExistingSource] = useState(false);
   const [executor, setExecutor] = useState('model');
@@ -117,7 +118,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
             <FactoryProjectContext session={session} onSaved={async()=>setSession(await api().conversationGet(session.id))}/>
             {session.workspace&&<FactoryCheckpoints id={session.id} kind="conversation" canSave={!running} onRestore={next=>{void act(()=>select(next));}}/>}
             {session.workspace&&<button onClick={()=>{localStorage.setItem('factory-active-project',session.workspace!.id);localStorage.setItem('factory-workspace-origin','factory-chat');onNavigate('factory-workspace');}}><CodeIcon/>打开对话工作区</button>}
-            <button disabled={busy||running||!session.messages.length||session.queue?.some(item=>item.status==='pending')} title="先结束当前回复并处理待发队列，再整理任务" onClick={()=>setTaskOpen(true)}>从对话创建流程任务</button>
+            <button disabled={busy||running||!session.messages.length||session.queue?.some(item=>item.status==='pending')} title="先结束当前回复并处理待发队列，再整理任务" onClick={()=>{setTaskWorkflow('personal-full-delivery');setTaskOpen(true);}}>从对话创建流程任务</button>
           </div>
         </header>
           {session.requirements?.length ? <nav className="factory-chat-task-links" aria-label="关联流程任务"><span>由本对话创建</span>{session.requirements.map(item=><button key={item.id} onClick={()=>openTask(item.id)}>{item.title} · 查看任务</button>)}</nav>:null}
@@ -133,7 +134,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
             <div className="factory-input-resizer" role="separator" aria-label="调整输入框高度" aria-orientation="horizontal" aria-valuemin={40} aria-valuemax={240} aria-valuenow={inputHeight} tabIndex={0} title="向上拖动扩大输入框，向下拖动缩小；也可按方向键调整" onKeyDown={event=>{if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();setInputHeight(height=>Math.max(40,Math.min(240,height+(event.key==='ArrowUp'?16:-16))));}}} onPointerDown={event=>{if(event.button!==0)return;event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);event.currentTarget.dataset.startY=String(event.clientY);event.currentTarget.dataset.startHeight=String(inputHeight);}} onPointerMove={event=>{if(!event.currentTarget.hasPointerCapture(event.pointerId))return;const main=event.currentTarget.closest('.factory-chat-main');const max=Math.max(40,Math.min(240,(main?.clientHeight||480)-260));setInputHeight(Math.max(40,Math.min(max,Number(event.currentTarget.dataset.startHeight)+Number(event.currentTarget.dataset.startY)-event.clientY)));}} onPointerUp={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}><span/></div>
             <div className="factory-chat-composer-body">
             <FactoryConversationQueue key={session.id} session={session} busy={busy} onAction={queueAction}/>
-            <FactoryConversationReferences openRequest={referenceRequest} value={references} disabled={busy} onChange={refs=>{setReferences(refs);void api().conversationDraft({id:session.id,references:refs}).catch(err=>showToast(String(err),'error'));}}/>
+            <FactoryConversationReferences onCreateWorkflow={!running&&session.messages.length&&!session.queue?.some(item=>item.status==='pending')?id=>{setTaskWorkflow(id);setTaskOpen(true);}:undefined} openRequest={referenceRequest} value={references} disabled={busy} onChange={refs=>{setReferences(refs);void api().conversationDraft({id:session.id,references:refs}).catch(err=>showToast(String(err),'error'));}}/>
             {hasDeveloper&&<div className="factory-chat-development"><label><input type="checkbox" aria-label="允许本轮开发委派" disabled={busy} checked={allowDevelopment} onChange={event=>setAllowDevelopment(event.target.checked)}/>允许开发角色本轮修改工作区并运行测试</label><small>沿用角色的模型或已检测开发CLI及其运行环境，每轮发送后关闭此开关。</small></div>}
             <textarea style={{height:inputHeight}} aria-label="开发消息" rows={2} maxLength={8000} value={text} disabled={busy} placeholder="描述你想完成的事…" onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}} onKeyDown={event=>{
               if(event.key!=='Enter'||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey||event.nativeEvent.isComposing||composing.current||event.nativeEvent.keyCode===229)return;
@@ -146,7 +147,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
       </div>
     </div>
     <AppDialog open={summaryOpen} onOpenChange={setSummaryOpen} title="对话上下文摘要" description="用于减少重复上下文，原始聊天记录仍然保留。此摘要不会覆盖后续消息或实际执行结果。" cardClassName="factory-page factory-req-dialog" actions={<button onClick={()=>setSummaryOpen(false)}>关闭</button>}><div className="factory-summary-document factory-chat-content"><small>已整理 {session?.contextSummary?.messageCount||0} 条较早消息</small><MarkdownRenderer allowRawHtml={false}>{session?.contextSummary?.content||'暂无摘要'}</MarkdownRenderer></div></AppDialog>
-    {taskOpen&&session&&<FactoryConversationTask session={session} onClose={()=>setTaskOpen(false)} onCreated={next=>{setTaskOpen(false);openTask(next);}}/>}
+    {taskOpen&&session&&<FactoryConversationTask initialWorkflowId={taskWorkflow} session={session} onClose={()=>setTaskOpen(false)} onCreated={next=>{setTaskOpen(false);openTask(next);}}/>}
     <AppDialog open={creating} onOpenChange={setCreating} title="新建开发对话" description="执行方式按对话保存。已有对话不会随新设置改变。" cardClassName="factory-page factory-req-dialog factory-chat-dialog" preventClose={busy} actions={<><small className="factory-req-foot-note">{executor === 'model' ? '创建后即可开始讨论' : detection?.available ? '环境检测通过，可以创建' : '请先完成环境检测'}</small><button disabled={busy} onClick={() => setCreating(false)}>取消</button><button className="factory-primary" disabled={busy || (executor !== 'model' && (!detection?.available || detection.executor !== executor))} onClick={() => void act(() => create(existingSource))}>创建对话</button></>}>
       <div className="factory-req-create-form factory-chat-setup">
         <section className="factory-setup-section" aria-label="对话设置">

@@ -17,6 +17,7 @@ interface SidebarProps {
 
 export const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>> = {
   home: HomeIcon,
+  'factory-resources': TemplateIcon,
   'factory-chat': BriefcaseIcon,
   'factory-workspace': BriefcaseIcon,
   'factory-documents': BriefcaseIcon,

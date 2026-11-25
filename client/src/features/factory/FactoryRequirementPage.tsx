@@ -3,14 +3,11 @@ import FactoryCheckpoints from './FactoryCheckpoints';
 import FactoryDevelopmentPreview from './FactoryDevelopmentPreview';
 import FactorySubSopRuns from './FactorySubSopRuns';
 import FactoryMcpReviews from './FactoryMcpReviews';
-import FactoryRoleAssets from './FactoryRoleAssets';
 import FactorySopPreview from './FactorySopPreview';
-import FactoryRoleLibrary from './FactoryRoleLibrary';
 import FactoryMultiDelivery from './FactoryMultiDelivery';
-import FactoryGitManager from './FactoryGitManager';
 import FactoryDeliveryArchive from './FactoryDeliveryArchive';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CodeIcon, FileTextIcon, GearIcon, MagnifyingGlassIcon, PlayIcon, PlusIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons';
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CodeIcon, FileTextIcon, MagnifyingGlassIcon, PlayIcon, PlusIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons';
 import type { SectionId } from '../../shared/types/navigation';
 import type { FactoryRequirement, FactoryRequirementSummary, FactoryRequirementWorkflow } from '../../shared/types/factoryRequirements';
 import type { FactoryProjectSummary, FactoryCliExecutor } from '../../shared/types/factoryProjects';
@@ -21,7 +18,6 @@ import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
 import FactorySopEditor from './FactorySopEditor';
 import FactoryRepositoryDeliveryPanel from './FactoryRepositoryDeliveryPanel';
-import FactoryExecutionSettings from './FactoryExecutionSettings';
 import './factory.css';
 
 const api = () => window.yibiao!.factory;
@@ -49,14 +45,10 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const [task, setTask] = useState<FactoryRequirement>();
   const [creating, setCreating] = useState(false);
   const [editorId, setEditorId] = useState<string>();
-  const [rolesOpen,setRolesOpen]=useState(false);
-  const [assetsOpen,setAssetsOpen]=useState(false);
-  const [gitManager,setGitManager] = useState(false);
-  const [settings, setSettings] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [modelDirty, setModelDirty] = useState(false);
+  const modelDirty = false;
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [workflowId, setWorkflowId] = useState('generic-backend-delivery');
@@ -129,8 +121,6 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
       <div className="factory-actions">
-        <button className="factory-req-quiet" onClick={()=>onNavigate('factory-chat')}>开发对话</button><button className="factory-req-quiet" onClick={()=>setRolesOpen(true)}>角色库</button><button className="factory-req-quiet" onClick={()=>setAssetsOpen(true)}>技能与MCP</button><button className="factory-req-quiet" onClick={()=>setGitManager(true)}>Git仓库</button><button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />模型与开发执行器</button>
-        <button className="factory-req-quiet" onClick={() => onNavigate('factory-documents')}>历史文档任务</button>
         {view === 'tasks' && <button className="factory-primary" disabled={busy} onClick={() => newRequirement()}><PlusIcon />新建需求</button>}
       </div>
     </header>}
@@ -205,9 +195,5 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
       </form>
     </AppDialog>
     {previewId&&<FactorySopPreview id={previewId} onClose={()=>setPreviewId(undefined)}/>}
-    {assetsOpen&&<FactoryRoleAssets onClose={()=>setAssetsOpen(false)}/>}
-    {rolesOpen&&<FactoryRoleLibrary onClose={()=>setRolesOpen(false)}/>}
-    {gitManager&&<FactoryGitManager onClose={()=>setGitManager(false)}/>}
-    {settings&&<FactoryExecutionSettings onClose={()=>setSettings(false)} onDirty={setModelDirty}/>}
   </section>;
 }
