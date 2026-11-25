@@ -7,6 +7,7 @@ export interface FactoryQueuedMessage {
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
 }
 export interface FactoryConversation extends FactoryConversationSummary {
+  modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
   live?: {messageId:string;content:string;reasoning:string;status:string};
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;

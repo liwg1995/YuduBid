@@ -954,6 +954,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
   let errorMessage = '';
   const timeoutMs = normalizeRequestTimeoutMs(request);
   const requestStartedAt = Date.now();
+  request.responseMetaCallback?.({model:config.model_name,provider:config.text_model_provider,finishReason:'',outputChars:0});
 
   try {
     writeAiLog(app, config, {
