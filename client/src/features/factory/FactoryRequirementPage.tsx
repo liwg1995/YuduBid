@@ -25,8 +25,8 @@ import './factory.css';
 
 const api = () => window.yibiao!.factory;
 const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待我复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', paused:'已暂停',pausing:'正在保存检查点', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
-const headings = { tasks: '任务工作台', templates: '流程模板', review: '待我复核', archive: '交付档案' };
-const descriptions = { tasks: '从一条需求开始，跟进方案、代码与交付结果。', templates: '选择适合任务的 SOP，查看节点、阶段产物与返工路径。', review: '流程在个人复核处暂停。核对产物后继续交付，或退回修改。', archive: '查看已完成的需求、源码及各阶段交付记录。' };
+const headings = { tasks: 'SOP 任务', templates: '流程模板', review: '待我复核', archive: '交付档案' };
+const descriptions = { tasks: '按固定阶段推进需求、设计、开发和测试，在个人复核后完成交付。', templates: '选择适合任务的 SOP，查看节点、阶段产物与返工路径。', review: '流程在个人复核处暂停。核对产物后继续交付，或退回修改。', archive: '查看已完成的需求、源码及各阶段交付记录。' };
 const workflowDescriptions: Record<string, string> = {
   'generic-backend-delivery': '服务、接口与业务逻辑的完整开发交付。',
   'generic-frontend-delivery': '页面、组件与交互体验的完整开发交付。',
@@ -128,7 +128,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
       <div className="factory-actions">
-        <button className="factory-req-quiet" onClick={()=>setRolesOpen(true)}>角色库</button><button className="factory-req-quiet" onClick={()=>setAssetsOpen(true)}>技能与MCP</button><button className="factory-req-quiet" onClick={()=>setGitManager(true)}>Git仓库</button><button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />模型与开发执行器</button>
+        <button className="factory-req-quiet" onClick={()=>onNavigate('factory-chat')}>开发对话</button><button className="factory-req-quiet" onClick={()=>setRolesOpen(true)}>角色库</button><button className="factory-req-quiet" onClick={()=>setAssetsOpen(true)}>技能与MCP</button><button className="factory-req-quiet" onClick={()=>setGitManager(true)}>Git仓库</button><button className="factory-req-quiet" onClick={() => setSettings(true)}><GearIcon />模型与开发执行器</button>
         <button className="factory-req-quiet" onClick={() => onNavigate('factory-documents')}>历史文档任务</button>
         {view === 'tasks' && <button className="factory-primary" disabled={busy} onClick={() => newRequirement()}><PlusIcon />新建需求</button>}
       </div>
@@ -160,6 +160,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
         </div>
       </div>
       {!task.parentRequirementId && task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <><FactoryRepositoryDeliveryPanel key={task.id} task={task} /><FactoryMultiDelivery key={task.id+'-multi'} task={task}/></>}
+      {task.originConversation&&<div className="factory-req-notice"><strong>来源于开发对话 · {task.originConversation.title}</strong><p>保留创建时的对话摘录；源码使用独立快照。原对话后续修改不会自动同步到本任务。</p><button onClick={()=>{localStorage.setItem('factory-active-conversation',task.originConversation!.id);onNavigate('factory-chat');}}>返回来源对话</button></div>}
       {task.parentRequirementId&&<div className="factory-req-notice factory-sub-sop-parent"><strong>当前为子流程</strong><p>共享父流程源码工作区；本流程完成后交接声明产物，由父流程继续评审和交付。</p>{task.parentHandoff&&<p>承接前序资料 {task.parentHandoff.artifacts.length} 份{task.parentHandoff.input?'；补充要求：'+task.parentHandoff.input:'，沿用父流程需求。'}</p>}<button onClick={()=>openTask(task.parentRequirementId!)}>返回父流程</button></div>}
       {!!task.previews?.length&&<section className="factory-sub-sop-runs" aria-label="应用预览"><header><strong>应用预览</strong><small>静态快照保留30天 · 服务会话最长30分钟</small></header>{task.previews.map(preview=>preview.kind==='development'?<FactoryDevelopmentPreview key={preview.id} task={task} preview={preview} busy={busy} act={act}/>:<div key={preview.id}><span><strong>{task.nodes.find(node=>node.id===preview.nodeId)?.name}</strong><small>{time(preview.createdAt)} · {preview.entry} · {preview.bytes} 字节{preview.spaFallback?' · SPA入口回退':''}{preview.status==='deleted'?' · 已删除':preview.status==='expired'?' · 已过期':''}</small></span><div className="factory-actions"><button disabled={busy||preview.status==='deleted'||preview.status==='expired'} onClick={()=>void act(()=>api().requirementPreviewOpen({id:task.id,previewId:preview.id}))}>打开应用预览</button><button disabled={busy||preview.status==='deleted'||preview.status==='expired'} onClick={()=>void act(async()=>{if(await confirm({title:'删除预览快照？',description:'关闭当前预览链接并删除构建快照。源码和阶段文档会保留。',confirmLabel:'删除快照'}))await api().requirementPreviewRemove({id:task.id,previewId:preview.id});})}>删除快照</button></div></div>)}</section>}
       <FactorySubSopRuns task={task} onOpen={openTask}/>

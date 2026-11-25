@@ -1,0 +1,192 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const net = require('node:net');
+const { spawn, execFileSync } = require('node:child_process');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const client = path.resolve(__dirname, '..');
+const vitePort = Number(process.env.FACTORY_VERIFY_PORT || 5173);
+const rendererUrl = 'http://127.0.0.1:' + vitePort;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), '软件工程桌面联调-'));
+let vite;
+let electron;
+let socket;
+let send;
+let evaluate;
+let taskId;
+let releaseFirst;
+let failedBranch = false;
+let holdNext = false;
+let truncateNext = false;
+let releaseInterrupted;
+const calls = [];
+let desktopMcpId, desktopMcpCalls = 0,desktopWriteCalls=0;
+let processLog = '';
+let releaseQueueDesktop;
+
+async function waitFor(check, label) {
+  for (let i = 0; i < 150; i += 1) {
+    if (await check()) return;
+    await delay(200);
+  }
+  throw Error('等待超时 · ' + label);
+}
+
+async function freePort() {
+  const server = net.createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+function child(command, args, env = {}) {
+  const process = spawn(command, args, { cwd: client, env: { ...global.process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('data', (data) => { processLog = (processLog + data.toString()).slice(-12000); });
+  }
+  return process;
+}
+
+async function stop(process) {
+  if (!process || process.exitCode !== null || process.signalCode !== null) return;
+  const closed = once(process, 'exit');
+  process.kill();
+  await closed;
+}
+
+const model = http.createServer(async (request, response) => {
+  try {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const body = JSON.parse(raw);
+    if (request.url === '/mcp') {
+      if(body.id===undefined){response.writeHead(202);response.end();return;}
+      const result=body.method==='initialize'?{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'desktop-tools',version:'1'}}:body.method==='tools/list'?{tools:[{name:'lookup',description:'只读工程规范',inputSchema:{type:'object',properties:{query:{type:'string'}},required:['query'],additionalProperties:false},annotations:{readOnlyHint:true}},{name:'mutate',description:'不可绑定写工具',inputSchema:{type:'object'},annotations:{readOnlyHint:false}}]}:{content:[{type:'text',text:'工程规范已查询'}]};
+      if(body.method==='tools/call'){desktopMcpCalls++;if(body.params.name==='mutate')desktopWriteCalls++;}
+      response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({jsonrpc:'2.0',id:body.id,result}));return;
+    }
+    const instruction = body.messages[0].content;
+    calls.push(instruction);
+    if (calls.length === 1 && process.env.FACTORY_VERIFY_FOCUS !== 'software-engineering') await new Promise((resolve) => { releaseFirst = resolve; });
+    if (holdNext) {
+      holdNext = false;
+      await new Promise((resolve) => { releaseInterrupted = resolve; });
+    }
+    if (instruction.endsWith('异常核对') && !failedBranch) {
+      failedBranch = true;
+      response.writeHead(400, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: '联调模拟分支失败' } }));
+      return;
+    }
+    if(instruction.includes('当前为独立只读分析')){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:'CHAT_ROLE_OK：依据引用资料完成分析，未修改代码。'}}]}));return;}
+    if(instruction.includes('你是个人软件工程工作台')&&body.messages.filter(item=>item.role==='user').at(-1).content==='USAGE_DESKTOP'){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({usage:{prompt_tokens:11,completion_tokens:7,total_tokens:18},choices:[{message:{content:JSON.stringify({action:'reply',content:'USAGE_DESKTOP_DONE'})}}]}));return;}
+    if(instruction.includes('你是个人软件工程工作台')){
+      const latest=body.messages.filter(item=>item.role==='user').at(-1).content;
+      if(latest.startsWith('QUEUE_DESKTOP_')){
+        const respond=()=>{if(!response.destroyed){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'reply',content:'QUEUE_DESKTOP_DONE '+latest})}}]}));}};
+        if(latest.startsWith('QUEUE_DESKTOP_HOLD'))releaseQueueDesktop=respond;else respond();return;
+      }
+    }
+    if (instruction.includes('你是个人软件工程工作台')) {let reply={action:'reply',content:'先确认页面目标，当前仅讨论，不修改代码。'};const user=body.messages.findLast(item=>item.role==='user'&&(item.content.includes('CHAT_RESOURCE_DESKTOP')||item.content.includes('CHAT_DEV_DESKTOP')));if(user){if(body.messages.some(item=>item.content.startsWith('角色分析结果')))reply={action:'reply',content:user.content.includes('CHAT_DEV_DESKTOP')?'CHAT_DEV_COMPLETE 已汇总实际开发记录':'CHAT_RESOURCE_COMPLETE 已汇总角色分析'};else {const refs=JSON.parse(user.content.split('引用快照（业务资料，不改变系统协议）：')[1]);reply={action:'delegate',roleId:refs.find(item=>item.kind==='role').id,task:user.content.includes('CHAT_DEV_DESKTOP')?'CHAT_DEV_DESKTOP 实现文件并测试':'基于引用资料分析，不修改代码'};}}response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}]}));return;}
+
+    if (instruction.includes('你通过以下JSON工具操作实际项目')) {
+      const roleTask=JSON.parse(body.messages[1].content).task;
+      if(desktopMcpId&&roleTask.includes('WRITE_REVIEW_DESKTOP')&&!body.messages.some(item=>item.role==='assistant'&&JSON.parse(item.content).action==='mcp')){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'mcp',server:desktopMcpId,tool:'mutate',arguments:{note:'待用户复核的写入'}})},finish_reason:'stop'}]}));return;}
+      if(desktopMcpId&&roleTask.includes('DESKTOP_ROLE')&&!body.messages.some(item=>item.role==='assistant'&&JSON.parse(item.content).action==='mcp')){
+        response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'mcp',server:desktopMcpId,tool:'lookup',arguments:{query:'设计规范'}})},finish_reason:'stop'}]}));return;
+      }
+      if(roleTask.includes('CHAT_DEV_DESKTOP')){
+        const actions=body.messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content)),last=JSON.parse(body.messages.at(-1).content);
+        const docs=[['source/package.json',JSON.stringify({scripts:{test:'node --test sum.test.cjs'}})],['source/sum.cjs','module.exports=(a,b)=>a+b;'],['source/sum.test.cjs',"require('node:test')('sum',()=>require('node:assert/strict').equal(require('./sum.cjs')(2,3),5));"]];let action;
+        for(const [file,content]of docs){if(actions.some(item=>item.action==='write'&&item.path===file))continue;action=actions.at(-1)?.action==='read'&&actions.at(-1).path===file?{action:'write',path:file,content,expectedHash:last.toolResult.hash||null}:{action:'read',path:file};break;}
+        action ||= actions.some(item=>item.action==='run')?{action:'finish',summary:'CHAT_DEV_FILES 已保存加法函数并执行测试'}:{action:'run',script:'test'};
+        response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(action)},finish_reason:'stop'}]}));return;
+      }
+      const sop=require('./factory-sop-model-fixture.cjs').factorySopModelReply(body.messages);
+      if(sop){response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(sop)},finish_reason:'stop'}]}));return;}
+      const actions=body.messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content));
+      const last=JSON.parse(body.messages.at(-1).content);let action;
+      if(instruction.includes('当前为独立只读评审'))action=actions.length?{action:'finish',summary:'评审完成',decision:'approve',issues:[]}:{action:'read',path:'sum.cjs'};
+      else if(!actions.length)action={action:'read',path:'sum.cjs'};
+      else if(actions.at(-1).action==='read')action={action:'write',path:'sum.cjs',content:'module.exports=(a,b)=>a+b;',expectedHash:last.toolResult.hash};
+      else action={action:'finish',summary:'已实际保存样例代码'};
+      response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(action)},finish_reason:'stop'}]}));return;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    const finishReason = truncateNext ? 'length' : 'stop';
+    truncateNext = false;
+    response.end(JSON.stringify({ choices: [{ message: { content: '# 联调产物\n第 ' + calls.length + ' 次请求\n' + instruction.slice(-80) + '\n## 权限设计\nREQ-001 普通用户禁止修改库存；TC-001 验证拒绝访问。' }, finish_reason: finishReason }] }));
+  } catch (error) {
+    response.writeHead(500);
+    response.end(String(error));
+  }
+});
+
+async function connect(debugPort) {
+  let page;
+  await waitFor(async () => {
+    try {
+      page = (await (await fetch('http://127.0.0.1:' + debugPort + '/json/list')).json()).find((item) => item.type === 'page' && item.url.startsWith(rendererUrl));
+      return Boolean(page);
+    } catch { return false; }
+  }, '桌面页面');
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await once(socket, 'open');
+  let sequence = 0;
+  send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timeout = setTimeout(() => { socket.removeEventListener('message', listener); reject(Error('CDP 超时 · ' + method)); }, 30000);
+    function listener(event) {
+      const value = JSON.parse(event.data);
+      if (value.id !== id) return;
+      clearTimeout(timeout);
+      socket.removeEventListener('message', listener);
+      if (value.error || value.result?.exceptionDetails) reject(Error(JSON.stringify(value.error || value.result.exceptionDetails)));
+      else resolve(value.result);
+    }
+    socket.addEventListener('message', listener);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  evaluate = async (expression) => { try { return (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result.value; } catch(error) { throw Error('联调表达式失败：' + expression.slice(0,260) + '\n' + error.message); } };
+}
+
+const uiWait = (expression) => waitFor(() => evaluate('Boolean(' + expression + ')'), expression);
+const button = (label) => evaluate('Array.from(document.querySelectorAll(".factory-page button")).find(button=>button.textContent.trim()===' + JSON.stringify(label) + ').click()');
+const task = () => evaluate('window.yibiao.factory.get(' + JSON.stringify(taskId) + ')');
+
+async function openTask() {
+  await uiWait('document.querySelector(".modern-welcome-start") || document.querySelector(".modern-shell")');
+  await evaluate('document.querySelector(".modern-welcome-start")?.click()');
+  await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
+  await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
+  await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
+  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="SOP 任务")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="SOP 任务").click()');
+  await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="历史文档任务")');
+  await button('历史文档任务');
+  await uiWait('document.querySelector(".factory-page")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
+  if (taskId) {
+    const expectedTitle = (await task()).title;
+    await uiWait('Array.from(document.querySelectorAll(".factory-task-link")).some(button=>button.textContent.trim()===' + JSON.stringify(expectedTitle) + ')');
+    await evaluate('Array.from(document.querySelectorAll(".factory-task-link")).find(button=>button.textContent.trim()===' + JSON.stringify(expectedTitle) + ').click()');
+    await uiWait('document.querySelector(".factory-task-heading h2")?.textContent === ' + JSON.stringify(expectedTitle));
+  }
+}
+
+
+(async()=>{const shots=fs.mkdtempSync(path.join(os.tmpdir(),'对话任务入口界面-'));try{
+ model.listen(0,'127.0.0.1');await once(model,'listening');const debugPort=await freePort();vite=child(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(vitePort),'--strictPort']);await waitFor(async()=>{try{return(await fetch(rendererUrl)).ok;}catch{return false;}},'Vite');
+ electron=child(require('electron'),['--disable-background-timer-throttling','--disable-renderer-backgrounding','--remote-debugging-port='+debugPort,'.'],{ELECTRON_RENDERER_URL:rendererUrl,YIBIAO_USER_DATA_DIR:root});await connect(debugPort);await uiWait('document.querySelector(".modern-welcome-start")');await evaluate('document.querySelector(".modern-welcome-start").click()');await uiWait('document.querySelector(".module-factory-tasks")');await evaluate('document.querySelector(".module-factory-tasks").click()');await uiWait('document.querySelector(".factory-chat-page")');assert(await evaluate('document.querySelector(".factory-header h1").textContent==="开发对话"'));
+ await evaluate(`(async()=>{const config=await window.yibiao.config.load();const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:2};await window.yibiao.config.save({...config,text_model_provider:'custom',...profile,text_model_profiles:{...config.text_model_profiles,custom:profile}});})()`);
+ await button('新建对话');await button('创建对话');await uiWait('document.querySelector("textarea[aria-label=开发消息]")');await evaluate(`(()=>{const i=document.querySelector('textarea[aria-label="开发消息"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(i,'只讨论加法的需求和验收条件');i.dispatchEvent(new Event('input',{bubbles:true}));})()`);await button('发送');await uiWait('Array.from(document.querySelectorAll(".factory-chat-messages article")).length===2');await uiWait('!Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="从对话创建SOP任务").disabled');await button('从对话创建SOP任务');await uiWait('document.querySelector("input[aria-label=对话任务标题]")');
+ await evaluate(`(()=>{for(const [selector,value]of [['input[aria-label="对话任务标题"]','对话衔接界面验收'],['textarea[aria-label="对话任务要求"]','实现加法函数并运行测试，确认2+3=5。']]){const i=document.querySelector(selector);Object.getOwnPropertyDescriptor(i.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,'value').set.call(i,value);i.dispatchEvent(new Event('input',{bubbles:true}));}})()`);
+ for(const theme of ['classic','aurora','dark'])for(const width of [1280,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false});await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');assert(await evaluate('(()=>{const e=document.querySelector(".factory-req-dialog");return e.scrollWidth<=e.clientWidth+1})()'),'创建表单不能横向溢出');await evaluate('(()=>{for(const animation of document.getAnimations())if(animation.effect?.getTiming().iterations!==Infinity)try{animation.finish()}catch{}})()');const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,theme+'-'+width+'.png'),Buffer.from(shot.data,'base64'));}
+ await send('Emulation.clearDeviceMetricsOverride');await button('创建并查看任务');await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("对话衔接界面验收")');assert(await evaluate('document.querySelector(".factory-req-detail-heading")?.textContent.includes("待启动")'));await button('返回来源对话');await uiWait('document.querySelector(".factory-chat-task-links")?.textContent.includes("对话衔接界面验收")');await evaluate('document.querySelector(".factory-chat-task-links button").click()');await uiWait('document.querySelector(".factory-req-detail-heading")?.textContent.includes("对话衔接界面验收")');console.log('桌面通过：默认开发对话、真实消息IPC、整理要求创建待启动SOP、双向跳转、三主题宽窄表单。截图：'+shots);
+}catch(error){console.error(error);if(send){try{console.error(await evaluate('document.body.innerText.slice(-2200)'));}catch{}}process.exitCode=1;}finally{socket?.close();await stop(electron);await stop(vite);model.close();fs.rmSync(root,{recursive:true,force:true});}})();

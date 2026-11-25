@@ -1,0 +1,27 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FactoryConversation } from '../../shared/types/factoryConversations';
+import type { FactoryRequirementWorkflow } from '../../shared/types/factoryRequirements';
+import AppDialog from '../../shared/ui/AppDialog';
+import { useToast } from '../../shared/ui/ToastProvider';
+
+export default function FactoryConversationTask({session,onClose,onCreated}:{session:FactoryConversation;onClose:()=>void;onCreated:(id:string)=>void}) {
+  const [source]=useState(session);
+  const [title,setTitle]=useState(source.title.slice(0,100));
+  const [description,setDescription]=useState((source.messages.findLast(item=>item.role==='user')?.content||'').slice(0,4000));
+  const [workflows,setWorkflows]=useState<FactoryRequirementWorkflow[]>([]);
+  const [workflowId,setWorkflowId]=useState('generic-backend-delivery');
+  const [busy,setBusy]=useState(false);
+  const requestId=useRef(crypto.randomUUID());
+  const {showToast}=useToast();
+  useEffect(()=>{let disposed=false;void window.yibiao!.factory.requirementWorkflows().then(items=>{if(!disposed)setWorkflows(items.filter(item=>item.published!==false));}).catch(error=>showToast(String(error),'error'));return()=>{disposed=true;};},[showToast]);
+  async function create(){setBusy(true);try{const id=await window.yibiao!.factory.conversationRequirementCreate({id:source.id,title,description,workflowId,requestId:requestId.current,expectedMessageId:source.messages.at(-1)!.id});showToast('SOP任务已创建，确认后可手动启动。','success');onCreated(id);}catch(error){showToast(String(error),'error');}finally{setBusy(false);}}
+  return <AppDialog open title="从对话创建SOP任务" description="整理并确认任务要求，再选择固定流程。创建后不会自动执行。" cardClassName="factory-page factory-req-dialog" preventClose={busy} onOpenChange={open=>{if(!open)onClose();}} actions={<><small className="factory-req-foot-note">保留原对话，沿用角色与默认模型配置</small><button disabled={busy} onClick={onClose}>取消</button><button className="factory-primary" form="factory-conversation-task" type="submit" disabled={busy||!title.trim()||!description.trim()||!workflows.length}>{busy?'正在创建…':'创建并查看任务'}</button></>}>
+    <form id="factory-conversation-task" className="factory-req-create-form" onSubmit={event=>{event.preventDefault();void create();}}>
+      <label>任务标题<input aria-label="对话任务标题" required maxLength={100} disabled={busy} value={title} onChange={event=>setTitle(event.target.value)}/></label>
+      <label>确认任务要求<textarea aria-label="对话任务要求" required rows={6} maxLength={4000} disabled={busy} value={description} onChange={event=>setDescription(event.target.value)}/><small>补充功能边界、约束和验收条件。以此处确认的要求为准，对话摘录仅供参考。</small></label>
+      <label>SOP流程<select aria-label="对话任务SOP" disabled={busy} value={workflowId} onChange={event=>setWorkflowId(event.target.value)}>{workflows.map(item=><option key={item.id} value={item.id} disabled={item.id==='issue-fix-production'&&!source.workspace&&!source.sourceProjectId}>{item.name}{item.id==='issue-fix-production'&&!source.workspace&&!source.sourceProjectId?'（需要已有源码）':''}</option>)}</select></label>
+      <p className="factory-field-hint">{source.workspace||source.sourceProjectId?'将复制当前源码到独立快照，后续SOP不修改原目录。':'当前只有讨论内容，将从零创建工作区。'}流程仍从需求定型开始，再进入设计与后续阶段。</p>
+      <details><summary>查看将引用的对话摘录</summary><pre className="factory-conversation-excerpt">{source.messages.slice(-20).map(item=>(item.role==='user'?'我':'助手')+'：'+item.content).join('\n\n').slice(-6000)}</pre><small>最多引用最近20条消息及末尾6000字，较早内容请在要求中补充。草稿和待发消息不纳入。</small></details>
+    </form>
+  </AppDialog>;
+}

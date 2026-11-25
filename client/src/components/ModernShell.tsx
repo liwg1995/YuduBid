@@ -115,6 +115,9 @@ export default function ModernShell({ activeSection, children, developerMode, fe
                   if (group.id === 'workspace') {
                     setNavigationOpen(false);
                     onSectionChange('home');
+                  } else if (group.id === 'factory') {
+                    setNavigationOpen(false);
+                    onSectionChange('factory-chat');
                   } else {
                     setNavigationOpen(true);
                   }

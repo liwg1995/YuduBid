@@ -16,6 +16,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:schedules-run',(_event,input)=>service.schedules.runNow(input));
   ipcMain.handle('factory:schedules-stop',(_event,input)=>service.schedules.stopRun(input));
   ipcMain.handle('factory:schedules-remove',(_event,input)=>service.schedules.remove(input));
+  ipcMain.handle('factory:conversation-requirement-create',(_event,input)=>service.conversations.createRequirement(input));
   ipcMain.handle('factory:conversation-takeover',(_event,input)=>service.conversations.takeover(input));
   ipcMain.handle('factory:conversation-checkpoint',(_event,input)=>service.conversations.checkpoint(input));
   ipcMain.handle('factory:conversation-checkpoint-list',(_event,id)=>service.conversations.checkpointList(id));

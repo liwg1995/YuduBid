@@ -6,6 +6,7 @@ export interface FactoryQueuedMessage {
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
 }
 export interface FactoryConversation extends FactoryConversationSummary {
+  requirements?:{id:string;title:string;status:string}[];
   messages: { id: string; role: 'user' | 'assistant'; content: string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';
@@ -13,6 +14,7 @@ export interface FactoryConversation extends FactoryConversationSummary {
   executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string;
   cliTurns?: { mode: string; at: string; isolation: string; resumed: boolean; exitCode: number }[];
   draftReferences?:FactoryConversationReference[];roleCalls?:{id:string;messageId:string;roleName:string;revision:number;task:string;status:string;output?:string;error?:string;capability:string;projectId?:string;runId?:string;executor?:string;runtime?:'native'|'docker';scriptEvidence?:{script:string;status:string;exitCode?:number}[]}[];
+  sourceProjectId?:string;
   draft: string; error?: string; workspace?: FactoryProject; runId?: string;
 }
 

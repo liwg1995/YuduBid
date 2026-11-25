@@ -166,8 +166,8 @@ async function openTask() {
   await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
   await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
   await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
-  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="任务工作台")');
-  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
+  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="SOP 任务")');
+  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="SOP 任务").click()');
   await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="历史文档任务")');
   await button('历史文档任务');
   await uiWait('document.querySelector(".factory-page")');
@@ -443,7 +443,7 @@ async function openTask() {
       await openTask();
       await evaluate(`(async()=>{const config=await window.yibiao.config.load();const profile={api_key:'local-check',base_url:'http://127.0.0.1:${model.address().port}/v1',model_name:'desktop-check',concurrency_limit:4};await window.yibiao.config.save({...config,text_model_provider:'custom',...profile,text_model_profiles:{...config.text_model_profiles,custom:profile}});})()`);
     }
-    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
+    await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="SOP 任务").click()');
     await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="新建需求")');
     assert(!await evaluate('Array.from(document.querySelectorAll(".modern-subnav button")).some(button=>button.textContent.trim()==="开发工作区")'));
     const requirementScreenshots=fs.mkdtempSync(path.join(os.tmpdir(),'需求主线界面检查-'));

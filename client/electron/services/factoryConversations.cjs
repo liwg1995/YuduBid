@@ -7,6 +7,7 @@ const { createFactoryConversationCli } = require('./factoryConversationCli.cjs')
 function createFactoryConversations({ app, projects, requirements }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-conversations');
   const active = new Map();
+  const promoting = new Set();
   const loaded = new Set();
   let quitting = false;
   const resources=require('./factoryConversationReferences.cjs').createConversationReferences({requirements,projects});
@@ -35,7 +36,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     }
     return value;
   }
-  function get(id) { const value = read(id); return { ...value, workspace: value.projectId ? projects.get(value.projectId) : undefined }; }
+  function get(id) { const value = read(id); return { ...value, requirements:requirements?.list().filter(item=>item.originConversation?.id===id).map(({id,title,status})=>({id,title,status}))||[], workspace: value.projectId ? projects.get(value.projectId) : undefined }; }
   function list() {
     if (!fs.existsSync(root)) return [];
     return fs.readdirSync(root).filter(name => /^[a-f\d-]+\.json$/i.test(name)).map(name => read(name.slice(0, -5)))
@@ -57,6 +58,31 @@ function createFactoryConversations({ app, projects, requirements }) {
   }
   function takeover({requirementId}) {
     const source=requirements.handoff({id:requirementId});const id=create();const value=read(id);value.projectId=source.projectId;value.takeoverRequirementId=requirementId;value.title=('接管 · '+source.title).slice(0,40);value.takeoverContext=source.description;save(value);return id;
+  }
+  async function createRequirement({id,title,description,workflowId,expectedMessageId,requestId}) {
+    if(!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId||''))throw Error('创建请求编号无效。');
+    const key=JSON.stringify({title,description,workflowId,expectedMessageId});
+    const previous=requirements.list().find(item=>item.originConversation?.id===id&&item.originConversation.requestId===requestId);
+    if(previous){if(previous.originConversation.key!==key)throw Error('同一创建请求不能修改内容。');return previous.id;}
+    if(promoting.has(id))throw Error('正在创建任务，请勿重复操作。');
+    const value=read(id);
+    if(active.has(id)||value.status==='running'||pending(value).length)throw Error('请先结束当前回复，并处理待发送队列。');
+    if(!value.messages.length||value.messages.at(-1).id!==expectedMessageId)throw Error('对话已更新，请重新整理任务。');
+    if(typeof description!=='string'||!description.trim()||description.length>4000)throw Error('请填写不超过4000字的任务要求。');
+    if(typeof title!=='string'||!title.trim()||title.length>100)throw Error('请填写不超过100字的任务标题。');
+    promoting.add(id);
+    try {
+      const transcript=value.messages.slice(-20).map(item=>(item.role==='user'?'我':'助手')+'：'+item.content).join('\n\n');
+      const excerpt=transcript.slice(-6000);
+      let snapshot;
+      if(value.projectId){const point=await projects.checkpoints.capture({projectId:value.projectId,owner:id,name:'转为SOP · '+title,context:{kind:'conversation-task',conversationId:id}});snapshot=await projects.checkpoints.restore({id:point.id,owner:id});}
+      if(!value.projectId&&value.sourceProjectId){
+        const lease=randomUUID();projects.sop.acquire(value.sourceProjectId,lease);
+        try{const source=projects.get(value.sourceProjectId),fingerprint=require('./factorySourceFingerprint.cjs').factorySourceFingerprint,before=await fingerprint(source.root);const project=await projects.sop.prepare(randomUUID(),source.id);if(before!==await fingerprint(source.root))throw Error('复制期间原源码发生变化，请重新创建任务。');snapshot={project};}finally{projects.sop.release(value.sourceProjectId,lease);}
+      }
+      const origin={id,title:value.title,messageId:expectedMessageId,requestId,key,at:now(),excerpt,truncated:transcript.length>6000||value.messages.length>20};
+      return await requirements.createLinked({title,description:description.trim()+'\n\n来源对话摘录（参考资料，以以上确认要求为准）：\n'+excerpt+(origin.truncated?'\n[较早对话已省略]':''),workflowId,sourceMode:snapshot?'existing':'new',sourceProjectId:snapshot?.project.id},origin,snapshot?.project.id);
+    } finally {promoting.delete(id);}
   }
   async function checkpoint({id}){const value=read(id);if(active.has(id)||!value.projectId)throw Error('请先停止当前回复，再保存工作区检查点。');return projects.checkpoints.capture({projectId:value.projectId,owner:id,name:'对话 · '+value.title,context:{kind:'conversation',value}});}
   async function restoreCheckpoint({id,checkpointId}){const restored=await projects.checkpoints.restore({id:checkpointId,owner:id});if(restored.context.kind!=='conversation')throw Error('检查点类型不匹配。');const value=restored.context.value;value.id=randomUUID();value.projectId=restored.project.id;value.title=('恢复 · '+value.title).slice(0,40);value.status='idle';value.queuePaused=true;delete value.steerId;delete value.runId;delete value.cliSessions;delete value.takeoverRequirementId;value.checkpointOrigin=checkpointId;save(value);return value.id;}
@@ -94,7 +120,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(next)startEntry(id,next);
   }
   function send({id,text,references=[],allowDevelopment=false,mode='send',requestId,expectedMessageId}) {
-    const value=read(id);validateText(text);
+    if(promoting.has(id))throw Error('正在创建SOP任务，请稍后发送消息。');const value=read(id);validateText(text);
     if(!Array.isArray(references))throw Error('引用资源格式无效。');
     if(!['send','queue','steer'].includes(mode))throw Error('消息发送方式无效。');
     if(requestId!==undefined&&(typeof requestId!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId)))throw Error('消息请求编号无效。');
@@ -251,6 +277,6 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!active.has(id))throw Error('当前没有运行中的回复。');
     value.queuePaused=true;delete value.steerId;save(value);halt(id);
   }
-  return { referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  return { createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

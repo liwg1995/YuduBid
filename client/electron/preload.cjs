@@ -48,6 +48,7 @@ const bridge = {
     schedulesRun: input => invoke('factory:schedules-run',input),
     schedulesStop: input => invoke('factory:schedules-stop',input),
     schedulesRemove: input => invoke('factory:schedules-remove',input),
+    conversationRequirementCreate: payload => invoke('factory:conversation-requirement-create',payload),
     conversationTakeover: payload => invoke('factory:conversation-takeover',payload),
     conversationCheckpoint: payload => invoke('factory:conversation-checkpoint',payload),
     conversationCheckpointList: id => invoke('factory:conversation-checkpoint-list',id),
