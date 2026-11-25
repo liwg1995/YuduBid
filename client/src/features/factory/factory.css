@@ -1739,3 +1739,36 @@
 @keyframes factory-chat-dot { 0%,60%,100% { opacity:.3; transform:translateY(0); } 30% { opacity:1; transform:translateY(-3px); } }
 @keyframes factory-chat-pulse { 0%,100% { opacity:.45; box-shadow:0 0 0 0 transparent; } 50% { opacity:1; box-shadow:0 0 0 3px color-mix(in srgb,var(--yb-primary) 12%,transparent); } }
 @media (prefers-reduced-motion:reduce) { .factory-chat-waiting-dots i,.factory-chat-state[data-active="true"]::before,.factory-chat-thinking-label[data-active="true"]::before { animation:none; opacity:.7; } }
+/* Quiet status typography and an auxiliary context viewer. */
+.factory-chat-messages article > header { font-weight:500; }
+.factory-chat-state { font-size:11px; font-weight:400; color:var(--yb-text-soft); }
+.factory-chat-waiting { margin:8px 0 10px; font-size:13px; line-height:1.7; }
+.factory-execution-activity { font-size:12px; line-height:1.7; color:var(--yb-text-soft); margin:8px 0 14px; }
+.factory-execution-activity > summary { cursor:pointer; padding:4px 0; font-weight:400; font-size:12px; }
+.factory-execution-activity > summary > span { margin-left:10px; font-size:11px; opacity:.8; }
+.factory-execution-body { margin-top:8px; padding:12px 14px; border:1px solid var(--yb-border-soft); border-radius:10px; background:var(--yb-control-bg); }
+.factory-execution-body ol { padding:0; margin:0; list-style:none; display:grid; gap:12px; }
+.factory-execution-body li { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:10px; align-items:start; }
+.factory-execution-marker { width:6px; height:6px; border-radius:50%; margin-top:7px; background:var(--yb-text-soft); opacity:.6; }
+.factory-execution-body li[data-state=running] .factory-execution-marker { background:var(--yb-primary); animation:factory-chat-pulse 1.8s ease-in-out infinite; }
+.factory-execution-body li[data-state=failed] .factory-execution-marker { background:var(--yb-danger,#d76a77); }
+.factory-execution-body strong { display:block; font:inherit; font-weight:500; color:var(--yb-text); }
+.factory-execution-body code { display:block; font-family:inherit; font-size:11px; overflow-wrap:anywhere; }
+.factory-execution-body small,.factory-execution-body time { font-size:11px; color:var(--yb-text-soft); }
+.factory-execution-current { margin:0 0 12px; color:var(--yb-primary); font-size:12px; }
+.factory-execution-raw { border-top:1px solid var(--yb-border-soft); padding-top:8px; margin-top:12px; font-size:11px; }
+.factory-execution-raw summary { cursor:pointer; }
+.factory-execution-raw pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; font-size:11px; line-height:1.6; }
+.factory-chat-composer .factory-context-link { border:0; background:none; min-height:24px; height:auto; padding:0; font-size:11px; color:var(--yb-text-soft); }
+.factory-chat-composer .factory-context-link:hover { color:var(--yb-primary); text-decoration:underline; }
+.factory-summary-document { min-height:0; overflow:auto; padding:20px 24px; }
+.factory-summary-document > small { display:block; margin-bottom:16px; color:var(--yb-text-soft); font-size:12px; }
+@media (prefers-reduced-motion:reduce) { .factory-execution-body li[data-state=running] .factory-execution-marker { animation:none; } }
+.factory-execution-latest { display:inline-block; max-width:min(60ch,70%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+.factory-reference-preview { padding:20px 24px; overflow:auto; min-height:0; }
+.factory-reference-flow { padding:12px; border:1px solid var(--yb-border-soft); border-radius:10px; background:var(--yb-control-bg); }
+.factory-reference-preview dl > div { display:grid; grid-template-columns:80px minmax(0,1fr); gap:12px; padding:8px 0; }
+.factory-reference-preview dt { color:var(--yb-text-soft); }.factory-reference-preview dd { margin:0; overflow-wrap:anywhere; }
+
+.factory-reference-flow .mermaid-preview-card { margin:0; padding:12px; border:0; box-shadow:none; background:transparent; }
+.factory-reference-flow .mermaid-preview-canvas svg { width:auto; height:220px; max-width:none; }

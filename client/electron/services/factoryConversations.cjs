@@ -15,10 +15,11 @@ function createFactoryConversations({ app, projects, requirements }) {
   const promoting = new Set();
   const loaded = new Set();
   let quitting = false;
+  const unsubscribeProjects=projects.subscribe?.(workspace=>{for(const id of active.keys()){const current=read(id);if(current.projectId===workspace.id)publish({id,workspace});}});
   const resources=require('./factoryConversationReferences.cjs').createConversationReferences({requirements,projects});
   const cli = createFactoryConversationCli({ app, projects });
   const docker=require('./factorySopDocker.cjs').createFactorySopDocker({app,projects});
-  app.once?.('before-quit', () => { quitting = true; for (const id of active.keys()) stop({id}); });
+  app.once?.('before-quit', () => { quitting = true;unsubscribeProjects?.(); for (const id of active.keys()) stop({id}); });
   const now = () => new Date().toISOString();
   function file(id) {
     if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)) throw Error('对话编号无效。');

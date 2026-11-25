@@ -1,5 +1,5 @@
 const fs = require('node:fs'); const path = require('node:path'); const { randomUUID } = require('node:crypto');
-const baseline = require('./factoryLoopForgeWorkflows.json'); const baselineRoles = require('./factoryLoopForgeRoles.json');
+const baseline = require('./factoryWorkflowCatalog.cjs').catalog; const baselineRoles = require('./factoryWorkflowCatalog.cjs').roles;
 const clone = value => JSON.parse(JSON.stringify(value));
 function ordered(workflow) {
   if (!workflow || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges) || workflow.nodes.length < 2 || workflow.nodes.length > 30) throw Error('标准流程需包含2～30个节点。');

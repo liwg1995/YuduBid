@@ -11,7 +11,7 @@ export function factorySopSequence(draft: FactorySopDraft): FactorySopNode[] {
 }
 export function moveFactorySopNode(draft: FactorySopDraft, id: string, predecessor: string): FactorySopDraft {
   const list = factorySopSequence(draft);
-  const core = ['clarify', 'design', 'implement', 'review', 'test', 'accept', 'mr', 'deliver'];
+  const core = ['clarify', 'requirements_check', 'design', 'design_check', 'test_design', 'development_check', 'implement', 'review', 'test', 'accept', 'mr', 'deliver'];
   const node = list.find(item => item.id === id);
   if (!node || core.includes(id) || !['agent','script','sop','preview'].includes(node.type) || node.parallelGroup) throw Error('只能调整个人辅助节点的执行顺序。');
   const remaining = list.filter(item => item.id !== id);
@@ -27,7 +27,7 @@ export function moveFactorySopNode(draft: FactorySopDraft, id: string, predecess
 }
 export function setFactorySopParallel(draft: FactorySopDraft, id: string, enabled: boolean): FactorySopDraft {
   const next = structuredClone(draft), list = factorySopSequence(next), index = list.findIndex(node => node.id === id);
-  const core = ['clarify','design','implement','review','test','accept','mr','deliver'];
+  const core = ['clarify','requirements_check','design','design_check','test_design','development_check','implement','review','test','accept','mr','deliver'];
   const node = list[index], previous = list[index-1];
   if (!node || node.type !== 'agent' || core.includes(node.id) || !previous || previous.type !== 'agent' || core.includes(previous.id)) throw Error('请选择两个相邻的个人辅助节点。');
   if (enabled) {

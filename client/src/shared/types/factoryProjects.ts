@@ -2,7 +2,9 @@ export type FactoryCodingExecutor = 'model' | 'codex' | 'claude' | 'gemini' | 'o
 export interface FactoryCliExecutor { id: Exclude<FactoryCodingExecutor, 'model'>; name: string; installUrl: string }
 export interface FactoryCliDetection { executor: string; available: boolean; mcp?:{available:boolean;reason?:string}; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string; isolation?: { available: boolean; kind?: string; message: string; imageId?: string; endpoint?: string } }
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
+export interface FactoryExecutionEvent {turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
 export interface FactoryCommandRun {
+  events?:FactoryExecutionEvent[];
   mcpCalls?:{action:'mcp';server:string;tool:string;success:boolean;at:string}[];
   codingModel?: { mode: 'global' | 'custom'; revision: number; modelName?: string };
   executor?: FactoryCodingExecutor; model?: string; review?: boolean; deliveryId?: string; diagnostic?: { code: string; message: string; suggestion: string };

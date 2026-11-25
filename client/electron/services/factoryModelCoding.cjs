@@ -10,6 +10,7 @@ async function runFactoryModelCoding({ aiService, request, review, artifactPath,
   for (let turn = 1; turn <= 24; turn++) {
     if (signal.aborted) throw Error('编码执行已停止。');
     if (messages.reduce((sum, item) => sum + item.content.length, 0) > 120000) throw Error('本轮代码上下文超过12万字符，请缩小开发范围。');
+    onStep({turn,action:'model',phase:'started'});
     const raw = await factoryModelChat({ aiService, onWait: step=>onStep({turn,...step}), payload: { messages, response_format:{type:'json_object'}, temperature: 0.2, reject_truncated_output: true, signal, progressLabel: review ? '代码独立评审' : '代码实现', logTitle: '软件工厂 · 文本模型编码' } });
     if (signal.aborted) throw Error('编码执行已停止。');
     if (typeof raw !== 'string' || raw.length > 300000) throw Error('模型响应无效或过长。');
@@ -19,6 +20,7 @@ async function runFactoryModelCoding({ aiService, request, review, artifactPath,
       messages.push({ role: 'assistant', content: raw }, { role: 'user', content: '刚才响应不是有效的单个JSON对象，未执行任何文件操作。请严格按工具协议重发；若已完成，返回action=finish和summary，评审还需decision和issues。不要返回Markdown、解释或代码围栏。' });
       onStep({ turn, action: 'format-retry', success: false }); continue;
     }
+    onStep({turn,action:'model',phase:'completed',success:true});
     if (review && action && !action.action && ['approve', 'changes', 'blocked'].includes(action.decision)) action = { ...action, action: 'finish', summary: '独立评审完成' };
     if (!action || typeof action !== 'object') throw Error('模型工具请求无效。');
     if (action.action === 'finish') {
@@ -31,6 +33,8 @@ async function runFactoryModelCoding({ aiService, request, review, artifactPath,
       return action.summary;
     }
     let result;
+    const step={turn,action:action.action,path:typeof action.path==='string'?action.path:undefined,script:typeof action.script==='string'?action.script:undefined,server:action.action==='mcp'?action.server:undefined,tool:action.action==='mcp'?action.tool:undefined};
+    onStep({...step,phase:'started'});
     try {
       if(action.action==='mcp'){if(!mcpCatalog.length)throw Error('当前角色未绑定MCP工具。');result=await tools.mcp(action);}
       else if (action.action === 'run' && allowScripts) { if (typeof action.script !== 'string') throw Error('请指定项目脚本名称。'); result = await tools.run(action.script); }
@@ -44,7 +48,7 @@ async function runFactoryModelCoding({ aiService, request, review, artifactPath,
       }
     } catch (error) { result = { error: error.message || String(error) }; }
     messages.push({ role: 'assistant', content: raw }, { role: 'user', content: JSON.stringify({ toolResult: result }) });
-    onStep({ turn, action: action.action, path: action.path, server: action.action==='mcp'?action.server:undefined, tool: action.action==='mcp'?action.tool:undefined, success: !result.error });
+    onStep({...step,phase:'completed',success:!result.error,error:result.error});
   }
   throw Error('已达到24轮文件操作上限，请核对已保存改动后继续。');
 }

@@ -28,10 +28,13 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   const cliMcp = require('./factoryCliMcp.cjs').createFactoryCliMcp({ app, assets: roleAssets });
   const codingModel = createFactoryCodingModelConfig({ app, aiService, storageOptions: modelStoreOptions });
   function location(id) { if (!uuid.test(String(id))) throw Error('项目编号无效。'); return path.join(store, id + '.json'); }
+  const listeners=new Set();
+  function subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);}
   function save(project) {
     fs.mkdirSync(store, { recursive: true });
     const target = location(project.id); const temporary = target + '.tmp';
     fs.writeFileSync(temporary, JSON.stringify(project, null, 2), 'utf8'); fs.renameSync(temporary, target);
+    for(const listener of listeners)try{listener(project);}catch(error){console.warn('[factory-project-progress]',error.message);}
   }
   function read(id) {
     const project = JSON.parse(fs.readFileSync(location(id), 'utf8'));
@@ -231,7 +234,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     execution.promise = (async () => {
       try {
         run.result = await runFactoryModelCoding({ aiService: {chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
-          onStep: (step) => { run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
+          onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-200);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
             mcp: input => mcp.call(input),
             run: async (script) => {
@@ -417,7 +420,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     },
     acquire: (id, owner) => { const project = read(id); if ((sopOwners.has(id) && sopOwners.get(id) !== owner) || project.runs.some((run) => ['running', 'stopping'].includes(run.status)) || ['running', 'waiting'].includes(project.delivery?.status)) throw Error('工作区正被其他运行使用。'); sopOwners.set(id, owner); },
     release: (id, owner) => { if (sopOwners.get(id) === owner) sopOwners.delete(id); },
-  }, codingModel, list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
+  }, subscribe, codingModel, list, get, open, files, readFile, writeFile, git, start: ({ id, script, packageHash }) => start({ id, script, packageHash }), stop, codingStatus, executors: () => executors.map(({ id, name, installUrl }) => ({ id, name, installUrl })), startCoding: ({ id, request, model, executor }) => startCoding({ id, request, model, executor }), delivery };
   service.checkpoints=require('./factoryCheckpoints.cjs').createFactoryCheckpoints({app,projects:service});
   return service;
 }
