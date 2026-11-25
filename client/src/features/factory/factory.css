@@ -1634,3 +1634,32 @@
 .factory-chat-composer-body > .factory-chat-references { margin-bottom: 6px; }
 .factory-chat-input-hints { flex: 1; }
 .factory-chat-input-hints small { flex: 0 1 auto; line-height: 1.5; }
+
+/* Keep references, permissions and text input visible without scrolling the composer. */
+.factory-chat-composer { position: relative; max-height: none; overflow: visible; }
+.factory-chat-composer > .factory-chat-composer-body { overflow: visible; flex-shrink: 0; }
+.factory-chat-composer-body > .factory-chat-references { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 12px; align-items: center; }
+.factory-chat-references > .factory-reference-help { min-width: 0; }
+.factory-reference-chips { grid-column: 1 / -1; display: flex; gap: 6px; min-width: 0; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.factory-reference-chips:empty { display: none; }
+.factory-chat-composer .factory-reference-chips button { flex: 0 0 auto; max-width: 220px; min-height: 26px; padding: 3px 8px; gap: 8px; font-size: 11px; border-radius: 6px; }
+.factory-reference-chips button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.factory-chat-composer-body > .factory-chat-development { margin: 4px 0 8px; padding: 6px 0; border: 0; background: none; }
+.factory-chat-development label { font-size: 12px; line-height: 1.5; }
+.factory-chat-development > small { display: none; }
+.factory-page .factory-chat-composer textarea { resize: none; min-height: 40px; max-height: 240px; overflow-y: auto; }
+.factory-input-resizer { position: absolute; inset: -9px 0 auto; height: 16px; display: flex; justify-content: center; align-items: center; cursor: ns-resize; touch-action: none; z-index: 1; outline-offset: 2px; }
+.factory-input-resizer span { width: 44px; height: 4px; border-radius: 4px; background: var(--yb-control-border); }
+.factory-input-resizer:hover span, .factory-input-resizer:focus-visible span { background: var(--yb-primary); }
+.factory-chat-composer-body > .factory-chat-queue { max-height: 80px; overflow: auto; padding: 8px; margin-bottom: 8px; }
+.factory-chat-input-hints small { white-space: nowrap; }
+@container factory-content (max-width: 760px) {
+ .factory-chat-composer { max-height: none; overflow: visible; }
+ .factory-chat-composer > .factory-chat-composer-body { overflow: visible; }
+ .factory-chat-composer-body > .factory-chat-references { grid-template-columns: minmax(0,1fr); }
+ .factory-chat-references > button { justify-self: start; }
+ .factory-chat-development label { font-size: 11px; }
+}
+.factory-chat-composer > .factory-input-resizer { justify-content: center; margin: 0; gap: 0; flex-wrap: nowrap; }
+.factory-input-resizer:focus-visible { outline: none; }
+.factory-input-resizer:focus-visible span { box-shadow: 0 0 0 3px var(--yb-control-bg); }

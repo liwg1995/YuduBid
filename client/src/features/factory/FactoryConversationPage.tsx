@@ -24,6 +24,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   const [id, setId] = useState<string>();
   const [session, setSession] = useState<FactoryConversation>();
   const [text, setText] = useState('');
+  const [inputHeight,setInputHeight]=useState(48);
   const composing=useRef(false);
   const messagesRef=useRef<HTMLDivElement>(null);
   const followOutput=useRef(true);
@@ -106,11 +107,12 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
           </div>
           {session.cliTurns?.length ? <div className="factory-chat-receipt">最近执行：{cliName} · {session.cliTurns.at(-1)!.isolation === 'docker' ? 'Docker容器' : '本机隔离'} · {session.cliTurns.at(-1)!.resumed ? '原生会话续接' : '新会话（含上下文）'} · 退出码 {session.cliTurns.at(-1)!.exitCode}</div> : null}
           <form className="factory-chat-composer" onSubmit={event => { event.preventDefault(); if(busy||!text.trim())return; void act(()=>submit(running||(session.queue?.some(item=>item.status==='pending'))?'queue':'send')); }}>
+            <div className="factory-input-resizer" role="separator" aria-label="调整输入框高度" aria-orientation="horizontal" aria-valuemin={40} aria-valuemax={240} aria-valuenow={inputHeight} tabIndex={0} title="向上拖动扩大输入框，向下拖动缩小；也可按方向键调整" onKeyDown={event=>{if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();setInputHeight(height=>Math.max(40,Math.min(240,height+(event.key==='ArrowUp'?16:-16))));}}} onPointerDown={event=>{if(event.button!==0)return;event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);event.currentTarget.dataset.startY=String(event.clientY);event.currentTarget.dataset.startHeight=String(inputHeight);}} onPointerMove={event=>{if(!event.currentTarget.hasPointerCapture(event.pointerId))return;const main=event.currentTarget.closest('.factory-chat-main');const max=Math.max(40,Math.min(240,(main?.clientHeight||480)-260));setInputHeight(Math.max(40,Math.min(max,Number(event.currentTarget.dataset.startHeight)+Number(event.currentTarget.dataset.startY)-event.clientY)));}} onPointerUp={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}}><span/></div>
             <div className="factory-chat-composer-body">
             <FactoryConversationQueue key={session.id} session={session} busy={busy} onAction={queueAction}/>
             <FactoryConversationReferences openRequest={referenceRequest} value={references} disabled={busy} onChange={refs=>{setReferences(refs);void api().conversationDraft({id:session.id,references:refs}).catch(err=>showToast(String(err),'error'));}}/>
             {hasDeveloper&&<div className="factory-chat-development"><label><input type="checkbox" aria-label="允许本轮开发委派" disabled={busy} checked={allowDevelopment} onChange={event=>setAllowDevelopment(event.target.checked)}/>允许开发角色本轮修改工作区并运行测试</label><small>沿用角色的模型或已检测开发CLI及其运行环境，每轮发送后关闭此开关。</small></div>}
-            <textarea aria-label="开发消息" rows={2} maxLength={8000} value={text} disabled={busy} placeholder="描述你想完成的事…" onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}} onKeyDown={event=>{
+            <textarea style={{height:inputHeight}} aria-label="开发消息" rows={2} maxLength={8000} value={text} disabled={busy} placeholder="描述你想完成的事…" onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}} onKeyDown={event=>{
               if(event.key!=='Enter'||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey||event.nativeEvent.isComposing||composing.current||event.nativeEvent.keyCode===229)return;
               event.preventDefault();if(!busy&&text.trim()&&!event.repeat){followOutput.current=true;event.currentTarget.form?.requestSubmit();}
             }} onChange={event => { let value = event.target.value;if(/(?:^|\s)@$/.test(value)){value=value.slice(0,-1);setReferenceRequest(current=>current+1);} setText(value); void api().conversationDraft({ id: session.id, text: value }).catch(err => showToast(String(err), 'error')); }} />
