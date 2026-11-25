@@ -1,11 +1,12 @@
 import FactoryReferencePreview from './FactoryReferencePreview';
 import { factoryDisplayName } from './factoryDisplayName';
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import type {FactoryConversationReference as Reference} from '../../shared/types/factoryConversations';
 import AppDialog from '../../shared/ui/AppDialog';
 const kinds:Record<string,string>={role:'角色',skill:'技能',requirement:'需求',sop:'标准流程',repository:'仓库／Git连接'};
 export default function FactoryConversationReferences({value,onChange,disabled,openRequest=0,materialsOnly=false}:{materialsOnly?:boolean;openRequest?:number;value:Reference[];onChange:(refs:Reference[])=>void;disabled:boolean}){
  const [open,setOpen]=useState(false),[items,setItems]=useState<Reference[]>([]),[filter,setFilter]=useState(''),[kind,setKind]=useState('all'),[preview,setPreview]=useState<Reference>(),[error,setError]=useState('');
+ const closePreview=useCallback(()=>setPreview(undefined),[]);
  useEffect(()=>{if(openRequest)setOpen(true);},[openRequest]);
  useEffect(()=>{if(!open)return;let disposed=false;setError('');setPreview(undefined);void window.yibiao!.factory.conversationReferenceCatalog().then(result=>{if(!disposed)setItems(materialsOnly?result.filter(item=>item.kind!=='role'):result);}).catch(reason=>{if(!disposed)setError(String(reason));});return()=>{disposed=true;};},[open]);
  return <div className="factory-chat-references"><button type="button" disabled={disabled} onClick={()=>{setKind('all');setOpen(true);}}>添加参考 · {value.length ? `已选 ${value.length} 项` : '可选'}</button>{!materialsOnly&&<button type="button" disabled={disabled} onClick={()=>{setKind('role');setOpen(true);}}>协作角色 · 按需</button>}<small className="factory-reference-help">参考用于补充背景；按阶段生成文档请创建流程任务。</small><div className="factory-reference-chips" aria-label="本轮已选参考">{value.map(ref=><button type="button" key={ref.kind+ref.id} disabled={disabled} title={"移除参考："+ref.name} aria-label={"移除参考："+ref.name} onClick={()=>onChange(value.filter(item=>item.kind!==ref.kind||item.id!==ref.id))}><span>{kinds[ref.kind]} · {factoryDisplayName(ref.name)}</span><span aria-hidden="true">×</span></button>)}</div>
@@ -13,5 +14,5 @@ export default function FactoryConversationReferences({value,onChange,disabled,o
  <div className="factory-template-preview-body"><p className="factory-field-hint">需求、技能和标准流程提供背景与规则，选择标准流程不会启动任务。仓库连接提供仓库说明，不会自动拉取远端代码；需要修改已有源码时，请基于已有源码创建对话。</p><div className="factory-reference-filters"><label>资源类型<select aria-label="引用资源类型" value={kind} onChange={event=>setKind(event.target.value)}><option value="all">全部资料</option>{Object.entries(kinds).filter(([key])=>!materialsOnly||key!=='role').map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label><label>查找资源<input aria-label="查找引用资源" value={filter} onChange={event=>setFilter(event.target.value)}/></label></div>{error&&<p role="alert">{error}</p>}
  <div className="factory-reference-list">{items.filter(item=>(kind==='all'?item.kind!=='role':item.kind===kind)&&(!filter||item.name?.includes(filter))).map(item=>{const checked=value.some(ref=>ref.kind===item.kind&&ref.id===item.id);return <div key={item.kind+item.id}><label><input type="checkbox" checked={checked} disabled={disabled} onChange={()=>onChange(checked?value.filter(ref=>ref.kind!==item.kind||ref.id!==item.id):[...value,item])}/><span><strong>{kinds[item.kind]} · {factoryDisplayName(item.name)}{item.revision?' · v'+item.revision:''}</strong><small>{factoryDisplayName(item.description)}</small></span></label><button type="button" onClick={()=>void window.yibiao!.factory.conversationReferencePreview(item).then(setPreview).catch(reason=>setError(String(reason)))}>查看内容</button></div>;})}</div>
  </div>
- </AppDialog>{preview&&<FactoryReferencePreview value={preview} onClose={()=>setPreview(undefined)}/>}</div>;
+ </AppDialog>{preview&&<FactoryReferencePreview value={preview} onClose={closePreview}/>}</div>;
 }
