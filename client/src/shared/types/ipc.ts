@@ -339,7 +339,7 @@ export interface YuDuBidBridge {
     requirementCheckpointRestore(payload:{id:string;checkpointId:string}):Promise<string>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationQueueAction(payload:{id:string;action:'resume'|'cancel'|'edit'|'steer';itemId?:string;expectedRevision?:number;text?:string;expectedMessageId?:string}):Promise<void>;
-    conversationDraft(payload: { id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
+    conversationDraft(payload: { projectContext?:import('./factoryConversations').FactoryProjectContext; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;

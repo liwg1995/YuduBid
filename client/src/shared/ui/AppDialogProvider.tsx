@@ -89,7 +89,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
   return (
     <AppDialogContext.Provider value={value}>
       {children}
-      <Dialog.Root open={Boolean(request)} onOpenChange={(open) => !open && finishRequest()}>
+      {request && <Dialog.Root open={Boolean(request)} onOpenChange={(open) => !open && finishRequest()}>
         <Dialog.Portal>
           <Dialog.Overlay className="app-action-dialog-overlay" />
           <Dialog.Content
@@ -148,7 +148,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
             </div>
           </Dialog.Content>
         </Dialog.Portal>
-      </Dialog.Root>
+      </Dialog.Root>}
     </AppDialogContext.Provider>
   );
 }

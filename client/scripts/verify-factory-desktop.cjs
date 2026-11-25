@@ -866,7 +866,7 @@ async function openTask() {
     await send('Emulation.clearDeviceMetricsOverride');
     await button('新建对话');await button('创建对话');await uiWait('document.querySelector("textarea[aria-label=开发消息]")');
     const developer=await evaluate('(async()=>{const refs=await window.yibiao.factory.conversationReferenceCatalog();return refs.find(item=>item.roleKind==="development");})()');assert(developer);
-    await button('添加参考 · 可选');await uiWait('document.querySelector(".factory-reference-list input")');
+    await button('协作角色 · 按需');await uiWait('document.querySelector(".factory-reference-list input")');
     await evaluate(`(()=>{const row=Array.from(document.querySelectorAll('.factory-reference-list > div')).find(item=>item.textContent.includes(${JSON.stringify(developer.name)}));row.querySelector('input').click();})()`);await button('完成选择');await uiWait('document.querySelector("input[aria-label=允许本轮开发委派]")');
     assert.equal(await evaluate('document.querySelector("input[aria-label=允许本轮开发委派]").checked'),false);
     for(const theme of ['classic','aurora','dark']){await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');for(const width of [1024,520]){await send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});assert(await evaluate('(()=>{const e=document.querySelector(".factory-chat-composer");return e.scrollWidth<=e.clientWidth;})()'));await evaluate('document.querySelector(".factory-chat-composer").scrollIntoView({block:"end"})');assert(await evaluate('(()=>{const e=document.querySelector(".factory-chat-composer button.factory-primary").getBoundingClientRect();return e.bottom<=760&&e.top>=0;})()'),'发送按钮可滚动到可见区域');await captureRequirement('开发委派开关-'+theme+'-'+width);}}

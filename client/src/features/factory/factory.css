@@ -1663,3 +1663,10 @@
 .factory-chat-composer > .factory-input-resizer { justify-content: center; margin: 0; gap: 0; flex-wrap: nowrap; }
 .factory-input-resizer:focus-visible { outline: none; }
 .factory-input-resizer:focus-visible span { box-shadow: 0 0 0 3px var(--yb-control-bg); }
+
+.factory-project-context-form { padding: 20px 24px; display:grid; gap:16px; min-height:0; overflow:auto; }
+.factory-project-context-form label { display:grid; gap:8px; }
+.factory-project-context-form p { color:var(--yb-text-soft); font-size:12px; line-height:1.6; }
+.factory-chat-composer-body > .factory-chat-references { display:flex; flex-wrap:wrap; gap:8px 12px; }
+.factory-chat-references > .factory-reference-chips { flex:1 1 100%; }
+.factory-chat-references > .factory-reference-help { flex:1 1 240px; }

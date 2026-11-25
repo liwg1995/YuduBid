@@ -46,6 +46,8 @@ export default function AppDialog({
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
   wasOpenRef.current = open;
+  // Release the modal layer immediately, including inert/pointer locks.
+  if (!open) return null;
   return (
     <AsyncDialogRoot busy={preventClose} open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>

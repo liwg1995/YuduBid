@@ -1,3 +1,4 @@
+export interface FactoryProjectContext {name:string;goal:string;stack:string;conventions:string;references:FactoryConversationReference[]}
 export interface FactoryConversationReference {kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
 export interface FactoryConversationSummary { id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
@@ -8,6 +9,7 @@ export interface FactoryQueuedMessage {
 export interface FactoryConversation extends FactoryConversationSummary {
   live?: {messageId:string;content:string;reasoning:string;status:string};
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
+  projectContext?:FactoryProjectContext;
   requirements?:{id:string;title:string;status:string}[];
   messages: { id: string; role: 'user' | 'assistant'; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
