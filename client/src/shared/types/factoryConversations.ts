@@ -1,7 +1,8 @@
+export interface FactoryWorkflowProposal {workflowId:string;version:number;name:string;title:string;description:string;stages:{name:string;type:string;parallelGroup?:string}[]}
 export interface FactoryProjectContext {name:string;goal:string;stack:string;conventions:string;references:FactoryConversationReference[]}
 export interface FactoryConversationReference {kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
-export interface FactoryConversationSummary { id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
+export interface FactoryConversationSummary { linkedTasks?:{running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
 export interface FactoryQueuedMessage {
   id:string; text:string; references:FactoryConversationReference[]; allowDevelopment:boolean;
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
@@ -11,15 +12,15 @@ export interface FactoryConversation extends FactoryConversationSummary {
   live?: {messageId:string;content:string;reasoning:string;status:string};
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
-  requirements?:{id:string;title:string;status:string}[];
-  messages: { id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
+  requirements?:{id:string;title:string;status:string;sourceMessageId?:string}[];
+  messages: { id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; workflowProposal?:FactoryWorkflowProposal; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';
   runtime?: 'native' | 'docker'; dockerImage?: string;
   executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string;
   cliTurns?: { mode: string; at: string; isolation: string; resumed: boolean; exitCode: number }[];
   draftReferences?:FactoryConversationReference[];roleCalls?:{id:string;messageId:string;roleName:string;revision:number;task:string;status:string;output?:string;error?:string;capability:string;projectId?:string;runId?:string;executor?:string;runtime?:'native'|'docker';scriptEvidence?:{script:string;status:string;exitCode?:number}[]}[];
-  sourceProjectId?:string;
+  takeoverRequirementId?:string;sourceProjectId?:string;
   draft: string; error?: string; workspace?: FactoryProject; runId?: string;
 }
 

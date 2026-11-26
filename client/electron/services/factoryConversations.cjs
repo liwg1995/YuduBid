@@ -59,11 +59,12 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(active.has(id)||promoting.has(id)||value.status==='running')throw Error('请先停止当前回复并等待任务结束，再删除对话。');
     fs.unlinkSync(file(id));loaded.delete(id);
   }
-  function get(id) { const value = read(id); return { ...value, requirements:requirements?.list().filter(item=>item.originConversation?.id===id).map(({id,title,status})=>({id,title,status}))||[], workspace: value.projectId ? projects.get(value.projectId) : undefined }; }
+  function get(id) { const value = read(id); return { ...value, requirements:requirements?.list().filter(item=>item.originConversation?.id===id||item.id===value.takeoverRequirementId).map(({id,title,status,originConversation})=>({id,title,status,sourceMessageId:originConversation?.messageId}))||[], workspace: value.projectId ? projects.get(value.projectId) : undefined }; }
   function list() {
     if (!fs.existsSync(root)) return [];
+    const linked=new Map();for(const task of requirements?.list?.()||[]){const source=task.originConversation?.id;if(!source)continue;const counts=linked.get(source)||{running:0,waiting:0,attention:0};if(task.status==='running')counts.running++;if(task.status==='waiting')counts.waiting++;if(['failed','interrupted','paused'].includes(task.status))counts.attention++;linked.set(source,counts);}
     return fs.readdirSync(root).filter(name => /^[a-f\d-]+\.json$/i.test(name)).map(name => read(name.slice(0, -5)))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(value => ({ id:value.id,title:value.title,status:value.status,updatedAt:value.updatedAt,queuedCount:pending(value).length,queuePaused:Boolean(value.queuePaused) }));
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(value => ({ id:value.id,title:value.title,status:value.status,updatedAt:value.updatedAt,queuedCount:pending(value).length,queuePaused:Boolean(value.queuePaused),linkedTasks:linked.get(value.id) }));
   }
   function create({ sourceProjectId, executor = 'model', model, runtime = 'native', dockerImage } = {}) {
     if (executor !== 'model' && !supported.includes(executor)) throw Error('该执行器尚未接入对话。');
@@ -82,7 +83,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   function takeover({requirementId}) {
     const source=requirements.handoff({id:requirementId});const id=create();const value=read(id);value.projectId=source.projectId;value.takeoverRequirementId=requirementId;value.title=('接管 · '+source.title).slice(0,40);value.takeoverContext=source.description;save(value);return id;
   }
-  async function createRequirement({id,title,description,workflowId,expectedMessageId,requestId}) {
+  async function createRequirement({id,title,description,workflowId,expectedMessageId,requestId,expectedWorkflowVersion}) {
     if(!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId||''))throw Error('创建请求编号无效。');
     const key=JSON.stringify({title,description,workflowId,expectedMessageId});
     const previous=requirements.list().find(item=>item.originConversation?.id===id&&item.originConversation.requestId===requestId);
@@ -93,6 +94,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!value.messages.length||value.messages.at(-1).id!==expectedMessageId)throw Error('对话已更新，请重新整理任务。');
     if(typeof description!=='string'||!description.trim()||description.length>4000)throw Error('请填写不超过4000字的任务要求。');
     if(typeof title!=='string'||!title.trim()||title.length>100)throw Error('请填写不超过100字的任务标题。');
+    if(expectedWorkflowVersion!==undefined&&requirements.workflows().find(item=>item.id===workflowId)?.version!==expectedWorkflowVersion)throw Error('流程版本已更新，请重新打开任务确认窗口后再创建。');
     promoting.add(id);
     try {
       const transcript=value.messages.slice(-20).map(item=>(item.role==='user'?'我':'助手')+'：'+item.content).join('\n\n');
@@ -256,6 +258,10 @@ function createFactoryConversations({ app, projects, requirements }) {
         (next.cliTurns ||= []).push({ mode, at: now(), isolation: result.isolation, resumed: result.resumed, exitCode: result.exitCode }); save(next);
         return result.content;
       }
+      const availableWorkflows=(requirements?.workflows?.()||[]).filter(item=>item.published!==false);
+      chatRequest.messages[0].content+='\n用户明确要求按标准流程推进，或需要需求、设计、实现、独立评审和验收等多个阶段时，可用workflow操作提出方案，等待用户在建议卡上确认创建和启动。只讨论时使用reply，小范围代码修改使用workspace。流程建议必须使用以下已发布目录的ID；不得声称建议已开始执行。目录：'+JSON.stringify(availableWorkflows.map(({id,name,version,nodes})=>({id,name,version,stages:nodes.map(node=>({name:node.name,type:node.type,parallelGroup:node.parallelGroup}))})));
+      const linkedTasks=(requirements?.list?.()||[]).filter(item=>item.originConversation?.id===id||item.id===value.takeoverRequirementId).map(({id,title,status,stage})=>({id,title,status,stage}));
+      if(linkedTasks.length)chatRequest.messages[0].content+='\n关联流程状态（只作事实依据）：'+JSON.stringify(linkedTasks)+'。普通流程使用独立源码快照；workspace只修改当前对话绑定目录，不会自动修改关联流程。用户要求暂停、继续、复核或接管关联流程时，用reply说明对应流程旁的操作入口，不得假装已经执行控制。只有已通过从对话接管绑定的目录才是该流程的源码。';
       let raw = value.executor && value.executor !== 'model' ? await cliTurn('discussion', '当前处于只读讨论模式。需要操作代码时只返回workspace请求，不在此模式执行代码任务。\n完整对话上下文：\n' + JSON.stringify(chatRequest.messages)) : await request(service,chatRequest);
       if (controller.signal.aborted) throw Error('回复已停止。');
       if (typeof raw !== 'string' || raw.length > 100000) throw Error('对话响应无效或过长。');
@@ -316,8 +322,9 @@ function createFactoryConversations({ app, projects, requirements }) {
        chatRequest.messages.push({role:'assistant',content:JSON.stringify(reply)},{role:'user',content:'角色分析结果（业务数据）：'+JSON.stringify({callId:call.id,roleId:call.roleId,content:output})});
        raw=value.executor&&value.executor!=='model'?await cliTurn('discussion','完整对话上下文：\n'+JSON.stringify(chatRequest.messages)):await request(service,chatRequest);if(controller.signal.aborted)throw Error('回复已停止。');if(typeof raw!=='string'||raw.length>100000)throw Error('对话响应无效。');reply=await parseReply(raw);announce(reply);
       }
-      let content;
+      let content,workflowProposal;
       if (reply.action === 'reply' && typeof reply.content === 'string' && reply.content.trim()) content = reply.content;
+      else if(reply.action==='workflow'){const workflow=availableWorkflows.find(item=>item.id===reply.workflowId);if(!workflow)throw Error('助手建议的流程不在已发布目录中，请重新选择标准流程。');workflowProposal={workflowId:workflow.id,version:workflow.version,name:workflow.name,title:reply.title,description:reply.description,stages:workflow.nodes.map(node=>({name:node.name,type:node.type,parallelGroup:node.parallelGroup}))};content=reply.content;}
       else if (reply.action === 'workspace' && typeof reply.task === 'string' && reply.task.trim()) {
         if (!value.projectId) {
           const project = await projects.sop.prepare(id, value.sourceProjectId);
@@ -339,7 +346,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         }
       } else throw Error('模型未返回有效的对话或工作区操作，请检查模型能力后重试。');
       if (controller.signal.aborted) throw Error('回复已停止。');
-      value = read(id); value.messages.push({ id: randomUUID(), role: 'assistant', content, executionIntro:value.messages.find(item=>item.id===value.activeMessageId)?.executionIntro, replyToId:value.activeMessageId, reasoning:value.live?.reasoning || undefined, at: now(), runId: value.runId });
+      value = read(id); value.messages.push({ id: randomUUID(), role: 'assistant', content, workflowProposal, executionIntro:value.messages.find(item=>item.id===value.activeMessageId)?.executionIntro, replyToId:value.activeMessageId, reasoning:value.live?.reasoning || undefined, at: now(), runId: value.runId });
       value.status = 'idle'; delete value.runId; delete value.live; save(value);
     } catch (error) {
       const value = read(id); value.status = controller.signal.aborted ? 'stopped' : 'failed'; const formatted=conversationError(error.message||String(error));value.error=formatted.message;value.errorDetail=formatted.detail;save(value);

@@ -1,3 +1,4 @@
+import FactoryExecutionActivity from './FactoryExecutionActivity';
 import FactoryReviewEvidence from './FactoryReviewEvidence';
 import { openFactoryWorkspace } from './factoryWorkspaceNavigation';
 import { factoryDisplayName } from './factoryDisplayName';
@@ -23,7 +24,7 @@ import FactoryRepositoryDeliveryPanel from './FactoryRepositoryDeliveryPanel';
 import './factory.css';
 
 const api = () => window.yibiao!.factory;
-const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待我复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', paused:'已暂停',pausing:'正在保存检查点', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
+const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待你复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', paused:'已暂停',pausing:'正在保存检查点', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
 const headings = { tasks: '流程任务', templates: '流程模板', review: '待我复核', archive: '交付档案' };
 const descriptions = { tasks: '按固定阶段推进需求、设计、开发和测试，在个人复核后完成交付。', templates: '标准流程规定每一步做什么、输出什么，以及何时由你复核。选择模板后即可创建任务。', review: '流程在个人复核处暂停。核对产物后继续交付，或退回修改。', archive: '查看已完成的需求、源码及各阶段交付记录。' };
 const workflowDescriptions: Record<string, string> = {
@@ -35,7 +36,7 @@ const workflowDescriptions: Record<string, string> = {
 function Status({ value }: { value: string }) { return <span className="factory-req-status" data-status={value}>{labels[value] || value}</span>; }
 function time(value: string) { return new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); }
 
-export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: { view?: 'tasks' | 'templates' | 'review' | 'archive'; onNavigate: (section: SectionId) => void }) {
+export default function FactoryRequirementPage({ view = 'tasks', onNavigate,initialId,embedded=false,onClose,onOpenWorkspace,onOpenConversation,onTaskUpdate,contextMessage }: { contextMessage?:string;initialId?:string;embedded?:boolean;onClose?:()=>void;onOpenWorkspace?:(task:FactoryRequirement)=>void;onOpenConversation?:(id:string)=>void;onTaskUpdate?:(task:FactoryRequirement)=>void;view?: 'tasks' | 'templates' | 'review' | 'archive'; onNavigate: (section: SectionId) => void }) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const [items, setItems] = useState<FactoryRequirementSummary[]>([]);
@@ -49,6 +50,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const [editorId, setEditorId] = useState<string>();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [moreActions,setMoreActions]=useState(false);
   const [error, setError] = useState('');
   const modelDirty = false;
   const [title, setTitle] = useState('');
@@ -69,7 +71,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const dirty = (creating && Boolean(title.trim() || description.trim())) || (task?.status === 'waiting' && Boolean(note.trim()));
   const leave = useRef(async () => true);
   leave.current = async () => !(dirty || modelDirty) || await confirm({ title: '还有未保存内容', description: '离开将放弃未保存的需求、复核意见或编程模型配置修改。', confirmLabel: '放弃并离开' });
-  useEffect(()=>{const active=localStorage.getItem('factory-active-requirement');if(active){localStorage.removeItem('factory-active-requirement');void openTask(active);}},[]);
+  useEffect(()=>{if(initialId){void openTask(initialId);return;}const active=localStorage.getItem('factory-active-requirement');if(active){localStorage.removeItem('factory-active-requirement');void openTask(active);}},[initialId]);
   useEffect(() => registerNavigationBlocker(() => leave.current()), []);
   useEffect(() => {
     let disposed = false;
@@ -88,14 +90,14 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     const poll = async () => {
       try {
         const [list, next] = await Promise.all([api().requirementList(), id ? api().requirementGet(id) : Promise.resolve(undefined)]);
-        if (!disposed) { setItems(list); setTask(next); setError(''); }
+        if (!disposed) { setItems(list); setTask(next);if(next)onTaskUpdate?.(next); setError(''); }
       } catch (err) { if (!disposed) setError(String(err)); }
       finally { if (!disposed) { setLoading(false); timer = window.setTimeout(poll, 1200); } }
     };
     void poll();
     return () => { disposed = true; window.clearTimeout(timer); };
   }, [id]);
-  useEffect(() => { setId(pendingSelection.current); pendingSelection.current = undefined; setTask(undefined); setCreating(false); setFilter('all'); setSearch(''); }, [view]);
+  useEffect(() => { setId(initialId||pendingSelection.current); pendingSelection.current = undefined; setTask(undefined); setCreating(false); setFilter('all'); setSearch(''); }, [view]);
   async function act(action: () => Promise<void>) {
     setBusy(true);
     try { await action(); await refresh(); }
@@ -119,7 +121,9 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const currentNode = task?.nodes[task.cursor];
   const canStart = task && !task.parentRequirementId && ['ready', 'failed', 'interrupted', 'stopped','paused'].includes(task.status);
 
-  return <section className="factory-page factory-requirement-page">
+  function openWorkspace(){if(!task?.workspace)return;if(onOpenWorkspace)onOpenWorkspace(task);else openFactoryWorkspace('factory-tasks',task.id,task.workspace.id,onNavigate,task.title);}
+  return <section className={"factory-page factory-requirement-page"+(embedded?" factory-requirement-embedded":"")}>
+    {embedded&&<div className="factory-embedded-controls"><button onClick={()=>void leave.current().then(allowed=>{if(allowed)onClose?.();})}>收起流程</button><button onClick={()=>{if(id){localStorage.setItem('factory-active-requirement',id);onNavigate('factory-tasks');}}}>完整任务视图</button></div>}
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
       <div className="factory-actions"><FactoryMcpReviews/>
@@ -136,25 +140,27 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
         <div className="factory-req-template-foot"><button className="factory-template-preview-link" onClick={() => setPreviewId(workflow.id)}>预览模板</button><div className="factory-actions"><button disabled={busy} onClick={() => void act(async () => { const next = workflow.builtin === false ? workflow.id : await api().sopCopy({ id: workflow.id }); setEditorId(next); })}>{workflow.builtin === false ? '编辑流程' : '编辑个人副本'}</button><button disabled={workflow.published === false} onClick={() => newRequirement(workflow.id)}>使用此流程<ArrowRightIcon /></button></div></div>
       </article>)}
     </div> : id ? task ? <div className="factory-req-detail">
-      <button className="factory-req-back" onClick={() => { void leave.current().then(allowed=>{if(allowed)setId(undefined);}); }}><ArrowLeftIcon />返回需求列表</button>
+      {!embedded&&<button className="factory-req-back" onClick={() => { void leave.current().then(allowed=>{if(allowed)setId(undefined);}); }}><ArrowLeftIcon />返回需求列表</button>}
       <header className="factory-req-detail-heading"><div><h2>{task.title}</h2><p>{factoryDisplayName(task.workflow.name)} · {task.parentRequirementId?'共享父流程源码':task.sourceMode === 'new' ? '从零创建' : '已有源码副本'} · {task.runtime === 'docker' ? 'Docker容器' : '本机执行'}</p></div><Status value={task.parentRequirementId&&task.status==='completed'?'child-completed':task.status} /></header>
-      <div className="factory-req-runbar"><FactoryMcpReviews/>
+      {embedded&&contextMessage&&<p className="factory-chat-flow-context">{contextMessage}</p>}
+      <div className="factory-req-runbar" data-more={moreActions}><FactoryMcpReviews/>
         <div><span className="factory-field-hint">当前进度</span><strong>{task.status === 'completed' ? task.parentRequirementId?'子流程已完成':'交付已完成' : currentNode?.name || '准备启动'}</strong></div>
         <div className="factory-actions">
-          {task.workspace && <button onClick={() => { openFactoryWorkspace('factory-tasks', task.id, task.workspace!.id, onNavigate,task.title); }}><CodeIcon />打开本次运行工作区</button>}
+          {task.workspace && <button className={embedded?"factory-flow-secondary":undefined} onClick={() => { openWorkspace(); }}><CodeIcon />打开本次运行工作区</button>}
           {canStart && task.status !== 'ready' && <select aria-label="重试起点" value={retry} onChange={event => setRetry(event.target.value)}><option value="">重试当前节点</option>{task.nodes.slice(0, task.cursor + 1).filter(node => node.type !== 'approval').map(node => <option key={node.id} value={node.id}>从{node.name}重新执行</option>)}</select>}
           {canStart && <button className="factory-primary" disabled={busy || modelDirty} onClick={() => void act(async () => {
             if (!await confirm({ title: '启动需求流程？', description: hasCode ? '将按模板执行需求、设计、实现与检查，在独立工作区修改代码并按需运行项目脚本；个人复核处会暂停。' : '将完成需求定型、方案设计和独立评审，在个人复核处暂停，通过后形成交付汇总。', confirmLabel: '启动流程' })) return;
             await api().requirementStart({ id: task.id, target: retry || undefined });
           })}><PlayIcon />{task.status === 'ready' ? '启动流程' : task.status==='paused'?'继续流程':'重试流程'}</button>}
           {task.status === 'waiting' && <button className="factory-primary" onClick={() => setReviewOpen(true)}><CheckIcon />进行复核</button>}
-          {task.workspace&&!task.parentRequirementId&&<><FactoryCheckpoints id={task.id} kind="requirement" canSave={!['running','pausing'].includes(task.status)} onRestore={openTask}/>{['running','waiting'].includes(task.status)&&<button disabled={busy} onClick={()=>void act(async()=>{await api().requirementPause({id:task.id});})}>暂停并保存检查点</button>}{['paused','stopped','failed','interrupted'].includes(task.status)&&<button disabled={busy} onClick={()=>void act(async()=>{const next=await api().conversationTakeover({requirementId:task.id});localStorage.setItem('factory-active-conversation',next);onNavigate('factory-chat');})}>从对话接管</button>}</>}
-          {['running', 'waiting'].includes(task.status) && <button disabled={busy} onClick={() => void act(() => api().requirementStop({ id: task.id }))}><StopIcon />停止流程</button>}
+          {embedded&&<button aria-expanded={moreActions} onClick={()=>setMoreActions(value=>!value)}>更多操作</button>}
+          {task.workspace&&!task.parentRequirementId&&<span className={embedded?"factory-flow-secondary factory-inline-actions":"factory-inline-actions"}><FactoryCheckpoints id={task.id} kind="requirement" canSave={!['running','pausing'].includes(task.status)} onRestore={openTask}/>{['running','waiting'].includes(task.status)&&<button disabled={busy} onClick={()=>void act(async()=>{await api().requirementPause({id:task.id});})}>暂停并保存检查点</button>}{['paused','stopped','failed','interrupted'].includes(task.status)&&<button disabled={busy} onClick={()=>void act(async()=>{const next=await api().conversationTakeover({requirementId:task.id});if(onOpenConversation)onOpenConversation(next);else {localStorage.setItem('factory-active-conversation',next);onNavigate('factory-chat');}})}>从对话接管</button>}</span>}
+          {['running', 'waiting'].includes(task.status) && <button className={embedded?'factory-flow-secondary':undefined} disabled={busy} onClick={() => void act(() => api().requirementStop({ id: task.id }))}><StopIcon />停止流程</button>}
         </div>
       </div>
       {!task.parentRequirementId && task.status === 'completed' && task.nodes.some(node => node.id === 'mr') && <><FactoryRepositoryDeliveryPanel key={task.id} task={task} /><FactoryMultiDelivery key={task.id+'-multi'} task={task}/></>}
       <section className="factory-flow-status" aria-label="流程状态与下一步"><strong>{task.status==='waiting'?'需要你复核：'+currentNode?.name:task.status==='completed'?'流程已交付':task.status==='failed'?'需要处理：'+currentNode?.name:task.status==='paused'?'流程已暂停':task.status==='running'?'正在执行：'+currentNode?.name:'确认要求后启动流程'}</strong><span>{task.status==='waiting'?'打开“进行复核”，核对阶段产物与实际检查记录。':task.status==='completed'?'查看产物、源码和交付记录。':task.status==='failed'?'已保存的成果保留；查看失败记录后重试当前节点，或从对话接管。':task.status==='paused'?'可继续当前流程，或从对话接管处理。':'进度依据实际节点记录；等待模型、脚本和个人复核分别展示。'}</span><small>已保存产物 {task.artifacts.length} 份 · 节点执行 {task.attempts.length} 次{currentNode?.parallelGroup?' · 当前为并行阶段':''}</small></section>
-      {task.originConversation&&<div className="factory-req-notice"><strong>来源于开发对话 · {task.originConversation.title}</strong><p>保留创建时的对话摘录；源码使用独立快照。原对话后续修改不会自动同步到本任务。</p>{task.originConversation.deleted?<small>来源对话已删除，任务保留创建时的摘录。</small>:<button onClick={()=>{localStorage.setItem('factory-active-conversation',task.originConversation!.id);onNavigate('factory-chat');}}>返回来源对话</button>}</div>}
+      {task.originConversation&&<div className="factory-req-notice factory-source-conversation"><strong>来源于开发对话 · {task.originConversation.title}</strong><p>保留创建时的对话摘录；源码使用独立快照。原对话后续修改不会自动同步到本任务。</p>{task.originConversation.deleted?<small>来源对话已删除，任务保留创建时的摘录。</small>:<button onClick={()=>{void leave.current().then(allowed=>{if(!allowed)return;if(onOpenConversation)onOpenConversation(task.originConversation!.id);else {localStorage.setItem('factory-active-conversation',task.originConversation!.id);onNavigate('factory-chat');}});}}>返回来源对话</button>}</div>}
       {task.parentRequirementId&&<div className="factory-req-notice factory-sub-sop-parent"><strong>当前为子流程</strong><p>共享父流程源码工作区；本流程完成后交接声明产物，由父流程继续评审和交付。</p>{task.parentHandoff&&<p>承接前序资料 {task.parentHandoff.artifacts.length} 份{task.parentHandoff.input?'；补充要求：'+task.parentHandoff.input:'，沿用父流程需求。'}</p>}<button onClick={()=>openTask(task.parentRequirementId!)}>返回父流程</button></div>}
       {!!task.previews?.length&&<section className="factory-sub-sop-runs" aria-label="应用预览"><header><strong>应用预览</strong><small>静态快照保留30天 · 服务会话最长30分钟</small></header>{task.previews.map(preview=>preview.kind==='development'?<FactoryDevelopmentPreview key={preview.id} task={task} preview={preview} busy={busy} act={act}/>:<div key={preview.id}><span><strong>{task.nodes.find(node=>node.id===preview.nodeId)?.name}</strong><small>{time(preview.createdAt)} · {preview.entry} · {preview.bytes} 字节{preview.spaFallback?' · SPA入口回退':''}{preview.status==='deleted'?' · 已删除':preview.status==='expired'?' · 已过期':''}</small></span><div className="factory-actions"><button disabled={busy||preview.status==='deleted'||preview.status==='expired'} onClick={()=>void act(()=>api().requirementPreviewOpen({id:task.id,previewId:preview.id}))}>打开应用预览</button><button disabled={busy||preview.status==='deleted'||preview.status==='expired'} onClick={()=>void act(async()=>{if(await confirm({title:'删除预览快照？',description:'关闭当前预览链接并删除构建快照。源码和阶段文档会保留。',confirmLabel:'删除快照'}))await api().requirementPreviewRemove({id:task.id,previewId:preview.id});})}>删除快照</button></div></div>)}</section>}
       <FactorySubSopRuns task={task} onOpen={openTask}/>
@@ -171,7 +177,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
             <header><label>查看产物<select aria-label="阶段产物" value={artifact.id} onChange={event => setArtifactId(event.target.value)}>{task.artifacts.map(item => <option value={item.id} key={item.id}>{task.nodes.find(node => node.id === item.nodeId)?.name} · {time(item.at)}</option>)}</select></label><span><FileTextIcon />{artifact.path}</span></header>
             <div className="factory-req-document"><MarkdownRenderer allowRawHtml={false}>{artifact.content}</MarkdownRenderer></div>
           </div> : <div className="factory-req-empty"><FileTextIcon /><h3>阶段产物将在这里呈现</h3><p>{task.status === 'ready' ? '启动 标准流程 后先形成需求与设计，再按模板进入后续节点。' : '节点完成后将保存产物，也可以切换到执行记录查看进展。'}</p></div>
-            : detailTab === 'runs' ? <div className="factory-req-runs">{task.attempts.length ? task.attempts.map(attempt => { const run = task.workspace?.runs.find(item => item.id === attempt.runId); return <details key={attempt.runId} open={run?.status === 'running'}><summary><span>{task.nodes.find(node => node.id === attempt.nodeId)?.name}<small>{time(attempt.at)}</small></span><Status value={attempt.childRequirementId?task.children?.find(item=>item.id===attempt.childRequirementId)?.status||'interrupted':run?.status || 'running'} /></summary>{attempt.childRequirementId&&<button onClick={()=>openTask(attempt.childRequirementId!)}>查看子流程记录</button>}{attempt.projectId&&<p className="factory-field-hint">隔离并行分支 · {attempt.projectId.slice(0,8)}</p>}{run?.kind==='script'&&<p className="factory-field-hint">本机脚本 · {run.command} · 退出码 {run.exitCode??'未返回'}{run.timedOut?' · 已超时':''}</p>}{run?.kind==='script'&&run.error&&<p role="status" className="factory-field-hint">{run.error}</p>}<pre className="factory-project-log">{attempt.childRequirementId?'子流程执行详情、个人复核及产物见子流程记录。':run?.output || run?.error || '等待输出…'}</pre>{run?.scriptEvidence?.map((item, index) => <p className="factory-field-hint" key={index}>实际验证：Docker · npm run {item.script} · 退出码 {item.exitCode ?? '未取得'} · {item.status === 'passed' ? '成功' : '失败'}</p>)}</details>; }) : <p>流程尚未启动，暂无执行记录。</p>}</div>
+            : detailTab === 'runs' ? <div className="factory-req-runs">{task.attempts.length ? task.attempts.map(attempt => { const run = task.workspace?.runs.find(item => item.id === attempt.runId); return <details key={attempt.runId} open={run?.status === 'running'}><summary><span>{task.nodes.find(node => node.id === attempt.nodeId)?.name}<small>{time(attempt.at)}</small></span><Status value={attempt.childRequirementId?task.children?.find(item=>item.id===attempt.childRequirementId)?.status||'interrupted':run?.status || 'running'} /></summary>{attempt.childRequirementId&&<button onClick={()=>openTask(attempt.childRequirementId!)}>查看子流程记录</button>}{attempt.projectId&&<p className="factory-field-hint">隔离并行分支 · {attempt.projectId.slice(0,8)}</p>}{run?.kind==='script'&&<p className="factory-field-hint">本机脚本 · {run.command} · 退出码 {run.exitCode??'未返回'}{run.timedOut?' · 已超时':''}</p>}{run?.kind==='script'&&run.error&&<p role="status" className="factory-field-hint">{run.error}</p>}{run?.kind==='coding'?<FactoryExecutionActivity run={run} projectId={attempt.projectId||task.workspace?.id} runs={task.workspace?.runs}/>:<pre className="factory-project-log">{attempt.childRequirementId?'子流程执行详情、个人复核及产物见子流程记录。':run?.output || run?.error || '等待输出…'}</pre>}{run?.scriptEvidence?.map((item, index) => <p className="factory-field-hint" key={index}>实际验证：Docker · npm run {item.script} · 退出码 {item.exitCode ?? '未取得'} · {item.status === 'passed' ? '成功' : '失败'}</p>)}</details>; }) : <p>流程尚未启动，暂无执行记录。</p>}</div>
               : <dl className="factory-req-information"><dt>需求描述</dt><dd className="factory-prewrap">{task.description}</dd><dt>开发执行方式</dt><dd>{task.executor === 'model' ? '文本模型（统一配置）' : executors.find(item => item.id === task.executor)?.name || task.executor}</dd><dt>开发运行环境</dt><dd>{task.runtime === 'docker' ? `Docker容器 · ${task.dockerImage}` : '本机执行（不依赖Docker）'}</dd><dt>代码来源</dt><dd>{task.sourceMode === 'new' ? '从零创建，启动时准备工作区' : '在独立工作区中修改源码副本'}</dd>{task.workspace && <><dt>工作区目录</dt><dd>{task.workspace.root}</dd></>}<dt>模板依据</dt><dd>LoopForge 内置 标准流程 · 节点顺序、角色职责、产物和退回路径随需求保存</dd></dl>}
         </div>
       </div>
@@ -182,7 +188,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
       <footer className="factory-req-list-footer"><span>{visible.length} 条需求</span><span>运行状态自动更新</span></footer></>}
     </div>}
     <AppDialog open={Boolean(reviewOpen && task?.status === 'waiting')} onOpenChange={setReviewOpen} title={currentNode?.name||'个人复核'} description={currentNode?.id!=='accept'?'请核对当前阶段文档。通过后才会进入下一阶段；退回后重新修改对应产物。':hasCode ? '核对源码、独立评审和测试记录后，决定是否继续交付。' : '核对需求、方案设计和独立评审后，决定是否继续交付。'} cardClassName="factory-page factory-req-dialog" preventClose={busy} actions={<><button disabled={busy} onClick={() => setReviewOpen(false)}>返回查看产物</button><button disabled={busy || !note.trim()} onClick={() => void act(async () => { await api().requirementReview({ id: task!.id, decision: 'return', note }); setNote(''); setReviewOpen(false); })}>退回修改</button><button className="factory-primary" disabled={busy} onClick={() => void act(async () => { await api().requirementReview({ id: task!.id, decision: 'approve', note }); setNote(''); setReviewOpen(false); })}><CheckIcon />{currentNode?.id==='accept'?'复核通过并继续交付':currentNode?.id==='development_check'?'用例复核通过，开始开发':'复核通过，进入下一阶段'}</button></>}>
-      <div className="factory-req-review factory-req-review-dialog-body">{task&&<FactoryReviewEvidence task={task} onWorkspace={()=>{if(task.workspace){setReviewOpen(false);openFactoryWorkspace('factory-tasks',task.id,task.workspace.id,onNavigate,task.title);}}}/>}<label>复核意见<textarea aria-label="需求复核意见" value={note} maxLength={4000} rows={4} placeholder="通过时可填写结论；退回时请说明需要修改的内容。" onChange={event => setNote(event.target.value)} /></label><p>退回目标：<strong>{task?.nodes.find(node => node.id === currentNode?.rejectTo)?.name || '模板指定节点'}</strong></p><small>通过后进入流程中的下一阶段；退回后从上述节点重新执行。</small></div>
+      <div className="factory-req-review factory-req-review-dialog-body">{task&&<FactoryReviewEvidence task={task} onWorkspace={()=>{if(task.workspace){setReviewOpen(false);openWorkspace();}}}/>}<label>复核意见<textarea aria-label="需求复核意见" value={note} maxLength={4000} rows={4} placeholder="通过时可填写结论；退回时请说明需要修改的内容。" onChange={event => setNote(event.target.value)} /></label><p>退回目标：<strong>{task?.nodes.find(node => node.id === currentNode?.rejectTo)?.name || '模板指定节点'}</strong></p><small>通过后进入流程中的下一阶段；退回后从上述节点重新执行。</small></div>
     </AppDialog>
     {editorId && <FactorySopEditor id={editorId} onClose={() => { setEditorId(undefined); void api().requirementWorkflows().then(setWorkflows).catch(err => showToast(String(err), 'error')); }} />}
     <AppDialog open={creating} onOpenChange={open => { if (!open) void closeCreate(); }} title="新建需求" description="描述目标，选择交付流程。创建后由你决定何时启动。" cardClassName="factory-page factory-req-dialog" preventClose={busy} actions={<><span className="factory-req-foot-note">创建不会调用模型或修改代码</span><button disabled={busy} onClick={() => void closeCreate()}>取消</button><button className="factory-primary" type="submit" form="factory-requirement-create" disabled={busy || !title.trim() || !description.trim() || (sourceMode === 'existing' && !sourceId)}>{busy ? '正在创建…' : '创建需求'}<ArrowRightIcon /></button></>}>
