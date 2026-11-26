@@ -18,6 +18,8 @@ const hash = (text) => createHash('sha256').update(text).digest('hex');
 const now = () => new Date().toISOString();
 const limit = 256 * 1024;
 function createFactoryProjects({ app, dialog, codingExecutable, codingArguments, aiService, modelStoreOptions }) {
+  const autoVersions=require('./factoryAutoVersions.cjs').createFactoryAutoVersions({app});
+  function version(project,label){const info=autoVersions.snapshot(project,label);if(info){project.autoVersion=info;save(project);}}
   const store = path.join(app.getPath('userData'), 'workspace', 'factory-projects');
   const usage=require('./factoryUsage.cjs').createFactoryUsage({app});
   const active = new Map();
@@ -65,10 +67,10 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       if (fs.statSync(target).size > limit) return { scripts: [] };
       const raw = fs.readFileSync(target, 'utf8');
       const pkg = JSON.parse(raw);
-      return { packageHash: hash(raw), scripts: Object.entries(pkg.scripts || {}).filter(([name, command]) => /^[a-z\d:_-]+$/i.test(name) && typeof command === 'string').map(([name, command]) => ({ name, command })) };
-    } catch { return { scripts: [] }; }
+      return { scriptFile:(project.scriptDirectory?project.scriptDirectory+'/':'')+'package.json',scriptDirectory:project.scriptDirectory||'.',packageHash: hash(raw), scripts: Object.entries(pkg.scripts || {}).filter(([name, command]) => /^[a-z\d:_-]+$/i.test(name) && typeof command === 'string').map(([name, command]) => ({ name, command })) };
+    } catch { return { scripts: [],scriptFile:(project.scriptDirectory?project.scriptDirectory+'/':'')+'package.json',scriptDirectory:project.scriptDirectory||'.' }; }
   }
-  function get(id) { const project = read(id); rootOf(project); return { ...project, sopOwner: sopOwners.get(id), ...packageInfo(project) }; }
+  function get(id) { const project = read(id); rootOf(project);if(project.requirementPrepared&&!project.autoVersion?.enabled&&!project.runs.some(run=>['running','stopping'].includes(run.status)))version(project,'已有工作区 · 首次版本基线'); return { ...project, sopOwner: sopOwners.get(id), ...packageInfo(project) }; }
   function list() {
     if (!fs.existsSync(store)) return [];
     return fs.readdirSync(store).filter((name) => uuid.test(name.replace(/\.json$/, '')) && name.endsWith('.json')).map((name) => { const project = read(name.slice(0, -5)); return { id: project.id, name: project.name, root: project.root, managedWorkspace: Boolean(project.requirementPrepared) }; });
@@ -112,7 +114,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过 256 KB。');
     const old = readFile({ id, file });
     if (old.hash !== expectedHash) throw Error('文件已被外部修改，请重新打开并核对后再保存。');
-    fs.writeFileSync(fileOf(project, file), content, 'utf8');
+    version(project,'手动编辑前');fs.writeFileSync(fileOf(project, file), content, 'utf8');version(project,'手动保存 · '+file);
     return readFile({ id, file });
   }
   async function git({ id }) {
@@ -124,7 +126,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       const status = await execute('git', ['status', '--short', '--untracked-files=normal'], options);
       const diff = await execute('git', ['diff', '--no-ext-diff', '--no-textconv', '--', '.'], options);
       const staged = await execute('git', ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--', '.'], options);
-      return { available: true, status: status.stdout, diff: diff.stdout, staged: staged.stdout };
+      return { available: true, status: status.stdout, diff: diff.stdout, staged: staged.stdout,versions:autoVersions.history(project),lastVersionDiff:autoVersions.lastDiff(project),autoVersion:project.autoVersion };
     } catch (error) { const detail=String(error.stderr||error.message||error);console.info('[factory-git-status]',JSON.stringify({projectId:id,code:error.code,notRepository:/not a git repository/i.test(detail)}));return { available:false,reason:error.code==='ENOENT'?'当前环境未找到 Git 程序。安装 Git 并重启客户端后可查看版本差异；代码编辑和测试仍可使用。':/not a git repository/i.test(detail)?'此目录尚未初始化为 Git 仓库。代码编辑和测试仍可使用；如需版本差异，请在该项目目录执行 git init，或打开已有 Git 仓库。':'暂时无法读取 Git 状态，请检查目录访问权限后刷新。' }; }
   }
   function stopProcess(child) {
@@ -213,6 +215,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const run = { id: randomUUID(), executor, mcpBindings, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
+    version(project,'开发前 · '+run.id.slice(0,8));
     if(mcpBindings.length){if(review||!sopOwner||(!sopDevelopment&&artifactPath!=='implementation.md'))throw Error('仅标准流程开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
     const command = codingCommand(model, review, executor);
     run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
@@ -233,6 +236,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     }
     execution.promise = (async () => {
       try {
+        version(read(id),'开发前 · '+run.id.slice(0,8));
         run.result = await runFactoryModelCoding({ aiService: {chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
           onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-200);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
@@ -265,7 +269,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (run.allowScripts && !run.optionalScripts) { const checked = read(id).runs.filter((item) => run.scriptRuns?.includes(item.id)); const last = new Map(checked.map((item) => [item.script, item])); if (!checked.length || [...last.values()].some((item) => item.status !== 'passed')) throw Error('没有全部通过的真实项目脚本记录，测试节点不能判为完成。'); }
         run.status = controller.signal.aborted ? 'stopped' : 'passed';
       } catch (error) { run.status = controller.signal.aborted ? 'stopped' : 'failed'; run.error = error.message || String(error); }
-      finally { mcp.close();run.finishedAt = now(); persist(); active.delete(run.id); }
+      finally { mcp.close();run.finishedAt = now(); persist();version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(run.id); }
     })();
     return run.id;
   }
@@ -322,7 +326,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (run.status === 'failed') run.diagnostic = codingDiagnostic(run.output, run.error);
         if (run.error?.includes('ENOENT')) run.error = '无法启动所选CLI，请重新检测安装与PATH。';
       }
-      persist(); active.delete(run.id);
+      persist();if(run.kind==='coding')version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(run.id);
     }
     child.stdout.on('data', append); child.stderr.on('data', append);
     child.on('error', (error) => finish(null, error.message));
@@ -360,13 +364,13 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const project = read(id);
     if (sopOwners.get(id) !== owner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区未取得当前需求的执行权。');
     const run = { id: randomUUID(), sopOwner: owner, executor: 'codex', isolation: 'docker', kind: 'coding', script: 'Docker SOP节点', command: 'Docker · Codex', request, truncated: false, status: 'running', startedAt: now(), output: '' };
-    active.set(run.id, { controller, factoryRun: run }); project.runs.push(run); save(project); return run.id;
+    version(project,'开发前 · '+run.id.slice(0,8));active.set(run.id, { controller, factoryRun: run }); project.runs.push(run); save(project); return run.id;
   }
   function finishExternal({ id, runId, result, error, scriptEvidence = [] }) {
     const handle = active.get(runId); if (!handle?.controller) throw Error('外部执行记录不存在。');
     const project = read(id); const run = project.runs.find(item => item.id === runId);
     Object.assign(run, { status: handle.controller.signal.aborted ? 'stopped' : error ? 'failed' : 'passed', result, error, scriptEvidence, output: result || error || '', finishedAt: now() });
-    save(project); active.delete(runId); return run;
+    save(project);version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(runId); return run;
   }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
   let parallel;

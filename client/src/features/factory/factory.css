@@ -1851,3 +1851,16 @@
 /* The global dark-control rule must not paint over the code highlight layer. */
 :root .factory-page .factory-highlight-editor > textarea { background:transparent !important; background-color:transparent !important; }
 .factory-agent-form > .factory-actions { position:sticky; bottom:-16px; padding:12px 0; background:var(--yb-card-bg); z-index:1; }
+.factory-project-bar { display:flex; align-items:center; gap:16px; padding:12px 16px; border:1px solid var(--yb-border-soft); border-radius:10px; background:var(--yb-card-bg); }
+.factory-project-bar > label { display:flex; flex:1; align-items:center; gap:12px; }
+.factory-project-bar > label > span { white-space:nowrap; color:var(--yb-text-soft); font-size:12px; }
+.factory-project-bar select { width:260px; max-width:100%; }
+.factory-project-location { font-size:12px; color:var(--yb-text-soft); max-width:360px; }
+.factory-project-location code { display:block; padding-top:8px; overflow-wrap:anywhere; font:11px/1.6 ui-monospace,monospace; }
+.factory-version-badge { color:var(--yb-primary); font-size:11px; }
+.factory-script-origin { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; padding:12px; background:var(--yb-control-bg); border-radius:8px; }
+.factory-script-origin small { flex-basis:100%; color:var(--yb-text-soft); }
+.factory-script-origin button { font-size:12px; min-height:28px; }
+.factory-version-history li { display:flex; flex-direction:column; gap:6px; padding:12px 0; font-size:13px; border-bottom:1px solid var(--yb-border-soft); }
+.factory-version-history small { color:var(--yb-text-soft); font-size:11px; }
+@media(max-width:760px) { .factory-project-bar { flex-wrap:wrap; } .factory-project-bar > label { flex-basis:100%; } .factory-project-location { max-width:100%; } }

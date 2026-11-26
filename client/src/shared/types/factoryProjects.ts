@@ -18,11 +18,12 @@ export interface FactoryCommandRun {
 export interface FactoryProject extends FactoryProjectSummary {
   delivery?: FactoryCodingDelivery; deliveryHistory?: FactoryCodingDelivery[];
   sopOwner?: string; sourceRepository?: { head: string; clean: boolean };
+  autoVersion?:{enabled:boolean;commit?:string;savedAt?:string;error?:string};scriptFile?:string;scriptDirectory?:string;
   createdAt: string; packageHash?: string; scripts: { name: string; command: string }[]; runs: FactoryCommandRun[];
 }
 export interface FactoryProjectFile { file: string; content: string; hash: string }
 export interface FactoryProjectFiles { items: { name: string; path: string; directory: boolean }[]; truncated: boolean }
-export interface FactoryProjectGit { available: boolean; reason?: string; status?: string; diff?: string; staged?: string }
+export interface FactoryProjectGit { lastVersionDiff?:string; versions?:{commit:string;at:string;label:string}[];autoVersion?:{enabled:boolean;commit?:string;error?:string}; available: boolean; reason?: string; status?: string; diff?: string; staged?: string }
 
 export interface FactoryCodingDelivery {
   id: string; request: string; model?: string; executor?: FactoryCodingExecutor; script: string; packageHash: string;
