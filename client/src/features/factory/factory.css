@@ -2069,3 +2069,10 @@
 @container factory-content (max-width:760px) { .factory-chat-page[data-conversation="true"] > .factory-header { flex-wrap:wrap; }.factory-page button.factory-composer-model-trigger { max-width:180px; }.factory-chat-input-hints { flex-basis:auto; } }
 /* Popover is anchored to the composer; dialog scale animations break its positioning. */
 .factory-model-picker[data-state] { animation:none; scale:1; }
+
+.factory-workflow-control { border:1px solid var(--yb-border-soft); border-radius:10px; padding:14px; margin:14px 0; display:grid; gap:8px; font-size:13px; background:var(--yb-card-bg); }
+.factory-workflow-control header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+.factory-workflow-control header > span,.factory-workflow-control > small { color:var(--yb-text-soft); font-size:11px; }
+.factory-workflow-control p { margin:0; white-space:pre-wrap; }.factory-workflow-control footer { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.factory-workflow-control-receipt { border-left:2px solid var(--yb-primary); padding:8px 10px; background:var(--yb-control-bg); border-radius:4px; }
+.factory-workflow-control-receipt small { color:var(--yb-text-soft); font-size:11px; }

@@ -1,0 +1,19 @@
+import {useEffect,useRef,useState} from 'react';
+import type {FactoryWorkflowControl as Control,FactoryWorkflowControlReceipt} from '../../shared/types/factoryConversations';
+import {factoryWorkflowStatus} from './factoryWorkflowStatus';
+import {useToast} from '../../shared/ui/ToastProvider';
+const labels={pause:'暂停并保存检查点',resume:'继续流程',retry:'重试当前阶段',takeover:'从对话接管',inspect:'查看流程'};
+export default function FactoryWorkflowControl({control,conversationId,messageId,busy,onBusy,onOpen,onConversation,beforeExecute}:{control:Control;conversationId:string;messageId:string;busy:boolean;onBusy:(busy:boolean)=>void;onOpen:(id:string)=>void;onConversation:(id:string)=>void;beforeExecute:()=>Promise<boolean>}) {
+ const [receipt,setReceipt]=useState<FactoryWorkflowControlReceipt>(),[pending,setPending]=useState(false),[error,setError]=useState('');const mounted=useRef(true);const {showToast}=useToast();
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ const result=control.receipt&&control.receipt.state!=='executing'?control.receipt:receipt||control.receipt,active=pending||result?.state==='executing';
+ const completed=result?.state==='completed';
+ const button=control.operation==='takeover'&&['running','waiting'].includes(control.status)?'暂停并接管':control.operation==='resume'&&control.status==='ready'?'确认启动流程':'确认'+({pause:'暂停',resume:'继续',retry:'重试',takeover:'接管',inspect:'查看'}[control.operation]);
+ async function execute(){if(!await beforeExecute())return;setPending(true);onBusy(true);setError('');try{const next=await window.yibiao!.factory.conversationWorkflowControl({id:conversationId,messageId});if(!mounted.current)return;setReceipt(next);showToast('流程操作已处理，运行状态以任务记录为准。','success');}catch(error){if(mounted.current){setReceipt({state:'failed',error:String(error),at:new Date().toISOString()});setError(String(error));showToast(String(error),'error');}}finally{if(mounted.current)setPending(false);onBusy(false);}}
+ const outcome=control.operation==='inspect'?'已读取流程状态':control.operation==='pause'?'已暂停并保存检查点':control.operation==='takeover'?'已创建接管对话':control.operation==='retry'?'已提交当前阶段重试':'已提交继续执行';
+ return <section className="factory-workflow-control" aria-label="流程操作卡片" data-operation={control.operation}><header><strong>{labels[control.operation]}</strong><span>{active?'正在处理…':completed?'已处理':result?'需要核对':'待你确认'}</span></header><p>{control.title}</p><small>提出时：{factoryWorkflowStatus[control.status]||control.status}{control.stage?' · '+control.stage:''}</small>
+ {!result&&control.operation!=='inspect'&&<p className="factory-field-hint">{control.operation==='takeover'?'接管会在需要时先暂停并保存检查点，再创建共享此流程源码的对话。':control.operation==='pause'?'停止当前执行后保存源码和流程位置，可稍后继续。':control.operation==='retry'?'从当前失败或中断阶段重新执行，已保存成果和执行记录保留。':'从实际保存的流程位置继续；源码有变化时由流程重新核验。'}</p>}
+ {result&&<div className="factory-workflow-control-receipt" role="status"><strong>{active?'正在处理确认的操作':completed?outcome:result.state==='interrupted'?'上次操作结果尚未确认':'操作未完成'}</strong>{result.status&&<p>记录时状态：{factoryWorkflowStatus[result.status]||result.status}{result.stage?' · '+result.stage:''}</p>}{result.error&&<p>{result.error}</p>}<small>{new Date(result.at).toLocaleString('zh-CN')}</small></div>}{error&&!result?.error&&<p role="alert" className="factory-error">{error}</p>}
+ <footer>{control.operation==='inspect'?<button type="button" disabled={busy} onClick={()=>onOpen(control.requirementId)}>查看任务与复核</button>:<>{!result&&<button type="button" className="factory-primary" disabled={busy||active} onClick={()=>void execute()}>{active?'正在处理…':button}</button>}{result?.conversationId&&<button type="button" disabled={busy} onClick={()=>onConversation(result.conversationId!)}>打开接管对话</button>}<button type="button" disabled={busy} onClick={()=>onOpen(control.requirementId)}>查看当前任务</button></>}</footer>
+ </section>;
+}
