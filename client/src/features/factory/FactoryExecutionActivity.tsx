@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {useToast} from '../../shared/ui/ToastProvider';
 import FactoryCodePreview from './FactoryCodePreview';
 import type {FactoryCommandRun,FactoryExecutionEvent} from '../../shared/types/factoryProjects';
-function label(action:string,active:boolean){const pairs:Record<string,[string,string]>={'context-compact':['正在整理代码上下文','已整理较早代码上下文'],model:['正在分析下一步','分析完成'],list:['正在浏览目录','已浏览目录'],read:['正在查阅文件','已查阅文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],run:['正在运行脚本','脚本执行结束'],mcp:['正在等待工具响应或复核','工具调用结束'],'format-retry':['正在校正模型输出','已请求校正模型输出'],'rate-limit-wait':['等待模型频率恢复','等待重试']};return pairs[action]?.[active?0:1]||'执行记录';}
+function label(action:string,active:boolean){const pairs:Record<string,[string,string]>={'execution-continue':['正在续接当前任务','已自动续接当前任务'],'context-compact':['正在整理代码上下文','已整理较早代码上下文'],model:['正在分析下一步','分析完成'],list:['正在浏览目录','已浏览目录'],read:['正在查阅文件','已查阅文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],run:['正在运行脚本','脚本执行结束'],mcp:['正在等待工具响应或复核','工具调用结束'],'format-retry':['正在校正模型输出','已请求校正模型输出'],'rate-limit-wait':['等待模型频率恢复','等待重试']};return pairs[action]?.[active?0:1]||'执行记录';}
 export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:FactoryCommandRun;projectId?:string;runs?:FactoryCommandRun[]}){
  const [file,setFile]=useState<{file:string;content:string}>(),[loading,setLoading]=useState('');const {showToast}=useToast();
  async function preview(path:string){if(!projectId)return;setLoading(path);try{setFile(await window.yibiao!.factory.projectReadFile({id:projectId,file:path}));}catch(error){showToast(String(error),'error');}finally{setLoading('');}}
