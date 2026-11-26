@@ -1,3 +1,5 @@
+import FactoryNodeDetails from './FactoryNodeDetails';
+import {factoryRequirementNodeState} from './factoryRequirementNodeState';
 import FactoryExecutionActivity from './FactoryExecutionActivity';
 import FactoryReviewEvidence from './FactoryReviewEvidence';
 import { openFactoryWorkspace } from './factoryWorkspaceNavigation';
@@ -64,10 +66,13 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate,init
   const [note, setNote] = useState('');
   const [artifactId, setArtifactId] = useState('');
   const [retry, setRetry] = useState('');
+  const [selectedNode,setSelectedNode]=useState('');
+  const nodeDetailsRef=useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [detailTab, setDetailTab] = useState<'acceptance' | 'artifacts' | 'runs' | 'requirement'>('acceptance');
+  const [detailTab, setDetailTab] = useState<'acceptance' | 'node' | 'artifacts' | 'runs' | 'requirement'>('acceptance');
   const [loading, setLoading] = useState(true);
+  useEffect(()=>{if(detailTab==='node')nodeDetailsRef.current?.scrollIntoView({block:'start'});},[selectedNode,detailTab]);
   const pendingSelection = useRef<string | undefined>(undefined);
   const dirty = (creating && Boolean(title.trim() || description.trim())) || (task?.status === 'waiting' && Boolean(note.trim()));
   const leave = useRef(async () => true);
@@ -111,7 +116,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate,init
   }
   async function openTask(nextId: string, saved = false) {
     if(!saved&&!await leave.current())return;
-    setTask(undefined); setId(nextId); setArtifactId(''); setNote(''); setRetry(''); setDetailTab('acceptance'); setReviewOpen(false);
+    setTask(undefined); setId(nextId); setArtifactId(''); setNote(''); setRetry(''); setDetailTab('acceptance'); setSelectedNode(''); setReviewOpen(false);
   }
   async function closeCreate() { if (!busy && await leave.current()) setCreating(false); }
   const inView = items.filter(item => view === 'review' ? item.status === 'waiting' : view === 'archive' ? item.status === 'completed'&&!item.parentRequirementId : !item.parentRequirementId);
@@ -169,14 +174,14 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate,init
       <FactorySubSopRuns task={task} onOpen={openTask}/>
       {task.error && <div role="alert" className="factory-req-notice" data-tone="error"><strong>流程停在{currentNode?.name}</strong><p>{task.error}</p><small>查看执行记录定位原因，处理后可重试当前节点或返回上游。</small></div>}
       <div className="factory-req-run-layout">
-        <aside className="factory-req-timeline" aria-label="标准流程节点进度"><details open={!embedded}><summary>执行流程 · {currentNode?.name||'已结束'}</summary><ol>{task.nodes.map((node, index) => <li key={node.id} data-state={index < task.cursor ? 'done' : index === task.cursor || node.parallelGroup&&node.parallelGroup===currentNode?.parallelGroup ? 'current' : 'next'}>
-          <button disabled={!task.artifacts.some(item => item.nodeId === node.id)} title={task.artifacts.some(item => item.nodeId === node.id) ? '查看本节点产物' : '节点产物完成后可查看'} aria-current={index === task.cursor || node.parallelGroup&&node.parallelGroup===currentNode?.parallelGroup ? 'step' : undefined} onClick={() => { const output = task.artifacts.filter(item => item.nodeId === node.id).at(-1); if (output) { setArtifactId(output.id); setDetailTab('artifacts'); } }}>
-            <span className="factory-req-step-number">{index < task.cursor ? <CheckIcon /> : index + 1}</span><span><strong>{node.name}{node.parallelGroup?' · 并行':''}</strong>{node.roleName&&<small>{node.roleName} · {node.roleExecutor==='inherit'?(node.id==='implement'?'默认开发配置':'默认文本模型'):node.roleExecutor==='model'?'文本模型':node.roleExecutor}{node.roleModel?' · '+node.roleModel:''}</small>}<small>{index < task.cursor ? '已完成' : index === task.cursor || node.parallelGroup&&node.parallelGroup===currentNode?.parallelGroup ? labels[task.status] : node.type === 'approval' ? '个人复核' : '等待前序完成'}</small></span>
+        <aside className="factory-req-timeline" aria-label="标准流程节点进度"><details open={!embedded}><summary>执行流程 · {currentNode?.name||'已结束'}</summary><ol>{task.nodes.map((node, index) => <li key={node.id} data-state={factoryRequirementNodeState(task,index).key}>
+          <button title="查看节点产物、角色和执行记录" aria-pressed={detailTab==='node'&&selectedNode===node.id} aria-current={index === task.cursor || node.parallelGroup&&node.parallelGroup===currentNode?.parallelGroup ? 'step' : undefined} onClick={() => {setSelectedNode(node.id);setDetailTab('node');}}>
+            <span className="factory-req-step-number">{factoryRequirementNodeState(task,index).key==='done' ? <CheckIcon /> : index + 1}</span><span><strong>{node.name}{node.parallelGroup?' · 并行':''}</strong>{node.roleName&&<small>{node.roleName} · {node.roleExecutor==='inherit'?(node.id==='implement'?'默认开发配置':'默认文本模型'):node.roleExecutor==='model'?'文本模型':node.roleExecutor}{node.roleModel?' · '+node.roleModel:''}</small>}<small>{factoryRequirementNodeState(task,index).label}</small></span>
           </button>
         </li>)}</ol></details></aside>
         <div className="factory-req-run-content">
-          <nav className="factory-req-tabs" aria-label="需求详情"><button aria-pressed={detailTab === 'acceptance'} onClick={() => setDetailTab('acceptance')}>成果验收</button><button aria-pressed={detailTab === 'artifacts'} onClick={() => setDetailTab('artifacts')}>阶段产物 <small>{task.artifacts.length}</small></button><button aria-pressed={detailTab === 'runs'} onClick={() => setDetailTab('runs')}>执行记录 <small>{task.attempts.length}</small></button><button aria-pressed={detailTab === 'requirement'} onClick={() => setDetailTab('requirement')}>需求信息</button></nav>
-          {detailTab === 'acceptance' ? <div className="factory-acceptance-content"><FactoryReviewEvidence task={task} onWorkspace={openWorkspace}/></div> : detailTab === 'artifacts' ? artifact ? <div className="factory-req-artifact">
+          <nav className="factory-req-tabs" aria-label="需求详情">{selectedNode&&<button aria-pressed={detailTab==='node'} onClick={()=>setDetailTab('node')}>节点详情</button>}<button aria-pressed={detailTab === 'acceptance'} onClick={() => setDetailTab('acceptance')}>成果验收</button><button aria-pressed={detailTab === 'artifacts'} onClick={() => setDetailTab('artifacts')}>阶段产物 <small>{task.artifacts.length}</small></button><button aria-pressed={detailTab === 'runs'} onClick={() => setDetailTab('runs')}>执行记录 <small>{task.attempts.length}</small></button><button aria-pressed={detailTab === 'requirement'} onClick={() => setDetailTab('requirement')}>需求信息</button></nav>
+          {detailTab === 'node' ? <div className="factory-node-inspection" ref={nodeDetailsRef}><FactoryNodeDetails task={task} nodeId={selectedNode} busy={busy} canRetry={Boolean(canStart&&task.status!=='ready')} onChild={openTask} onArtifact={next=>{setArtifactId(next);setDetailTab('artifacts');}} onRetry={()=>void act(async()=>{if(!await confirm({title:'从此阶段重新执行？',description:'将从“'+task.nodes.find(node=>node.id===selectedNode)?.name+'”重新执行后续流程，保留历史产物与记录，受影响的旧产物会标为待重新生成。',confirmLabel:'重新执行'}))return;await api().requirementStart({id:task.id,target:selectedNode});})}/></div> : detailTab === 'acceptance' ? <div className="factory-acceptance-content"><FactoryReviewEvidence task={task} onWorkspace={openWorkspace}/></div> : detailTab === 'artifacts' ? artifact ? <div className="factory-req-artifact">
             <header><label>查看产物<select aria-label="阶段产物" value={artifact.id} onChange={event => setArtifactId(event.target.value)}>{task.artifacts.map(item => <option value={item.id} key={item.id}>{task.nodes.find(node => node.id === item.nodeId)?.name} · {time(item.at)}</option>)}</select></label><span><FileTextIcon />{artifact.path}</span></header>
             <div className="factory-req-document"><MarkdownRenderer allowRawHtml={false}>{artifact.content}</MarkdownRenderer></div>
           </div> : <div className="factory-req-empty"><FileTextIcon /><h3>阶段产物将在这里呈现</h3><p>{task.status === 'ready' ? '启动 标准流程 后先形成需求与设计，再按模板进入后续节点。' : '节点完成后将保存产物，也可以切换到执行记录查看进展。'}</p></div>
