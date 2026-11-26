@@ -10,6 +10,8 @@ import 'highlight.js/styles/github-dark.css';
 import AppDialog from '../../shared/ui/AppDialog';
 for(const [name,language] of Object.entries({javascript,typescript,xml,css,json,bash}))hljs.registerLanguage(name,language);
 export default function FactoryCodePreview({file,content,onClose}:{file:string;content:string;onClose:()=>void}){
- const html=useMemo(()=>{const ext=file.split('.').at(-1)||'';const language=({js:'javascript',cjs:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',html:'xml',svg:'xml',css:'css',json:'json',sh:'bash'} as Record<string,string>)[ext];return language?hljs.highlight(content,{language}).value:content.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');},[file,content]);
+ const html=useMemo(()=>highlightFactoryCode(file,content),[file,content]);
  return <AppDialog open title={file} description="工作区当前文件内容（可能包含后续修改），只读预览。" onOpenChange={open=>{if(!open)onClose();}} cardClassName="factory-page factory-req-dialog factory-flow-preview-dialog" actions={<button onClick={onClose}>关闭代码</button>}><pre className="factory-code-preview hljs"><code dangerouslySetInnerHTML={{__html:html}}/></pre></AppDialog>;
 }
+
+export function highlightFactoryCode(file:string,content:string){const ext=file.split('.').at(-1)||'';const language=({js:'javascript',cjs:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',html:'xml',svg:'xml',css:'css',json:'json',sh:'bash'} as Record<string,string>)[ext];return language?hljs.highlight(content,{language}).value:content.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}

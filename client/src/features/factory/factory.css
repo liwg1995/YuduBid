@@ -1822,3 +1822,32 @@
 .factory-chat-intro { margin:0 0 18px; color:var(--yb-text); font-size:14px; line-height:1.85; max-width:860px; }
 .factory-chat-intro p { margin:0 0 10px; }
 .factory-chat-intro + .factory-execution-activity { margin-top:8px; }
+/* Workspace controls and forms share one compact rhythm. */
+.factory-project-page > .factory-header { display:flex; justify-content:flex-start; align-items:center; gap:18px; }
+.factory-project-page > .factory-header > div { flex:1; }
+.factory-project-page > .factory-header h1 { font-size:22px; }
+.factory-project-bar { display:grid; grid-template-columns:minmax(200px,320px) minmax(0,1fr) auto; }
+.factory-project-bar label { display:grid; gap:6px; font-size:12px; min-width:0; }
+.factory-project-page select { max-width:100%; min-width:0; padding-right:38px; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.factory-project-bar select { width:100%; }
+.factory-project-bar .factory-project-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+.factory-agent-form,.factory-command-panel { display:grid; gap:16px; padding-top:16px; }
+.factory-agent-form > label,.factory-command-panel > label,.factory-command-panel .factory-actions > label { display:grid; gap:8px; min-width:0; font-size:12px; }
+.factory-agent-form :is(select,input:not([type=checkbox]),textarea) { width:100%; box-sizing:border-box; }
+.factory-agent-form select { max-width:420px; }
+.factory-agent-form textarea { height:160px; min-height:120px; resize:vertical; line-height:1.7; }
+.factory-agent-form .factory-agent-workflow { display:flex; gap:8px; align-items:center; padding:12px; background:var(--yb-control-bg); border-radius:8px; }
+.factory-agent-form p,.factory-command-panel p { font-size:12px; line-height:1.7; margin:0; }
+.factory-command-panel select { width:min(100%,480px); }
+.factory-workspace-empty { padding:24px; border:1px dashed var(--yb-border-soft); border-radius:10px; max-width:720px; }
+.factory-workspace-empty p { line-height:1.8; font-size:13px; }
+.factory-highlight-editor { position:relative; height:52vh; min-height:280px; overflow:hidden; background:#0d1117; border:1px solid var(--yb-border-soft); border-radius:8px; }
+.factory-highlight-editor > pre,.factory-highlight-editor > textarea { position:absolute; inset:0; box-sizing:border-box; margin:0; padding:16px; width:100%; height:100%; border:0; border-radius:0; white-space:pre; overflow:auto; tab-size:2; font:13px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:normal; }
+.factory-highlight-editor > pre { pointer-events:none; scrollbar-width:none; }
+.factory-highlight-editor > pre::-webkit-scrollbar { display:none; }
+.factory-highlight-editor > textarea { color:transparent; caret-color:#f0f6fc; background:transparent; resize:none; -webkit-text-fill-color:transparent; }
+.factory-highlight-editor > textarea::selection { background:rgba(100,140,240,.35); }
+@media(max-width:760px) { .factory-project-bar { grid-template-columns:minmax(0,1fr) auto; } .factory-project-bar .factory-project-path { grid-column:1/-1; grid-row:2; } .factory-project-page > .factory-header { flex-wrap:wrap; } }
+/* The global dark-control rule must not paint over the code highlight layer. */
+:root .factory-page .factory-highlight-editor > textarea { background:transparent !important; background-color:transparent !important; }
+.factory-agent-form > .factory-actions { position:sticky; bottom:-16px; padding:12px 0; background:var(--yb-card-bg); z-index:1; }

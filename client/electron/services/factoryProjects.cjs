@@ -125,7 +125,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       const diff = await execute('git', ['diff', '--no-ext-diff', '--no-textconv', '--', '.'], options);
       const staged = await execute('git', ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--', '.'], options);
       return { available: true, status: status.stdout, diff: diff.stdout, staged: staged.stdout };
-    } catch (error) { return { available: false, reason: '无法读取 Git 状态：' + (error.message || String(error)).slice(0, 500) }; }
+    } catch (error) { const detail=String(error.stderr||error.message||error);console.info('[factory-git-status]',JSON.stringify({projectId:id,code:error.code,notRepository:/not a git repository/i.test(detail)}));return { available:false,reason:error.code==='ENOENT'?'当前环境未找到 Git 程序。安装 Git 并重启客户端后可查看版本差异；代码编辑和测试仍可使用。':/not a git repository/i.test(detail)?'此目录尚未初始化为 Git 仓库。代码编辑和测试仍可使用；如需版本差异，请在该项目目录执行 git init，或打开已有 Git 仓库。':'暂时无法读取 Git 状态，请检查目录访问权限后刷新。' }; }
   }
   function stopProcess(child) {
     child?.mcpControl?.abort();
