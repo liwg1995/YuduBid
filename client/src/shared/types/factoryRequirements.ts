@@ -6,6 +6,8 @@ export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pu
 export interface FactoryRequirementSummary { originConversation?:{deleted?:boolean;id:string;title:string;requestId?:string;key?:string;messageId:string;excerpt:string;truncated:boolean;at:string}; parentRequirementId?: string; repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
 export interface FactoryRepositoryTarget {targetId:string;projectId:string;delivery:FactoryRepositoryDelivery}
 export interface FactoryRequirement extends FactoryRequirementSummary {
+  reviewId?:string; round?:number; invalidatedArtifactIds?:string[];
+  reviews?:{id:string;reviewId:string;nodeId:string;round:number;decision:'approve'|'return';note:string;at:string;targetNodeId?:string;artifactIds:string[]}[];
   previews?: {kind?:'static'|'development';development?:{status:string;error?:string;runId?:string;port?:number};spaFallback?:boolean;status?:string;id:string;nodeId:string;entry:string;bytes:number;createdAt:string}[];
   parentHandoff?: {input:string;artifacts:string[]};
   children?: {id:string;nodeId:string;title:string;workflowName:string;status:string;stage?:string;error?:string;version:number}[];
