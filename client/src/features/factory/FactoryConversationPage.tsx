@@ -1,3 +1,4 @@
+import { openFactoryWorkspace } from './factoryWorkspaceNavigation';
 import FactoryExecutionActivity from './FactoryExecutionActivity';
 import FactoryProjectContext from './FactoryProjectContext';
 import { factoryDisplayName } from './factoryDisplayName';
@@ -117,7 +118,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
           <div className="factory-chat-heading-actions" aria-label="对话操作">
             <FactoryProjectContext session={session} onSaved={async()=>setSession(await api().conversationGet(session.id))}/>
             {session.workspace&&<FactoryCheckpoints id={session.id} kind="conversation" canSave={!running} onRestore={next=>{void act(()=>select(next));}}/>}
-            {session.workspace&&<button onClick={()=>{localStorage.setItem('factory-active-project',session.workspace!.id);localStorage.setItem('factory-workspace-origin','factory-chat');onNavigate('factory-workspace');}}><CodeIcon/>打开对话工作区</button>}
+            {session.workspace&&<button onClick={()=>{openFactoryWorkspace('factory-chat',session.id,session.workspace!.id,onNavigate);}}><CodeIcon/>打开对话工作区</button>}
             <button disabled={busy||running||!session.messages.length||session.queue?.some(item=>item.status==='pending')} title="先结束当前回复并处理待发队列，再整理任务" onClick={()=>{setTaskWorkflow('personal-full-delivery');setTaskOpen(true);}}>从对话创建流程任务</button>
           </div>
         </header>

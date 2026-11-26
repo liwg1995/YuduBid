@@ -1,3 +1,4 @@
+import { openFactoryWorkspace } from './factoryWorkspaceNavigation';
 import { factoryDisplayName } from './factoryDisplayName';
 import FactoryCheckpoints from './FactoryCheckpoints';
 import FactoryDevelopmentPreview from './FactoryDevelopmentPreview';
@@ -139,7 +140,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
       <div className="factory-req-runbar"><FactoryMcpReviews/>
         <div><span className="factory-field-hint">当前进度</span><strong>{task.status === 'completed' ? task.parentRequirementId?'子流程已完成':'交付已完成' : currentNode?.name || '准备启动'}</strong></div>
         <div className="factory-actions">
-          {task.workspace && <button onClick={() => { localStorage.setItem('factory-active-project', task.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-tasks'); onNavigate('factory-workspace'); }}><CodeIcon />打开本次运行工作区</button>}
+          {task.workspace && <button onClick={() => { openFactoryWorkspace('factory-tasks', task.id, task.workspace!.id, onNavigate); }}><CodeIcon />打开本次运行工作区</button>}
           {canStart && task.status !== 'ready' && <select aria-label="重试起点" value={retry} onChange={event => setRetry(event.target.value)}><option value="">重试当前节点</option>{task.nodes.slice(0, task.cursor + 1).filter(node => node.type !== 'approval').map(node => <option key={node.id} value={node.id}>从{node.name}重新执行</option>)}</select>}
           {canStart && <button className="factory-primary" disabled={busy || modelDirty} onClick={() => void act(async () => {
             if (!await confirm({ title: '启动需求流程？', description: hasCode ? '将按模板执行需求、设计、实现与检查，在独立工作区修改代码并按需运行项目脚本；个人复核处会暂停。' : '将完成需求定型、方案设计和独立评审，在个人复核处暂停，通过后形成交付汇总。', confirmLabel: '启动流程' })) return;
