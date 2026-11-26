@@ -9,7 +9,18 @@ async function runFactoryModelCoding({ aiService, request, review, artifactPath,
   let formatRetries = 0; let reads = 0;
   for (let turn = 1; turn <= 24; turn++) {
     if (signal.aborted) throw Error('编码执行已停止。');
-    if (messages.reduce((sum, item) => sum + item.content.length, 0) > 120000) throw Error('本轮代码上下文超过12万字符，请缩小开发范围。');
+    if (messages.reduce((sum, item) => sum + item.content.length, 0) > 95000) {
+      // Keep instructions and recent exchanges; old source bodies can be reread with a fresh hash.
+      for (let index=2; index<messages.length-2; index++) {
+        try { const value=JSON.parse(messages[index].content); let changed=false;
+          function compact(item){if(!item||typeof item!=='object')return;for(const key of Object.keys(item)){if(typeof item[key]==='string'&&item[key].length>1200){item[key]='[较早的长内容已收起，请使用read重新读取文件获得最新内容与hash]';changed=true;}else compact(item[key]);}}
+          compact(value);if(changed)messages[index].content=JSON.stringify(value);
+        } catch { if(messages[index].content.length>2000)messages[index].content='较早的格式异常响应已收起；未执行其中的操作。'; }
+      }
+      onStep({turn,action:'context-compact',phase:'completed',success:true});
+      console.info('[factory-model-context]', JSON.stringify({turn,characters:messages.reduce((sum,item)=>sum+item.content.length,0)}));
+    }
+    if(messages.reduce((sum,item)=>sum+item.content.length,0)>120000)throw Error('当前任务输入和最近文件内容仍超出上下文容量，请拆分任务；已保存文件保留，可继续读取。');
     onStep({turn,action:'model',phase:'started'});
     const raw = await factoryModelChat({ aiService, onWait: step=>onStep({turn,...step}), payload: { messages, response_format:{type:'json_object'}, temperature: 0.2, reject_truncated_output: true, signal, progressLabel: review ? '代码独立评审' : '代码实现', logTitle: '软件工厂 · 文本模型编码' } });
     if (signal.aborted) throw Error('编码执行已停止。');

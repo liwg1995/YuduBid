@@ -117,10 +117,10 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
   const currentNode = task?.nodes[task.cursor];
   const canStart = task && !task.parentRequirementId && ['ready', 'failed', 'interrupted', 'stopped','paused'].includes(task.status);
 
-  return <section className="factory-page factory-requirement-page"><FactoryMcpReviews/>
+  return <section className="factory-page factory-requirement-page">
     {!id && <header className="factory-header">
       <div><h1>{headings[view]}</h1><p className="factory-page-description">{descriptions[view]}</p></div>
-      <div className="factory-actions">
+      <div className="factory-actions"><FactoryMcpReviews/>
         {view === 'tasks' && <button className="factory-primary" disabled={busy} onClick={() => newRequirement()}><PlusIcon />新建需求</button>}
       </div>
     </header>}
@@ -136,7 +136,7 @@ export default function FactoryRequirementPage({ view = 'tasks', onNavigate }: {
     </div> : id ? task ? <div className="factory-req-detail">
       <button className="factory-req-back" onClick={() => { void leave.current().then(allowed=>{if(allowed)setId(undefined);}); }}><ArrowLeftIcon />返回需求列表</button>
       <header className="factory-req-detail-heading"><div><h2>{task.title}</h2><p>{factoryDisplayName(task.workflow.name)} · {task.parentRequirementId?'共享父流程源码':task.sourceMode === 'new' ? '从零创建' : '已有源码副本'} · {task.runtime === 'docker' ? 'Docker容器' : '本机执行'}</p></div><Status value={task.parentRequirementId&&task.status==='completed'?'child-completed':task.status} /></header>
-      <div className="factory-req-runbar">
+      <div className="factory-req-runbar"><FactoryMcpReviews/>
         <div><span className="factory-field-hint">当前进度</span><strong>{task.status === 'completed' ? task.parentRequirementId?'子流程已完成':'交付已完成' : currentNode?.name || '准备启动'}</strong></div>
         <div className="factory-actions">
           {task.workspace && <button onClick={() => { localStorage.setItem('factory-active-project', task.workspace!.id); localStorage.setItem('factory-workspace-origin', 'factory-tasks'); onNavigate('factory-workspace'); }}><CodeIcon />打开本次运行工作区</button>}

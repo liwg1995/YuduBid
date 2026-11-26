@@ -1800,3 +1800,12 @@
 @keyframes factory-asset-spin { to { transform:rotate(360deg); } }
 @media(max-width:760px) { .factory-resource-grid { grid-template-columns:1fr; } }
 @media(prefers-reduced-motion:reduce) { .factory-page button { transition:none; } .factory-asset-progress span { animation:none; } }
+.factory-execution-path { display:block; font-size:12px; color:var(--yb-text-soft); overflow-wrap:anywhere; margin-top:3px; }
+.factory-execution-path button { padding:0; min-height:24px; border:0; background:none; color:var(--yb-primary); text-align:left; font-size:12px; }
+.factory-execution-body li > div { min-width:0; }
+.factory-execution-body li time { flex-shrink:0; }
+.factory-execution-current code { background:none; padding:0; }
+.factory-command-result { margin:12px 0; font-size:12px; }
+.factory-command-result pre,.factory-code-preview { overflow:auto; max-height:60dvh; padding:16px; font:12px/1.8 ui-monospace,monospace; white-space:pre; }
+.factory-code-preview { margin:0; min-height:180px; }
+.factory-mcp-review-entry { margin:0; display:inline-flex; }

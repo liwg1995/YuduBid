@@ -208,6 +208,7 @@
     "chardet": "^2.1.1",
     "cheerio": "^1.2.0",
     "docx": "^9.6.1",
+    "highlight.js": "^11.12.0",
     "iconv-lite": "^0.7.2",
     "image-size": "file:vendor/safe-image-size",
     "ipaddr.js": "^2.5.0",
