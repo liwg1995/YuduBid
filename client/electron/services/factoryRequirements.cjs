@@ -7,9 +7,9 @@ const {createFactorySopDocker}=require('./factorySopDocker.cjs');
 const {namespaceSubSop,subSopContext}=require('./factorySubSop.cjs');
 const sourceRoles=require('./factoryWorkflowCatalog.cjs').roles;
 const {nodeExecutor}=require('./factoryRolePolicy.cjs');
-function createFactoryRequirements({app,projects}){
+function createFactoryRequirements({app,projects,staticPreviews}){
  const developmentPreviews=require('./factoryDevelopmentPreview.cjs').createFactoryDevelopmentPreview({app,projects});
- const previews=require('./factoryStaticPreview.cjs').createFactoryStaticPreview({app});
+ const previews=staticPreviews||require('./factoryStaticPreview.cjs').createFactoryStaticPreview({app});
  const assets=projects.roleAssets;
  const resources=require('./factoryExecutionResources.cjs').createFactoryExecutionResources({app,projects});
  const roleLibrary=require('./factoryRoles.cjs').createFactoryRoles({app,codingModel:projects.codingModel,resources,assets});

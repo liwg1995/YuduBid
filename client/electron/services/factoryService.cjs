@@ -522,7 +522,9 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const execution = createFactoryExecution({ read, save, directory, now, dialog, shell, canGenerateTrace });
   const reports = createFactoryReports({ app, dialog, exportService, read, save, readText, writeText, directory, now, canGenerateTrace });
   const projects = createFactoryProjects({ app, dialog, aiService });
-  const requirements = createFactoryRequirements({ app, projects });
+  const staticPreviews = require('./factoryStaticPreview.cjs').createFactoryStaticPreview({app});
+  projects.workbench = require('./factoryWorkbench.cjs').createFactoryWorkbench({app,projects,staticPreviews});
+  const requirements = createFactoryRequirements({ app, projects, staticPreviews });
   const conversations=createFactoryConversations({ app, projects, requirements });
   const schedules=require('./factorySchedules.cjs').createFactorySchedules({app,projects,requirements,conversations});
   return {

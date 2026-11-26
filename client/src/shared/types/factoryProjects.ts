@@ -2,8 +2,10 @@ export type FactoryCodingExecutor = 'model' | 'codex' | 'claude' | 'gemini' | 'o
 export interface FactoryCliExecutor { id: Exclude<FactoryCodingExecutor, 'model'>; name: string; installUrl: string }
 export interface FactoryCliDetection { executor: string; available: boolean; mcp?:{available:boolean;reason?:string}; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string; isolation?: { available: boolean; kind?: string; message: string; imageId?: string; endpoint?: string } }
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
-export interface FactoryExecutionEvent {turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
+export interface FactoryExecutionEvent {output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
 export interface FactoryCommandRun {
+  writtenFiles?:string[];
+  sourceHashBefore?:string;sourceHashAfter?:string;evidenceError?:string;
   events?:FactoryExecutionEvent[];
   mcpCalls?:{action:'mcp';server:string;tool:string;success:boolean;at:string}[];
   codingModel?: { mode: 'global' | 'custom'; revision: number; modelName?: string };
@@ -36,3 +38,5 @@ export interface FactoryCodingModelConfig {
   name?: string; tested?: boolean; mode: 'global' | 'custom'; revision: number; provider: 'custom' | 'ollama'; baseUrl: string; modelName: string; hasApiKey: boolean; outputLimit: number; requestMode: 'normal' | 'stream';
 }
 export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 'revision' | 'hasApiKey' | 'tested'> { name?: string; scope?: string; expectedRevision: number; apiKey?: string; clearApiKey?: boolean }
+
+export interface FactoryWorkbench {project:FactoryProject;files:string[];truncated:boolean;sourceHash?:string;evidenceError?:string;previewEntries:string[]}

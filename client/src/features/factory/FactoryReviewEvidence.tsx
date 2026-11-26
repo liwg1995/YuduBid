@@ -1,0 +1,7 @@
+import type {FactoryRequirement} from '../../shared/types/factoryRequirements';
+import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+export default function FactoryReviewEvidence({task,onWorkspace}:{task:FactoryRequirement;onWorkspace:()=>void}) {
+ const documents=[...new Map(task.artifacts.map(item=>[item.path,item])).values()].reverse();
+ const runs=task.workspace?.runs.filter(item=>item.kind!=='coding').slice(-8).reverse()||[];
+ return <section className="factory-review-evidence" aria-label="本次复核依据"><h3>先核对本次成果</h3><p>当前阶段：{task.nodes[task.cursor]?.name} · 已保存 {documents.length} 份产物。复核通过后才进入下一阶段。</p>{documents.map((item,index)=><details key={item.id} open={index===0}><summary>{item.path} · {new Date(item.at).toLocaleString('zh-CN')}</summary><div className="factory-review-document"><MarkdownRenderer allowRawHtml={false}>{item.content}</MarkdownRenderer></div></details>)}{!documents.length&&<p>当前没有阶段产物，请先检查运行记录。</p>}{task.workspace&&<button onClick={onWorkspace}>查看源码与改动</button>}<h3>实际检查记录</h3>{runs.map(run=><details key={run.id}><summary>{run.script} · {run.status==='passed'?'脚本执行通过':run.status==='failed'?'脚本执行失败':'尚未完成'} · 退出码 {run.exitCode??'暂无'}</summary><p>{run.command} · {new Date(run.startedAt).toLocaleString('zh-CN')}</p><pre>{run.output||run.error||'暂无输出'}</pre></details>)}{!runs.length&&<p>此阶段尚无项目脚本记录。文档阶段复核不等于代码已通过测试。</p>}<small>检查记录保留执行时的结果；最终源码验收仍由后台核对，代码变化后需要重新验证。</small></section>;
+}

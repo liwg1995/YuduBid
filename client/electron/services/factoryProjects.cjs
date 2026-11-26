@@ -1,3 +1,4 @@
+const { factorySourceFingerprintSync } = require('./factorySourceFingerprint.cjs');
 const { createFactoryCodingModelConfig } = require('./factoryCodingModelConfig.cjs');
 const { executors, executorInfo, executorArgs, executorResult } = require('./factoryCodingExecutors.cjs');
 const { runFactoryModelCoding } = require('./factoryModelCoding.cjs');
@@ -238,7 +239,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       try {
         version(read(id),'开发前 · '+run.id.slice(0,8));
         run.result = await runFactoryModelCoding({ aiService: {chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
-          onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-200);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
+          onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-1000);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
             mcp: input => mcp.call(input),
             run: async (script) => {
@@ -246,7 +247,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
               const current = get(id); const childId = start({ id, script, packageHash: current.packageHash, parentRunId: run.id });
               (run.scriptRuns ||= []).push(childId); persist();
               const result = await waitRun(id, childId);
-              return { script, status: result.status, exitCode: result.exitCode, output: result.output.slice(-12000), error: result.error };
+              return { runId:childId,command:result.command,script, status: result.status, exitCode: result.exitCode, output: result.output.slice(-12000), error: result.error };
             },
             mkdir: (relative) => { if (controller.signal.aborted || run.review || run.artifactOnly) throw Error('当前节点不能创建源码目录。'); fs.mkdirSync(newTarget(relative)); return { created: relative }; },
             list: (directory) => files({ id, directory }), read: (file) => readFile({ id, file }),
@@ -296,6 +297,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if(!options.alreadySaved){project.runs.push(run); save(project);}
     const env = options.env || environment();
     let child;
+    const recordEvidence = run.kind !== 'coding' && !run.script.startsWith('开发预览');
+    if(recordEvidence)try{run.sourceHashBefore=factorySourceFingerprintSync(fileOf(project,project.scriptDirectory||''));}catch(error){run.evidenceError=error.message;console.info('[factory-script-evidence]',{projectId:id,phase:'before',code:'unavailable'});}
     try { child = spawn(command, args, { cwd: options.cwd || (run.kind === 'coding' ? rootOf(project) : fileOf(project, project.scriptDirectory || '')), env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
     catch (error) { options.cleanup?.();run.status = 'failed'; run.error = options.redact?options.redact(error.message):error.message; run.finishedAt = now(); const latest=read(id);const index=latest.runs.findIndex(item=>item.id===run.id);if(index>=0)latest.runs[index]=run;save(latest);active.delete(run.id);return run.id; }
     active.set(run.id, child);
@@ -326,6 +329,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (run.status === 'failed') run.diagnostic = codingDiagnostic(run.output, run.error);
         if (run.error?.includes('ENOENT')) run.error = '无法启动所选CLI，请重新检测安装与PATH。';
       }
+      if(recordEvidence)try{run.sourceHashAfter=factorySourceFingerprintSync(fileOf(project,project.scriptDirectory||''));}catch(error){run.evidenceError=error.message;console.info('[factory-script-evidence]',{projectId:id,phase:'after',code:'unavailable'});}
       persist();if(run.kind==='coding')version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(run.id);
     }
     child.stdout.on('data', append); child.stderr.on('data', append);

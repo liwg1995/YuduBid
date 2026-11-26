@@ -3,10 +3,11 @@ import type { SectionId } from '../../shared/types/navigation';
 type WorkspaceOrigin = 'factory-chat' | 'factory-tasks';
 type Navigate = (section: SectionId) => void;
 
-export function openFactoryWorkspace(origin: WorkspaceOrigin, sourceId: string, projectId: string, navigate: Navigate) {
+export function openFactoryWorkspace(origin: WorkspaceOrigin, sourceId: string, projectId: string, navigate: Navigate, name?: string) {
   localStorage.setItem('factory-active-project', projectId);
   localStorage.setItem('factory-workspace-origin', origin);
   localStorage.setItem('factory-workspace-source-id', sourceId);
+  if (name) localStorage.setItem('factory-workspace-source-name', name.slice(0,120)); else localStorage.removeItem('factory-workspace-source-name');
   navigate('factory-workspace');
 }
 

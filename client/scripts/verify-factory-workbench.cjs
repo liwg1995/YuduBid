@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {setTimeout:delay}=require('node:timers/promises');
+const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs');
+const {createFactoryWorkbench}=require('../electron/services/factoryWorkbench.cjs');
+const {factorySourceFingerprint,factorySourceFingerprintSync}=require('../electron/services/factorySourceFingerprint.cjs');
+(async()=>{const temp=fs.mkdtempSync(path.join(os.tmpdir(),'对话成果验证-'));const cleanup=[];try{
+ const app={getPath:()=>temp,once:(_,fn)=>cleanup.push(fn)},projects=createFactoryProjects({app});const project=projects.sop.createParallelWorkspace();
+ fs.mkdirSync(path.join(project.root,'source'),{recursive:true});
+ fs.writeFileSync(path.join(project.root,'source/package.json'),JSON.stringify({scripts:{test:'node -e "console.log(42)"'}}),'utf8');
+ fs.writeFileSync(path.join(project.root,'source/index.html'),'<html><link rel="stylesheet" href="style.css"><button onclick="this.textContent=43">42</button></html>','utf8');fs.writeFileSync(path.join(project.root,'source/style.css'),'button{color:blue}','utf8');
+ fs.writeFileSync(path.join(project.root,'source/.env'),'fixture-not-readable','utf8');
+ const service=createFactoryWorkbench({app,projects}),initial=await service.inspect({id:project.id});assert(initial.files.includes('source/index.html'));assert(!initial.files.includes('source/.env'));assert(initial.previewEntries.includes('source/index.html'));
+ assert.equal(initial.sourceHash,factorySourceFingerprintSync(path.join(project.root,'source')));assert.equal(initial.sourceHash,await factorySourceFingerprint(path.join(project.root,'source')));
+ const runId=projects.start({id:project.id,script:'test',packageHash:initial.project.packageHash});let run;for(let i=0;i<100;i++){run=projects.get(project.id).runs.find(item=>item.id===runId);if(run.status!=='running')break;await delay(30);}assert.equal(run.status,'passed');assert.equal(run.exitCode,0);assert.equal(run.sourceHashBefore,run.sourceHashAfter);assert.equal(run.sourceHashAfter,(await service.inspect({id:project.id})).sourceHash);
+ fs.appendFileSync(path.join(project.root,'source/index.html'),'<!-- modified -->','utf8');assert.notEqual(run.sourceHashAfter,(await service.inspect({id:project.id})).sourceHash,'源码修改后旧检查必须失效');
+ const preview=await service.preview({id:project.id,entry:'source/index.html'}),response=await fetch(preview.url);assert.equal(response.status,200);assert((await response.text()).includes('<button'));assert(!response.headers.get('content-security-policy').includes("frame-ancestors 'none'"));assert(response.headers.get('content-security-policy').includes("connect-src 'self'"));
+ const css=await fetch(new URL('style.css',preview.url));assert.equal(css.status,200);assert((await css.text()).includes('color:blue'));
+ const second=await service.preview({id:project.id,entry:'source/index.html'});assert.notEqual(second.url,preview.url);await assert.rejects(fetch(preview.url),'刷新预览会关闭旧的本机服务');
+ assert.equal((await fetch(new URL('.env',second.url))).status,404);assert.equal((await fetch(new URL('manifest.private',second.url))).status,404);
+ await assert.rejects(service.preview({id:project.id,entry:'../index.html'}));await assert.rejects(service.preview({id:project.id,entry:'source/.env'}));
+ console.log('对话成果验证通过：真实文件与入口、中文目录、脚本退出码及源码绑定、修改后旧验证失效、可嵌入隔离预览、静态资源、敏感文件和路径限制。');
+}finally{for(const fn of cleanup)fn();fs.rmSync(temp,{recursive:true,force:true});}})().catch(error=>{console.error(error);process.exitCode=1;});

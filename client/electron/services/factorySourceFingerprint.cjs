@@ -22,3 +22,25 @@ async function factorySourceFingerprint(root) {
   await visit(''); return hash.digest('hex');
 }
 module.exports = { factorySourceFingerprint };
+
+// Script launch is synchronous; capture the source before the child can change it.
+function factorySourceFingerprintSync(root) {
+  const sync = require('node:fs');
+  const stat = sync.lstatSync(root);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error('源码目录必须为真实目录。');
+  const hash = createHash('sha256'); let count = 0, bytes = 0;
+  function visit(relative) {
+    const entries = sync.readdirSync(path.join(root, relative), {withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (excluded.has(entry.name) || entry.name.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(entry.name)) continue;
+      const file = path.join(relative, entry.name);
+      if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory())) throw Error('源码核对不支持链接或特殊文件。');
+      if (entry.isDirectory()) { visit(file); continue; }
+      bytes += sync.statSync(path.join(root,file)).size;
+      if (++count > 5000 || bytes > 64*1024*1024) throw Error('源码核对超过容量限制。');
+      const content = sync.readFileSync(path.join(root,file)); hash.update(JSON.stringify([file,content.length])); hash.update(content);
+    }
+  }
+  visit(''); return hash.digest('hex');
+}
+module.exports.factorySourceFingerprintSync = factorySourceFingerprintSync;

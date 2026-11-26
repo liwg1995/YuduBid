@@ -13,9 +13,9 @@ function createFactoryStaticPreview({app,openExternal=url=>require('electron').s
  function remove(id,status='deleted'){if(!valid(id))throw Error('预览编号无效。');endSession(id);fs.rmSync(path.join(root,id),{recursive:true,force:true});const directory=path.join(root,'removed');fs.mkdirSync(directory,{recursive:true});const file=path.join(directory,id+'.json');if(!fs.existsSync(file))fs.writeFileSync(file,JSON.stringify({id,status,at:new Date(now()).toISOString()}),{encoding:'utf8',flag:'wx'});}
  function cleanup(){if(!fs.existsSync(root))return;for(const entry of fs.readdirSync(root,{withFileTypes:true})){if(!entry.isDirectory()||!valid(entry.name))continue;try{const record=JSON.parse(fs.readFileSync(path.join(root,entry.name,'manifest.private'),'utf8'));if(record.id===entry.name&&now()-Date.parse(record.createdAt)>=retentionMs)remove(entry.name,'expired');}catch{/* 不读取或清理无法识别的目录。 */}}}
  cleanup();const gc=setInterval(cleanup,60*1000);gc.unref();
- async function capture(projectRoot,config){
-  cleanup();validatePreview(config);let source=projectRoot;
-  for(const part of config.directory.split('/')){source=path.join(source,part);const stat=fs.lstatSync(source);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('预览目录不能是链接。');}
+ async function capture(projectRoot,config,workspace=false){
+  cleanup();if(workspace){if(!config||(config.directory!=='.'&&!relative(config.directory))||!relative(config.entry)||!config.entry.endsWith('.html'))throw Error('预览入口无效。');}else validatePreview(config);let source=projectRoot;
+  for(const part of (config.directory==='.'?[]:config.directory.split('/'))){source=path.join(source,part);const stat=fs.lstatSync(source);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('预览目录不能是链接。');}
   const id=randomUUID(),temporary=path.join(root,id+'.tmp'),target=path.join(root,id),files={};let bytes=0;
   fs.mkdirSync(temporary,{recursive:true});
   try{
@@ -32,14 +32,14 @@ function createFactoryStaticPreview({app,openExternal=url=>require('electron').s
    const result={id,entry:config.entry,files,bytes,spaFallback:Boolean(config.spaFallback),createdAt:new Date(now()).toISOString()};fs.writeFileSync(path.join(temporary,'manifest.private'),JSON.stringify(result),'utf8');fs.renameSync(temporary,target);return result;
   }catch(error){fs.rmSync(temporary,{recursive:true,force:true});throw error;}
  }
- async function launch(id){
+ async function launch(id,embedded=false){
   if(closed)throw Error('预览服务已关闭。');
   if(!valid(id))throw Error('预览编号无效。');
   cleanup();
-  if(sessions.has(id)){await openExternal(sessions.get(id).url);return;}
+  if(sessions.has(id)){const url=sessions.get(id).url;if(!embedded)await openExternal(url);return url;}
   const folder=path.join(root,id);if(!fs.existsSync(path.join(folder,'manifest.private')))throw Error('预览已删除或过期，请重新运行预览节点。');const record=JSON.parse(fs.readFileSync(path.join(folder,'manifest.private'),'utf8')),token=randomBytes(24).toString('hex');
   const server=http.createServer((request,response)=>{
-   response.setHeader('Content-Security-Policy',"sandbox allow-scripts allow-same-origin; default-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'self'");response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
+   response.setHeader('Content-Security-Policy',"sandbox allow-scripts allow-same-origin; default-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'none'; "+(embedded?"":"frame-ancestors 'none'; ")+"form-action 'none'; base-uri 'self'");response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
    try{if(!['GET','HEAD'].includes(request.method))throw Error();const raw=request.url.split('?')[0],prefix='/'+token+'/',cookieName='factory_preview_'+token.slice(0,16);let requested;
     if(record.spaFallback){
      if(raw.startsWith(prefix)){const route=decodeURIComponent(raw.slice(prefix.length)).replace(/\/$/,'');if(route&&!relative(route))throw Error();response.setHeader('Set-Cookie',cookieName+'='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=1800');response.statusCode=303;response.setHeader('Location',(route===record.entry||!route?'/':'/'+route)+(request.url.includes('?')?'?'+request.url.split('?').slice(1).join('?'):''));response.end();return;}
@@ -50,10 +50,10 @@ function createFactoryStaticPreview({app,openExternal=url=>require('electron').s
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   if(closed||!fs.existsSync(path.join(folder,'manifest.private'))){server.close();throw Error('预览已删除。');}
   const url='http://127.0.0.1:'+server.address().port+'/'+token+'/'+record.entry;
-  const timer=setTimeout(()=>{server.close();server.closeAllConnections();sessions.delete(id);},30*60*1000);timer.unref();sessions.set(id,{url,server,timer});await openExternal(url);
+  const timer=setTimeout(()=>{server.close();server.closeAllConnections();sessions.delete(id);},30*60*1000);timer.unref();sessions.set(id,{url,server,timer});if(!embedded)await openExternal(url);return url;
  }
  async function open(id){if(opening.has(id))return opening.get(id);const pending=launch(id);opening.set(id,pending);try{return await pending;}finally{opening.delete(id);}}
  function close(){closed=true;clearInterval(gc);for(const session of sessions.values()){clearTimeout(session.timer);session.server.close();session.server.closeAllConnections();}sessions.clear();}
- app.once?.('before-quit',close);return {capture,open,close,remove,state,cleanup};
+ app.once?.('before-quit',close);return {capture,open,url:id=>launch(id,true),close,remove,state,cleanup};
 }
 module.exports={createFactoryStaticPreview,validatePreview};
