@@ -59,6 +59,19 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(active.has(id)||promoting.has(id)||value.status==='running')throw Error('请先停止当前回复并等待任务结束，再删除对话。');
     fs.unlinkSync(file(id));loaded.delete(id);
   }
+  function captureModel(resourceId) {
+    if(resourceId===undefined||resourceId==='default')return projects.codingModel.capture();
+    if(resourceId==='global')return {mode:'global',revision:0};
+    const resource=requirements?.resources.capture(resourceId);if(!resource||resource.executor!=='model')throw Error('请选择已配置并检测的文本模型。');return resource.textModelSelection;
+  }
+  function models(id) {
+    const value=id?read(id):undefined;
+    const config=projects.codingModel.globalInfo();
+    const global={id:'global',name:'全局文本模型',modelName:config.modelName||'',available:Boolean(config.modelName)};
+    const configured=(requirements?.resources.list()||[]).filter(item=>item.kind==='model').map(item=>({id:item.id,name:item.name,modelName:item.modelName||'',available:item.tested}));
+    const defaultId=requirements?.resources.defaults().textResourceId||'global',resource=defaultId==='global'?global:configured.find(item=>item.id===defaultId);
+    return {selectedId:value?.modelResourceId||'default',options:[{id:'default',name:'沿用软件工厂默认',modelName:resource?.modelName||'',available:resource?.available??false},global,...configured]};
+  }
   function get(id) { const value = read(id); return { ...value, requirements:requirements?.list().filter(item=>item.originConversation?.id===id||item.id===value.takeoverRequirementId).map(({id,title,status,originConversation})=>({id,title,status,sourceMessageId:originConversation?.messageId}))||[], workspace: value.projectId ? projects.get(value.projectId) : undefined }; }
   function list() {
     if (!fs.existsSync(root)) return [];
@@ -66,19 +79,20 @@ function createFactoryConversations({ app, projects, requirements }) {
     return fs.readdirSync(root).filter(name => /^[a-f\d-]+\.json$/i.test(name)).map(name => read(name.slice(0, -5)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(value => ({ id:value.id,title:value.title,status:value.status,updatedAt:value.updatedAt,queuedCount:pending(value).length,queuePaused:Boolean(value.queuePaused),linkedTasks:linked.get(value.id) }));
   }
-  function create({ sourceProjectId, executor = 'model', model, runtime = 'native', dockerImage } = {}) {
+  function create({ sourceProjectId, modelResourceId, executor = 'model', model, runtime = 'native', dockerImage } = {}) {
+    if(modelResourceId!==undefined){if(executor!=='model')throw Error('CLI对话不能选择文本模型配置。');captureModel(modelResourceId);}
     if (executor !== 'model' && !supported.includes(executor)) throw Error('该执行器尚未接入对话。');
     if (model && (typeof model !== 'string' || !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model))) throw Error('CLI模型标识无效。');
     if (sourceProjectId) projects.get(sourceProjectId);
     if (!['native', 'docker'].includes(runtime) || (runtime === 'docker' && executor !== 'codex')) throw Error('当前执行方式不支持所选运行环境。');
     if (runtime === 'docker') return cli.status(executor, { runtime, dockerImage }).then(detected => {
       if (!detected.available) throw Error(detected.reason);
-      return createRecord({ sourceProjectId, executor, model, runtime, dockerImage, dockerImageId: detected.isolation.imageId, dockerEndpoint: detected.isolation.endpoint });
+      return createRecord({ sourceProjectId, modelResourceId, executor, model, runtime, dockerImage, dockerImageId: detected.isolation.imageId, dockerEndpoint: detected.isolation.endpoint });
     });
-    return createRecord({ sourceProjectId, executor, model, runtime });
+    return createRecord({ sourceProjectId, modelResourceId, executor, model, runtime });
   }
-  function createRecord({ sourceProjectId, executor, model, runtime, dockerImage, dockerImageId, dockerEndpoint }) {
-    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, executor, runtime, dockerImage, dockerImageId, dockerEndpoint, model: executor !== 'model' ? model : undefined, createdAt: now() }); return id;
+  function createRecord({ sourceProjectId, modelResourceId, executor, model, runtime, dockerImage, dockerImageId, dockerEndpoint }) {
+    const id = randomUUID(); save({ id, title: '新对话', status: 'idle', messages: [], draft: '', sourceProjectId, modelResourceId, executor, runtime, dockerImage, dockerImageId, dockerEndpoint, model: executor !== 'model' ? model : undefined, createdAt: now() }); return id;
   }
   function takeover({requirementId}) {
     const source=requirements.handoff({id:requirementId});const id=create();const value=read(id);value.projectId=source.projectId;value.takeoverRequirementId=requirementId;value.title=('接管 · '+source.title).slice(0,40);value.takeoverContext=source.description;save(value);return id;
@@ -111,9 +125,10 @@ function createFactoryConversations({ app, projects, requirements }) {
   }
   async function checkpoint({id}){const value=read(id);if(active.has(id)||!value.projectId)throw Error('请先停止当前回复，再保存工作区检查点。');return projects.checkpoints.capture({projectId:value.projectId,owner:id,name:'对话 · '+value.title,context:{kind:'conversation',value}});}
   async function restoreCheckpoint({id,checkpointId}){const restored=await projects.checkpoints.restore({id:checkpointId,owner:id});if(restored.context.kind!=='conversation')throw Error('检查点类型不匹配。');const value=restored.context.value;value.id=randomUUID();value.projectId=restored.project.id;value.title=('恢复 · '+value.title).slice(0,40);value.status='idle';value.queuePaused=true;delete value.steerId;delete value.runId;delete value.cliSessions;delete value.takeoverRequirementId;value.checkpointOrigin=checkpointId;save(value);return value.id;}
-  function draft({ id, text, references, projectContext }) {
+  function draft({ id, text, references, projectContext, modelResourceId }) {
     if (text!==undefined&&(typeof text !== 'string' || text.length > 8000)) throw Error('草稿不能超过8000字。');
     const value = read(id);
+    if(modelResourceId!==undefined){if(value.executor&&value.executor!=='model')throw Error('CLI对话使用其执行器模型，请新建对话切换执行方式。');captureModel(modelResourceId);value.modelResourceId=modelResourceId;console.info('[factory-conversation-model]',{conversationId:id,resourceId:modelResourceId});}
     if(projectContext!==undefined){
       if(active.has(id)||promoting.has(id))throw Error('请先结束当前回复，再修改项目配置。');
       const next={};for(const key of ['name','goal','stack','conventions']){if(typeof projectContext[key]!=='string'||projectContext[key].length>8000)throw Error('项目配置字段应为8000字以内的文本。');next[key]=projectContext[key].trim();}
@@ -127,12 +142,12 @@ function createFactoryConversations({ app, projects, requirements }) {
     if (typeof text !== 'string' || !text.trim() || text.length > 8000) throw Error('请输入8000字以内的消息。');
   }
   function pending(value) { return (value.queue || []).filter(item=>item.status==='pending'); }
-  function captureMessage({text,references=[],allowDevelopment=false}) {
+  function captureMessage({text,references=[],allowDevelopment=false,modelResourceId}) {
     validateText(text);
     if (typeof allowDevelopment !== 'boolean') throw Error('开发委派开关无效。');
     const captured=resources.capture(references);
     const developmentDefault=allowDevelopment&&captured.some(item=>item.kind==='role'&&item.data.kind==='development'&&(!item.data.executor||item.data.executor==='inherit'))?requirements?.resources.developmentDefault():undefined;
-    return {text:text.trim(),references:captured,allowDevelopment,developmentDefault,modelSelection:projects.codingModel.capture()};
+    return {text:text.trim(),references:captured,allowDevelopment,developmentDefault,modelSelection:captureModel(modelResourceId)};
   }
   function startEntry(id, entry) {
     const value=read(id);
@@ -167,7 +182,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(value.messages.filter(item=>item.role==='user').length+pending(value).length>=1000)throw Error('此对话已达1000轮，请新建对话。工作区仍可打开查看。');
     if(pending(value).length>=10)throw Error('每个对话最多排队10条消息，请先处理队列。');
     const merged=[...(value.projectContext?.references||[]),...references];const unique=[...new Map(merged.map(item=>[item.kind+':'+item.id,item])).values()];
-    const entry={...captureMessage({text,references:unique,allowDevelopment}),projectContext:value.projectContext,id:requestId||randomUUID(),queuedAt:now(),status:'pending',revision:1,submissionKey,trigger:mode==='steer'?'steer':'message'};
+    const entry={...captureMessage({text,references:unique,allowDevelopment,modelResourceId:value.modelResourceId}),projectContext:value.projectContext,id:requestId||randomUUID(),queuedAt:now(),status:'pending',revision:1,submissionKey,trigger:mode==='steer'?'steer':'message'};
     value.draft='';value.draftReferences=entry.references.filter(item=>references.some(ref=>ref.kind===item.kind&&ref.id===item.id)).map(({data,...meta})=>meta);value.referenceSelectionVersion=1;
     if(!pending(value).length&&!active.get(id)?.signal.aborted)value.queuePaused=false;
     if(mode==='send'){save(value);startEntry(id,entry);return {id:entry.id,status:'started'};}
@@ -370,6 +385,6 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!active.has(id))throw Error('当前没有运行中的回复。');
     value.queuePaused=true;delete value.steerId;save(value);halt(id);
   }
-  return { subscribe, remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  return { models, subscribe, remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

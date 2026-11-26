@@ -1,3 +1,4 @@
+export interface FactoryConversationModels {selectedId:string;options:{id:string;name:string;modelName:string;available:boolean}[]}
 export interface FactoryWorkflowProposal {workflowId:string;version:number;name:string;title:string;description:string;stages:{name:string;type:string;parallelGroup?:string}[]}
 export interface FactoryProjectContext {name:string;goal:string;stack:string;conventions:string;references:FactoryConversationReference[]}
 export interface FactoryConversationReference {kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
@@ -8,6 +9,7 @@ export interface FactoryQueuedMessage {
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
 }
 export interface FactoryConversation extends FactoryConversationSummary {
+  modelResourceId?:string;
   modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
   live?: {messageId:string;content:string;reasoning:string;status:string};
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};

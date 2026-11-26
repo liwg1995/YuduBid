@@ -83,6 +83,6 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     if(token.mode==='custom')fs.writeFileSync(path.join(root,token.profileId,'connection-tested.json'),JSON.stringify({revision:token.revision,at:new Date().toISOString()}),'utf8');
     return { success: true, message: '模型连接成功。连接测试不代表代码能力或完整工具流程已通过。', revision: token.revision };
   }
-  return { get, save, capture, resolve, test, assertTested, listResources, defaultResourceId, setDefaultResource };
+  return { globalInfo:()=>{const config=createConfigStore(app,storageOptions).load();return {modelName:config.model_name||''};},get, save, capture, resolve, test, assertTested, listResources, defaultResourceId, setDefaultResource };
 }
 module.exports = { createFactoryCodingModelConfig };

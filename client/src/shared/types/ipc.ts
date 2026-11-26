@@ -316,7 +316,7 @@ export interface YuDuBidBridge {
     onConversationUpdate(callback:(event:{id:string;workspace?:import('./factoryProjects').FactoryProject;state?:import('./factoryConversations').FactoryConversation;live?:import('./factoryConversations').FactoryConversation['live']})=>void):()=>void;
     conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
     conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
-    conversationCreate(payload?: { sourceProjectId?: string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
+    conversationCreate(payload?: { sourceProjectId?: string; modelResourceId?:string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
     conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean; mode?:'send'|'queue'|'steer'; requestId?:string; expectedMessageId?:string }): Promise<{id:string;status:'started'|'queued'|'cancelled'}>;
@@ -340,7 +340,8 @@ export interface YuDuBidBridge {
     requirementCheckpointRestore(payload:{id:string;checkpointId:string}):Promise<string>;
     conversationStop(payload: { id: string }): Promise<void>;
     conversationQueueAction(payload:{id:string;action:'resume'|'cancel'|'edit'|'steer';itemId?:string;expectedRevision?:number;text?:string;expectedMessageId?:string}):Promise<void>;
-    conversationDraft(payload: { projectContext?:import('./factoryConversations').FactoryProjectContext; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
+    conversationModels(id?:string):Promise<import('./factoryConversations').FactoryConversationModels>;
+    conversationDraft(payload: { modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;

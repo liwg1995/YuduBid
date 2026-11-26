@@ -61,6 +61,7 @@ const bridge = {
     requirementCheckpointRestore: payload => invoke('factory:requirement-checkpoint-restore',payload),
     conversationStop: (payload) => invoke('factory:conversation-stop', payload),
     conversationQueueAction: (payload) => invoke('factory:conversation-queue-action', payload),
+    conversationModels: id => invoke('factory:conversation-models',id),
     conversationDraft: (payload) => invoke('factory:conversation-draft', payload),
     executionResources: () => invoke('factory:execution-resources'),
     executionCliSave: input => invoke('factory:execution-cli-save',input),

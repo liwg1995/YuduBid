@@ -30,6 +30,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:requirement-checkpoint-restore',(_event,input)=>service.requirements.restoreCheckpoint(input));
   ipcMain.handle('factory:conversation-stop', (_event, payload) => service.conversations.stop(payload));
   ipcMain.handle('factory:conversation-queue-action', (_event, payload) => service.conversations.queueAction(payload));
+  ipcMain.handle('factory:conversation-models', (_event, id) => service.conversations.models(id));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
   ipcMain.handle('factory:execution-resources',()=>service.requirements.resources.list());
   ipcMain.handle('factory:execution-cli-save',(_event,input)=>service.requirements.resources.saveCli(input));
