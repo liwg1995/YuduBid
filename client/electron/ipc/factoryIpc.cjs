@@ -96,6 +96,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:project-files', (_event, payload) => service.projects.files(payload));
   ipcMain.handle('factory:project-read-file', (_event, payload) => service.projects.readFile(payload));
   ipcMain.handle('factory:project-write-file', (_event, payload) => service.projects.writeFile(payload));
+  ipcMain.handle('factory:project-turn-file', (_event, input) => service.projects.workbench.readTurnFile(input));
   ipcMain.handle('factory:project-workbench', (_event, payload) => service.projects.workbench.inspect(payload));
   ipcMain.handle('factory:project-preview', (_event, payload) => service.projects.workbench.preview(payload));
   ipcMain.handle('factory:project-git', (_event, payload) => service.projects.git(payload));

@@ -20,7 +20,9 @@ const now = () => new Date().toISOString();
 const limit = 256 * 1024;
 function createFactoryProjects({ app, dialog, codingExecutable, codingArguments, aiService, modelStoreOptions }) {
   const autoVersions=require('./factoryAutoVersions.cjs').createFactoryAutoVersions({app});
-  function version(project,label){const info=autoVersions.snapshot(project,label);if(info){project.autoVersion=info;save(project);}}
+  function version(project,label){const info=autoVersions.snapshot(project,label);if(info){project.autoVersion=info;save(project);}return info;}
+  function bindRunVersion(project,run,phase){const info=version(project,'开发'+(phase==='before'?'前':run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8));if(info?.enabled&&info.commit)run[phase==='before'?'versionBefore':'versionAfter']=info.commit;else run.versionError=info?.error||'此工作区未启用自动版本。';const index=project.runs.findIndex(item=>item.id===run.id);if(index>=0){project.runs[index]=run;save(project);}}
+
   const store = path.join(app.getPath('userData'), 'workspace', 'factory-projects');
   const usage=require('./factoryUsage.cjs').createFactoryUsage({app});
   const active = new Map();
@@ -216,7 +218,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const run = { id: randomUUID(), executor, mcpBindings, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
-    version(project,'开发前 · '+run.id.slice(0,8));
+    bindRunVersion(project,run,'before');
     if(mcpBindings.length){if(review||!sopOwner||(!sopDevelopment&&artifactPath!=='implementation.md'))throw Error('仅标准流程开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
     const command = codingCommand(model, review, executor);
     run.script = executorInfo(executor).name + (review ? '代码评审' : '开发任务'); run.command = executorInfo(executor).command + ' · 非交互执行';
@@ -237,7 +239,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     }
     execution.promise = (async () => {
       try {
-        version(read(id),'开发前 · '+run.id.slice(0,8));
+        bindRunVersion(read(id),run,'before');
         run.result = await runFactoryModelCoding({ aiService: {chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, mcpCatalog: mcp.catalog, signal: controller.signal,
           onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-1000);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
@@ -270,7 +272,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (run.allowScripts && !run.optionalScripts) { const checked = read(id).runs.filter((item) => run.scriptRuns?.includes(item.id)); const last = new Map(checked.map((item) => [item.script, item])); if (!checked.length || [...last.values()].some((item) => item.status !== 'passed')) throw Error('没有全部通过的真实项目脚本记录，测试节点不能判为完成。'); }
         run.status = controller.signal.aborted ? 'stopped' : 'passed';
       } catch (error) { run.status = controller.signal.aborted ? 'stopped' : 'failed'; run.error = error.message || String(error); }
-      finally { mcp.close();run.finishedAt = now(); persist();version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(run.id); }
+      finally { mcp.close();run.finishedAt = now(); persist();bindRunVersion(read(id),run,'after'); active.delete(run.id); }
     })();
     return run.id;
   }
@@ -289,7 +291,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       if(controller.signal.aborted)throw Error('开发任务已停止。');
       launch(project,run,command.command,command.args,factoryCodingPrompt(run.request),{...prepared,controller,alreadySaved:true});
       await waitRun(project.id,run.id);
-    }catch(error){prepared?.cleanup();run.status=controller.signal.aborted?'stopped':'failed';run.error=prepared?prepared.redact(error.message):error.message;run.finishedAt=now();const latest=read(project.id);latest.runs[latest.runs.findIndex(item=>item.id===run.id)]=run;save(latest);active.delete(run.id);}})();
+    }catch(error){prepared?.cleanup();run.status=controller.signal.aborted?'stopped':'failed';run.error=prepared?prepared.redact(error.message):error.message;run.finishedAt=now();const latest=read(project.id);latest.runs[latest.runs.findIndex(item=>item.id===run.id)]=run;save(latest);bindRunVersion(read(project.id),run,'after');active.delete(run.id);}})();
     return run.id;
   }
   function launch(project, run, command, args, input, options={}) {
@@ -330,7 +332,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         if (run.error?.includes('ENOENT')) run.error = '无法启动所选CLI，请重新检测安装与PATH。';
       }
       if(recordEvidence)try{run.sourceHashAfter=factorySourceFingerprintSync(fileOf(project,project.scriptDirectory||''));}catch(error){run.evidenceError=error.message;console.info('[factory-script-evidence]',{projectId:id,phase:'after',code:'unavailable'});}
-      persist();if(run.kind==='coding')version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(run.id);
+      persist();if(run.kind==='coding')bindRunVersion(read(id),run,'after'); active.delete(run.id);
     }
     child.stdout.on('data', append); child.stderr.on('data', append);
     child.on('error', (error) => finish(null, error.message));
@@ -368,13 +370,13 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     const project = read(id);
     if (sopOwners.get(id) !== owner || project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('工作区未取得当前需求的执行权。');
     const run = { id: randomUUID(), sopOwner: owner, executor: 'codex', isolation: 'docker', kind: 'coding', script: 'Docker SOP节点', command: 'Docker · Codex', request, truncated: false, status: 'running', startedAt: now(), output: '' };
-    version(project,'开发前 · '+run.id.slice(0,8));active.set(run.id, { controller, factoryRun: run }); project.runs.push(run); save(project); return run.id;
+    bindRunVersion(project,run,'before');active.set(run.id, { controller, factoryRun: run }); project.runs.push(run); save(project); return run.id;
   }
   function finishExternal({ id, runId, result, error, scriptEvidence = [] }) {
     const handle = active.get(runId); if (!handle?.controller) throw Error('外部执行记录不存在。');
     const project = read(id); const run = project.runs.find(item => item.id === runId);
     Object.assign(run, { status: handle.controller.signal.aborted ? 'stopped' : error ? 'failed' : 'passed', result, error, scriptEvidence, output: result || error || '', finishedAt: now() });
-    save(project);version(read(id),'开发'+(run.status==='passed'?'完成':'中断')+' · '+run.id.slice(0,8)); active.delete(runId); return run;
+    save(project);bindRunVersion(read(id),run,'after'); active.delete(runId); return run;
   }
   const delivery = createFactoryCodingDelivery({ read, save, activeDeliveries, startCoding, startScript: start, waitRun, stopRun: stop, rootOf, ignored, packageInfo, captureModel: codingModel.capture });
   let parallel;

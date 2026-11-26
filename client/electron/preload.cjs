@@ -127,6 +127,7 @@ const bridge = {
     projectFiles: (payload) => invoke('factory:project-files', payload),
     projectReadFile: (payload) => invoke('factory:project-read-file', payload),
     projectWriteFile: (payload) => invoke('factory:project-write-file', payload),
+    projectTurnFile: input => invoke('factory:project-turn-file',input),
     projectWorkbench: (payload) => invoke('factory:project-workbench', payload),
     projectPreview: (payload) => invoke('factory:project-preview', payload),
     projectGit: (payload) => invoke('factory:project-git', payload),

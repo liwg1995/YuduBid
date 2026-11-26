@@ -4,6 +4,7 @@ export interface FactoryCliDetection { executor: string; available: boolean; mcp
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
 export interface FactoryExecutionEvent {output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
 export interface FactoryCommandRun {
+  versionBefore?:string;versionAfter?:string;versionError?:string;
   writtenFiles?:string[];
   sourceHashBefore?:string;sourceHashAfter?:string;evidenceError?:string;
   events?:FactoryExecutionEvent[];
@@ -39,4 +40,5 @@ export interface FactoryCodingModelConfig {
 }
 export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 'revision' | 'hasApiKey' | 'tested'> { name?: string; scope?: string; expectedRevision: number; apiKey?: string; clearApiKey?: boolean }
 
-export interface FactoryWorkbench {project:FactoryProject;files:string[];truncated:boolean;sourceHash?:string;evidenceError?:string;previewEntries:string[]}
+export interface FactoryTurnSnapshot {runId:string;available:boolean;before?:string;after?:string;reason?:string;files:{path:string;kind:'added'|'modified'|'deleted'}[];diff:string;diffError?:string;truncated?:boolean}
+export interface FactoryWorkbench {turn?:FactoryTurnSnapshot;project:FactoryProject;files:string[];truncated:boolean;sourceHash?:string;evidenceError?:string;previewEntries:string[]}

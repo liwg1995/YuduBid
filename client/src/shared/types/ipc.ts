@@ -407,7 +407,8 @@ export interface YuDuBidBridge {
     projectFiles(payload: { id: string; directory?: string }): Promise<import('./factoryProjects').FactoryProjectFiles>;
     projectReadFile(payload: { id: string; file: string }): Promise<import('./factoryProjects').FactoryProjectFile>;
     projectWriteFile(payload: { id: string; file: string; content: string; expectedHash: string }): Promise<import('./factoryProjects').FactoryProjectFile>;
-    projectWorkbench(payload: { id: string }): Promise<import('./factoryProjects').FactoryWorkbench>;
+    projectTurnFile(input:{id:string;runId:string;file:string;side?:'before'|'after'}):Promise<import('./factoryProjects').FactoryProjectFile&{commit:string;side:'before'|'after';runId:string}>;
+    projectWorkbench(payload: { id: string;runId?:string }): Promise<import('./factoryProjects').FactoryWorkbench>;
     projectPreview(payload: { id: string; entry: string }): Promise<{url:string;sourceHash:string;createdAt:string;entry:string}>;
     projectGit(payload: { id: string }): Promise<import('./factoryProjects').FactoryProjectGit>;
     projectStart(payload: { id: string; script: string; packageHash: string }): Promise<string>;

@@ -3,8 +3,9 @@ const path = require('node:path');
 const { factorySourceFingerprint } = require('./factorySourceFingerprint.cjs');
 const { createFactoryStaticPreview } = require('./factoryStaticPreview.cjs');
 function createFactoryWorkbench({ app, projects, staticPreviews }) {
+  const versions=require('./factoryAutoVersions.cjs').createFactoryAutoVersions({app});
   const previews = staticPreviews || createFactoryStaticPreview({ app }), currentPreviews = new Map();
-  async function inspect({ id }) {
+  async function inspect({ id, runId }) {
     const project = projects.get(id), files = []; let truncated = false, directories = 0;
     function visit(directory = '', depth = 0) {
       if (++directories > 300 || depth > 8 || files.length >= 300) { truncated = true; return; }
@@ -21,7 +22,8 @@ function createFactoryWorkbench({ app, projects, staticPreviews }) {
     const previewEntries = ['source/dist/index.html', 'source/build/index.html', 'source/index.html', 'dist/index.html', 'index.html'].filter(file => {
       try { let target = project.root; for (const part of file.split('/')) { target = path.join(target, part); if (fs.lstatSync(target).isSymbolicLink()) return false; } return fs.statSync(target).isFile()&&!/<script[^>]+src=["'][^"']*\.(?:tsx?|jsx|vue)(?:[?"'])/i.test(fs.readFileSync(target,'utf8')); } catch { return false; }
     });
-    return { project, files, truncated, sourceHash, evidenceError, previewEntries };
+    const run=runId?project.runs.find(item=>item.id===runId):undefined;if(runId&&!run)throw Error('此工作区没有所选执行记录。');
+    return { project, files, truncated, sourceHash, evidenceError, previewEntries,...(run?{turn:versions.turn(project,run)}:{}) };
   }
   async function preview({ id, entry }) {
     const state = await inspect({ id });
@@ -34,6 +36,7 @@ function createFactoryWorkbench({ app, projects, staticPreviews }) {
     const previous = currentPreviews.get(id); currentPreviews.set(id,captured.id); if(previous)previews.remove(previous);
     return { url, sourceHash: after, createdAt: captured.createdAt, entry };
   }
-  return { inspect, preview };
+  function readTurnFile({id,runId,file,side}){const project=projects.get(id),run=project.runs.find(item=>item.id===runId);if(!run)throw Error('此工作区没有所选执行记录。');return versions.readTurnFile(project,run,file,side);}
+  return { inspect, preview,readTurnFile };
 }
 module.exports = { createFactoryWorkbench };

@@ -2076,3 +2076,9 @@
 .factory-workflow-control p { margin:0; white-space:pre-wrap; }.factory-workflow-control footer { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
 .factory-workflow-control-receipt { border-left:2px solid var(--yb-primary); padding:8px 10px; background:var(--yb-control-bg); border-radius:4px; }
 .factory-workflow-control-receipt small { color:var(--yb-text-soft); font-size:11px; }
+
+.factory-message-results { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; color:var(--yb-text-soft); }
+.factory-page .factory-message-results button { font-size:11px; padding:2px 0; min-height:24px; border:0; background:transparent; color:var(--yb-primary); }
+.factory-message-results button:hover { text-decoration:underline; }
+.factory-results-scope { display:grid; gap:4px; padding:8px 12px; font-size:11px; color:var(--yb-text-soft); border-bottom:1px solid var(--yb-border-soft); min-width:0; }
+.factory-results-scope select { width:100%; min-width:0; font-size:12px; }
