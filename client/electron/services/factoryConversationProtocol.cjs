@@ -8,7 +8,7 @@ function parseConversationAction(raw) {
   throw Error('回复操作或字段无效。');
 }
 function previewReply(raw) {
-  if (!/"action"\s*:\s*"reply"/.test(raw)) return '';
+  if (!/"action"\s*:\s*"(?:reply|workspace|delegate)"/.test(raw)) return '';
   const match = /"content"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(raw);
   if (!match) return '';
   let text = match[1];
@@ -18,5 +18,5 @@ function previewReply(raw) {
   }
   return '';
 }
-const formatInstruction = '响应必须是严格JSON，所有属性名和字符串用双引号。合法示例：{"action":"reply","content":"中文回复"}、{"action":"workspace","task":"本轮任务"}、{"action":"delegate","roleId":"已引用角色ID","task":"独立任务"}。不要输出JavaScript对象、注释、解释或代码围栏。';
+const formatInstruction = '响应必须是严格JSON，所有属性名和字符串用双引号。合法示例：{"action":"reply","content":"中文回复"}、{"action":"workspace","content":"对用户需求的简短理解与本轮步骤","task":"本轮任务"}、{"action":"delegate","roleId":"已引用角色ID","content":"本轮目标与协作安排","task":"独立任务"}。不要输出JavaScript对象、注释、解释或代码围栏。';
 module.exports = { parseConversationAction, previewReply, formatInstruction };

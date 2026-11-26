@@ -12,7 +12,7 @@ export interface FactoryConversation extends FactoryConversationSummary {
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
   requirements?:{id:string;title:string;status:string}[];
-  messages: { id: string; role: 'user' | 'assistant'; replyToId?:string; pending?:boolean; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
+  messages: { id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';
   runtime?: 'native' | 'docker'; dockerImage?: string;

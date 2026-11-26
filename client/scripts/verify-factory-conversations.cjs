@@ -11,8 +11,9 @@ const { createFactoryConversations } = require('../electron/services/factoryConv
  const aiService = { chat: async ({ messages, signal }) => {
    if (pause) { await new Promise((resolve, reject) => { if (signal.aborted) reject(Error('已停止')); else signal.addEventListener('abort', () => reject(Error('已停止')), { once: true }); }); }
    if (messages[0].content.includes('你是个人软件工程工作台')) {
-     return JSON.stringify(messages.at(-1).content.includes('只讨论') ? { action: 'reply', content: '建议先明确加法接口。' } : { action: 'workspace', task: '保存source/note.txt，内容为已实现。' });
+     return JSON.stringify(messages.at(-1).content.includes('只讨论') ? { action: 'reply', content: '建议先明确加法接口。' } : { action: 'workspace', content: '我会先核对当前文件，再保存所需内容；完成后说明验证情况。', task: '保存source/note.txt，内容为已实现。' });
    }
+   assert(service.get(service.list()[0].id).messages.at(-1).executionIntro?.includes('先核对当前文件'),'文件操作前已持久化工作说明');
    const actions = messages.filter(item => item.role === 'assistant').map(item => JSON.parse(item.content));
    if (!actions.length) return JSON.stringify({ action: 'read', path: 'source/note.txt' });
    if (!actions.some(item => item.action === 'write')) return JSON.stringify({ action: 'write', path: 'source/note.txt', content: '已实现', expectedHash: JSON.parse(messages.at(-1).content).toolResult.hash || null });
@@ -28,7 +29,7 @@ const { createFactoryConversations } = require('../electron/services/factoryConv
    service.send({ id, text: '只讨论，不改代码' }); let value = await wait(id);
    assert.equal(value.status, 'idle', value.error); assert(!value.workspace); assert.equal(value.messages.length, 2);
    service.send({ id, text: '现在实现文件' }); assert.throws(() => service.send({ id, text: '重复发送' }), /当前回复/);
-   value = await wait(id); assert.equal(value.status, 'idle', value.error); const projectId = value.workspace.id;
+   value = await wait(id); assert.equal(value.status, 'idle', value.error); const projectId = value.workspace.id;assert(value.messages.at(-1).executionIntro?.includes('先核对当前文件'));assert(createFactoryConversations({app,projects}).get(id).messages.at(-1).executionIntro?.includes('先核对当前文件'),'重启后保留工作说明');
    assert.equal(fs.readFileSync(path.join(value.workspace.root, 'source/note.txt'), 'utf8'), '已实现');
    service.send({ id, text: '继续修改' }); value = await wait(id); assert.equal(value.workspace.id, projectId); assert.equal(value.status, 'idle', value.error);
    assert(value.workspace.runs[0].events.some(event=>event.action==='read'&&event.phase==='started'));assert(value.workspace.runs[0].events.some(event=>event.action==='write'&&event.phase==='completed'&&event.success));assert(progress.some(project=>project.runs.some(run=>run.events?.some(event=>event.action==='write'&&event.phase==='started'))),'实际文件操作开始时推送进度');

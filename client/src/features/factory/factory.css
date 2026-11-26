@@ -1819,3 +1819,6 @@
 .factory-chat-input-hints small { font-size:11px; color:var(--yb-text-soft); }
 .factory-chat-save-note { border-left:1px solid var(--yb-border-soft); padding-left:12px; }
 .factory-context-link { font-size:11px; }
+.factory-chat-intro { margin:0 0 18px; color:var(--yb-text); font-size:14px; line-height:1.85; max-width:860px; }
+.factory-chat-intro p { margin:0 0 10px; }
+.factory-chat-intro + .factory-execution-activity { margin-top:8px; }
