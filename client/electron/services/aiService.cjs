@@ -899,11 +899,11 @@ async function readChatResponse(response, onChunk, onDelta) {
     if (data.error) throw Error(data.error.message || String(data.error));
     const message = data.choices?.[0]?.message || {};
     onDelta?.({ content: message.content || '', reasoning: message.reasoning_content || '' });
-    return { data, content: message.content || '', finishReason: data.choices?.[0]?.finish_reason };
+    return { data, content: message.content || '', reasoningChars:typeof message.reasoning_content==='string'?message.reasoning_content.length:0, finishReason: data.choices?.[0]?.finish_reason };
   }
   if (pending) consume(pending);
   if (!parsedChunks) throw Error('流式响应没有可解析的数据，请改用普通请求重试');
-  return { data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, finishReason };
+  return { data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, reasoningChars:reasoning.length, finishReason };
 }
 
 async function fetchChatCompletion(app, config, body, options = {}) {
@@ -990,10 +990,15 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         }
 
         await timeout.run(ensureOk(response, 'AI 请求失败'));
-        return await timeout.run(readChatResponse(response, () => {
+        const parsed = await timeout.run(readChatResponse(response, () => {
           timeout.touch();
           notifyAiResponse();
         }, request.streamCallback));
+        if ((!parsed.content || !parsed.content.trim()) && parsed.finishReason !== 'length') {
+          console.warn('[ai-empty-output]', JSON.stringify({model:config.model_name,provider:config.text_model_provider,finishReason:parsed.finishReason||'unknown',reasoningChars:parsed.reasoningChars||0}));
+          throw markAiRequestError(new Error('模型服务未返回有效正文，请稍后继续当前任务或切换模型。'), {retryable:true});
+        }
+        return parsed;
       } catch (error) {
         if (request.signal?.aborted) {
           throw markAiRequestError(error, { retryable: false });
@@ -1017,7 +1022,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       throw new Error('模型输出达到 Token 上限被截断，本次结果未保存。请提高输出上限后重试。');
     }
     if (typeof content !== 'string' || !content.trim()) {
-      throw new Error('模型未返回可用正文，可能只返回了推理过程。请检查模型输出设置后重试。');
+      throw new Error('模型服务未返回有效正文，请稍后继续当前任务或切换模型。');
     }
     try {
       usageStatsStore?.record({

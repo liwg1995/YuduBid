@@ -1809,3 +1809,13 @@
 .factory-command-result pre,.factory-code-preview { overflow:auto; max-height:60dvh; padding:16px; font:12px/1.8 ui-monospace,monospace; white-space:pre; }
 .factory-code-preview { margin:0; min-height:180px; }
 .factory-mcp-review-entry { margin:0; display:inline-flex; }
+.factory-chat-failure { margin:12px 24px; padding:16px 18px; border:1px solid var(--yb-border-soft); border-left:3px solid #c97983; border-radius:8px; background:var(--yb-card-bg); font-size:13px; }
+.factory-chat-failure > strong { font-size:13px; font-weight:600; }
+.factory-chat-failure p { margin:7px 0; line-height:1.7; overflow-wrap:anywhere; }
+.factory-chat-failure small,.factory-chat-failure summary { color:var(--yb-text-soft); font-size:12px; }
+.factory-chat-failure details { margin-top:12px; }
+.factory-chat-failure pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; }
+.factory-chat-input-hints { align-items:center; gap:6px 16px; }
+.factory-chat-input-hints small { font-size:11px; color:var(--yb-text-soft); }
+.factory-chat-save-note { border-left:1px solid var(--yb-border-soft); padding-left:12px; }
+.factory-context-link { font-size:11px; }
