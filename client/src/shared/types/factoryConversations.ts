@@ -16,6 +16,7 @@ export interface FactoryConversation extends FactoryConversationSummary {
   modelResourceId?:string;
   modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
   live?: {messageId:string;content:string;reasoning:string;status:string};
+  executionTask?:{id:string;request:string;task:string;status:'pending'|'running'|'completed';error?:string;lastRunId?:string;outputs?:string[]};
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
   requirements?:{id:string;title:string;status:string;sourceMessageId?:string}[];
