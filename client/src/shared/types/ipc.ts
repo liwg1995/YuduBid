@@ -314,6 +314,10 @@ export interface YuDuBidBridge {
   factory: {
     conversationCliStatus(executor: string, options?: { runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
     onConversationUpdate(callback:(event:{id:string;workspace?:import('./factoryProjects').FactoryProject;state?:import('./factoryConversations').FactoryConversation;live?:import('./factoryConversations').FactoryConversation['live']})=>void):()=>void;
+    deliverablesList(source:import('./factoryDeliverables').FactoryDeliverableSource):Promise<import('./factoryDeliverables').FactoryDeliverable[]>;
+    deliverablesRead(input:{source:import('./factoryDeliverables').FactoryDeliverableSource;documentId:string;expectedHash?:string}):Promise<import('./factoryDeliverables').FactoryDeliverableDocument>;
+    deliverablesExport(input:import('./factoryDeliverables').FactoryDeliverableExportInput):Promise<import('./factoryDeliverables').FactoryDeliverableExportResult>;
+    onDeliverableExportProgress(callback:(value:import('./factoryDeliverables').FactoryDeliverableExportProgress)=>void):()=>void;
     conversationDeliveriesList():Promise<import('./factoryConversationDeliveries').ConversationDeliverySummary[]>;
     conversationDeliveriesGet(id:string):Promise<import('./factoryConversationDeliveries').ConversationDelivery>;
     conversationDeliveriesSubmit(input:{id:string;expectedRevision:number;note:string}):Promise<import('./factoryConversationDeliveries').ConversationDelivery>;

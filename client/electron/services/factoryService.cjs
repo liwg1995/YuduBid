@@ -527,9 +527,10 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const requirements = createFactoryRequirements({ app, projects, staticPreviews });
   const conversations=createFactoryConversations({ app, projects, requirements });
   const conversationDeliveries=require('./factoryConversationDeliveries.cjs').createFactoryConversationDeliveries({app,projects,conversations});
+  const deliverables=require('./factoryDeliverables.cjs').createFactoryDeliverables({app,dialog,projects,requirements,conversations,conversationDeliveries});
   const schedules=require('./factorySchedules.cjs').createFactorySchedules({app,projects,requirements,conversations});
   return {
-    list, get, taskDrafts, projects, requirements, conversations, conversationDeliveries, schedules,
+    list, get, taskDrafts, projects, requirements, conversations, conversationDeliveries, deliverables, schedules,
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,
