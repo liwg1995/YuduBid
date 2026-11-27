@@ -32,6 +32,7 @@ const { createFactoryDockerRuntime, dockerCreateArgs } = require('../electron/se
    assert(calls.filter(call => call.args[0] === 'run').every(call => call.args.includes('none') && call.args.includes('never')));
    const home = path.join(root, '独立HOME'); const workspace = path.join(root, '源码'); fs.mkdirSync(home); fs.mkdirSync(workspace);
    const args = dockerCreateArgs({ imageId, name: 'factory-chat-1234', home, workspace, writable: false, args: ['exec', '-'], environment: { OPENAI_API_KEY: 'fixture-private-key' } });
+   const fullArgs=dockerCreateArgs({imageId,name:'factory-chat-1234',home,workspace,writable:true,permissions:'full',args:[]});assert(!fullArgs.includes('--read-only'));assert(fullArgs.includes('--cap-drop'));assert(!fullArgs.includes('--privileged'));assert.equal(fullArgs.filter(arg=>arg==='--mount').length,2,'完全访问不扩大主机挂载');
    assert(args.includes('--read-only')); assert(args.includes('never')); assert(args.some(arg => arg.includes('target=/workspace,readonly')));
    assert(!args.join(' ').includes('fixture-private-key')); assert(!args.some(arg => arg.includes('docker.sock'))); assert(!args.includes('--privileged'));
    assert(args.includes('HOME=/home/agent')); assert(args.includes('OPENAI_API_KEY'));

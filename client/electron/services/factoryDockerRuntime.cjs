@@ -19,7 +19,7 @@ function findDocker() {
   }
   return undefined;
 }
-function dockerCreateArgs({ imageId, name, home, workspace, writable, args, entrypoint = 'codex', readOnlySource = false, environment = {} }) {
+function dockerCreateArgs({ imageId, name, home, workspace, writable, args, entrypoint = 'codex', readOnlySource = false, permissions = 'workspace', environment = {} }) {
   validateDockerImage(imageId);
   if (!['codex', 'npm'].includes(entrypoint)) throw Error('容器执行入口无效。');
   if (!/^factory-chat-[a-f\d-]+$/i.test(name)) throw Error('容器标识无效。');
@@ -37,7 +37,7 @@ function dockerCreateArgs({ imageId, name, home, workspace, writable, args, entr
   }
   const env = { HOME: '/home/agent', CODEX_HOME: '/home/agent/.codex', TMPDIR: '/tmp', NO_COLOR: '1', CI: '1' };
   for (const key of ['LANG', 'LC_ALL', 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL']) if (environment[key]) env[key] = environment[key];
-  return ['create', '--interactive', '--name', name, '--pull', 'never', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--pids-limit', '256', '--tmpfs', '/tmp:rw,nosuid,size=512m', ...(process.getuid ? ['--user', `${process.getuid()}:${process.getgid()}`] : []), ...mounts, ...Object.keys(env).flatMap(key => ['--env', ['HOME', 'CODEX_HOME', 'TMPDIR', 'NO_COLOR', 'CI'].includes(key) ? `${key}=${env[key]}` : key]), '--workdir', entrypoint === 'npm' ? '/workspace/source' : '/workspace', '--entrypoint', entrypoint, imageId, ...args];
+  return ['create', '--interactive', '--name', name, '--pull', 'never', ...(permissions==='full'&&writable&&!readOnlySource?[]:['--read-only']), '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--pids-limit', '256', '--tmpfs', '/tmp:rw,nosuid,size=512m', ...(process.getuid ? ['--user', `${process.getuid()}:${process.getgid()}`] : []), ...mounts, ...Object.keys(env).flatMap(key => ['--env', ['HOME', 'CODEX_HOME', 'TMPDIR', 'NO_COLOR', 'CI'].includes(key) ? `${key}=${env[key]}` : key]), '--workdir', entrypoint === 'npm' ? '/workspace/source' : '/workspace', '--entrypoint', entrypoint, imageId, ...args];
 }
 function createFactoryDockerRuntime({ executeFile = execute, locate = findDocker } = {}) {
   async function status(image, { signal } = {}) {
@@ -79,7 +79,7 @@ function createFactoryDockerRuntime({ executeFile = execute, locate = findDocker
       return { available: true, kind: 'docker', command, context, endpoint, imageId, version: cliVersion, mcp, message: `Docker ${version} 与镜像内Codex检测通过。仅挂载本会话HOME和工作区。`, installUrl };
     } catch { return { available: false, kind: 'docker', message: '镜像中Codex不可执行或缺少所需续接协议。请检查镜像的Codex安装、平台架构及版本。', installUrl }; }
   }
-  async function prepare({ detected, imageId, expectedEndpoint, home, workspace, writable, args, entrypoint, readOnlySource, environment, signal }) {
+  async function prepare({ detected, imageId, expectedEndpoint, home, workspace, writable, args, entrypoint, readOnlySource, permissions, environment, signal }) {
     if (!detected.available || detected.imageId !== imageId || (expectedEndpoint && expectedEndpoint !== detected.endpoint)) throw Error('Docker镜像或连接已变化，请新建对话并重新检测。');
     const name = 'factory-chat-' + randomUUID();
     const env = { ...process.env, ...environment, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, DOCKER_HOST: detected.endpoint };
@@ -88,7 +88,7 @@ function createFactoryDockerRuntime({ executeFile = execute, locate = findDocker
     const cleanup = () => executeFile(detected.command, ['rm', '--force', '--volumes', name], { env, encoding: 'utf8', timeout: 10000, maxBuffer: 10000, windowsHide: true }).catch(() => {});
     if (signal.aborted) throw Error('回复已停止。');
     try {
-      await executeFile(detected.command, dockerCreateArgs({ imageId, name, home, workspace, writable, args, entrypoint, readOnlySource, environment }), { env, signal, encoding: 'utf8', timeout: 30000, maxBuffer: 10000, windowsHide: true });
+      await executeFile(detected.command, dockerCreateArgs({ imageId, name, home, workspace, writable, args, entrypoint, readOnlySource, permissions, environment }), { env, signal, encoding: 'utf8', timeout: 30000, maxBuffer: 10000, windowsHide: true });
       if (signal.aborted) { await cleanup(); throw Error('回复已停止。'); }
       return { command: detected.command, args: ['start', '--attach', '--interactive', name], kind: 'docker', env, dockerName: name, cleanup };
     } catch (error) { await cleanup(); if (signal.aborted) throw Error('回复已停止。'); throw Error('Docker容器准备失败，请检查本地服务及目录共享权限。'); }

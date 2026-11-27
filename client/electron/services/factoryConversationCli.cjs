@@ -35,7 +35,8 @@ function createFactoryConversationCli({ app, projects }) {
     try { const isolation = await probeNativeSandbox(probeRoot); return { ...cli, available: cli.available && isolation.available, supported: true, isolation, reason: isolation.available ? undefined : isolation.message }; }
     finally { fs.rmSync(probeRoot, { recursive: true, force: true }); }
   }
-  async function run({ id, executor = 'codex', prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint, script, readOnlySource = false, mcpProfile }) {
+  async function run({ permissions='workspace',id, executor = 'codex', prompt, workspace, writable = false, model, sessionId, signal, runtime = 'native', dockerImageId, dockerEndpoint, script, readOnlySource = false, mcpProfile }) {
+    require('./factoryConversationPermissions.cjs').permissionMode(permissions);require('./factoryConversationPermissions.cjs').assertPermissionEnvironment(permissions,runtime);if(writable)require('./factoryConversationPermissions.cjs').assertWritable(permissions);
     if (script !== undefined && (runtime !== 'docker' || typeof script !== 'string' || !/^[a-z\d][a-z\d:._-]{0,79}$/i.test(script))) throw Error('容器脚本名称无效。');
     if (!uuid.test(id) || (sessionId && !validSession(executor, sessionId))) throw Error('CLI会话编号无效。');
     if (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)) throw Error('CLI模型标识格式无效。');
@@ -69,11 +70,11 @@ function createFactoryConversationCli({ app, projects }) {
     const cwd = workspace ? fs.realpathSync(workspace) : discussion;
     // Docker提供外层隔离；不要求容器额外授予bwrap/命名空间权限。原生执行仍保留原本的Codex沙箱模式。
     // https://learn.chatgpt.com/docs/agent-approvals-security#os-level-sandbox
-    const sandboxMode = runtime === 'docker' ? 'danger-full-access' : writable ? 'workspace-write' : 'read-only';
-    const args = script ? ['run', script] : executor !== 'codex' ? conversationArgs(executor, { writable, model, sessionId }) : ['exec', '-c', 'sandbox_mode=' + JSON.stringify(sandboxMode), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
+    const sandboxMode = runtime === 'docker'||permissions==='full'&&writable ? 'danger-full-access' : writable ? 'workspace-write' : 'read-only';
+    const args = script ? ['run', script] : executor !== 'codex' ? conversationArgs(executor, { writable, model, sessionId, permissions }) : ['exec', '-c', 'sandbox_mode=' + JSON.stringify(sandboxMode), ...(permissions==='full'&&writable?['-c','approval_policy="never"']:[]), ...(sessionId ? ['resume', sessionId] : []), '--json', '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-'];
     const command = runtime === 'docker'
-      ? await docker.prepare({ detected: detected.isolation, imageId: dockerImageId, expectedEndpoint: dockerEndpoint, home, workspace: cwd, writable, args, entrypoint: script ? 'npm' : 'codex', readOnlySource, environment: env, signal })
-      : nativeSandboxCommand({ home, temporary, workspace: cwd, writable, executable: detected.path, args });
+      ? await docker.prepare({ detected: detected.isolation, imageId: dockerImageId, expectedEndpoint: dockerEndpoint, home, workspace: cwd, writable, args, entrypoint: script ? 'npm' : 'codex', readOnlySource, permissions, environment: env, signal })
+      : permissions==='full'&&writable?{command:detected.path,args,kind:'full-access'}:nativeSandboxCommand({ home, temporary, workspace: cwd, writable, executable: detected.path, args });
     if (signal.aborted) { await command.cleanup?.(); throw Error('回复已停止。'); }
     return new Promise((resolve, reject) => {
       let output = ''; let protocolOutput = ''; let overflow = false; let timedOut = false; let done = false; let forceTimer;

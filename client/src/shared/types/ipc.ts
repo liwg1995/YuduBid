@@ -352,7 +352,7 @@ export interface YuDuBidBridge {
     conversationQueueAction(payload:{id:string;action:'resume'|'cancel'|'edit'|'steer';itemId?:string;expectedRevision?:number;text?:string;expectedMessageId?:string}):Promise<void>;
     conversationWorkflowControl(input:{id:string;messageId:string}):Promise<import('./factoryConversations').FactoryWorkflowControlReceipt>;
     conversationModels(id?:string):Promise<import('./factoryConversations').FactoryConversationModels>;
-    conversationDraft(payload: { modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
+    conversationDraft(payload: { permissions?:import('./factoryConversations').FactoryPermissionMode; modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;

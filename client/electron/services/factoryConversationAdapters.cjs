@@ -11,12 +11,12 @@ const authEnv = {
   qwen: ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL', 'DASHSCOPE_API_KEY'],
 };
 function validSession(executor, value) { return typeof value === 'string' && (executor === 'opencode' ? /^ses_[a-zA-Z0-9]{6,100}$/.test(value) : uuid.test(value)); }
-function conversationArgs(executor, { writable, model, sessionId }) {
+function conversationArgs(executor, { writable, model, sessionId, permissions }) {
   const selected = model ? ['--model', model] : [];
   const resume = sessionId ? ['--resume', sessionId] : [];
   if (executor === 'opencode') return ['run', '--standalone', '--format', 'json', '--agent', writable ? 'build' : 'plan', ...(writable ? ['--auto'] : []), ...(sessionId ? ['--session', sessionId] : []), ...selected];
-  if (executor === 'claude') return ['-p', '--output-format', 'json', '--permission-mode', writable ? 'acceptEdits' : 'plan', '--tools', writable ? 'Read,Glob,Grep,Edit,Write,Bash' : '', ...(writable ? ['--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash'] : []), ...resume, ...selected];
-  if (executor === 'gemini' || executor === 'qwen') return ['--prompt', '执行标准输入中的当前任务', '--output-format', 'json', '--approval-mode', writable ? (executor === 'gemini' ? 'auto_edit' : 'auto-edit') : 'default', ...(writable ? ['--allowed-tools', 'run_shell_command'] : []), ...resume, ...selected];
+  if (executor === 'claude') return ['-p', '--output-format', 'json', '--permission-mode', writable ? (permissions==='full'?'bypassPermissions':'acceptEdits') : 'plan', '--tools', writable ? 'Read,Glob,Grep,Edit,Write,Bash' : '', ...(writable ? ['--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash'] : []), ...resume, ...selected];
+  if (executor === 'gemini' || executor === 'qwen') return ['--prompt', '执行标准输入中的当前任务', '--output-format', 'json', '--approval-mode', writable ? (permissions==='full'?'yolo':executor === 'gemini' ? 'auto_edit' : 'auto-edit') : 'default', ...(writable ? ['--allowed-tools', 'run_shell_command'] : []), ...resume, ...selected];
   throw Error('未接入该CLI的对话参数。');
 }
 function conversationResult(executor, output) {

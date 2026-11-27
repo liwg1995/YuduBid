@@ -11,7 +11,7 @@ export interface FactoryCommandRun {
   mcpCalls?:{action:'mcp';server:string;tool:string;success:boolean;at:string}[];
   codingModel?: { mode: 'global' | 'custom'; revision: number; modelName?: string };
   executor?: FactoryCodingExecutor; model?: string; review?: boolean; deliveryId?: string; diagnostic?: { code: string; message: string; suggestion: string };
-  isolation?: 'docker'; scriptEvidence?: { script: string; isolation: string; status: string; exitCode: number | null; at: string; output?: string }[];
+  permissions?: import('./factoryConversations').FactoryPermissionMode; isolation?: 'docker'|'seatbelt'|'bwrap'|'full-access'; scriptEvidence?: { script: string; isolation: string; status: string; exitCode: number | null; at: string; output?: string }[];
   kind?: 'coding' | 'script'; scriptHash?: string; scriptConfig?: import('./factoryRequirements').FactorySopScript; timedOut?: boolean; request?: string; result?: string;
   parentRunId?: string;
   id: string; script: string; command: string;

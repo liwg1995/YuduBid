@@ -6,18 +6,20 @@ export interface FactoryProjectContext {name:string;goal:string;stack:string;con
 export interface FactoryConversationReference {hasScripts?:boolean;fileCount?:number;kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
 export interface FactoryConversationSummary { linkedTasks?:{running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
-export interface FactoryQueuedMessage {
+export type FactoryPermissionMode='read'|'workspace'|'full';
+export interface FactoryQueuedMessage {permissions?:FactoryPermissionMode;
   id:string; text:string; references:FactoryConversationReference[]; allowDevelopment:boolean;
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
 }
 export interface FactoryConversation extends FactoryConversationSummary {
+  permissions?:FactoryPermissionMode; activePermissions?:FactoryPermissionMode;
   modelResourceId?:string;
   modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
   live?: {messageId:string;content:string;reasoning:string;status:string};
   contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
   requirements?:{id:string;title:string;status:string;sourceMessageId?:string}[];
-  messages: { id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; workflowProposal?:FactoryWorkflowProposal; workflowControl?:FactoryWorkflowControl; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
+  messages: { permissions?:FactoryPermissionMode; id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; workflowProposal?:FactoryWorkflowProposal; workflowControl?:FactoryWorkflowControl; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';
   runtime?: 'native' | 'docker'; dockerImage?: string;

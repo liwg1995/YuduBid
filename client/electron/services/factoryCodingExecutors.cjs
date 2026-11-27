@@ -6,13 +6,13 @@ const executors = [
   { id: 'qwen', name: 'Qwen Code（通义）', command: 'qwen', installUrl: 'https://qwenlm.github.io/qwen-code-docs/en/users/quickstart/', help: ['--help'], flags: ['--output-format', '--approval-mode', '--input-format'] },
 ];
 function executorInfo(id) { const item = executors.find((entry) => entry.id === id); if (!item) throw Error('不支持该CLI执行器。'); return item; }
-function executorArgs(id, { model, review, schema } = {}) {
+function executorArgs(id, { model, review, schema, permissions } = {}) {
   const selected = model ? ['--model', model] : [];
-  if (id === 'codex') return ['exec', '--sandbox', review ? 'read-only' : 'workspace-write', '--json', '--skip-git-repo-check', ...selected, ...(schema ? ['--output-schema', schema] : []), '-'];
-  if (id === 'claude') return ['-p', '--output-format', 'json', '--permission-mode', review ? 'plan' : 'acceptEdits', ...(review ? ['--tools', 'Read,Glob,Grep'] : []), ...selected];
-  if (id === 'gemini') return ['--prompt', '执行标准输入中的任务', '--output-format', 'json', '--approval-mode', review ? 'plan' : 'auto_edit', ...selected];
-  if (id === 'qwen') return ['--input-format', 'text', '--output-format', 'json', '--approval-mode', review ? 'plan' : 'auto-edit', ...selected];
-  if (id === 'opencode') return ['run', '--format', 'json', '--agent', review ? 'plan' : 'build', ...selected];
+  if (id === 'codex') return ['exec', ...(permissions==='full'&&!review?['-c','approval_policy="never"']:[]), '--sandbox', review ? 'read-only' : permissions==='full'?'danger-full-access':'workspace-write', '--json', '--skip-git-repo-check', ...selected, ...(schema ? ['--output-schema', schema] : []), '-'];
+  if (id === 'claude') return ['-p', '--output-format', 'json', '--permission-mode', review ? 'plan' : permissions==='full'?'bypassPermissions':'acceptEdits', ...(review ? ['--tools', 'Read,Glob,Grep'] : []), ...selected];
+  if (id === 'gemini') return ['--prompt', '执行标准输入中的任务', '--output-format', 'json', '--approval-mode', review ? 'plan' : permissions==='full'?'yolo':'auto_edit', ...selected];
+  if (id === 'qwen') return ['--input-format', 'text', '--output-format', 'json', '--approval-mode', review ? 'plan' : permissions==='full'?'yolo':'auto-edit', ...selected];
+  if (id === 'opencode') return ['run', '--format', 'json', '--agent', review ? 'plan' : 'build', ...(permissions==='full'&&!review?['--auto']:[]), ...selected];
   throw Error('不支持该CLI执行器。');
 }
 function executorResult(id, output) {

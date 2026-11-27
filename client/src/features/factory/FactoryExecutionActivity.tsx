@@ -6,7 +6,7 @@ import FactoryCodePreview from './FactoryCodePreview';
 import type {FactoryCommandRun,FactoryExecutionEvent} from '../../shared/types/factoryProjects';
 function label(action:string,active:boolean){const pairs:Record<string,[string,string]>={
  'execution-continue':['正在续接当前任务','已续接任务'],'context-compact':['正在整理上下文','已整理上下文'],model:['正在分析下一步','分析完成'],
- list:['正在浏览目录','已浏览目录'],read:['正在读取文件','已读取文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],run:['正在运行','已运行'],mcp:['正在调用工具','已调用工具'],
+ list:['正在浏览目录','已浏览目录'],read:['正在读取文件','已读取文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],command:['正在运行命令','已运行命令'],run:['正在运行','已运行'],mcp:['正在调用工具','已调用工具'],
  'format-retry':['正在校正操作格式','已请求校正操作格式'],'rate-limit-wait':['等待模型频率恢复','等待重试']};return pairs[action]?.[active?0:1]||'执行记录';}
 const statusLabels:Record<string,string>={running:'执行中',stopping:'正在停止',passed:'成功',failed:'失败',stopped:'已停止',interrupted:'已中断'};
 export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:FactoryCommandRun;projectId?:string;runs?:FactoryCommandRun[]}){
@@ -32,13 +32,13 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
      if(event.action==='commentary')return <li className="factory-execution-note" key={keyOf(event)}><MarkdownRenderer allowRawHtml={false}>{event.content||''}</MarkdownRenderer></li>;
      const child=runs.find(item=>item.id===event.commandRunId),working=child?['running','stopping'].includes(child.status):active&&event.phase==='started';
      const failed=event.success===false||child?.status==='failed',finished=event.phase==='completed',status=child?statusLabels[child.status]:working?'执行中':failed?'失败':finished?'成功':'已中断';
-     const detail=event.action==='run'?'npm run '+event.script:event.path||[event.server,event.tool].filter(Boolean).join(' / ');
-     const invocation=event.action==='run'?'$ npm run '+event.script+(event.command?'\n实际脚本：'+event.command:''):event.action+' '+(detail||'');
+     const detail=event.action==='command'?event.command||'Shell命令':event.action==='run'?'npm run '+event.script:event.path||[event.server,event.tool].filter(Boolean).join(' / ');
+     const invocation=event.action==='command'?'$ '+event.command:event.action==='run'?'$ npm run '+event.script+(event.command?'\n实际脚本：'+event.command:''):event.action+' '+(detail||'');
      const output=child?child.output:event.output;
      return <li key={keyOf(event)} data-state={working?'running':failed?'failed':'done'}>
       <details className="factory-tool-receipt">
-       <summary title={detail}><span className="factory-tool-icon" aria-hidden="true">{event.action==='run'?<CodeIcon/>:event.action==='list'?<MagnifyingGlassIcon/>:<FileTextIcon/>}</span><span className="factory-tool-label">{failed?'操作未完成':label(event.action,working)}</span><span className="factory-tool-target">{detail}</span></summary>
-       <div className="factory-tool-receipt-body"><small>{event.action==='run'?'Shell':event.action==='mcp'?'工具调用':'文件工具'}</small><pre className="factory-tool-invocation">{invocation}</pre>
+       <summary title={detail}><span className="factory-tool-icon" aria-hidden="true">{['run','command'].includes(event.action)?<CodeIcon/>:event.action==='list'?<MagnifyingGlassIcon/>:<FileTextIcon/>}</span><span className="factory-tool-label">{failed?'操作未完成':label(event.action,working)}</span><span className="factory-tool-target">{detail}</span></summary>
+       <div className="factory-tool-receipt-body"><small>{['run','command'].includes(event.action)?'Shell':event.action==='mcp'?'工具调用':'文件工具'}</small><pre className="factory-tool-invocation">{invocation}</pre>
         {failed&&<p className="factory-field-hint">{event.error&&/ENOENT|no such file/i.test(event.error)?'文件尚不存在，需新建或确认路径。':'此操作没有成功完成，详情见实际输出。'}</p>}
         <pre className="factory-tool-output">{output!==undefined?(output||event.error||'无输出'):event.error||(working?'等待输出…':finished?'此历史操作没有保存输出快照。':'操作未执行完。')}</pre>
         {event.truncated&&!child&&<small>操作时内容节选；完整当前文件可从下方打开。</small>}
