@@ -2266,3 +2266,24 @@
  .factory-assets-body > aside { position:sticky; top:0; }
  .factory-asset-dialog .factory-asset-list { max-height:min(280px,28dvh); }
 }
+
+/* Adding references is a quiet tool action; selected references are filled tokens. */
+.factory-page .factory-chat-references > .factory-reference-tool {
+ min-height:28px; padding:3px 6px; gap:5px; border:1px solid transparent; border-radius:5px;
+ background:transparent; color:var(--yb-text-soft); font-size:11px; font-weight:400; box-shadow:none;
+}
+.factory-page .factory-chat-references > .factory-reference-tool > svg { width:13px; height:13px; flex-shrink:0; }
+.factory-page .factory-chat-references > .factory-reference-tool:hover:not(:disabled) {
+ background:var(--yb-control-bg); border-color:var(--yb-border-soft); color:var(--yb-text);
+}
+.factory-page .factory-reference-chips > .factory-reference-chip {
+ min-height:24px; padding:2px 8px; gap:8px; border-radius:6px;
+ background:color-mix(in srgb,var(--yb-primary) 11%,var(--yb-control-bg));
+ border:1px solid color-mix(in srgb,var(--yb-primary) 30%,var(--yb-border-soft));
+ color:var(--yb-text); font-size:11px; font-weight:500; box-shadow:none;
+}
+.factory-page .factory-reference-chips > .factory-reference-chip > span:last-child { color:var(--yb-text-soft); font-weight:400; }
+.factory-page .factory-reference-chips > .factory-reference-chip:hover:not(:disabled) {
+ background:color-mix(in srgb,var(--yb-primary) 18%,var(--yb-control-bg)); border-color:var(--yb-primary);
+}
+.factory-page .factory-chat-references :is(.factory-reference-tool,.factory-reference-chip):focus-visible { outline:2px solid var(--yb-primary); outline-offset:2px; }
