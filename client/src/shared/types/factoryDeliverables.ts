@@ -4,7 +4,7 @@ export interface FactoryDeliverableSource {
  submissionId?:string;
 }
 export interface FactoryDeliverable {
- id:string;name:string;file:string;version:string;at?:string;
+ format?:'md'|'docx';id:string;name:string;file:string;version:string;at?:string;
  status:'current'|'history'|'invalidated'|'pending'|'working'|'unavailable'|'snapshot'|'accepted';
  stage:string;reviewed:boolean;hash?:string;bytes:number;reason?:string;
 }

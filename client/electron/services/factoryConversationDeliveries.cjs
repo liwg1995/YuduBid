@@ -34,6 +34,6 @@ function createFactoryConversationDeliveries({app,projects,conversations}){
  async function readFile({id,submissionId,file}){const item=read(id).submissions.find(item=>item.id===submissionId);if(!item?.checkpoint)throw Error('此成果没有文件快照。');return projects.checkpoints.readFile({id:item.checkpoint.id,owner:'conversation-delivery:'+id,file});}
  function context(id){const value=read(id);return value.submissions.length?value.submissions.slice(-3).map(({id,status,note,reviewNote,reviewedAt,unverifiedAccepted})=>({id,status,note,reviewNote,reviewedAt,unverifiedAccepted})):undefined;}
  conversations.setDeliveryContextResolver(context);
- return {list,get,submit,review,files,readFile};
+ return {readDocument:async({id,submissionId,file})=>{const item=read(id).submissions.find(item=>item.id===submissionId);if(!item?.checkpoint)throw Error('此成果没有文件快照。');return projects.checkpoints.readDocument({id:item.checkpoint.id,owner:'conversation-delivery:'+id,file});},list,get,submit,review,files,readFile};
 }
 module.exports={createFactoryConversationDeliveries};

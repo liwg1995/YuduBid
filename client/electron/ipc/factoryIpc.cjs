@@ -51,6 +51,8 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:mcp-review-decide',(_event,input)=>service.requirements.assets.reviews.decide(input));
   ipcMain.handle('factory:role-assets-list',()=>service.requirements.assets.list());
   ipcMain.handle('factory:role-asset-get',(_event,input)=>service.requirements.assets.get(input));
+  ipcMain.handle('factory:role-skill-file',(_event,input)=>service.requirements.assets.skillFile(input));
+  ipcMain.handle('factory:role-skill-check',(_event,input)=>service.requirements.assets.skillCheck(input));
   ipcMain.handle('factory:role-skill-save',(_event,input)=>service.requirements.assets.skillSave(input));
   ipcMain.handle('factory:role-skill-folder-import',()=>service.requirements.assets.skillFolderImport());
   ipcMain.handle('factory:role-skill-import',()=>service.requirements.assets.skillImport());

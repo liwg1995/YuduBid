@@ -2225,3 +2225,44 @@
 .factory-deliverables-body { flex-shrink:0; }
 .factory-page.factory-conversation-delivery-dialog { width:min(1060px,calc(100vw - 40px)); }
 .factory-page .factory-deliverable-row > button { justify-content:stretch; justify-items:start; align-items:start; }
+
+.factory-mention-input { position:relative; min-width:0; }
+.factory-mention-input > textarea { display:block; width:100%; }
+.factory-mention-menu { position:absolute; z-index:80; bottom:calc(100% + 8px); left:0; width:min(500px,100%); max-height:min(370px,48dvh); display:flex; flex-direction:column; overflow:hidden; background:var(--yb-surface); border:1px solid var(--yb-border); border-radius:10px; box-shadow:var(--yb-shadow); color:var(--yb-text); }
+.factory-mention-menu > header { display:flex; align-items:center; justify-content:space-between; padding:8px 12px; font-size:13px; }
+.factory-mention-menu > nav { display:flex; flex-wrap:wrap; gap:4px; padding:0 8px 7px; border-bottom:1px solid var(--yb-border-soft); }
+.factory-page .factory-mention-menu :is(header,nav) button { min-height:24px; padding:3px 7px; font-size:11px; background:transparent; border:0; }
+.factory-page .factory-mention-menu nav button[aria-pressed=true] { color:var(--yb-primary); background:var(--yb-control-bg); }
+.factory-mention-options { min-height:0; overflow:auto; overscroll-behavior:contain; padding:4px; }
+.factory-page .factory-mention-options > button { display:flex; width:100%; min-width:0; gap:10px; padding:8px; background:transparent; border:0; text-align:left; justify-content:flex-start; }
+.factory-page .factory-mention-options > button[aria-selected=true] { background:color-mix(in srgb,var(--yb-primary) 12%,var(--yb-control-bg)); }
+.factory-mention-options > button > span:nth-child(2) { min-width:0; flex:1; display:grid; gap:2px; }
+.factory-mention-options strong { font-size:13px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.factory-mention-options small { color:var(--yb-text-soft); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.factory-mention-kind { width:32px; flex-shrink:0; font-size:11px; color:var(--yb-text-soft); }
+.factory-mention-options > p { padding:10px; font-size:12px; }
+.factory-mention-menu > footer { padding:7px 12px; font-size:11px; border-top:1px solid var(--yb-border-soft); color:var(--yb-text-soft); }
+.factory-mention-menu > footer small { display:block; font-size:10px; }
+.factory-skill-package { min-width:0; display:grid; gap:10px; padding-top:12px; border-top:1px solid var(--yb-border-soft); font-size:12px; }
+.factory-skill-package > header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.factory-skill-package h3 { font-size:14px; margin:0; }
+.factory-skill-package p,.factory-skill-package small { color:var(--yb-text-soft); line-height:1.7; }
+.factory-skill-package input { width:100%; min-width:0; }
+.factory-skill-package-files { max-height:220px; overflow:auto; min-width:0; }
+.factory-page .factory-skill-package-files button { display:flex; width:100%; min-width:0; text-align:left; justify-content:space-between; padding:6px 8px; font-size:12px; border:0; background:transparent; gap:10px; }
+.factory-skill-package-files button > span { min-width:0; overflow-wrap:anywhere; }
+.factory-skill-package-files button > small { white-space:nowrap; flex-shrink:0; }
+.factory-page .factory-skill-package-files button[aria-current=true] { color:var(--yb-primary); background:var(--yb-control-bg); }
+.factory-skill-package-reader { min-width:0; }
+.factory-skill-package-reader pre { max-height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.7 ui-monospace,monospace; padding:10px; background:var(--yb-control-bg); }
+.factory-skill-environment { display:grid; gap:8px; padding:12px; background:var(--yb-control-bg); border:1px solid var(--yb-border-soft); border-radius:8px; }
+.factory-skill-environment > div { display:grid; gap:2px; }
+.factory-skill-environment span { color:var(--yb-text-soft); }
+.factory-skill-package-files > div { display:flex; align-items:center; gap:6px; }
+.factory-page .factory-skill-package-files > div > button:first-child { flex:1; min-width:0; }
+.factory-page .factory-skill-package-files > div > button:last-child:not(:first-child) { width:auto; flex-shrink:0; font-size:11px; }
+.factory-chat-skill-capability { display:block; font-size:11px; color:var(--yb-text-soft); margin:4px 0; line-height:1.6; }
+@media(min-width:761px) {
+ .factory-assets-body > aside { position:sticky; top:0; }
+ .factory-asset-dialog .factory-asset-list { max-height:min(280px,28dvh); }
+}

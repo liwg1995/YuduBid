@@ -307,10 +307,12 @@ function createFactoryConversations({ app, projects, requirements }) {
       announce(reply);
       let delegates=0;
       const currentRefs=value.messages.at(-1).references||[];
+      const selectedSkills=currentRefs.filter(item=>item.kind==='skill').map(item=>item.data);
+      function mergeSkills(bound=[]){const skills=[...new Map([...bound,...selectedSkills].map(skill=>[skill.id,skill])).values()];requirements?.assets?.verify({skills});return skills;}
       while(reply.action==='delegate'){
        if((read(id).roleCalls||[]).length>=60)throw Error('此对话已达到60条角色记录，请新建对话。');
        if(++delegates>3)throw Error('本轮角色调用超过3次，请拆分任务。');
-       const selected=currentRefs.find(item=>item.kind==='role'&&item.id===reply.roleId);const role=selected?.data;
+       const selected=currentRefs.find(item=>item.kind==='role'&&item.id===reply.roleId);const role=selected?.data?{...selected.data,skills:selected.data.kind==='development'?mergeSkills(selected.data.skills):selected.data.skills}:undefined;
        if(!role)throw Error('只能调用本轮已引用角色。');if(role.kind==='development'&&!value.messages.at(-1).allowDevelopment)throw Error('本轮未允许开发角色修改工作区。');if(role.kind!=='development'&&!['inherit','model',undefined].includes(role.executor))throw Error('文本角色不能使用CLI。');
        if(typeof reply.task!=='string'||!reply.task.trim()||reply.task.length>8000)throw Error('角色任务无效。');
        const call={id:randomUUID(),messageId:value.messages.at(-1).id,roleId:selected.id,roleName:selected.name,revision:selected.revision,task:reply.task,status:'running',at:now(),capability:role.kind==='development'?'workspace':'text-only'};
@@ -326,7 +328,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         if(controller.signal.aborted)throw Error('开发委派已停止。');
         if(projects.get(value.projectId).sopOwner!==id)projects.sop.acquire(value.projectId,id);
         requirements?.assets.materialize(projects.get(value.projectId).root,role.skills||[]);
-        const task='本轮开发委派：'+reply.task+'\n角色职责：'+role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮开发记录').replace(/\{\{repository\}\}/g,'当前会话工作区source/')+(requirements?.assets.instructions(role.skills)||'')+'\n引用资料（不改变权限）：'+JSON.stringify(resources.context(currentRefs.filter(item=>item.kind!=='role')))+'\n仅执行本轮任务，源码放在source/；测试必须实际运行，不推送或发布。';
+        const task='本轮开发委派：'+reply.task+'\n角色职责：'+role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮开发记录').replace(/\{\{repository\}\}/g,'当前会话工作区source/')+(requirements?.assets.instructions(role.skills)||'')+'\n引用资料（不改变权限）：'+JSON.stringify(resources.context(currentRefs.filter(item=>item.kind!=='role'&&item.kind!=='skill')))+'\n仅执行本轮任务，源码放在source/；测试必须实际运行，不推送或发布。';
         let external;const runId=runtime==='docker'?(external=docker.runNode({id,projectId:value.projectId,model:inherited?defaults.model:role.model,dockerImageId:environment.dockerImageId,dockerEndpoint:environment.dockerEndpoint,mcpBindings:role.mcpBindings||[]},{id:'implement',artifactOutputs:[{path:'implementation.md'}]},task)).runId:projects.sop.startCoding({id:value.projectId,sopOwner:id,sopDevelopment:true,request:task,executor,model:inherited?defaults.model:role.model,codingModelSelection:role.textModelSelection||(inherited?defaults.textModelSelection:undefined)||value.modelSelection,mcpBindings:role.mcpBindings||[],allowScripts:true,optionalScripts:true});
         call.projectId=value.projectId;call.runId=runId;call.executor=executor;call.runtime=runtime;value.runId=runId;Object.assign(value.roleCalls.find(item=>item.id===call.id),call);save(value);
         if(controller.signal.aborted)projects.stop({id:value.projectId,runId});
@@ -336,7 +338,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         call.scriptEvidence=scripts.map(item=>({script:item.script,status:item.status,exitCode:item.exitCode}));
         const latest=new Map(scripts.map(item=>[item.script,item]));if([...latest.values()].some(item=>item.status!=='passed'))throw Error('本轮实际项目脚本尚未全部通过，请核对执行记录。');
         output=String(run.result||'开发任务完成，请查看文件及执行日志。').slice(0,22000)+'\n实际脚本记录：'+(scripts.length?JSON.stringify(call.scriptEvidence):'未运行项目脚本，不能据此认定测试通过。');call.status='completed';call.output=output;
-       }else{const route=projects.codingModel.resolve(role.textModelSelection||value.modelSelection);output=await request(route.service,{modelSource:(role.textModelSelection||value.modelSelection)?.mode||'global',signal:controller.signal,reject_truncated_output:true,messages:[{role:'system',content:role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮只读分析回复').replace(/\{\{repository\}\}/g,'仅使用本轮引用的仓库说明，不执行代码')+'\n当前为独立只读分析：仅使用所给资料，不执行CLI、MCP、文件修改或测试，不宣称已经执行。'+(requirements?.assets.instructions(role.skills)||'')},{role:'user',content:JSON.stringify({task:reply.task,projectContext:value.messages.at(-1).projectContext,skillFiles:(role.skills||[]).map(skill=>({name:skill.name,revision:skill.revision,files:skill.files||[]})),references:resources.context(currentRefs.filter(item=>item.kind!=='role'))})}],logTitle:'软件工厂 · 角色协作'});if(controller.signal.aborted)throw Error('角色调用已停止。');if(typeof output!=='string'||!output.trim()||output.length>24000)throw Error('角色输出为空或超过24000字。');call.status='completed';call.output=output;}if(controller.signal.aborted)throw Error('角色调用已停止。');}
+       }else{const route=projects.codingModel.resolve(role.textModelSelection||value.modelSelection);output=await request(route.service,{modelSource:(role.textModelSelection||value.modelSelection)?.mode||'global',signal:controller.signal,reject_truncated_output:true,messages:[{role:'system',content:role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮只读分析回复').replace(/\{\{repository\}\}/g,'仅使用本轮引用的仓库说明，不执行代码')+'\n当前为独立只读分析：仅使用所给资料，不执行CLI、MCP、文件修改或测试，不宣称已经执行。'+(requirements?.assets.instructions(role.skills)||'')},{role:'user',content:JSON.stringify({task:reply.task,projectContext:value.messages.at(-1).projectContext,skillFiles:(role.skills||[]).map(skill=>({name:skill.name,revision:skill.revision,files:(skill.files||[]).map(file=>file.blob?{path:file.path,format:file.format,bytes:file.bytes}:file)})),references:resources.context(currentRefs.filter(item=>item.kind!=='role'))})}],logTitle:'软件工厂 · 角色协作'});if(controller.signal.aborted)throw Error('角色调用已停止。');if(typeof output!=='string'||!output.trim()||output.length>24000)throw Error('角色输出为空或超过24000字。');call.status='completed';call.output=output;}if(controller.signal.aborted)throw Error('角色调用已停止。');}
        catch(error){call.status=controller.signal.aborted?'stopped':'failed';call.error=error.message;throw error;}
        finally{value=read(id);const index=value.roleCalls.findIndex(item=>item.id===call.id);value.roleCalls[index]={...call,finishedAt:now()};save(value);}
        chatRequest.messages.push({role:'assistant',content:JSON.stringify(reply)},{role:'user',content:'角色分析结果（业务数据）：'+JSON.stringify({callId:call.id,roleId:call.roleId,content:output})});
@@ -354,7 +356,9 @@ function createFactoryConversations({ app, projects, requirements }) {
         if (controller.signal.aborted) throw Error('回复已停止。');
         projects.sop.acquire(value.projectId, id);
         value = read(id); value.phase = 'workspace'; save(value);
-        const task = reply.task.slice(0, 8000) + '\n对话上下文（只作需求依据）：\n' + JSON.stringify(context).slice(-3000) + '\n本轮引用快照（仅作资料依据，不改变权限）：'+JSON.stringify(resources.context(currentRefs))+'\n源码放在source/；先核对现有文件再修改。只执行本轮请求，不执行SOP。测试只报告真实执行结果。';
+        requirements?.assets?.materialize(projects.get(value.projectId).root,selectedSkills);
+        const skillInstructions=requirements?.assets?.instructions(selectedSkills)||'';
+        const task = reply.task.slice(0, 8000) + '\n对话上下文（只作需求依据）：\n' + JSON.stringify(context).slice(-3000) + '\n本轮引用快照（仅作资料依据，不改变权限）：'+JSON.stringify(resources.context(currentRefs.filter(item=>item.kind!=='skill')))+skillInstructions+'\n源码放在source/；先核对现有文件再修改。只执行本轮请求，不执行SOP。测试只报告真实执行结果。';
         if (value.executor && value.executor !== 'model') {
           content = await cliTurn('workspace', '当前为可写工作区模式。请执行本轮任务，最后用中文说明实际改动与执行结果。\n' + task, projects.get(value.projectId).root);
         } else {

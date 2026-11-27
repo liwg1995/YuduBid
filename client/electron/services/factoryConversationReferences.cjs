@@ -2,7 +2,7 @@ function safeAddress(value){if(!value)return '';try{const url=new URL(value);url
 function createConversationReferences({requirements,projects}){
  function catalog(){if(!requirements)return [];return [
  ...requirements.roleLibrary.list().filter(item=>!item.archived).map(item=>({kind:'role',roleKind:item.kind,id:item.id,name:item.name,revision:item.revision,description:item.description})),
- ...requirements.assets.list().skills.map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description})),
+ ...requirements.assets.list().skills.map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description,hasScripts:item.hasScripts,fileCount:item.fileCount})),
  ...requirements.list().filter(item=>!item.parentRequirementId).map(item=>({kind:'requirement',id:item.id,name:item.title,description:item.status})),
  ...requirements.workflows().filter(item=>item.published).map(item=>({kind:'sop',id:item.id,name:item.name,revision:item.version,description:item.description})),
  ...requirements.repository.managedConnections().map(item=>({kind:'repository',id:'git:'+item.id,name:safeAddress(item.repository)||safeAddress(item.remote)||'Git连接',description:'统一Git连接资料（不联网读取远端源码）'})),
@@ -16,7 +16,7 @@ function createConversationReferences({requirements,projects}){
  else if(ref.id.startsWith('git:')){const item=requirements.repository.managedConnections().find(item=>'git:'+item.id===ref.id);data={provider:item.provider,repository:safeAddress(item.repository),remote:safeAddress(item.remote),webUrl:safeAddress(item.webUrl),localOnly:item.localOnly};}
  else {const project=projects.get(ref.id);data={name:project.name,scripts:project.scripts,files:projects.files({id:ref.id}),readme:[]};for(const file of ['README.md','source/README.md'])try{data.readme.push(projects.readFile({id:ref.id,file}));}catch{}}
  return {...meta,data};});if(JSON.stringify(result).length>60000)throw Error('所选资料总量超过本轮6万字符预算，请缩小参考范围；项目配置和原资料仍保留。');return result;}
- function context(refs,allowDevelopment=false){return refs.map(item=>{if(item.kind==='role')return {kind:item.kind,id:item.id,name:item.name,revision:item.revision,canDelegate:item.data.kind==='development'?allowDevelopment:['inherit','model',undefined].includes(item.data.executor),roleKind:item.data.kind,prompt:item.data.prompt};return item;});}
+ function context(refs,allowDevelopment=false){return refs.map(item=>{if(item.kind==='role')return {kind:item.kind,id:item.id,name:item.name,revision:item.revision,canDelegate:item.data.kind==='development'?allowDevelopment:['inherit','model',undefined].includes(item.data.executor),roleKind:item.data.kind,prompt:item.data.prompt};if(item.kind==='skill'){const {files,...data}=item.data;return {...item,data:{...data,files:(files||[]).map(file=>file.blob?{path:file.path,format:file.format,bytes:file.bytes}:file),directory:'.factory-skills/'+item.id+'-v'+item.revision+'/',execution:'脚本仅可由开发CLI按本轮任务执行，引用不启动执行'}};}return item;});}
  return {catalog,capture,context};
 }
 module.exports={createConversationReferences};

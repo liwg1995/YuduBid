@@ -1,4 +1,4 @@
-export interface FactorySkillFile {path:string;content:string;hash:string}
+export interface FactorySkillFile {path:string;content:string;hash:string;blob?:boolean;format?:'text'|'binary';bytes?:number}
 export interface FactorySkillSnapshot {files?:FactorySkillFile[];fileCount?:number;id:string;kind:'skill';revision:number;name:string;description:string;content:string;hash:string}
 export type FactorySkillSummary = Omit<FactorySkillSnapshot,'content'|'files'>;
 export interface FactoryMcpTool {name:string;description:string;inputSchema:Record<string,unknown>;readOnly:boolean}
@@ -7,3 +7,5 @@ export interface FactoryMcpBinding {serverId:string;revision:number;name:string;
 export interface FactoryRoleTools {skillIds?:string[];mcpToolRefs?:{serverId:string;toolNames:string[]}[];skills?:FactorySkillSnapshot[];mcpBindings?:FactoryMcpBinding[]}
 export interface FactoryRoleAssets {skills:FactorySkillSummary[];mcpServers:FactoryMcpServer[]}
 export interface FactoryMcpInput {id?:string;expectedRevision?:number;name:string;description:string;transport:'http'|'stdio';url?:string;command?:string;args?:string[];headers?:Record<string,string>;environment?:Record<string,string>;clearSecrets?:boolean;timeoutMs:number}
+
+export interface FactorySkillEnvironment {checkedAt:string;results:{name:string;status:'available'|'missing'|'unchecked';detail:string}[]}
