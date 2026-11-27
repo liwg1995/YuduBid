@@ -5,6 +5,12 @@ function registerFactoryIpc(service) {
   app.once('will-quit',unsubscribe);
   ipcMain.handle('factory:conversation-cli-status', (_event, executor) => service.conversations.cliStatus(executor));
   ipcMain.handle('factory:conversation-remove',(_event,input)=>service.conversations.remove(input));
+  ipcMain.handle('factory:conversation-deliveries-list',()=>service.conversationDeliveries.list());
+  ipcMain.handle('factory:conversation-deliveries-get',(_event,id)=>service.conversationDeliveries.get(id));
+  ipcMain.handle('factory:conversation-deliveries-submit',(_event,input)=>service.conversationDeliveries.submit(input));
+  ipcMain.handle('factory:conversation-deliveries-review',(_event,input)=>service.conversationDeliveries.review(input));
+  ipcMain.handle('factory:conversation-deliveries-files',(_event,input)=>service.conversationDeliveries.files(input));
+  ipcMain.handle('factory:conversation-deliveries-read-file',(_event,input)=>service.conversationDeliveries.readFile(input));
   ipcMain.handle('factory:conversation-list', (_event, payload) => service.conversations.list(payload));
   ipcMain.handle('factory:conversation-get', (_event, payload) => service.conversations.get(payload));
   ipcMain.handle('factory:conversation-create', (_event, payload) => service.conversations.create(payload));

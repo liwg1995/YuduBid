@@ -314,6 +314,12 @@ export interface YuDuBidBridge {
   factory: {
     conversationCliStatus(executor: string, options?: { runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
     onConversationUpdate(callback:(event:{id:string;workspace?:import('./factoryProjects').FactoryProject;state?:import('./factoryConversations').FactoryConversation;live?:import('./factoryConversations').FactoryConversation['live']})=>void):()=>void;
+    conversationDeliveriesList():Promise<import('./factoryConversationDeliveries').ConversationDeliverySummary[]>;
+    conversationDeliveriesGet(id:string):Promise<import('./factoryConversationDeliveries').ConversationDelivery>;
+    conversationDeliveriesSubmit(input:{id:string;expectedRevision:number;note:string}):Promise<import('./factoryConversationDeliveries').ConversationDelivery>;
+    conversationDeliveriesReview(input:{id:string;submissionId:string;expectedRevision:number;decision:'accept'|'reject';note:string;acceptUnverified:boolean}):Promise<import('./factoryConversationDeliveries').ConversationDelivery>;
+    conversationDeliveriesFiles(input:{id:string;submissionId:string}):Promise<{path:string;size:number}[]>;
+    conversationDeliveriesReadFile(input:{id:string;submissionId:string;file:string}):Promise<import('./factoryProjects').FactoryProjectFile>;
     conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
     conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
     conversationCreate(payload?: { sourceProjectId?: string; modelResourceId?:string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;

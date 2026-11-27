@@ -35,6 +35,12 @@ const bridge = {
   factory: {
     onConversationUpdate: callback => {const listener=(_event,value)=>callback(value);ipcRenderer.on('factory:conversation-update',listener);return()=>ipcRenderer.removeListener('factory:conversation-update',listener);},
     conversationCliStatus: (executor, options) => invoke('factory:conversation-cli-status', { executor, ...options }),
+    conversationDeliveriesList: () => invoke('factory:conversation-deliveries-list'),
+    conversationDeliveriesGet: id => invoke('factory:conversation-deliveries-get',id),
+    conversationDeliveriesSubmit: input => invoke('factory:conversation-deliveries-submit',input),
+    conversationDeliveriesReview: input => invoke('factory:conversation-deliveries-review',input),
+    conversationDeliveriesFiles: input => invoke('factory:conversation-deliveries-files',input),
+    conversationDeliveriesReadFile: input => invoke('factory:conversation-deliveries-read-file',input),
     conversationList: (payload) => invoke('factory:conversation-list', payload),
     conversationGet: (payload) => invoke('factory:conversation-get', payload),
     conversationCreate: (payload) => invoke('factory:conversation-create', payload),
