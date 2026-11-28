@@ -324,9 +324,13 @@ export interface YuDuBidBridge {
     conversationDeliveriesReview(input:{id:string;submissionId:string;expectedRevision:number;decision:'accept'|'reject';note:string;acceptUnverified:boolean}):Promise<import('./factoryConversationDeliveries').ConversationDelivery>;
     conversationDeliveriesFiles(input:{id:string;submissionId:string}):Promise<{path:string;size:number}[]>;
     conversationDeliveriesReadFile(input:{id:string;submissionId:string;file:string}):Promise<import('./factoryProjects').FactoryProjectFile>;
+    conversationProjectsList():Promise<import('./factoryConversations').FactoryChatProject[]>;
+    conversationProjectsSave(input:{id?:string;expectedRevision?:number;context:import('./factoryConversations').FactoryProjectContext;sourceProjectId?:string|null}):Promise<import('./factoryConversations').FactoryChatProject>;
+    conversationProjectsRemove(input:{id:string;expectedRevision:number}):Promise<void>;
+    conversationProjectsMove(input:{id:string;chatProjectId?:string}):Promise<import('./factoryConversations').FactoryConversation>;
     conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
     conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
-    conversationCreate(payload?: { sourceProjectId?: string; modelResourceId?:string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
+    conversationCreate(payload?: { chatProjectId?:string; sourceProjectId?: string; modelResourceId?:string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
     conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean; mode?:'send'|'queue'|'steer'; requestId?:string; expectedMessageId?:string }): Promise<{id:string;status:'started'|'queued'|'cancelled'}>;
@@ -352,7 +356,7 @@ export interface YuDuBidBridge {
     conversationQueueAction(payload:{id:string;action:'resume'|'cancel'|'edit'|'steer';itemId?:string;expectedRevision?:number;text?:string;expectedMessageId?:string}):Promise<void>;
     conversationWorkflowControl(input:{id:string;messageId:string}):Promise<import('./factoryConversations').FactoryWorkflowControlReceipt>;
     conversationModels(id?:string):Promise<import('./factoryConversations').FactoryConversationModels>;
-    conversationDraft(payload: { permissions?:import('./factoryConversations').FactoryPermissionMode; modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
+    conversationDraft(payload: { permissions?:import('./factoryConversations').FactoryPermissionMode; modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext;projectRevision?:number; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;

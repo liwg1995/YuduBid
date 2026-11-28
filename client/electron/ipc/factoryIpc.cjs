@@ -14,6 +14,10 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-deliveries-review',(_event,input)=>service.conversationDeliveries.review(input));
   ipcMain.handle('factory:conversation-deliveries-files',(_event,input)=>service.conversationDeliveries.files(input));
   ipcMain.handle('factory:conversation-deliveries-read-file',(_event,input)=>service.conversationDeliveries.readFile(input));
+  ipcMain.handle('factory:chat-project-list',(_event,payload)=>service.conversations.projectList(payload));
+  ipcMain.handle('factory:chat-project-save',(_event,payload)=>service.conversations.projectSave(payload));
+  ipcMain.handle('factory:chat-project-remove',(_event,payload)=>service.conversations.projectRemove(payload));
+  ipcMain.handle('factory:chat-project-move',(_event,payload)=>service.conversations.projectMove(payload));
   ipcMain.handle('factory:conversation-list', (_event, payload) => service.conversations.list(payload));
   ipcMain.handle('factory:conversation-get', (_event, payload) => service.conversations.get(payload));
   ipcMain.handle('factory:conversation-create', (_event, payload) => service.conversations.create(payload));

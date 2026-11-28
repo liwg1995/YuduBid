@@ -1,3 +1,5 @@
+import FactoryChatProjectDialog from './FactoryChatProjectDialog';
+import type {FactoryChatProject} from '../../shared/types/factoryConversations';
 import FactoryConversationPermissions from './FactoryConversationPermissions';
 import {useFactoryMentions} from './useFactoryMentions';
 import {FactoryConversationDeliveryDialog} from './FactoryConversationDelivery';
@@ -39,6 +41,12 @@ const api = () => window.yibiao!.factory;
 export default function FactoryConversationPage({ onNavigate }: { onNavigate: (section: SectionId) => void }) {
   const { showToast } = useToast();
   const {confirm}=useAppDialog();
+  const [chatProjects,setChatProjects]=useState<FactoryChatProject[]>([]);
+  const [projectDialog,setProjectDialog]=useState<{project?:FactoryChatProject}>();
+  const [moving,setMoving]=useState<FactoryConversationSummary>();
+  const [moveTarget,setMoveTarget]=useState('');
+  const [createProjectId,setCreateProjectId]=useState('');
+  async function refreshProjects(){setChatProjects(await api().conversationProjectsList());setItems(await api().conversationList());if(id)setSession(await api().conversationGet(id));}
   const [items, setItems] = useState<FactoryConversationSummary[]>([]);
   const [id, setId] = useState<string>();
   const [session, setSession] = useState<FactoryConversation>();
@@ -87,7 +95,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   useEffect(() => {
     let disposed = false; let timer: number;
     async function poll() {
-      try { const list = await api().conversationList(); if (!disposed) { setItems(list); setError(''); } }
+      try { const [list,groups] = await Promise.all([api().conversationList(),api().conversationProjectsList()]); if (!disposed) { setItems(list);setChatProjects(groups); setError(''); } }
       catch (err) { if (!disposed) setError(String(err)); }
       finally { if (!disposed) timer = window.setTimeout(poll, 3000); }
     }
@@ -122,10 +130,10 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
     let sourceProjectId: string | undefined;
     if (existing) { const project = await api().projectOpen(); if (!project) return; sourceProjectId = project.id; }
     const initialText=!session?text:'';
-    const created=await api().conversationCreate({ sourceProjectId, modelResourceId:executor==='model'?homeModel:undefined, executor: executor as NonNullable<FactoryConversation['executor']>, model: model || undefined, runtime: executor === 'codex' ? runtime : 'native', dockerImage: executor === 'codex' && runtime === 'docker' ? dockerImage.trim() : undefined });await select(created,true);setCreating(false);if(initialText){setText(initialText);await api().conversationDraft({id:created,text:initialText});}
+    const created=await api().conversationCreate({ chatProjectId:createProjectId||undefined,sourceProjectId, modelResourceId:executor==='model'?homeModel:undefined, executor: executor as NonNullable<FactoryConversation['executor']>, model: model || undefined, runtime: executor === 'codex' ? runtime : 'native', dockerImage: executor === 'codex' && runtime === 'docker' ? dockerImage.trim() : undefined });await select(created,true);setItems(await api().conversationList());setChatProjects(await api().conversationProjectsList());setCreating(false);if(initialText){setText(initialText);await api().conversationDraft({id:created,text:initialText});}
   }
   async function startFromHome(){const request=text.trim();if(!request||flowId&&!await canNavigateToSection('factory-chat'))return;const next=await api().conversationCreate({modelResourceId:homeModel});await select(next,true);await api().conversationSend({id:next,text:request,references:[],mode:'send',requestId:crypto.randomUUID()});setSession(await api().conversationGet(next));}
-  function openCreate(existing = false) { setExistingSource(existing); setCreating(true); }
+  function openCreate(existing = false,projectId?:string) { setCreateProjectId(projectId||'');setExistingSource(existing); setCreating(true); }
   const cliName = executors.find(item => item.id === session?.executor)?.name || session?.executor;
   const usesCli = Boolean(session?.executor && session.executor !== 'model');
   const running = session?.status === 'running';
@@ -149,10 +157,10 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
     <header className="factory-header"><div><h1>开发对话</h1><p className="factory-page-description">直接描述目标，和助手一起澄清需求、迭代代码；需要固定阶段交付时，从对话创建流程任务。</p></div><div className="factory-actions"><FactoryUsage/><FactorySchedules onOpen={(kind,next)=>{if(kind==='conversation')void act(()=>select(next));else {localStorage.setItem('factory-active-requirement',next);onNavigate('factory-tasks');}}}/><FactoryMcpReviews/><button onClick={() => onNavigate('factory-tasks')}>流程任务列表</button></div></header>
     {error && <p role="alert" className="factory-error">{error}</p>}
     <div className="factory-chat-layout" data-results={Boolean(flowId)||resultsOpen&&Boolean(session?.workspace)}>
-      <FactoryConversationSidebar items={items} id={id} busy={busy} onCreate={()=>openCreate()} onSelect={next=>void act(()=>select(next))} onRemove={item=>void removeConversation(item)}/>
+      <FactoryConversationSidebar items={items} projects={chatProjects} id={id} busy={busy} onCreate={projectId=>openCreate(false,projectId)} onProjectCreate={()=>setProjectDialog({})} onProjectEdit={project=>setProjectDialog({project})} onMove={item=>{setMoving(item);setMoveTarget(item.chatProjectId||'');}} onSelect={next=>void act(()=>select(next))} onRemove={item=>void removeConversation(item)}/>
       <div className="factory-chat-main">
         {session ? <><header className="factory-chat-heading">
-          <div className="factory-chat-heading-meta"><div className="factory-chat-title-line"><strong title={session.projectContext?.name||session.title}>{session.projectContext?.name||session.title}</strong></div><FactoryTurnOutcome session={session} onContinue={()=>{const next=session.executionTask?.status==='pending'||session.error?'继续完成未完成的事宜':'继续修改：';setText(next);void api().conversationDraft({id:session.id,text:next}).catch(error=>showToast(String(error),'error'));document.querySelector<HTMLTextAreaElement>('textarea[aria-label=开发消息]')?.focus();}}/></div>
+          <div className="factory-chat-heading-meta"><div className="factory-chat-title-line"><strong title={session.chatProjectId?session.title:session.projectContext?.name||session.title}>{session.chatProjectId?session.title:session.projectContext?.name||session.title}</strong></div><FactoryTurnOutcome session={session} onContinue={()=>{const next=session.executionTask?.status==='pending'||session.error?'继续完成未完成的事宜':'继续修改：';setText(next);void api().conversationDraft({id:session.id,text:next}).catch(error=>showToast(String(error),'error'));document.querySelector<HTMLTextAreaElement>('textarea[aria-label=开发消息]')?.focus();}}/></div>
           <div className="factory-chat-heading-actions" aria-label="对话操作">
             <button type="button" className="factory-chat-delivery-trigger" onClick={()=>setDeliveryId(session.id)}>成果与复核</button>
             <FactoryProjectContext session={session} onSaved={async()=>setSession(await api().conversationGet(session.id))}/>
@@ -191,13 +199,15 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
       </div>
       {deliveryId&&<FactoryConversationDeliveryDialog key={deliveryId} id={deliveryId} onNavigate={onNavigate} onConversation={next=>void act(()=>select(next))} onClose={()=>setDeliveryId(undefined)}/>}
     {flowId&&<aside className="factory-conversation-results factory-chat-flow-inspector" aria-label="对话关联流程"><FactoryRequirementPage key={flowId} initialId={flowId} embedded contextMessage={session?.takeoverRequirementId===flowId?'已接管此流程的源码工作区；继续流程前请完成修改和验证。':session?'流程使用独立源码快照，后续聊天改动不会自动同步。修改流程代码前请先暂停，再从对话接管。':'在此查看流程进度、产物与复核，源码来源和运行记录保留。'} onClose={()=>setFlowId(undefined)} onNavigate={onNavigate} onTaskUpdate={task=>setSession(previous=>previous&&previous.requirements?.some(item=>item.id===task.id&&item.status!==task.status)?{...previous,requirements:previous.requirements.map(item=>item.id===task.id?{...item,status:task.status}:item)}:previous)} onOpenConversation={next=>void select(next,true)} onOpenWorkspace={task=>{if(session&&task.workspace){localStorage.setItem('factory-chat-flow-source',JSON.stringify({conversationId:session.id,taskId:task.id}));openFactoryWorkspace('factory-chat',session.id,task.workspace.id,onNavigate,task.title);}else if(task.workspace)openFactoryWorkspace('factory-tasks',task.id,task.workspace.id,onNavigate,task.title);}}/></aside>}
-      {session?.workspace&&resultsOpen&&<FactoryConversationResults key={session.id} session={session} runId={resultsRunId} onRunChange={setResultsRunId} onClose={closeResults} onWorkspace={()=>openFactoryWorkspace('factory-chat',session.id,session.workspace!.id,onNavigate,session.projectContext?.name||session.title)} onRestore={next=>void act(()=>select(next))}/>}
+      {session?.workspace&&resultsOpen&&<FactoryConversationResults key={session.id} session={session} runId={resultsRunId} onRunChange={setResultsRunId} onClose={closeResults} onWorkspace={()=>openFactoryWorkspace('factory-chat',session.id,session.workspace!.id,onNavigate,session.chatProjectId?session.title:session.projectContext?.name||session.title)} onRestore={next=>void act(()=>select(next))}/>}
     </div>
     <AppDialog open={summaryOpen} onOpenChange={setSummaryOpen} title="对话上下文摘要" description="用于减少重复上下文，原始聊天记录仍然保留。此摘要不会覆盖后续消息或实际执行结果。" cardClassName="factory-page factory-req-dialog" actions={<button onClick={()=>setSummaryOpen(false)}>关闭</button>}><div className="factory-summary-document factory-chat-content"><small>已整理 {session?.contextSummary?.messageCount||0} 条较早消息</small><MarkdownRenderer allowRawHtml={false}>{session?.contextSummary?.content||'暂无摘要'}</MarkdownRenderer></div></AppDialog>
     {taskOpen&&session&&<FactoryConversationTask proposal={taskProposal} initialWorkflowId={taskWorkflow} session={session} onClose={()=>setTaskOpen(false)} onCreated={(next,started)=>{setTaskOpen(false);void api().conversationGet(session.id).then(next=>setSession(previous=>previous?.id===next.id?next:previous)).catch(error=>showToast(String(error),'error'));if(started)void openFlow(next);else openTask(next);}}/>}
+    <FactoryChatProjectDialog open={Boolean(projectDialog)} project={projectDialog?.project} onClose={()=>setProjectDialog(undefined)} onSaved={refreshProjects}/>
+    <AppDialog open={Boolean(moving)} onOpenChange={open=>{if(!open)setMoving(undefined);}} preventClose={busy} title="移动对话" description="只改变项目归属；已有消息、权限、源码和交付物保留。移入项目后，后续消息使用该项目公共说明。" cardClassName="factory-page factory-req-dialog" actions={<><button disabled={busy} onClick={()=>setMoving(undefined)}>取消</button><button disabled={busy} className="factory-primary" onClick={()=>void act(async()=>{await api().conversationProjectsMove({id:moving!.id,chatProjectId:moveTarget||undefined});await refreshProjects();setMoving(undefined);showToast('对话已移动。','success');})}>移动对话</button></>}><label>目标项目<select aria-label="移动目标项目" value={moveTarget} disabled={busy} onChange={event=>setMoveTarget(event.target.value)}><option value="">独立对话</option>{chatProjects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label></AppDialog>
     <AppDialog open={creating} onOpenChange={setCreating} title="新建开发对话" description="执行方式按对话保存。已有对话不会随新设置改变。" cardClassName="factory-page factory-req-dialog factory-chat-dialog" preventClose={busy} actions={<><small className="factory-req-foot-note">{executor === 'model' ? '创建后即可开始讨论' : detection?.available ? '环境检测通过，可以创建' : '请先完成环境检测'}</small><button disabled={busy} onClick={() => setCreating(false)}>取消</button><button className="factory-primary" disabled={busy || (executor !== 'model' && (!detection?.available || detection.executor !== executor))} onClick={() => void act(() => create(existingSource))}>创建对话</button></>}>
       <div className="factory-req-create-form factory-chat-setup">
-        <section className="factory-setup-section" aria-label="对话设置">
+        <section className="factory-setup-section" aria-label="对话设置"><label>所属项目<select aria-label="对话所属项目" value={createProjectId} disabled={busy} onChange={event=>setCreateProjectId(event.target.value)}><option value="">独立对话</option>{chatProjects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
           <label>执行方式<select aria-label="对话执行方式" disabled={busy} value={executor} onChange={event => { setExecutor(event.target.value); setRuntime('native'); setDetection(undefined); }}><option value="model">文本模型（全局或独立编程配置）</option>{executors.map(item => <option value={item.id} key={item.id}>{factoryDisplayName(item.name)}</option>)}</select></label>
           <p className="factory-field-hint">{existingSource ? '选择已有源码后，执行时复制到独立工作区。原目录保留。' : '先讨论，需要操作代码时再创建独立工作区。'}</p>
         </section>

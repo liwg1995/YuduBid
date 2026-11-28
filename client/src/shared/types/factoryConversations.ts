@@ -1,3 +1,4 @@
+export interface FactoryChatProject {id:string;name:string;revision:number;context:FactoryProjectContext;sourceProjectId?:string;sourceName?:string;sourcePath?:string;conversationCount:number;createdAt:string;updatedAt:string}
 export interface FactoryWorkflowControl {id:string;requirementId:string;title:string;operation:'pause'|'resume'|'retry'|'takeover'|'inspect';status:string;stage?:string;snapshot:string;createdAt:string;receipt?:FactoryWorkflowControlReceipt}
 export interface FactoryWorkflowControlReceipt {state:'executing'|'completed'|'failed'|'interrupted';status?:string;stage?:string;conversationId?:string;checkpointId?:string;error?:string;at:string}
 export interface FactoryConversationModels {selectedId:string;options:{id:string;name:string;modelName:string;available:boolean}[]}
@@ -5,13 +6,14 @@ export interface FactoryWorkflowProposal {workflowId:string;version:number;name:
 export interface FactoryProjectContext {name:string;goal:string;stack:string;conventions:string;references:FactoryConversationReference[]}
 export interface FactoryConversationReference {hasScripts?:boolean;fileCount?:number;kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
-export interface FactoryConversationSummary { linkedTasks?:{running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
+export interface FactoryConversationSummary { chatProjectId?:string; linkedTasks?:{running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
 export type FactoryPermissionMode='read'|'workspace'|'full';
 export interface FactoryQueuedMessage {permissions?:FactoryPermissionMode;
   id:string; text:string; references:FactoryConversationReference[]; allowDevelopment:boolean;
   status:'pending'|'cancelled'; revision:number; queuedAt:string; trigger?:'message'|'steer';
 }
 export interface FactoryConversation extends FactoryConversationSummary {
+  chatProject?:{id:string;name:string;revision:number;sourceProjectId?:string};
   permissions?:FactoryPermissionMode; activePermissions?:FactoryPermissionMode;
   modelResourceId?:string;
   modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
