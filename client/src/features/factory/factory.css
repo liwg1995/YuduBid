@@ -67,7 +67,13 @@
   padding: 8px 12px;
 }
 
-.factory-page button { cursor: pointer; }
+.factory-page button {
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--yb-control-border) 72%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--yb-control-bg) 82%, var(--yb-card-bg));
+  touch-action: manipulation;
+}
 .factory-page button:disabled { opacity: .55; cursor: not-allowed; }
 .factory-page :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 2px; }
 .factory-page button.factory-primary { color: #fff; background: var(--yb-primary-deep); border-color: var(--yb-primary-deep); }
@@ -1786,9 +1792,8 @@
 .factory-resource-grid strong { font-size:17px; }
 .factory-resource-grid p { color:var(--yb-text-soft); line-height:1.7; margin:12px 0; }
 .factory-resource-grid span { color:var(--yb-primary); font-size:12px; margin-top:auto; }
-.factory-page button { transition:background-color .16s,border-color .16s,box-shadow .16s,transform .12s; }
-.factory-page button:not(:disabled):hover { border-color:var(--yb-primary); }
-.factory-page button:not(:disabled):active { transform:translateY(1px); }
+.factory-page button { transition:background-color 150ms ease-out,border-color 150ms ease-out,color 150ms ease-out,box-shadow 150ms ease-out,opacity 120ms ease-out,transform 100ms ease-out; }
+.factory-page button:not(:disabled):active { transform:none; }
 .factory-page.factory-asset-dialog { height:auto; min-height:420px; }
 .factory-asset-dialog .factory-assets-body { position:relative; flex:1; min-height:260px; max-height:60dvh; }
 .factory-asset-empty { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:240px; padding:24px; border:1px dashed var(--yb-border-soft); border-radius:12px; }
@@ -2359,3 +2364,46 @@
 .factory-chat-failure > p { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 10px; margin:0; }
 .factory-chat-failure > p > strong { flex-shrink:0; font-size:12px; }
 .factory-chat-failure > p > span { min-width:0; overflow-wrap:anywhere; }
+
+/* Quiet surfaces, continuous hover feedback, and a short pressure response. */
+@media (hover:hover) {
+ .factory-page button:not(:disabled):not(.factory-canvas-node,.factory-flow-node,.factory-sop-preview-node):hover {
+  background-color:color-mix(in srgb,var(--yb-primary) 7%,var(--yb-control-bg));
+  border-color:color-mix(in srgb,var(--yb-primary) 25%,var(--yb-control-border));
+ }
+ .factory-page button.factory-primary:not(:disabled):hover {
+  background:color-mix(in srgb,var(--yb-primary-deep) 96%,black);
+  border-color:color-mix(in srgb,var(--yb-primary-deep) 96%,black);
+  box-shadow:0 2px 8px color-mix(in srgb,var(--yb-primary) 15%,transparent);
+ }
+}
+.factory-page button:not(:disabled):not(.factory-canvas-node,.factory-flow-node,.factory-sop-preview-node):active {
+ background-color:color-mix(in srgb,var(--yb-primary) 13%,var(--yb-control-bg));
+ transition-duration:65ms;
+}
+.factory-page button.factory-primary:not(:disabled):active {
+ background:color-mix(in srgb,var(--yb-primary-deep) 90%,black);
+ border-color:color-mix(in srgb,var(--yb-primary-deep) 90%,black);
+ box-shadow:inset 0 1px 3px rgb(0 0 0 / 12%);
+}
+.factory-page :is(.factory-actions,.factory-chat-heading-actions,.app-dialog-card-actions,.factory-chat-composer-footer) > button:not(:disabled):active,
+.factory-page button.factory-primary:not(:disabled):active {
+ transform:translateY(.5px) scale(.985);
+}
+.factory-page button:focus-visible { box-shadow:0 0 0 3px color-mix(in srgb,var(--yb-primary) 12%,transparent); }
+.factory-page button:disabled { transform:none; box-shadow:none; }
+.factory-page.app-dialog-card[data-state="open"] { animation:factory-surface-appear 130ms ease-out; }
+@keyframes factory-surface-appear { from { opacity:0; } to { opacity:1; } }
+@media (prefers-reduced-motion:reduce) {
+ .factory-page button { transition:none!important; }
+ .factory-page button:active { transform:none!important; }
+ .factory-page.app-dialog-card[data-state="open"] { animation:none; }
+}
+.modern-compact-navigation[aria-label="软件工厂功能导航"] button { transition:background-color 150ms ease-out,border-color 150ms ease-out,color 150ms ease-out; }
+@media (hover:hover) {
+ .modern-compact-navigation[aria-label="软件工厂功能导航"] button:not(.is-active):hover { background:color-mix(in srgb,var(--yb-primary) 7%,var(--yb-control-bg)); border-color:transparent; }
+}
+.modern-compact-navigation[aria-label="软件工厂功能导航"] button:active { background:color-mix(in srgb,var(--yb-primary) 16%,var(--yb-control-bg)); transition-duration:65ms; }
+@media (prefers-reduced-motion:reduce) {
+ .modern-compact-navigation[aria-label="软件工厂功能导航"] button { transition:none; }
+}
