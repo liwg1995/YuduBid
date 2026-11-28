@@ -9,8 +9,9 @@ function recoverTask(value,project){
   if(!run?.request)return value.executionTask;
   return {id:original.id,request:original.content,task:run.request.split('\n对话上下文')[0].slice(0,8000),status:'pending',baselineDocuments:{},lastRunId:run.id,error:original.error};
 }
-function documentRequirement(task){
-  if(!/docx|word\s*文档|word格式/i.test(task))return 0;
+function documentRequirement(task,skills=[]){
+  const skillWord=skills.some(skill=>/\bdocx\b|Word\s*文档/i.test(String(skill.content||'')))&&/生成|输出|转换|修改|排版|交付/.test(task);
+  if(!/docx|word\s*文档|word格式/i.test(task)&&!skillWord)return 0;
   return [/需求|requirement|SRS/i,/设计|design|SDD/i,/测试|test/i].every(pattern=>pattern.test(task))?3:1;
 }
 function documentFiles(root){
@@ -19,7 +20,7 @@ function documentFiles(root){
   if(root&&fs.existsSync(root))walk(root);return documents;
 }
 function validateDocuments(task,root){
-  const expected=documentRequirement(task.task+'\n'+task.request);if(!expected)return;
+  const expected=Math.max(task.requiredWordDocuments||0,documentRequirement(task.task+'\n'+task.request));if(!expected)return;
   const current=documentFiles(root),created=Object.keys(current).filter(file=>current[file]!==task.baselineDocuments?.[file]);
   if(created.length<expected)throw Error('原任务尚未完成：需要按技能交付至少'+expected+'份有效Word文档，目前核验到'+created.length+'份。目录检查、配置文件或文字摘要不代表文档已生成；已保存文件保留，可继续处理。');
   return created;

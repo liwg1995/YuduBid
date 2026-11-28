@@ -2,9 +2,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs');
 const {createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs');
 const {createFactoryConversations}=require('../electron/services/factoryConversations.cjs');
-const {recoverTask,documentFiles}=require('../electron/services/factoryConversationTask.cjs');
+const {recoverTask,documentFiles,documentRequirement,validateDocuments}=require('../electron/services/factoryConversationTask.cjs');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 (async()=>{
+ assert.equal(documentRequirement('将需求、设计、测试按技能格式转换输出',[{content:'使用Python生成DOCX文档'}]),3);
+ assert.equal(documentRequirement('解释技能如何使用',[{content:'生成Word文档'}]),0);
+ assert.equal(documentRequirement('修改需求',[{content:'代码评审规范'}]),0);
+ assert.throws(()=>validateDocuments({task:'按技能转换需求、设计、测试',request:'输出文档',requiredWordDocuments:3},'/nonexistent-factory-test'),/至少3份有效Word/);
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'中断续接-')),app={getPath:()=>root};let mode='stop',workerStarted=false,workerCalls=0;
  const original='请按技能将需求、设计、测试转换为Word文档并输出。',objective='生成需求规格、软件设计、测试用例三份Word文档，执行技能脚本并核验产物。';
  const source="const fs=require('node:fs'),Zip=require("+JSON.stringify(require.resolve('adm-zip'))+");fs.mkdirSync('交付文档',{recursive:true});for(const name of ['需求规格','软件设计','测试用例']){const zip=new Zip();zip.addFile('[Content_Types].xml',Buffer.from('<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>'));zip.addFile('word/document.xml',Buffer.from('<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>'+name+'</w:t></w:r></w:p></w:body></w:document>'));zip.writeZip('交付文档/'+name+'.docx');}";

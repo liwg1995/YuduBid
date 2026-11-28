@@ -29,7 +29,7 @@ import './factory.css';
 const api = () => window.yibiao!.factory;
 const labels: Record<string, string> = { ready: '待启动', running: '执行中', waiting: '待你复核', completed: '已交付', failed: '需要处理', interrupted: '执行中断', stopped: '已停止', paused:'已暂停',pausing:'正在保存检查点', passed: '执行成功', stopping: '正在停止', 'child-completed': '已完成' };
 const headings = { tasks: '流程任务', templates: '流程模板', review: '待我复核', archive: '交付档案' };
-const descriptions = { tasks: '统一查看对话开发与标准流程任务，提交成果、复核并完成交付。', templates: '标准流程规定每一步做什么、输出什么，以及何时由你复核。选择模板后即可创建任务。', review: '核对对话成果或流程产物，通过验收或退回修改。', archive: '查看已完成的需求、源码及各阶段交付记录。' };
+const descriptions = { tasks: '统一查看对话开发与标准流程任务，提交成果、复核并完成交付。', templates: '标准流程规定每一步做什么、输出什么，以及何时由你复核。选择模板后即可创建任务。', review: '核对对话成果或流程产物，通过验收或退回修改。', archive: '统一查看对话产出、复核状态与已验收交付。' };
 const workflowDescriptions: Record<string, string> = {
   'generic-backend-delivery': '服务、接口与业务逻辑的完整开发交付。',
   'generic-frontend-delivery': '页面、组件与交互体验的完整开发交付。',

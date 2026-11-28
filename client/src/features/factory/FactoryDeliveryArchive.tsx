@@ -15,6 +15,7 @@ export default function FactoryDeliveryArchive({ items, onOpen, onReload }: { it
     catch (error) { showToast(String(error), 'error'); }
     finally { try { await onReload(); } catch (error) { showToast(String(error), 'error'); } setRefreshing(undefined); }
   }
+  if(!items.length)return <p className="factory-archive-empty">暂无已完成的标准流程交付。</p>;
   return <div className="factory-delivery-archive">
     <div className="factory-archive-overview"><strong>{items.length} 次交付</strong><span>{items.filter(item => category(item) === 'merged').length} 已合并</span><span>{items.filter(item => ['attention', 'changed'].includes(category(item))).length} 需要关注</span><small>远程状态为上次主动查询结果</small></div>
     <div className="factory-archive-filters"><label>交付状态<select aria-label="交付状态" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部交付</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label} · {items.filter(item => category(item) === key).length}</option>)}</select></label><label>查找交付<input aria-label="查找交付" placeholder="需求、仓库或分支" value={search} onChange={event => setSearch(event.target.value)} /></label></div>

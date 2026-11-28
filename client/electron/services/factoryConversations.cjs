@@ -392,7 +392,8 @@ function createFactoryConversations({ app, projects, requirements }) {
         const skillInstructions=requirements?.assets?.instructions(selectedSkills)||'';
         const original=value.messages.find(item=>item.id===value.activeMessageId);
         value.executionTask=resumeTask?{...resumeTask,status:'running'}:{id:original.id,request:original.content,task:reply.task.slice(0,8000),status:'running'};
-        if(!value.executionTask.baselineDocuments&&taskMemory.documentRequirement(value.executionTask.task+'\n'+value.executionTask.request))value.executionTask.baselineDocuments=taskMemory.documentFiles(projects.get(value.projectId).root);
+        value.executionTask.requiredWordDocuments=Math.max(value.executionTask.requiredWordDocuments||0,taskMemory.documentRequirement(value.executionTask.task+'\n'+value.executionTask.request,selectedSkills));
+        if(!value.executionTask.baselineDocuments&&value.executionTask.requiredWordDocuments)value.executionTask.baselineDocuments=taskMemory.documentFiles(projects.get(value.projectId).root);
         save(value);
         const task = value.executionTask.task + '\n原始用户目标（必须完成，不得缩为只检查）：\n'+value.executionTask.request+'\n对话上下文（只作需求依据）：\n' + JSON.stringify({summary:summary.slice(0,1200),recent:value.messages.slice(-4).map(({role,content})=>({role,content:content.slice(0,800)}))}) + '\n本轮引用快照（仅作资料依据，不改变权限）：'+JSON.stringify(resources.context(currentRefs.filter(item=>item.kind!=='skill')))+skillInstructions+'\n源码放在source/；先核对现有文件再修改。只执行本轮请求，不执行SOP。测试只报告真实执行结果。';
         if (value.executor && value.executor !== 'model') {
