@@ -2261,7 +2261,6 @@
 .factory-skill-package-files > div { display:flex; align-items:center; gap:6px; }
 .factory-page .factory-skill-package-files > div > button:first-child { flex:1; min-width:0; }
 .factory-page .factory-skill-package-files > div > button:last-child:not(:first-child) { width:auto; flex-shrink:0; font-size:11px; }
-.factory-chat-skill-capability { display:block; font-size:11px; color:var(--yb-text-soft); margin:4px 0; line-height:1.6; }
 @media(min-width:761px) {
  .factory-assets-body > aside { position:sticky; top:0; }
  .factory-asset-dialog .factory-asset-list { max-height:min(280px,28dvh); }
@@ -2356,3 +2355,7 @@
 .factory-chat-sidebar nav .factory-chat-select strong { font-size:12px; font-weight:500; }
 .factory-chat-sidebar .factory-chat-list-row[data-selected="true"] { background:var(--yb-control-bg); }
 .factory-chat-project-children .factory-chat-select { padding:7px 5px; }
+
+.factory-chat-failure > p { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 10px; margin:0; }
+.factory-chat-failure > p > strong { flex-shrink:0; font-size:12px; }
+.factory-chat-failure > p > span { min-width:0; overflow-wrap:anywhere; }
