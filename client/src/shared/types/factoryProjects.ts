@@ -2,7 +2,7 @@ export type FactoryCodingExecutor = 'model' | 'codex' | 'claude' | 'gemini' | 'o
 export interface FactoryCliExecutor { id: Exclude<FactoryCodingExecutor, 'model'>; name: string; installUrl: string }
 export interface FactoryCliDetection { executor: string; available: boolean; mcp?:{available:boolean;reason?:string}; version?: string; reason?: string; installUrl?: string; path?: string; checkedAt?: string; isolation?: { available: boolean; kind?: string; message: string; imageId?: string; endpoint?: string } }
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
-export interface FactoryExecutionEvent {output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
+export interface FactoryExecutionEvent {estimatedTokens?:number;inputTokens?:number;skillName?:string;skillId?:string;skillRevision?:number;output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
 export interface FactoryCommandRun {
   versionBefore?:string;versionAfter?:string;versionError?:string;
   writtenFiles?:string[];

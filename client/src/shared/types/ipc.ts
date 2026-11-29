@@ -334,7 +334,7 @@ export interface YuDuBidBridge {
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;
     conversationSend(payload: { id: string; text: string; references?:import('./factoryConversations').FactoryConversationReference[]; allowDevelopment?:boolean; mode?:'send'|'queue'|'steer'; requestId?:string; expectedMessageId?:string }): Promise<{id:string;status:'started'|'queued'|'cancelled'}>;
-    factoryUsageList():Promise<{requests:number;knownRequests:number;totalTokens:number;costKnown:number;records:{id:string;at:string;executor:string;model?:string;provider?:string;status:string;label?:string;context:{projectId?:string;runId?:string;conversationId?:string};tokens:{input:number|null;output:number|null;total:number|null;cached:number|null;reasoning:number|null};cost:{amount:number;currency:string}|null}[]}>;
+    factoryUsageList():Promise<{requests:number;knownRequests:number;totalTokens:number;costKnown:number;records:{durationMs?:number|null;ttftMs?:number|null;id:string;at:string;executor:string;model?:string;provider?:string;status:string;label?:string;context:{projectId?:string;runId?:string;conversationId?:string};tokens:{input:number|null;output:number|null;total:number|null;cached:number|null;reasoning:number|null};cost:{amount:number;currency:string}|null}[]}>;
     factoryUsageClear():Promise<void>;
     schedulesList():Promise<import('./factoryConversations').FactorySchedule[]>;
     schedulesSave(input:import('./factoryConversations').FactoryScheduleInput):Promise<import('./factoryConversations').FactorySchedule>;
@@ -356,6 +356,7 @@ export interface YuDuBidBridge {
     conversationQueueAction(payload:{id:string;action:'resume'|'cancel'|'edit'|'steer';itemId?:string;expectedRevision?:number;text?:string;expectedMessageId?:string}):Promise<void>;
     conversationWorkflowControl(input:{id:string;messageId:string}):Promise<import('./factoryConversations').FactoryWorkflowControlReceipt>;
     conversationModels(id?:string):Promise<import('./factoryConversations').FactoryConversationModels>;
+    conversationMemoryForget(payload:{id:string;factId:string}):Promise<import('./factoryConversations').FactoryProjectMemory>;
     conversationDraft(payload: { permissions?:import('./factoryConversations').FactoryPermissionMode; modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext;projectRevision?:number; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;

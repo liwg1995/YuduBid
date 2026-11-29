@@ -45,6 +45,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-queue-action', (_event, payload) => service.conversations.queueAction(payload));
   ipcMain.handle('factory:conversation-workflow-control', (_event, input) => service.conversations.workflowControl(input));
   ipcMain.handle('factory:conversation-models', (_event, id) => service.conversations.models(id));
+  ipcMain.handle('factory:conversation-memory-forget',(_event,input)=>service.conversations.memoryForget(input));
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
   ipcMain.handle('factory:execution-resources',()=>service.requirements.resources.list());
   ipcMain.handle('factory:execution-cli-save',(_event,input)=>service.requirements.resources.saveCli(input));

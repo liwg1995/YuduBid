@@ -71,7 +71,7 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     const config = profile(token.profileId).load();
     if (!aiService?.withTextConfig) throw Error('当前文本模型服务不支持独立配置，请重启客户端。');
     const service = aiService.withTextConfig(config);
-    return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: usage.wrap({ chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } }, {modelName:config.model_name}) };
+    return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: usage.wrap({ contextLimits:()=>service.contextLimits?.()||{},chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } }, {modelName:config.model_name}) };
   }
   async function test(scope) {
     scope ||= selection().resourceScope;

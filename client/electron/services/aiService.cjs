@@ -259,9 +259,10 @@ function hasImageContent(messages) {
     && message.content.some((part) => part?.type === 'local_image' || part?.type === 'image_url'));
 }
 
-function checkTextContextLimit(messages, profile) {
+function checkTextContextLimit(messages, profile, request) {
   const limit = Number(profile.context_length_limit) || 0;
   if (!limit) return;
+  if(request?.factoryContext){const meter=require('./factoryContextBudget.cjs').meter(messages,{contextTokens:limit,outputTokens:profile.output_token_limit,inputRatio:request.factoryTokenRatio});const estimate=meter.estimatedTokens+(hasImageContent(messages)?1024:0);if(estimate>meter.inputTokens)throw Error(`本次输入估算 ${estimate} Token，超过上下文输入预算 ${meter.inputTokens}，原始记录保留。`);return;}
   const characters = messages.reduce((sum, message) => sum + (typeof message.content === 'string'
     ? message.content.length
     : Array.isArray(message.content) ? message.content.reduce((length, part) => length + String(part?.text || '').length, 0) : 0), 0);
@@ -944,7 +945,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
   if (!profile.multimodal_enabled && hasImageContent(request.messages)) {
     throw new Error('当前文本模型未开启多模态，请在设置中启用后重试');
   }
-  checkTextContextLimit(request.messages || [], profile);
+  checkTextContextLimit(request.messages || [], profile,request);
 
   const preparedRequest = { ...request, messages: await prepareMultimodalMessages(request.messages) };
   const requestId = createRequestId();
@@ -1543,9 +1544,10 @@ async function generateImageWithConfig(app, config, request) {
 
 function createAiService({ app, configStore, usageStatsStore }) {
   return {
+    contextLimits(){const config=configStore.load(),profile=getActiveTextProfile(config);return {modelKey:[config.text_model_provider,config.base_url,config.model_name].join('|'),contextTokens:profile.context_length_limit,outputTokens:profile.output_token_limit};},
     withTextConfig(config) {
       const snapshot = JSON.parse(JSON.stringify(config));
-      return { chat: (request) => chatWithConfig(app, snapshot, request, usageStatsStore) };
+      return { contextLimits:()=>({modelKey:[snapshot.text_model_provider,snapshot.base_url,snapshot.model_name].join('|'),contextTokens:getActiveTextProfile(snapshot).context_length_limit,outputTokens:getActiveTextProfile(snapshot).output_token_limit}),chat: (request) => chatWithConfig(app, snapshot, request, usageStatsStore) };
     },
     async chat(request) {
       const config = configStore.load();

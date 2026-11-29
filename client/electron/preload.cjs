@@ -77,6 +77,7 @@ const bridge = {
     conversationQueueAction: (payload) => invoke('factory:conversation-queue-action', payload),
     conversationWorkflowControl: input => invoke('factory:conversation-workflow-control',input),
     conversationModels: id => invoke('factory:conversation-models',id),
+    conversationMemoryForget:payload=>invoke('factory:conversation-memory-forget',payload),
     conversationDraft: (payload) => invoke('factory:conversation-draft', payload),
     executionResources: () => invoke('factory:execution-resources'),
     executionCliSave: input => invoke('factory:execution-cli-save',input),

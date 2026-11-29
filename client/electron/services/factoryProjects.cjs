@@ -207,7 +207,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now(),mcp };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ permissions,id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
+  function startCoding({ permissions,id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], skillBindings = [], resumeCheckpoint,artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     if(permissions!==undefined){require('./factoryConversationPermissions.cjs').permissionMode(permissions);if(!review)require('./factoryConversationPermissions.cjs').assertWritable(permissions);}
     const project = read(id);
     if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求标准流程。');
@@ -216,8 +216,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (typeof request !== 'string' || !request.trim() || request.length > (sopOwner ? 64000 : 12000)) throw Error(sopOwner ? 'SOP节点输入超过64000字，请缩小需求或角色指令。' : '请填写 12000 字以内的开发任务。');
     if (model !== undefined && (typeof model !== 'string' || (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)))) throw Error('模型标识格式无效。');
     if (executor !== 'model' && !executors.some((item) => item.id === executor)) throw Error('编码执行方式无效。');
-    roleAssets.verify({mcpBindings});assertCliMcp({executor,bindings:mcpBindings});
-    const run = { id: randomUUID(), permissions, executor, mcpBindings, sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
+    roleAssets.verify({mcpBindings,skills:skillBindings});assertCliMcp({executor,bindings:mcpBindings});
+    const run = { id: randomUUID(), permissions, executor, mcpBindings, skillBindings, resumeCheckpoint,sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
     bindRunVersion(project,run,'before');
@@ -231,6 +231,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     run.script = run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
     project.runs.push(run); save(project);
     const controller = new AbortController(); const mcp=roleAssets.session(run.mcpBindings,controller.signal,{projectId:id,runId:run.id,readOnly:run.review,projectName:project.name,requestLabel:run.request.split('\n')[0].slice(0,120)});const execution = { controller, factoryRun: run };
+    const resultStore=require('./factoryToolResults.cjs').createToolResults({app,runId:run.id});
     active.set(run.id, execution);
     function persist() { const latest = read(id); const index = latest.runs.findIndex((item) => item.id === run.id); latest.runs[index] = run; save(latest); }
     function newTarget(relative) {
@@ -242,11 +243,13 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     execution.promise = (async () => {
       try {
         bindRunVersion(read(id),run,'before');
-        run.result = await runFactoryModelCoding({ aiService: {chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, allowCommands:run.allowScripts&&!run.review&&!run.artifactOnly, fullAccess:run.permissions==='full'&&!run.review&&!run.artifactOnly, mcpCatalog: mcp.catalog, signal: controller.signal,
+        run.result = await runFactoryModelCoding({ aiService: {contextLimits:()=>selectedAiService.contextLimits?.()||{},chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, allowCommands:run.allowScripts&&!run.review&&!run.artifactOnly, fullAccess:run.permissions==='full'&&!run.review&&!run.artifactOnly, mcpCatalog: mcp.catalog,skillCatalog:(run.skillBindings||[]).map(({id,name,revision,description})=>({id,name,revision,description})),checkpoint:run.resumeCheckpoint,onCheckpoint:checkpoint=>{run.executionCheckpoint=checkpoint;persist();},signal: controller.signal,
           onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-1000);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
             ...(run.allowScripts&&!run.review&&!run.artifactOnly?{command:require('./factoryFullAccessTools.cjs').createFullAccessTools({root:rootOf(project),signal:controller.signal,sandbox:{home:path.join(store,'command-runtime',run.id,'home'),temporary:path.join(store,'command-runtime',run.id,'tmp')}}).command}:{}),
             mcp: input => mcp.call(input),
+            skill:({id,revision})=>{const skill=run.skillBindings?.find(item=>item.id===id&&item.revision===revision);if(!skill)throw Error('此版本技能未绑定到本轮。');return {id,name:skill.name,revision,content:roleAssets.instructions([skill])};},
+            storeResult:resultStore.save,readResult:resultStore.read,
             run: async (script) => {
               if (controller.signal.aborted || !run.allowScripts) throw Error('当前节点不允许运行项目脚本。');
               const current = get(id); const childId = start({ id, script, permissions:run.permissions, packageHash: current.packageHash, parentRunId: run.id });

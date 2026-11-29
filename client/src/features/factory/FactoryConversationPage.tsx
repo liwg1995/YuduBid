@@ -1,3 +1,4 @@
+import FactoryConversationRuntime from './FactoryConversationRuntime';
 import FactoryConversationFailure from './FactoryConversationFailure';
 import FactoryChatProjectDialog from './FactoryChatProjectDialog';
 import type {FactoryChatProject} from '../../shared/types/factoryConversations';
@@ -162,7 +163,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
       <FactoryConversationSidebar items={items} projects={chatProjects} id={id} busy={busy} onCreate={projectId=>openCreate(false,projectId)} onProjectCreate={()=>setProjectDialog({})} onProjectEdit={project=>setProjectDialog({project})} onMove={item=>{setMoving(item);setMoveTarget(item.chatProjectId||'');}} onSelect={next=>void act(()=>select(next))} onRemove={item=>void removeConversation(item)}/>
       <div className="factory-chat-main">
         {session ? <><header className="factory-chat-heading">
-          <div className="factory-chat-heading-meta"><div className="factory-chat-title-line"><strong title={session.chatProjectId?session.title:session.projectContext?.name||session.title}>{session.chatProjectId?session.title:session.projectContext?.name||session.title}</strong></div><FactoryTurnOutcome session={session} onContinue={()=>{const next=session.executionTask?.status==='pending'||session.error?'继续完成未完成的事宜':'继续修改：';setText(next);void api().conversationDraft({id:session.id,text:next}).catch(error=>showToast(String(error),'error'));document.querySelector<HTMLTextAreaElement>('textarea[aria-label=开发消息]')?.focus();}}/></div>
+          <div className="factory-chat-heading-meta"><div className="factory-chat-title-line"><strong title={session.chatProjectId?session.title:session.projectContext?.name||session.title}>{session.chatProjectId?session.title:session.projectContext?.name||session.title}</strong><FactoryConversationRuntime session={session} onRefresh={async()=>{const next=await api().conversationGet(session.id);setSession(current=>current?.id===next.id?next:current);}}/></div><FactoryTurnOutcome session={session} onContinue={()=>{const next=session.executionTask?.status==='pending'||session.error?'继续完成未完成的事宜':'继续修改：';setText(next);void api().conversationDraft({id:session.id,text:next}).catch(error=>showToast(String(error),'error'));document.querySelector<HTMLTextAreaElement>('textarea[aria-label=开发消息]')?.focus();}}/></div>
           <div className="factory-chat-heading-actions" aria-label="对话操作">
             <button type="button" className="factory-chat-delivery-trigger" onClick={()=>setDeliveryId(session.id)}>成果与复核</button>
             <FactoryProjectContext session={session} onSaved={async()=>setSession(await api().conversationGet(session.id))}/>

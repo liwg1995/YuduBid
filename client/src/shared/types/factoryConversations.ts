@@ -1,3 +1,4 @@
+export interface FactoryProjectMemory {revision:number;total:number;facts:{id:string;key:string;text:string;kind:'configured'|'observed'|'user';source:string;sourceId:string;hash?:string;messageId?:string;at:string}[]}
 export interface FactoryChatProject {id:string;name:string;revision:number;context:FactoryProjectContext;sourceProjectId?:string;sourceName?:string;sourcePath?:string;conversationCount:number;createdAt:string;updatedAt:string}
 export interface FactoryWorkflowControl {id:string;requirementId:string;title:string;operation:'pause'|'resume'|'retry'|'takeover'|'inspect';status:string;stage?:string;snapshot:string;createdAt:string;receipt?:FactoryWorkflowControlReceipt}
 export interface FactoryWorkflowControlReceipt {state:'executing'|'completed'|'failed'|'interrupted';status?:string;stage?:string;conversationId?:string;checkpointId?:string;error?:string;at:string}
@@ -19,7 +20,10 @@ export interface FactoryConversation extends FactoryConversationSummary {
   modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
   live?: {messageId:string;content:string;reasoning:string;status:string};
   executionTask?:{id:string;request:string;task:string;status:'pending'|'running'|'completed';error?:string;lastRunId?:string;outputs?:string[]};
-  contextSummary?: {content:string;throughMessageId:string;at:string;messageCount:number};
+  projectMemory?:FactoryProjectMemory;
+  contextState?:{estimatedTokens:number;inputTokens:number;contextTokens:number;source:string;compactions:number;memoryFacts:number;skills:{id:string;name?:string;revision?:number;status:string}[]};
+  lastUsage?:{input:number|null;output:number|null;cached:number|null};
+  contextSummary?: {generation?:number;content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
   requirements?:{id:string;title:string;status:string;sourceMessageId?:string}[];
   messages: { permissions?:FactoryPermissionMode; id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; workflowProposal?:FactoryWorkflowProposal; workflowControl?:FactoryWorkflowControl; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];

@@ -6,7 +6,7 @@ import FactoryCodePreview from './FactoryCodePreview';
 import type {FactoryCommandRun,FactoryExecutionEvent} from '../../shared/types/factoryProjects';
 function label(action:string,active:boolean){const pairs:Record<string,[string,string]>={
  'execution-continue':['正在续接当前任务','已续接任务'],'context-compact':['正在整理上下文','已整理上下文'],model:['正在分析下一步','分析完成'],
- list:['正在浏览目录','已浏览目录'],read:['正在读取文件','已读取文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],command:['正在运行命令','已运行命令'],run:['正在运行','已运行'],mcp:['正在调用工具','已调用工具'],
+ list:['正在浏览目录','已浏览目录'],read:['正在读取文件','已读取文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],command:['正在运行命令','已运行命令'],run:['正在运行','已运行'],mcp:['正在调用工具','已调用工具'],skill:['正在加载技能','已加载技能'],mcp_load:['正在加载工具定义','已加载工具定义'],result:['正在读取工具结果','已读取工具结果'],
  'format-retry':['正在校正操作格式','已请求校正操作格式'],'rate-limit-wait':['等待模型频率恢复','等待重试']};return pairs[action]?.[active?0:1]||'执行记录';}
 const statusLabels:Record<string,string>={running:'执行中',stopping:'正在停止',passed:'成功',failed:'失败',stopped:'已停止',interrupted:'已中断'};
 export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:FactoryCommandRun;projectId?:string;runs?:FactoryCommandRun[]}){
@@ -18,7 +18,7 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
  if(!events.length)events=run.output.split('\n').flatMap(line=>{try{const value=JSON.parse(line);return typeof value.action==='string'?[{...value,at:''} as FactoryExecutionEvent]:[];}catch{return [];}});
  const grouped=new Map<string,FactoryExecutionEvent>();
  const keyOf=(event:FactoryExecutionEvent)=>[event.turn,event.action,event.path,event.script].join(':');
- for(const event of events)if(event.action!=='model')grouped.set(keyOf(event),event);
+ for(const event of events)if(!['model','context-budget'].includes(event.action))grouped.set(keyOf(event),event);
  const operations=[...grouped.values()],visible=all?operations:operations.slice(-6),count=operations.filter(item=>item.action!=='commentary').length;
  const active=['running','stopping'].includes(run.status),last=events.at(-1);
  const mapped=new Set(events.map(item=>item.commandRunId).filter(Boolean));
@@ -32,7 +32,7 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
      if(event.action==='commentary')return <li className="factory-execution-note" key={keyOf(event)}><MarkdownRenderer allowRawHtml={false}>{event.content||''}</MarkdownRenderer></li>;
      const child=runs.find(item=>item.id===event.commandRunId),working=child?['running','stopping'].includes(child.status):active&&event.phase==='started';
      const failed=event.success===false||child?.status==='failed',finished=event.phase==='completed',status=child?statusLabels[child.status]:working?'执行中':failed?'失败':finished?'成功':'已中断';
-     const detail=event.action==='command'?event.command||'Shell命令':event.action==='run'?'npm run '+event.script:event.path||[event.server,event.tool].filter(Boolean).join(' / ');
+     const detail=event.action==='command'?event.command||'Shell命令':event.action==='run'?'npm run '+event.script:event.path||event.skillName||[event.server,event.tool].filter(Boolean).join(' / ');
      const invocation=event.action==='command'?'$ '+event.command:event.action==='run'?'$ npm run '+event.script+(event.command?'\n实际脚本：'+event.command:''):event.action+' '+(detail||'');
      const output=child?child.output:event.output;
      return <li key={keyOf(event)} data-state={working?'running':failed?'failed':'done'}>

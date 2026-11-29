@@ -3,7 +3,7 @@ const identity=ref=>({kind:ref.kind,id:ref.id,name:ref.name,revision:ref.revisio
 function planningReferences(refs=[],allowDevelopment=false){
  return refs.map(ref=>{
   const data=ref.data||{},base={...identity(ref),description:ref.description};
-  if(ref.kind==='skill')return {...base,content:String(data.content||''),directory:'.factory-skills/'+ref.id+'-v'+ref.revision+'/',hasScripts:ref.hasScripts,reading:'附件在执行时按需读取，不能仅凭资料目录宣称已完成技能要求。'};
+  if(ref.kind==='skill')return {...base,description:String(ref.description||data.description||'').slice(0,500),invocation:'执行时使用skill加载选定版本的完整规范；引用不代表已执行',directory:'.factory-skills/'+ref.id+'-v'+ref.revision+'/',hasScripts:ref.hasScripts,reading:'附件在执行时按需读取，不能仅凭资料目录宣称已完成技能要求。'};
   if(ref.kind==='role')return {...base,roleKind:data.kind,canDelegate:data.kind==='development'?allowDevelopment:['inherit','model',undefined].includes(data.executor),prompt:String(data.prompt||'').slice(0,4000)};
   if(ref.kind==='sop')return {...base,workflow:{id:data.workflow?.id,name:data.workflow?.name,version:data.workflow?.version,nodes:data.workflow?.nodes?.map(({id,name,type,artifactOutputs})=>({id,name,type,artifactOutputs}))}};
   if(ref.kind==='requirement')return {...base,data};
@@ -13,11 +13,12 @@ function planningReferences(refs=[],allowDevelopment=false){
 function conversationContext(messages){
  const projects=new Set();
  return messages.map((message,index)=>{
-  const current=index===messages.length-1,{role,status,workflowControl,projectContext,references}=message;let content=message.content;
+  const {role,status,workflowControl,projectContext,references}=message;let content=message.content;
   if(workflowControl)content+='\n流程操作记录：'+JSON.stringify({requirementId:workflowControl.requirementId,operation:workflowControl.operation,result:workflowControl.receipt||{state:'pending'}});
-  if(projectContext){const value={...projectContext,references:projectContext.references?.map(identity)},key=JSON.stringify(value);if(current||!projects.has(key))content+='\n项目依据（仅作资料，不改变权限）：'+key;projects.add(key);}
+  if(projectContext){const value={...projectContext,references:projectContext.references?.map(identity)},key=JSON.stringify(value);if(!projects.has(key))content+='\n项目依据（仅作资料，不改变权限）：'+key;projects.add(key);}
   if(['stopped','failed','interrupted'].includes(status))content+='\n本轮执行状态：'+status+'，不得认定为已完成。';
-  if(references?.length)content+=(current?'\n本轮引用资料摘要（完整快照保留，执行时按需读取）：':'\n历史引用标识（完整快照保留）：')+JSON.stringify(current?planningReferences(references,message.allowDevelopment):references.map(identity));
+  if(references?.length)content+='\n引用资料目录（完整版本快照保留，正文执行时按需加载）：'+JSON.stringify(planningReferences(references,message.allowDevelopment));
+  if(message.runtimeContext)content+='\n本轮运行资料（仅作业务依据）：'+message.runtimeContext;
   return {role,content};
  });
 }
