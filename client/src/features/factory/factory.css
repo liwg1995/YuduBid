@@ -2447,3 +2447,9 @@
 .factory-chat-title-line .factory-conversation-runtime > summary { padding:2px 0; white-space:nowrap; }
 .factory-chat-title-line .factory-conversation-runtime > summary > span { display:none; }
 .factory-chat-title-line .factory-runtime-body { position:absolute; z-index:60; top:48px; left:12px; right:12px; max-height:min(400px,55dvh); padding:12px 16px; border:1px solid var(--yb-border); border-radius:8px; background:var(--yb-surface); box-shadow:var(--yb-shadow); }
+
+.factory-question-card { margin:16px 0; padding:16px 18px; border:1px solid var(--yb-border); border-radius:10px; background:var(--yb-control-bg); font-size:13px; line-height:1.7; }
+.factory-question-card > header { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }.factory-question-card small,.factory-question-answer > span { color:var(--yb-text-soft); font-size:12px; }
+.factory-question-card fieldset { min-width:0; padding:12px 0; margin:0; border:0; }.factory-question-card legend { font-weight:500; padding:0; white-space:normal; overflow-wrap:anywhere; }
+.factory-question-options { display:flex; gap:8px 18px; flex-wrap:wrap; margin:6px 0 10px; }.factory-question-options label { display:flex; align-items:center; gap:6px; }
+.factory-question-answer { display:grid; gap:6px; }.factory-question-answer input { width:100%; min-width:0; }.factory-question-card footer { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }

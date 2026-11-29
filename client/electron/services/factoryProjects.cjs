@@ -207,7 +207,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now(),mcp };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ permissions,id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], skillBindings = [], resumeCheckpoint,artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
+  function startCoding({ permissions,id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], skillBindings = [], completionTask,questionAnswers=[],resumeCheckpoint,artifactPath, allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     if(permissions!==undefined){require('./factoryConversationPermissions.cjs').permissionMode(permissions);if(!review)require('./factoryConversationPermissions.cjs').assertWritable(permissions);}
     const project = read(id);
     if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求标准流程。');
@@ -217,7 +217,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (model !== undefined && (typeof model !== 'string' || (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)))) throw Error('模型标识格式无效。');
     if (executor !== 'model' && !executors.some((item) => item.id === executor)) throw Error('编码执行方式无效。');
     roleAssets.verify({mcpBindings,skills:skillBindings});assertCliMcp({executor,bindings:mcpBindings});
-    const run = { id: randomUUID(), permissions, executor, mcpBindings, skillBindings, resumeCheckpoint,sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
+    const run = { id: randomUUID(), permissions, executor, mcpBindings, skillBindings, completionTask,questionAnswers,resumeCheckpoint,sopOwner, artifactPath, allowScripts, optionalScripts, artifactOnly, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
     if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
     bindRunVersion(project,run,'before');
@@ -243,7 +243,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     execution.promise = (async () => {
       try {
         bindRunVersion(read(id),run,'before');
-        run.result = await runFactoryModelCoding({ aiService: {contextLimits:()=>selectedAiService.contextLimits?.()||{},chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, allowCommands:run.allowScripts&&!run.review&&!run.artifactOnly, fullAccess:run.permissions==='full'&&!run.review&&!run.artifactOnly, mcpCatalog: mcp.catalog,skillCatalog:(run.skillBindings||[]).map(({id,name,revision,description})=>({id,name,revision,description})),checkpoint:run.resumeCheckpoint,onCheckpoint:checkpoint=>{run.executionCheckpoint=checkpoint;persist();},signal: controller.signal,
+        run.result = await runFactoryModelCoding({ aiService: {contextLimits:()=>selectedAiService.contextLimits?.()||{},chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id}})}, request: run.request, review: run.review, artifactPath: run.artifactPath, allowScripts: run.allowScripts, allowCommands:run.allowScripts&&!run.review&&!run.artifactOnly, fullAccess:run.permissions==='full'&&!run.review&&!run.artifactOnly, mcpCatalog: mcp.catalog,skillCatalog:(run.skillBindings||[]).map(({id,name,revision,description})=>({id,name,revision,description})),checkpoint:run.resumeCheckpoint,questionAnswers:run.questionAnswers,validateCompletion:run.completionTask?()=>{const receipt=require('./factoryConversationTask.cjs').assessDocuments(run.completionTask,rootOf(project));run.deliveryValidation=receipt;persist();return receipt;}:undefined,onCheckpoint:checkpoint=>{run.executionCheckpoint=checkpoint;persist();},signal: controller.signal,
           onStep: (step) => { (run.events||=[]).push({...step,at:now()});run.events=run.events.slice(-1000);run.output += (step.action === 'rate-limit-wait' ? '模型频率受限，'+step.waitSeconds+'秒后重试（'+step.retry+'/2），可随时停止。' : JSON.stringify(step)) + '\n'; persist(); },
           tools: {
             ...(run.allowScripts&&!run.review&&!run.artifactOnly?{command:require('./factoryFullAccessTools.cjs').createFullAccessTools({root:rootOf(project),signal:controller.signal,sandbox:{home:path.join(store,'command-runtime',run.id,'home'),temporary:path.join(store,'command-runtime',run.id,'tmp')}}).command}:{}),
@@ -278,7 +278,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         });
         if (run.allowScripts && !run.optionalScripts) { const checked = read(id).runs.filter((item) => run.scriptRuns?.includes(item.id)); const last = new Map(checked.map((item) => [item.script, item])); if (!checked.length || [...last.values()].some((item) => item.status !== 'passed')) throw Error('没有全部通过的真实项目脚本记录，测试节点不能判为完成。'); }
         run.status = controller.signal.aborted ? 'stopped' : 'passed';
-      } catch (error) { run.status = controller.signal.aborted ? 'stopped' : 'failed'; run.error = error.message || String(error); }
+      } catch (error) { run.status=controller.signal.aborted?'stopped':error.code==='FACTORY_QUESTION'?'waiting':'failed';if(error.code==='FACTORY_QUESTION'&&!controller.signal.aborted)run.question=error.question;else run.error=error.message||String(error);if(error.validation)run.deliveryValidation=error.validation;if(error.code)run.failureCode=error.code;}
       finally { mcp.close();run.finishedAt = now(); persist();bindRunVersion(read(id),run,'after'); active.delete(run.id); }
     })();
     return run.id;

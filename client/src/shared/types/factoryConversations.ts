@@ -1,3 +1,5 @@
+export interface FactoryDeliveryValidation {passed:boolean;expected:string[];artifacts:{file:string;hash:string;kind?:string}[];audits:{file:string;hash:string;runId:string;passed:boolean}[];issues:string[];limitations:string[]}
+export interface FactoryPendingQuestion {id:string;taskId:string;sourceMessageId:string;createdAt:string;questions:{id:string;question:string;options?:{label:string;value:string}[]}[]}
 export interface FactoryProjectMemory {revision:number;total:number;facts:{id:string;key:string;text:string;kind:'configured'|'observed'|'user';source:string;sourceId:string;hash?:string;messageId?:string;at:string}[]}
 export interface FactoryChatProject {id:string;name:string;revision:number;context:FactoryProjectContext;sourceProjectId?:string;sourceName?:string;sourcePath?:string;conversationCount:number;createdAt:string;updatedAt:string}
 export interface FactoryWorkflowControl {id:string;requirementId:string;title:string;operation:'pause'|'resume'|'retry'|'takeover'|'inspect';status:string;stage?:string;snapshot:string;createdAt:string;receipt?:FactoryWorkflowControlReceipt}
@@ -19,7 +21,8 @@ export interface FactoryConversation extends FactoryConversationSummary {
   modelResourceId?:string;
   modelInfo?:{model:string;provider?:string;source:'global'|'custom'};errorDetail?:string;
   live?: {messageId:string;content:string;reasoning:string;status:string};
-  executionTask?:{id:string;request:string;task:string;status:'pending'|'running'|'completed';error?:string;lastRunId?:string;outputs?:string[]};
+  pendingQuestion?:FactoryPendingQuestion;
+  executionTask?:{validation?:FactoryDeliveryValidation;id:string;request:string;task:string;status:'pending'|'running'|'completed';error?:string;lastRunId?:string;outputs?:string[]};
   projectMemory?:FactoryProjectMemory;
   contextState?:{estimatedTokens:number;inputTokens:number;contextTokens:number;source:string;compactions:number;memoryFacts:number;skills:{id:string;name?:string;revision?:number;status:string}[]};
   lastUsage?:{input:number|null;output:number|null;cached:number|null};

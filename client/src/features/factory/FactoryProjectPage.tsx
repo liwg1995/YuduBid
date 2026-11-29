@@ -15,7 +15,7 @@ import { registerNavigationBlocker } from '../../shared/navigationBlocker';
 import './factory.css';
 
 const api = () => { if (!window.yibiao?.factory) throw new Error('请在桌面客户端打开开发工作区。'); return window.yibiao.factory; };
-const statusLabels = { running: '运行中', stopping: '正在停止', passed: '执行成功', failed: '执行失败', stopped: '已停止', interrupted: '执行中断' };
+const statusLabels = { running: '运行中', stopping: '正在停止', passed: '执行成功', failed: '执行失败', stopped: '已停止', interrupted: '执行中断', waiting:'待补充' };
 export default function FactoryProjectPage({ onNavigate }: { onNavigate?: (section: SectionId) => void }) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();

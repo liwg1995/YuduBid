@@ -23,6 +23,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-create', (_event, payload) => service.conversations.create(payload));
   ipcMain.handle('factory:conversation-reference-catalog',()=>service.conversations.referenceCatalog());
   ipcMain.handle('factory:conversation-reference-preview',(_event,ref)=>service.conversations.referencePreview(ref));
+  ipcMain.handle('factory:conversation-answer',(_event,input)=>service.conversations.answerQuestion(input));
   ipcMain.handle('factory:conversation-send', (_event, payload) => service.conversations.send(payload));
   ipcMain.handle('factory:usage-list',()=>service.projects.usage.list());
   ipcMain.handle('factory:usage-clear',()=>service.projects.usage.clear());

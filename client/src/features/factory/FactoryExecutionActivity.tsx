@@ -6,9 +6,9 @@ import FactoryCodePreview from './FactoryCodePreview';
 import type {FactoryCommandRun,FactoryExecutionEvent} from '../../shared/types/factoryProjects';
 function label(action:string,active:boolean){const pairs:Record<string,[string,string]>={
  'execution-continue':['正在续接当前任务','已续接任务'],'context-compact':['正在整理上下文','已整理上下文'],model:['正在分析下一步','分析完成'],
- list:['正在浏览目录','已浏览目录'],read:['正在读取文件','已读取文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],command:['正在运行命令','已运行命令'],run:['正在运行','已运行'],mcp:['正在调用工具','已调用工具'],skill:['正在加载技能','已加载技能'],mcp_load:['正在加载工具定义','已加载工具定义'],result:['正在读取工具结果','已读取工具结果'],
+ list:['正在浏览目录','已浏览目录'],read:['正在读取文件','已读取文件'],write:['正在写入文件','已写入文件'],mkdir:['正在创建目录','已创建目录'],command:['正在运行命令','已运行命令'],run:['正在运行','已运行'],mcp:['正在调用工具','已调用工具'],skill:['正在加载技能','已加载技能'],'delivery-check':['正在核验交付','交付核验完成'],'strategy-change':['正在调整策略','已提示调整策略'],mcp_load:['正在加载工具定义','已加载工具定义'],result:['正在读取工具结果','已读取工具结果'],
  'format-retry':['正在校正操作格式','已请求校正操作格式'],'rate-limit-wait':['等待模型频率恢复','等待重试']};return pairs[action]?.[active?0:1]||'执行记录';}
-const statusLabels:Record<string,string>={running:'执行中',stopping:'正在停止',passed:'成功',failed:'失败',stopped:'已停止',interrupted:'已中断'};
+const statusLabels:Record<string,string>={running:'执行中',stopping:'正在停止',passed:'成功',failed:'失败',stopped:'已停止',interrupted:'已中断',waiting:'待补充'};
 export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:FactoryCommandRun;projectId?:string;runs?:FactoryCommandRun[]}){
  const [all,setAll]=useState(false),[file,setFile]=useState<{file:string;content:string}>(),[loading,setLoading]=useState('');
  const {showToast}=useToast();
