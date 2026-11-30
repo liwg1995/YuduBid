@@ -10,7 +10,7 @@ export interface FactoryWorkflowControlReceipt {state:'executing'|'completed'|'f
 export interface FactoryConversationModels {selectedId:string;options:{id:string;name:string;modelName:string;available:boolean}[]}
 export interface FactoryWorkflowProposal {workflowId:string;version:number;name:string;title:string;description:string;stages:{name:string;type:string;parallelGroup?:string}[]}
 export interface FactoryProjectContext {name:string;goal:string;stack:string;conventions:string;references:FactoryConversationReference[]}
-export interface FactoryConversationReference {hasScripts?:boolean;fileCount?:number;kind:'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
+export interface FactoryConversationReference {hasScripts?:boolean;fileCount?:number;bytes?:number;mime?:string;hash?:string;kind:'attachment'|'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
 export interface FactoryConversationSummary { chatProjectId?:string; linkedTasks?:{running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
 export type FactoryPermissionMode='read'|'workspace'|'full';

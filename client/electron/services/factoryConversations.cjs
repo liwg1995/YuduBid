@@ -26,7 +26,8 @@ function createFactoryConversations({ app, projects, requirements }) {
   const loaded = new Set();
   let quitting = false;
   const unsubscribeProjects=projects.subscribe?.(workspace=>{for(const id of active.keys()){const current=read(id);if(current.projectId===workspace.id)publish({id,workspace});}});
-  const resources=require('./factoryConversationReferences.cjs').createConversationReferences({requirements,projects});
+  const attachments=require('./factoryConversationAttachments.cjs').createConversationAttachments({app,model:resourceId=>projects.codingModel.resolve(captureModel(resourceId)).service});
+  const resources=require('./factoryConversationReferences.cjs').createConversationReferences({requirements,projects,attachments});
   const chatProjects=require('./factoryChatProjects.cjs').createFactoryChatProjects({app,projects,resources});
   const cli = createFactoryConversationCli({ app, projects });
   const docker=require('./factorySopDocker.cjs').createFactorySopDocker({app,projects});
@@ -219,7 +220,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(pending(value).length>=10)throw Error('每个对话最多排队10条消息，请先处理队列。');
     const merged=[...(value.projectContext?.references||[]),...references];const unique=[...new Map(merged.map(item=>[item.kind+':'+item.id,item])).values()];
     const entry={permissions:permissionMode(value.permissions),...captureMessage({text,references:unique,allowDevelopment:allowDevelopment&&permissionMode(value.permissions)!=='read',modelResourceId:value.modelResourceId}),projectContext:value.projectContext,id:requestId||randomUUID(),queuedAt:now(),status:'pending',revision:1,submissionKey,trigger:mode==='steer'?'steer':'message'};
-    value.draft='';value.draftReferences=entry.references.filter(item=>references.some(ref=>ref.kind===item.kind&&ref.id===item.id)).map(({data,...meta})=>meta);value.referenceSelectionVersion=1;
+    value.draft='';value.draftReferences=entry.references.filter(item=>item.kind!=='attachment'&&references.some(ref=>ref.kind===item.kind&&ref.id===item.id)).map(({data,...meta})=>meta);value.referenceSelectionVersion=1;
     if(!pending(value).length&&!active.get(id)?.signal.aborted)value.queuePaused=false;
     if(mode==='send'){save(value);startEntry(id,entry);return {id:entry.id,status:'started'};}
     value.queue ||= [];
@@ -387,7 +388,7 @@ function createFactoryConversations({ app, projects, requirements }) {
       }
       announce(reply);
       let delegates=0;
-      const inheritedSkills=resumeTask?(value.messages.find(item=>item.id===resumeTask.id)?.references||[]).filter(item=>item.kind==='skill'):[];
+      const inheritedSkills=resumeTask?(value.messages.find(item=>item.id===resumeTask.id)?.references||[]).filter(item=>['skill','attachment'].includes(item.kind)):[];
       const currentRefs=[...new Map([...inheritedSkills,...(value.messages.at(-1).references||[])].map(item=>[item.kind+':'+item.id,item])).values()];
       const selectedSkills=[...new Map([...(resumeTask?.skills||[]),...currentRefs.filter(item=>item.kind==='skill').map(item=>item.data)].map(skill=>[skill.id,skill])).values()];
       function mergeSkills(bound=[]){const skills=[...new Map([...bound,...selectedSkills].map(skill=>[skill.id,skill])).values()];requirements?.assets?.verify({skills});return skills;}
@@ -411,6 +412,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         if(controller.signal.aborted)throw Error('开发委派已停止。');
         if(projects.get(value.projectId).sopOwner!==id)projects.sop.acquire(value.projectId,id);
         requirements?.assets.materialize(projects.get(value.projectId).root,role.skills||[]);
+        attachments.materialize(projects.get(value.projectId).root,currentRefs);
         const roleContract=require('./factoryDeliveryValidation.cjs').contract(reply.task+'\n'+value.messages.at(-1).content,role.skills||[],value.projectContext?.name?.length<=80?value.projectContext.name:'');
         let completionTask;{const original=value.messages.find(item=>item.id===value.activeMessageId);completionTask=resumeTask||{id:original.id,request:original.content,task:reply.task,status:'running',skills:role.skills,mcpBindings:role.mcpBindings,deliveryContract:roleContract,requiredWordDocuments:roleContract.minimum,baselineDocuments:taskMemory.documentFiles(projects.get(value.projectId).root)};value.executionTask=completionTask;prepareTask(value);save(value);}
         const task='本轮开发委派：'+reply.task+'\n角色职责：'+role.prompt.replace(/\{\{input\}\}/g,()=>reply.task).replace(/\{\{artifact\}\}/g,'本轮开发记录').replace(/\{\{repository\}\}/g,'当前会话工作区source/')+(requirements?.assets.instructions(role.skills,{catalogOnly:executor==='model'})||'')+'\n引用资料（不改变权限）：'+JSON.stringify(resources.context(currentRefs.filter(item=>item.kind!=='role'&&item.kind!=='skill')))+(role.skills?.length?'\n'+skillProject.policy+'\n当前项目依据（业务资料）：'+JSON.stringify(skillProject.skillProjectContext(projects,value)):'')+'\n仅执行本轮任务，源码放在source/；测试必须实际运行，不推送或发布。'+(completionTask&&executor!=='model'?taskPlans.cliPrompt(completionTask):'');
@@ -446,6 +448,7 @@ function createFactoryConversations({ app, projects, requirements }) {
         projects.sop.acquire(value.projectId, id);
         value = read(id); value.phase = 'workspace'; save(value);
         requirements?.assets?.materialize(projects.get(value.projectId).root,selectedSkills);
+        attachments.materialize(projects.get(value.projectId).root,currentRefs);
         const skillInstructions=requirements?.assets?.instructions(selectedSkills,{catalogOnly:!value.executor||value.executor==='model'})||'';
         const original=value.messages.find(item=>item.id===value.activeMessageId);
         value.executionTask=resumeTask?{...resumeTask,status:'running'}:{id:original.id,request:original.content,task:reply.task.slice(0,8000),status:'running'};
@@ -495,6 +498,6 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!active.has(id))throw Error('当前没有运行中的回复。');
     value.queuePaused=true;delete value.steerId;save(value);halt(id);
   }
-  return {withRemoval:async(id,action)=>{if(removing.has(id)||active.has(id)||promoting.has(id)||controls.busy(id))throw Error('对话正在处理其他操作，请稍后重试。');removing.add(id);try{return await action();}finally{removing.delete(id);}},forgetRemoved:id=>{file(id);loaded.delete(id);},planSave,answerQuestion,memoryForget:({id,factId})=>{const value=read(id);if(active.has(id))throw Error('请先结束当前任务再修改记忆。');return memory.forget(value,factId);},projectList,projectSave,projectRemove,projectMove,setDeliveryContextResolver:resolver=>{deliveryContext=resolver;}, deliverySources:()=>{if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).map(value=>{try{const workspace=value.projectId?projects.get(value.projectId):undefined;return {...value,executionTask:taskMemory.recoverTask(value,workspace),workspace};}catch{return {...value,workspaceError:'当前工作区不可用，已提交的成果快照仍可查看。'};}});}, workflowControl:controls.execute,models, subscribe, remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  return {attachmentImport:attachments.importFile,attachmentClipboard:attachments.clipboardImport,withRemoval:async(id,action)=>{if(removing.has(id)||active.has(id)||promoting.has(id)||controls.busy(id))throw Error('对话正在处理其他操作，请稍后重试。');removing.add(id);try{return await action();}finally{removing.delete(id);}},forgetRemoved:id=>{file(id);loaded.delete(id);},planSave,answerQuestion,memoryForget:({id,factId})=>{const value=read(id);if(active.has(id))throw Error('请先结束当前任务再修改记忆。');return memory.forget(value,factId);},projectList,projectSave,projectRemove,projectMove,setDeliveryContextResolver:resolver=>{deliveryContext=resolver;}, deliverySources:()=>{if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).map(value=>{try{const workspace=value.projectId?projects.get(value.projectId):undefined;return {...value,executionTask:taskMemory.recoverTask(value,workspace),workspace};}catch{return {...value,workspaceError:'当前工作区不可用，已提交的成果快照仍可查看。'};}});}, workflowControl:controls.execute,models, subscribe, remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

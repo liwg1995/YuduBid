@@ -330,6 +330,8 @@ export interface YuDuBidBridge {
     conversationProjectsMove(input:{id:string;chatProjectId?:string}):Promise<import('./factoryConversations').FactoryConversation>;
     conversationList(): Promise<import('./factoryConversations').FactoryConversationSummary[]>;
     conversationGet(id: string): Promise<import('./factoryConversations').FactoryConversation>;
+    conversationAttachmentImport(payload:{name:string;base64:string;imagePreview?:string;modelResourceId?:string}):Promise<import('./factoryConversations').FactoryConversationReference>;
+    conversationAttachmentClipboard(payload:{modelResourceId?:string}):Promise<{references:import('./factoryConversations').FactoryConversationReference[];errors:string[]}>;
     conversationCreate(payload?: { chatProjectId?:string; sourceProjectId?: string; modelResourceId?:string; executor?: 'model' | 'codex' | 'claude' | 'gemini' | 'qwen' | 'opencode'; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<string>;
     conversationReferenceCatalog(): Promise<import('./factoryConversations').FactoryConversationReference[]>;
     conversationReferencePreview(ref:import('./factoryConversations').FactoryConversationReference): Promise<import('./factoryConversations').FactoryConversationReference>;

@@ -2603,3 +2603,13 @@
  .factory-reading-label > span { color:transparent; background:linear-gradient(100deg,var(--yb-text-soft) 30%,var(--yb-text) 50%,var(--yb-text-soft) 70%); background-size:240% 100%; background-clip:text; animation:factory-skeleton-sweep 1.6s ease-in-out infinite; }
 }
 @media(prefers-reduced-motion:reduce) { .factory-reading-label > span { animation:none; background:none; color:var(--yb-text-soft); } }
+
+.factory-chat-attachments { display:flex; align-items:center; flex-wrap:wrap; gap:7px; padding:6px 0; min-width:0; }
+.factory-page .factory-chat-attachments > input[hidden] { display:none; }
+.factory-page .factory-attachment-add { display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:4px 8px; font-size:12px; background:transparent; border-color:transparent; color:var(--yb-text-soft); }
+.factory-attachment-chip { display:inline-flex; align-items:center; gap:6px; max-width:min(260px,100%); min-width:0; padding:4px 7px; border:1px solid var(--yb-border-soft); border-radius:7px; background:var(--yb-control-bg); font-size:12px; }
+.factory-attachment-chip > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.factory-attachment-chip > svg { flex:none; }
+.factory-page .factory-attachment-chip > button { display:inline-flex; justify-content:center; align-items:center; border:0; background:transparent; min-height:20px; width:20px; padding:2px; flex:none; }
+.factory-attachment-reading { display:inline-flex; align-items:center; gap:6px; color:var(--yb-text-soft); font-size:12px; overflow-wrap:anywhere; }
+.factory-chat-attachments[data-dragging=true] { outline:1px dashed var(--yb-primary); outline-offset:4px; border-radius:6px; }

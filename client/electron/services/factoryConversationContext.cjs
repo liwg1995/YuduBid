@@ -3,6 +3,7 @@ const identity=ref=>({kind:ref.kind,id:ref.id,name:ref.name,revision:ref.revisio
 function planningReferences(refs=[],allowDevelopment=false){
  return refs.map(ref=>{
   const data=ref.data||{},base={...identity(ref),description:ref.description};
+  if(ref.kind==='attachment')return {...base,data};
   if(ref.kind==='skill')return {...base,description:String(ref.description||data.description||'').slice(0,500),invocation:'执行时使用skill加载选定版本的完整规范；引用不代表已执行',directory:'.factory-skills/'+ref.id+'-v'+ref.revision+'/',hasScripts:ref.hasScripts,reading:'附件在执行时按需读取，不能仅凭资料目录宣称已完成技能要求。'};
   if(ref.kind==='role')return {...base,roleKind:data.kind,canDelegate:data.kind==='development'?allowDevelopment:['inherit','model',undefined].includes(data.executor),prompt:String(data.prompt||'').slice(0,4000)};
   if(ref.kind==='sop')return {...base,workflow:{id:data.workflow?.id,name:data.workflow?.name,version:data.workflow?.version,nodes:data.workflow?.nodes?.map(({id,name,type,artifactOutputs})=>({id,name,type,artifactOutputs}))}};

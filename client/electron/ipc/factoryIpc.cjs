@@ -3,6 +3,8 @@ const { ipcMain, BrowserWindow, app } = require('electron');
 function registerFactoryIpc(service) {
   const unsubscribe=service.conversations.subscribe(event=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:conversation-update',event);});
   app.once('will-quit',unsubscribe);
+  ipcMain.handle('factory:attachment-import',(_event,input)=>service.conversations.attachmentImport(input));
+  ipcMain.handle('factory:attachment-clipboard',(_event,input)=>service.conversations.attachmentClipboard(input));
   ipcMain.handle('factory:conversation-cli-status', (_event, executor) => service.conversations.cliStatus(executor));
   ipcMain.handle('factory:conversation-removal-preview',(_event,input)=>service.conversationRemoval.preview(input));
   ipcMain.handle('factory:deliverables-location',(_event,input)=>service.deliverables.location(input));

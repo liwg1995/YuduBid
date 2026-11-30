@@ -1,5 +1,5 @@
 function safeAddress(value){if(!value)return '';try{const url=new URL(value);url.username='';url.password='';url.search='';url.hash='';return url.toString();}catch{return String(value).split(/[?#]/)[0];}}
-function createConversationReferences({requirements,projects}){
+function createConversationReferences({requirements,projects,attachments}){
  function catalog(){if(!requirements)return [];return [
  ...requirements.roleLibrary.list().filter(item=>!item.archived).map(item=>({kind:'role',roleKind:item.kind,id:item.id,name:item.name,revision:item.revision,description:item.description})),
  ...requirements.assets.list().skills.map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description,hasScripts:item.hasScripts,fileCount:item.fileCount})),
@@ -7,7 +7,8 @@ function createConversationReferences({requirements,projects}){
  ...requirements.workflows().filter(item=>item.published).map(item=>({kind:'sop',id:item.id,name:item.name,revision:item.version,description:item.description})),
  ...requirements.repository.managedConnections().map(item=>({kind:'repository',id:'git:'+item.id,name:safeAddress(item.repository)||safeAddress(item.remote)||'Git连接',description:'统一Git连接资料（不联网读取远端源码）'})),
  ...projects.list().map(item=>({kind:'repository',id:item.id,name:item.name,description:'本地工作区／仓库'}))];}
- function capture(refs=[]){if(!Array.isArray(refs)||refs.length>1000||new Set(refs.map(item=>item.kind+':'+item.id)).size!==refs.length)throw Error('引用资源格式无效或存在重复项。');if(!refs.length)return [];const available=catalog();const result=refs.map(ref=>{
+ function capture(refs=[]){if(!Array.isArray(refs)||refs.length>1000||new Set(refs.map(item=>item.kind+':'+item.id)).size!==refs.length)throw Error('引用资源格式无效或存在重复项。');if(refs.filter(item=>item.kind==='attachment').length>10)throw Error('每轮最多添加10个文件。');if(!refs.length)return [];const available=catalog();const result=refs.map(ref=>{
+ if(ref.kind==='attachment')return attachments.capture(ref);
  const meta=available.find(item=>item.kind===ref.kind&&item.id===ref.id);if(!meta)throw Error('引用已失效，请重新选择。');if(ref.revision!==undefined&&ref.revision!==meta.revision)throw Error('引用资源版本已变化，请重新选择。');let data;
  if(ref.kind==='role'){const role=requirements.roleLibrary.get(ref.id);data={...role};requirements.assets.verify(role);}
  else if(ref.kind==='skill')data=requirements.assets.get({kind:'skill',id:ref.id,revision:meta.revision});
