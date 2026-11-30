@@ -4,7 +4,7 @@ export interface FactoryCliDetection { executor: string; available: boolean; mcp
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
 export interface FactoryExecutionEvent {estimatedTokens?:number;inputTokens?:number;skillName?:string;skillId?:string;skillRevision?:number;output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
 export interface FactoryCommandRun {
-  deliveryValidation?:import('./factoryConversations').FactoryDeliveryValidation;
+  completionTask?:{id:string;plan?:import('./factoryConversations').FactoryTaskPlan};deliveryValidation?:import('./factoryConversations').FactoryDeliveryValidation;
   versionBefore?:string;versionAfter?:string;versionError?:string;
   writtenFiles?:string[];
   sourceHashBefore?:string;sourceHashAfter?:string;evidenceError?:string;

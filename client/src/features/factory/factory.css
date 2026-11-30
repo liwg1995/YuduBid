@@ -2453,3 +2453,10 @@
 .factory-question-card fieldset { min-width:0; padding:12px 0; margin:0; border:0; }.factory-question-card legend { font-weight:500; padding:0; white-space:normal; overflow-wrap:anywhere; }
 .factory-question-options { display:flex; gap:8px 18px; flex-wrap:wrap; margin:6px 0 10px; }.factory-question-options label { display:flex; align-items:center; gap:6px; }
 .factory-question-answer { display:grid; gap:6px; }.factory-question-answer input { width:100%; min-width:0; }.factory-question-card footer { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+
+.factory-task-plan { margin:12px 0; border:1px solid var(--yb-border-soft); border-radius:8px; background:var(--yb-card-bg); font-size:13px; }
+.factory-task-plan > summary { cursor:pointer; padding:10px 14px; }.factory-task-plan summary small { margin-left:10px; color:var(--yb-text-soft); font-weight:400; }
+.factory-task-plan-body { padding:0 14px 14px; min-width:0; }.factory-task-original { margin:0 0 12px; color:var(--yb-text-soft); white-space:pre-wrap; overflow-wrap:anywhere; max-height:90px; overflow:auto; }
+.factory-task-plan ol,.factory-artifact-impact ul { padding:0; margin:0 0 12px; list-style:none; }.factory-task-plan li { padding:8px 0; border-top:1px solid var(--yb-border-soft); overflow-wrap:anywhere; }
+.factory-task-plan li > div { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; }.factory-task-plan li span,.factory-task-plan li small,.factory-artifact-impact > small { color:var(--yb-text-soft); font-size:12px; }.factory-task-plan li small { display:block; }.factory-task-plan li[data-status="completed"] span { color:var(--yb-accent,var(--yb-primary)); }.factory-task-plan li strong { font-weight:500; }
+.factory-task-edit-list > div { display:flex; gap:8px; margin:8px 0; }.factory-task-edit-list input { width:100%; min-width:0; }.factory-task-plan footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }.factory-artifact-impact h3 { font-size:13px; margin:16px 0 8px; }.factory-task-plan-body button { font-size:12px; min-height:30px; }

@@ -54,6 +54,7 @@ const bridge = {
     conversationCreate: (payload) => invoke('factory:conversation-create', payload),
     conversationReferenceCatalog: () => invoke('factory:conversation-reference-catalog'),
     conversationReferencePreview: (ref) => invoke('factory:conversation-reference-preview', ref),
+    conversationPlanSave:payload=>invoke('factory:conversation-plan-save',payload),
     conversationAnswer:payload=>invoke('factory:conversation-answer',payload),
     conversationSend: (payload) => invoke('factory:conversation-send', payload),
     factoryUsageList: () => invoke('factory:usage-list'),
