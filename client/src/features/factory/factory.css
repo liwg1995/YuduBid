@@ -2200,11 +2200,11 @@
 .factory-deliverables-body { display:grid; grid-template-columns:minmax(180px,260px) minmax(0,1fr); min-height:380px; height:460px; max-height:65dvh; overflow:hidden; border:1px solid var(--yb-border-soft); border-radius:8px; }
 .factory-deliverables-index { display:flex; flex-direction:column; min-height:0; min-width:0; border-right:1px solid var(--yb-border-soft); background:var(--yb-control-bg); }
 .factory-deliverables-index > input { width:auto; min-width:0; margin:10px; padding:7px 9px; font-size:12px; }
-.factory-deliverables-list { min-height:0; overflow:auto; padding:0 8px 8px; }
+.factory-deliverables-list { min-height:0; overflow-y:auto; overflow-x:hidden; padding:0 8px 8px; }
 .factory-deliverables-list > p { padding:8px; color:var(--yb-text-soft); }
-.factory-deliverable-row { display:flex; align-items:flex-start; gap:7px; padding:4px 0; }
+.factory-deliverable-row { min-width:0; display:flex; align-items:flex-start; gap:7px; padding:4px 0; }
 .factory-deliverable-row > input { margin-top:12px; }
-.factory-page .factory-deliverable-row > button { flex:1; min-width:0; display:grid; gap:2px; text-align:left; border:1px solid transparent; background:transparent; padding:7px 8px; color:var(--yb-text); }
+.factory-page .factory-deliverable-row > button { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); overflow:hidden; gap:2px; text-align:left; border:1px solid transparent; background:transparent; padding:7px 8px; color:var(--yb-text); }
 .factory-page .factory-deliverable-row > button[aria-current=true] { background:color-mix(in srgb,var(--yb-primary) 10%,var(--yb-control-bg)); border-color:var(--yb-primary); }
 .factory-deliverable-row strong { font-size:13px; font-weight:500; }
 .factory-deliverable-row span { color:var(--yb-text-soft); font-size:11px; }
@@ -2573,3 +2573,7 @@
  .factory-page .factory-deliverables[data-embedded=true] > .factory-deliverables-body { position:relative; }
  .factory-page .factory-deliverables[data-embedded=true][data-browse=true] .factory-deliverables-index { display:flex; position:absolute; z-index:5; inset:0 auto 0 0; width:min(280px,85%); border-right:1px solid var(--yb-border); border-bottom:0; box-shadow:var(--yb-shadow); background:var(--yb-surface); }
 }
+
+.factory-page .factory-deliverable-row > button > :is(strong,span,small) { display:block; min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.factory-page .factory-deliverable-row > button { padding:8px; gap:3px; }
+.factory-page .factory-deliverable-row > input { margin-top:12px; }
