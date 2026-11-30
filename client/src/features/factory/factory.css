@@ -2694,3 +2694,19 @@
 .factory-workflow-description li { margin:6px 0; }
 
 .factory-chat-content p { white-space:pre-line; }
+
+.factory-workflow-live { margin:16px 0; padding:16px; border:1px solid var(--yb-border-soft); border-radius:10px; min-width:0; }
+.factory-workflow-live > header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.factory-workflow-output { margin-top:14px; overflow-wrap:anywhere; }
+.factory-workflow-output > summary { cursor:pointer; color:var(--yb-primary); }
+.factory-req-detail { gap:14px; }
+.factory-req-detail-heading h2 { font-size:20px; margin:0; }
+.factory-req-detail-heading p { margin:6px 0 0; font-size:12px; }
+.factory-req-detail .factory-req-back { margin:0; padding-block:4px; }
+.factory-req-detail .factory-req-runbar { padding:12px 16px; }
+.factory-req-detail .factory-source-conversation { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 14px; border-left:0; margin:0; }
+.factory-source-conversation strong { font-size:12px; color:var(--yb-text-soft); }
+.factory-source-conversation button { width:auto; flex:none; }
+@media(prefers-reduced-motion:no-preference) {
+ .factory-workflow-live > header > strong[data-active=true],.factory-req-runs > details[data-active=true] > summary .factory-req-status { color:transparent; background:linear-gradient(100deg,var(--yb-primary) 30%,var(--yb-text) 50%,var(--yb-primary) 70%); background-size:240% 100%; background-clip:text; animation:factory-step-shimmer 2.4s linear infinite; }
+}

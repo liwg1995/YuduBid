@@ -73,6 +73,7 @@ const model = http.createServer(async (request, response) => {
       response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify({jsonrpc:'2.0',id:body.id,result}));return;
     }
     if(process.env.FACTORY_VERIFY_FOCUS==='model-settings'){
+      if(body.messages?.[0]?.content.includes('你通过以下JSON工具操作实际项目')){await delay(1000);response.setHeader('Content-Type','application/json');response.end(JSON.stringify({choices:[{message:{content:JSON.stringify(require('./factory-sop-model-fixture.cjs').factorySopModelReply(body.messages))},finish_reason:'stop'}]}));return;}
       response.setHeader('Content-Type','application/json');
       if(body.model==='responses-only'){if(request.url.endsWith('/chat/completions')){response.statusCode=400;response.end(JSON.stringify({error:{message:'本站已停用 /v1/chat/completions 接口，请改用 /v1/responses'}}));}else response.end(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'OK'}]}]}));return;}
       response.end(JSON.stringify({choices:[{message:{content:JSON.stringify({action:'workflow',content:'已整理执行方案，请核对。',workflowId:'generic-backend-delivery',title:'学生管理系统',description:'范围：支持学生、班级与成绩管理。交付物：源代码、设计文档与测试记录。验收条件：角色权限正确，关键用例通过。未决事项：界面配色待确认。'})},finish_reason:'stop'}]}));return;

@@ -25,7 +25,7 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
  const children=[...(run.executor&&run.executor!=='model'?[run]:[]),...runs.filter(item=>item.parentRunId===run.id&&!mapped.has(item.id))];
  return <>{file&&<FactoryCodePreview {...file} onClose={()=>setFile(undefined)}/>}
   <details className="factory-execution-activity" open>
-   <summary>文件与命令 · 执行记录{count?` · ${count} 项操作`:''}<span className="factory-execution-latest" data-active={run.status==='running'&&last?.phase==='started'}>{active&&last?label(last.action,last.phase==='started'):statusLabels[run.status]||'执行中'}</span></summary>
+   <summary>文件与命令 · 执行记录{count?` · ${count} 项操作`:''}<span className="factory-execution-latest" data-active={run.status==='running'}>{active&&last?label(last.action,last.phase==='started'):statusLabels[run.status]||'执行中'}</span></summary>
    <div className="factory-execution-body">
     {operations.length>6&&<button className="factory-tools-expand" onClick={()=>setAll(value=>!value)}>{all?'仅显示最近操作':'展开全部 '+operations.length+' 条记录'}</button>}
     <ol>{visible.map(event=>{
