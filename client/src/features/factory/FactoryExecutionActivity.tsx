@@ -37,8 +37,8 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
      const output=child?child.output:event.output;
      return <li key={keyOf(event)} data-state={working?'running':failed?'failed':'done'}>
       <details className="factory-tool-receipt">
-       <summary title={detail} data-active={working&&run.status==='running'}><span className="factory-tool-icon" aria-hidden="true">{['run','command'].includes(event.action)?<CodeIcon/>:event.action==='list'?<MagnifyingGlassIcon/>:<FileTextIcon/>}</span><span className="factory-tool-label">{failed?'操作未完成':label(event.action,working)}</span><span className="factory-tool-target">{detail}</span></summary>
-       <div className="factory-tool-receipt-body"><small>{['run','command'].includes(event.action)?'Shell':event.action==='mcp'?'工具调用':'文件工具'}</small><pre className="factory-tool-invocation">{invocation}</pre>
+       <summary title={detail} data-active={run.status==='running'&&(working||event===visible.at(-1))}><span className="factory-tool-icon" aria-hidden="true">{['run','command'].includes(event.action)?<CodeIcon/>:event.action==='list'?<MagnifyingGlassIcon/>:<FileTextIcon/>}</span><span className="factory-tool-label">{failed?'操作未完成':label(event.action,working)}</span><span className="factory-tool-target">{detail}</span></summary>
+       <div className="factory-tool-receipt-body"><small>{['run','command'].includes(event.action)?'Shell':event.action==='mcp'?'工具调用':'文件工具'}</small><pre className="factory-tool-invocation" data-active={working&&run.status==='running'}>{invocation}</pre>
         {failed&&<p className="factory-field-hint">{event.error&&/ENOENT|no such file/i.test(event.error)?'文件尚不存在，需新建或确认路径。':'此操作没有成功完成，详情见实际输出。'}</p>}
         <pre className="factory-tool-output">{output!==undefined?(output||event.error||'无输出'):event.error||(working?'等待输出…':finished?'此历史操作没有保存输出快照。':'操作未执行完。')}</pre>
         {event.truncated&&!child&&<small>操作时内容节选；完整当前文件可从下方打开。</small>}
