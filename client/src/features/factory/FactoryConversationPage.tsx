@@ -1,3 +1,4 @@
+import FactoryConversationRemove from './FactoryConversationRemove';
 import FactoryConversationPlan from './FactoryConversationPlan';
 import FactoryConversationQuestion from './FactoryConversationQuestion';
 import FactoryConversationRuntime from './FactoryConversationRuntime';
@@ -51,6 +52,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   const [moveTarget,setMoveTarget]=useState('');
   const [createProjectId,setCreateProjectId]=useState('');
   async function refreshProjects(){setChatProjects(await api().conversationProjectsList());setItems(await api().conversationList());if(id)setSession(await api().conversationGet(id));}
+  const [removingConversation,setRemovingConversation]=useState<FactoryConversationSummary>();
   const [items, setItems] = useState<FactoryConversationSummary[]>([]);
   const [id, setId] = useState<string>();
   const [session, setSession] = useState<FactoryConversation>();
@@ -126,9 +128,10 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
   }
   async function removeConversation(item:FactoryConversationSummary) {
     if(flowId&&!await canNavigateToSection('factory-chat'))return;
-    if(!await confirm({title:'删除对话？',description:'将删除“'+item.title+'”的聊天记录、草稿和待发消息。源码工作区、检查点和关联流程任务保留；任务已引用的对话摘录也会保留。此操作无法撤销。',confirmLabel:'删除对话'}))return;
-    await act(async()=>{await api().conversationRemove({id:item.id});if(id===item.id){setFlowId(undefined);setId(undefined);setSession(undefined);setText('');setReferences([]);setAllowDevelopment(false);setTaskOpen(false);submission.current=undefined;}if(localStorage.getItem('factory-active-conversation')===item.id)localStorage.removeItem('factory-active-conversation');setItems(await api().conversationList());showToast('对话已删除。','success');});
+    setRemovingConversation(item);
   }
+  async function removedConversation(item:FactoryConversationSummary){if(id===item.id){setFlowId(undefined);setId(undefined);setSession(undefined);setText('');setReferences([]);setAllowDevelopment(false);setTaskOpen(false);submission.current=undefined;}if(localStorage.getItem('factory-active-conversation')===item.id)localStorage.removeItem('factory-active-conversation');setItems(await api().conversationList());}
+
   async function select(nextId: string,navigationChecked=false) { if(!navigationChecked&&(flowId||homeDirty.current)&&!await canNavigateToSection('factory-chat'))return;setFlowId(undefined);const request=++selectionRequest.current;const value = await api().conversationGet(nextId);if(request!==selectionRequest.current)return; setId(nextId); setResultsOpen(false); followOutput.current=true; setReadingHistory(false); setAllowDevelopment(false); setSession(value); setText(value.draft);setReferences(value.draftReferences||[]); }
   async function create(existing = false) {
     if(flowId&&!await canNavigateToSection('factory-chat'))return;
@@ -162,6 +165,7 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
     <header className="factory-header"><div><h1>开发对话</h1><p className="factory-page-description">直接描述目标，和助手一起澄清需求、迭代代码；需要固定阶段交付时，从对话创建流程任务。</p></div><div className="factory-actions"><FactoryUsage/><FactorySchedules onOpen={(kind,next)=>{if(kind==='conversation')void act(()=>select(next));else {localStorage.setItem('factory-active-requirement',next);onNavigate('factory-tasks');}}}/><FactoryMcpReviews/><button onClick={() => onNavigate('factory-tasks')}>流程任务列表</button></div></header>
     {error && <p role="alert" className="factory-error">{error}</p>}
     <div className="factory-chat-layout" data-results={Boolean(flowId)||resultsOpen&&Boolean(session?.workspace)} data-results-expanded={resultsExpanded&&!flowId}>
+      {removingConversation&&<FactoryConversationRemove id={removingConversation.id} onClose={()=>setRemovingConversation(undefined)} onRemoved={async()=>removedConversation(removingConversation)}/>}
       <FactoryConversationSidebar items={items} projects={chatProjects} id={id} busy={busy} onCreate={projectId=>openCreate(false,projectId)} onProjectCreate={()=>setProjectDialog({})} onProjectEdit={project=>setProjectDialog({project})} onMove={item=>{setMoving(item);setMoveTarget(item.chatProjectId||'');}} onSelect={next=>void act(()=>select(next))} onRemove={item=>void removeConversation(item)}/>
       <div className="factory-chat-main">
         {session ? <><header className="factory-chat-heading">

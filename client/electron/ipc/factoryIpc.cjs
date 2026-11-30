@@ -4,7 +4,10 @@ function registerFactoryIpc(service) {
   const unsubscribe=service.conversations.subscribe(event=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:conversation-update',event);});
   app.once('will-quit',unsubscribe);
   ipcMain.handle('factory:conversation-cli-status', (_event, executor) => service.conversations.cliStatus(executor));
-  ipcMain.handle('factory:conversation-remove',(_event,input)=>service.conversations.remove(input));
+  ipcMain.handle('factory:conversation-removal-preview',(_event,input)=>service.conversationRemoval.preview(input));
+  ipcMain.handle('factory:deliverables-location',(_event,input)=>service.deliverables.location(input));
+  ipcMain.handle('factory:deliverables-open-folder',(_event,input)=>service.deliverables.openFolder(input));
+  ipcMain.handle('factory:conversation-remove',(_event,input)=>service.conversationRemoval.remove(input));
   ipcMain.handle('factory:deliverables-list',(_event,input)=>service.deliverables.list(input));
   ipcMain.handle('factory:deliverables-read',(_event,input)=>service.deliverables.read(input));
   ipcMain.handle('factory:deliverables-export',(event,input)=>service.deliverables.export(input,progress=>{if(!event.sender.isDestroyed())event.sender.send('factory:deliverables-export-progress',progress);}));

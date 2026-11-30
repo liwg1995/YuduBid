@@ -345,7 +345,10 @@ export interface YuDuBidBridge {
     schedulesStop(input:{id:string;runId?:string}):Promise<void>;
     schedulesRemove(input:{id:string;expectedRevision:number}):Promise<void>;
     conversationRequirementCreate(payload:{id:string;title:string;description:string;workflowId:string;expectedWorkflowVersion?:number;expectedMessageId:string;requestId:string}):Promise<string>;
-    conversationRemove(payload:{id:string}):Promise<void>;
+    conversationRemove(payload:{id:string;mode?:'keep'|'all';expectedUpdatedAt?:string}):Promise<{retained:boolean;retainedId?:string;workspacePath?:string}>;
+    conversationRemovalPreview(payload:{id:string}):Promise<{id:string;title:string;updatedAt:string;workspacePath?:string;canDeleteAll:boolean;reason?:string}>;
+    deliverablesLocation(input:{source:import('./factoryDeliverables').FactoryDeliverableSource;documentId?:string}):Promise<{path?:string;kind:'workspace'|'snapshot'|'text'}>;
+    deliverablesOpenFolder(input:{source:import('./factoryDeliverables').FactoryDeliverableSource;documentId?:string}):Promise<{path?:string;kind:'workspace'|'snapshot'|'text'}>;
     conversationTakeover(payload:{requirementId:string}):Promise<string>;
     conversationCheckpoint(payload:{id:string}):Promise<import('./factoryConversations').FactoryCheckpoint>;
     conversationCheckpointList(id:string):Promise<import('./factoryConversations').FactoryCheckpoint[]>;

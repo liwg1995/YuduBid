@@ -22,6 +22,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   function subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);}
   let deliveryContext=()=>undefined;
   const promoting = new Set();
+  const removing=new Set();
   const loaded = new Set();
   let quitting = false;
   const unsubscribeProjects=projects.subscribe?.(workspace=>{for(const id of active.keys()){const current=read(id);if(current.projectId===workspace.id)publish({id,workspace});}});
@@ -69,10 +70,10 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(value.executionTask&&value.projectId){const run=projects.get(value.projectId).runs.find(item=>item.id===(value.runId||value.executionTask.lastRunId));if(run?.completionTask?.id===value.executionTask.id&&run.completionTask.plan?.revision>(value.executionTask.plan?.revision||0))value.executionTask.plan=run.completionTask.plan;if(run?.executor==='model'&&run.completionTask?.id===value.executionTask.id&&run.completionTask.checks!==undefined)value.executionTask.checks=run.completionTask.checks;}
     return value;
   }
-  function prepareTask(value){const task=value.executionTask;task.plan ||= taskPlans.create(task);if(!task.deliveryContract?.minimum&&task.plan.items.some(item=>['requirement','design','test'].includes(item.kind))&&!task.baselineMarkdown)task.baselineMarkdown=Object.fromEntries([...require('./factoryDeliveryValidation.cjs').files(projects.get(value.projectId).root)].filter(([file])=>/\.md$/i.test(file)).map(([file])=>[file,artifactKeys.hash(projects.get(value.projectId).root,file)]));task.artifactContextKey=artifactKeys.contextKey(value.projectContext);task.artifactSkillKey=artifactKeys.skillKey(task.skills);task.forceRegenerate=/全部重新生成|全部重生成|从头生成|强制重新生成/.test(task.request);refreshArtifacts(value);}
+  function prepareTask(value){const task=value.executionTask;const revised=require('./factoryDeliveryValidation.cjs').contract(task.task+'\n'+task.request,task.skills||[],value.projectContext?.name||'');if(task.deliveryContract&&!Array.isArray(task.deliveryContract.documentCodes)&&revised.documentCodes?.length)task.deliveryContract={...task.deliveryContract,documentCodes:revised.documentCodes,kinds:[...new Set([...(task.deliveryContract.kinds||[]),...revised.kinds])],minimum:Math.max(task.deliveryContract.minimum||0,revised.minimum)};task.plan ||= taskPlans.create(task);if(!task.deliveryContract?.minimum&&task.plan.items.some(item=>['requirement','design','test'].includes(item.kind))&&!task.baselineMarkdown)task.baselineMarkdown=Object.fromEntries([...require('./factoryDeliveryValidation.cjs').files(projects.get(value.projectId).root)].filter(([file])=>/\.md$/i.test(file)).map(([file])=>[file,artifactKeys.hash(projects.get(value.projectId).root,file)]));task.artifactContextKey=artifactKeys.contextKey(value.projectContext);task.artifactSkillKey=artifactKeys.skillKey(task.skills);task.forceRegenerate=/全部重新生成|全部重生成|从头生成|强制重新生成/.test(task.request);refreshArtifacts(value);}
   function refreshArtifacts(value){const task=value.executionTask;if(!task||!value.projectId)return;task.artifactImpact=projects.artifacts(value.projectId).list({contextKey:task.artifactContextKey,skillKey:task.artifactSkillKey}).items.map(({file,status,changed,hash,dependencies})=>({file,status,changed,hash,dependencies:dependencies.map(item=>item.file)}));for(const [file] of require('./factoryDeliveryValidation.cjs').files(projects.get(value.projectId).root))if((/\.docx$/i.test(file)||/(?:^|\/)(?:requirements?|design|test-cases|test-report|需求.*|.*设计.*|.*测试.*)\.md$/i.test(file))&&!task.artifactImpact.some(item=>item.file===file))task.artifactImpact.push({file,status:'unknown',changed:['尚未登记文档依据'],hash:'',dependencies:[]});task.reusableArtifacts=task.forceRegenerate?[]:task.artifactImpact.filter(item=>item.status==='current').map(({file,hash})=>({file,hash}));task.staleArtifacts=task.artifactImpact.filter(item=>item.status!=='current').map(({file,hash})=>({file,hash}));if(task.status!=='completed'&&task.plan){let changed=false;const items=task.plan.items.map(item=>{if(item.status!=='completed'||!['requirement','design','test'].includes(item.kind)||!item.evidence.some(evidence=>task.artifactImpact.some(artifact=>artifact.file===evidence.file&&artifact.status!=='current')))return item;changed=true;return {...item,status:'pending',reason:'上游依据已变化，需要更新文档。',evidence:[]};});if(changed){task.plan={revision:task.plan.revision+1,items};return true;}}}
   function registerOutputs(value){const task=value.executionTask,tracked=projects.artifacts(value.projectId).list().items;for(const item of task.validation?.artifacts||[]){if(item.reused)continue;try{const existing=tracked.find(record=>record.file===item.file);if(existing?.hash===item.hash&&existing.status==='current')continue;projects.artifacts(value.projectId).register({file:item.file,contextKey:task.artifactContextKey,skillKey:task.artifactSkillKey,runId:task.lastRunId});}catch(error){console.warn('[factory-artifact-index]',{conversationId:value.id,file:item.file,error:error.message});(task.validation.limitations||=[]).push('文档依赖未登记：'+item.file+'，下次更新需核对依据。');}}}
-  function planSave({id,taskId,expectedRevision,items}){const value=read(id);if(value.executionTask&&value.projectId&&refreshArtifacts(value))save(value);if(active.has(id)||controls.busy(id)||promoting.has(id))throw Error('请先结束当前执行，再编辑任务清单。');if(value.executionTask?.id!==taskId||value.executionTask?.plan?.revision!==expectedRevision)throw Error('任务清单已变化，请刷新后重试。');if(value.executionTask.status==='completed')throw Error('已完成任务保留原清单；请发送新的任务要求。');value.executionTask.plan=taskPlans.edit(value.executionTask.plan,items);save(value);return get(id);}
+  function planSave({id,taskId,expectedRevision,items}){if(removing.has(id))throw Error('正在删除此对话。');const value=read(id);if(value.executionTask&&value.projectId&&refreshArtifacts(value))save(value);if(active.has(id)||controls.busy(id)||promoting.has(id))throw Error('请先结束当前执行，再编辑任务清单。');if(value.executionTask?.id!==taskId||value.executionTask?.plan?.revision!==expectedRevision)throw Error('任务清单已变化，请刷新后重试。');if(value.executionTask.status==='completed')throw Error('已完成任务保留原清单；请发送新的任务要求。');value.executionTask.plan=taskPlans.edit(value.executionTask.plan,items);save(value);return get(id);}
   function remove({id}) {
     const value=read(id);
     if(active.has(id)||promoting.has(id)||controls.busy(id)||value.status==='running')throw Error('请先停止当前回复并等待任务结束，再删除对话。');
@@ -118,7 +119,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     const source=requirements.handoff({id:requirementId});const id=create();const value=read(id);value.projectId=source.projectId;value.takeoverRequirementId=requirementId;value.title=('接管 · '+source.title).slice(0,40);value.takeoverContext=source.description;save(value);return id;
   }
   async function createRequirement({id,title,description,workflowId,expectedMessageId,requestId,expectedWorkflowVersion}) {
-    if(controls.busy(id))throw Error('请等待当前流程操作处理完成。');
+    if(removing.has(id))throw Error('正在删除此对话，请稍后操作。');if(controls.busy(id))throw Error('请等待当前流程操作处理完成。');
     if(!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId||''))throw Error('创建请求编号无效。');
     const key=JSON.stringify({title,description,workflowId,expectedMessageId});
     const previous=requirements.list().find(item=>item.originConversation?.id===id&&item.originConversation.requestId===requestId);
@@ -152,7 +153,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   function projectList(){const groups=chatProjects.list();if(!groups.length)return [];const members=list();return groups.map(group=>({...group,conversationCount:members.filter(value=>value.chatProjectId===group.id).length}));}
   function projectMove({id,chatProjectId}){const value=read(id);if(active.has(id)||controls.busy(id)||promoting.has(id))throw Error('请先结束当前对话任务，再移动对话。');const group=chatProjectId?chatProjects.get(chatProjectId):undefined;value.chatProjectId=group?.id;delete value.chatProject;if(group)value.projectContext=group.context;else value.localProjectContext=value.projectContext;save(value);return read(id);}
   function projectRemove({id,expectedRevision}){const group=chatProjects.get(id);if(group.revision!==expectedRevision)throw Error('项目配置已更新，请刷新。');assertProjectIdle(id);for(const member of projectMembers(id))projectMove({id:member.id});chatProjects.remove(id);}
-  function draft({ id, text, references, projectContext, projectRevision, modelResourceId, permissions }) {
+  function draft({ id, text, references, projectContext, projectRevision, modelResourceId, permissions }) {if(removing.has(id))throw Error('正在删除此对话，请稍后操作。');
     if (text!==undefined&&(typeof text !== 'string' || text.length > 8000)) throw Error('草稿不能超过8000字。');
     const value = read(id);
     if(permissions!==undefined){permissionMode(permissions);assertPermissionEnvironment(permissions,value.runtime||'native');value.permissions=permissions;console.info('[factory-permissions]',{conversationId:id,permissions});}
@@ -180,7 +181,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   }
   function startEntry(id, entry) {
     const value=read(id);
-    if (active.has(id) || controls.busy(id) || quitting) return false;
+    if (active.has(id) || removing.has(id) || controls.busy(id) || quitting) return false;
     const controller=new AbortController();active.set(id,controller);
     value.queue=(value.queue||[]).filter(item=>item.id!==entry.id);
     if(value.steerId===entry.id)delete value.steerId;
@@ -201,6 +202,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(next)startEntry(id,next);
   }
   function send({id,text,references=[],allowDevelopment=false,mode='send',requestId,expectedMessageId}) {
+    if(removing.has(id))throw Error('正在删除此对话，请稍后操作。');
     if(controls.busy(id))throw Error('正在处理已确认的流程操作，请稍后发送消息。');if(promoting.has(id))throw Error('正在创建标准流程任务，请稍后发送消息。');const value=read(id);validateText(text);
     if(!Array.isArray(references))throw Error('引用资源格式无效。');if(new Set(references.map(item=>item.kind+':'+item.id)).size!==references.length)throw Error('请选择不同资源，不能重复引用。');
     if(value.pendingQuestion&&mode==='send'){const options=value.pendingQuestion.questions.length===1?value.pendingQuestion.questions[0].options:undefined,match=options?.find(item=>item.label===text.trim()||item.value===text.trim());if(match)return answerQuestion({id,questionId:value.pendingQuestion.id,answers:[{id:value.pendingQuestion.questions[0].id,value:match.value}]});if(taskMemory.continuation(text))throw Error('请先回答待补充问题，再继续当前任务。');}
@@ -227,7 +229,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     return {id:entry.id,status:read(id).messages.some(item=>item.id===entry.id)?'started':'queued'};
   }
   function answerQuestion({id,questionId,answers,cancel=false}){
-    if(typeof cancel!=='boolean'||controls.busy(id)||promoting.has(id)||quitting)throw Error('当前任务正被其他操作处理，请稍后重试。');
+    if(typeof cancel!=='boolean'||removing.has(id)||controls.busy(id)||promoting.has(id)||quitting)throw Error('当前任务正被其他操作处理，请稍后重试。');
     const value=read(id),question=value.pendingQuestion;if(!question||question.id!==questionId||question.taskId!==value.executionTask?.id||value.status!=='waiting'||active.has(id))throw Error('问题已回答或任务已变化，请刷新后重试。');
     if(cancel){value.questionHistory=[...(value.questionHistory||[]),{...question,status:'paused',finishedAt:now()}].slice(-40);delete value.pendingQuestion;value.status='stopped';value.queuePaused=true;save(value);return {id:questionId,status:'cancelled'};}
     if((value.executionTask.answers||[]).length>=20)throw Error('此任务已补充20轮信息，请整理已有产物后拆分后续任务。');
@@ -241,7 +243,7 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(value.steerId)throw Error('已有待处理的转向，请等待或先停止。');
     if(!expectedMessageId||!active.has(value.id)||value.activeMessageId!==expectedMessageId||active.get(value.id).signal.aborted)throw Error('当前回复已变化或已经结束，请刷新后重试。');
   }
-  function queueAction({id,action,itemId,expectedRevision,text,expectedMessageId}) {
+  function queueAction({id,action,itemId,expectedRevision,text,expectedMessageId}) {if(removing.has(id))throw Error('正在删除此对话，请稍后操作。');
     if(controls.busy(id))throw Error('正在处理流程操作，请稍后操作待发队列。');
     const value=read(id);
     if(action==='resume'){value.queuePaused=false;save(value);advance(id);return;}
@@ -493,6 +495,6 @@ function createFactoryConversations({ app, projects, requirements }) {
     if(!active.has(id))throw Error('当前没有运行中的回复。');
     value.queuePaused=true;delete value.steerId;save(value);halt(id);
   }
-  return {planSave,answerQuestion,memoryForget:({id,factId})=>{const value=read(id);if(active.has(id))throw Error('请先结束当前任务再修改记忆。');return memory.forget(value,factId);},projectList,projectSave,projectRemove,projectMove,setDeliveryContextResolver:resolver=>{deliveryContext=resolver;}, deliverySources:()=>{if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).map(value=>{try{const workspace=value.projectId?projects.get(value.projectId):undefined;return {...value,executionTask:taskMemory.recoverTask(value,workspace),workspace};}catch{return {...value,workspaceError:'当前工作区不可用，已提交的成果快照仍可查看。'};}});}, workflowControl:controls.execute,models, subscribe, remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
+  return {withRemoval:async(id,action)=>{if(removing.has(id)||active.has(id)||promoting.has(id)||controls.busy(id))throw Error('对话正在处理其他操作，请稍后重试。');removing.add(id);try{return await action();}finally{removing.delete(id);}},forgetRemoved:id=>{file(id);loaded.delete(id);},planSave,answerQuestion,memoryForget:({id,factId})=>{const value=read(id);if(active.has(id))throw Error('请先结束当前任务再修改记忆。');return memory.forget(value,factId);},projectList,projectSave,projectRemove,projectMove,setDeliveryContextResolver:resolver=>{deliveryContext=resolver;}, deliverySources:()=>{if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).map(value=>{try{const workspace=value.projectId?projects.get(value.projectId):undefined;return {...value,executionTask:taskMemory.recoverTask(value,workspace),workspace};}catch{return {...value,workspaceError:'当前工作区不可用，已提交的成果快照仍可查看。'};}});}, workflowControl:controls.execute,models, subscribe, remove, createRequirement, referenceCatalog:resources.catalog,referencePreview:ref=>resources.capture([ref])[0], list, get, create, takeover, checkpoint, checkpointList:id=>projects.checkpoints.list(id), restoreCheckpoint, send, stop, queueAction, draft, cliStatus: input => typeof input === 'string' ? cli.status(input) : cli.status(input?.executor, input) };
 }
 module.exports = { createFactoryConversations };

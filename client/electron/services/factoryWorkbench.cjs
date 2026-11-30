@@ -11,6 +11,7 @@ function createFactoryWorkbench({ app, projects, staticPreviews }) {
       if (++directories > 300 || depth > 8 || files.length >= 300) { truncated = true; return; }
       const list = projects.files({ id, directory }); truncated ||= list.truncated;
       for (const item of list.items) {
+        if(item.path.split('/').some(part=>['.factory-skills','archive','node_modules'].includes(part)))continue;
         if (files.length >= 300) { truncated = true; break; }
         if (item.directory) visit(item.path, depth + 1); else files.push(item.path);
       }
