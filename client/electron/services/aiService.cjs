@@ -1,3 +1,5 @@
+const responsesApi=require('./aiResponses.cjs');
+const responsesProtocols=new Set();
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -157,7 +159,7 @@ function buildAiLogFileName(payload) {
 
 function isResponseFormatUnsupported(message) {
   const normalized = String(message || '').toLowerCase();
-  return normalized.includes('response_format') && [
+  return (normalized.includes('response_format')||normalized.includes('text.format')) && [
     'not supported',
     'does not support',
     'not support',
@@ -913,7 +915,7 @@ async function fetchChatCompletion(app, config, body, options = {}) {
   try {
     const baseUrl = requireBaseUrl(config.base_url, '请先在设置中配置文本模型 Base URL');
     try {
-      return await fetch(`${baseUrl}/chat/completions`, {
+      return await fetch(responsesApi.endpoint(baseUrl,options.protocol), {
         method: 'POST',
         headers: createHeaders(config.api_key),
         body: JSON.stringify(body),
@@ -950,7 +952,11 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
   const preparedRequest = { ...request, messages: await prepareMultimodalMessages(request.messages) };
   const requestId = createRequestId();
   const logTitle = resolveAiLogTitle(request, '文本请求');
-  let requestBody = createChatRequestBody(config, preparedRequest);
+  const protocolSetting=profile.api_protocol||'auto';
+  const protocolKey=crypto.createHash('sha256').update(JSON.stringify([config.base_url,config.model_name,config.api_key])).digest('hex');
+  let protocol=protocolSetting==='responses'||protocolSetting==='auto'&&(/\/responses\/?$/.test(config.base_url)||responsesProtocols.has(protocolKey))?'responses':'chat';
+  const buildBody=(options={})=>{const chat=createChatRequestBody(config,preparedRequest,options);return protocol==='responses'?responsesApi.requestBody(chat):chat;};
+  let requestBody = buildBody();
   let responseData = null;
   let errorMessage = '';
   const timeoutMs = normalizeRequestTimeoutMs(request);
@@ -962,7 +968,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       request_id: requestId,
       log_title: logTitle,
       type: 'chat-pending',
-      url: `${trimBaseUrl(config.base_url)}/chat/completions`,
+      url: responsesApi.endpoint(trimBaseUrl(config.base_url),protocol),
       request: requestBody,
       status: 'pending',
       created_at: new Date().toISOString(),
@@ -971,15 +977,16 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       const timeout = createOperationTimeout(timeoutMs, request.signal);
       notifyAiRequestStart();
       try {
-        let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal }));
+        let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
         timeout.touch();
         notifyAiResponse();
+        if(!response.ok&&protocolSetting==='auto'&&protocol==='chat'){const detail=await timeout.run(response.clone().text());if(responsesApi.suggestsResponses(response.status,detail)){console.info('[ai-protocol-fallback]',{model:config.model_name,status:response.status,protocol:'responses'});protocol='responses';requestBody=buildBody();response=await timeout.run(fetchChatCompletion(app,config,requestBody,{signal:timeout.signal,protocol}));timeout.touch();notifyAiResponse();if(response.ok){if(responsesProtocols.size>=128)responsesProtocols.clear();responsesProtocols.add(protocolKey);}}}
         if (!response.ok && request.response_format) {
           const detail = await timeout.run(response.text().catch(() => ''));
           if (isResponseFormatUnsupported(detail)) {
-            requestBody = createChatRequestBody(config, preparedRequest, { omitResponseFormat: true });
+            requestBody = buildBody({ omitResponseFormat: true });
             timeout.touch();
-            response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal }));
+            response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
             timeout.touch();
             notifyAiResponse();
           } else {
@@ -991,7 +998,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         }
 
         await timeout.run(ensureOk(response, 'AI 请求失败'));
-        const parsed = await timeout.run(readChatResponse(response, () => {
+        const parsed = await timeout.run((protocol==='responses'?responsesApi.readResponse:readChatResponse)(response, () => {
           timeout.touch();
           notifyAiResponse();
         }, request.streamCallback));
@@ -1039,7 +1046,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       request_id: requestId,
       log_title: logTitle,
       type: 'chat',
-      url: `${trimBaseUrl(config.base_url)}/chat/completions`,
+      url: responsesApi.endpoint(trimBaseUrl(config.base_url),protocol),
       request: requestBody,
       response: responseData,
       content,
@@ -1058,7 +1065,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       request_id: requestId,
       log_title: logTitle,
       type: 'chat-error',
-      url: `${trimBaseUrl(config.base_url)}/chat/completions`,
+      url: responsesApi.endpoint(trimBaseUrl(config.base_url),protocol),
       request: requestBody,
       response: responseData,
       error: errorMessage,

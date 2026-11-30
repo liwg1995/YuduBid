@@ -89,6 +89,7 @@ const bridge = {
     conversationMemoryForget:payload=>invoke('factory:conversation-memory-forget',payload),
     conversationDraft: (payload) => invoke('factory:conversation-draft', payload),
     executionResources: () => invoke('factory:execution-resources'),
+    executionResourceRemove: input => invoke('factory:execution-resource-remove',input),
     executionCliSave: input => invoke('factory:execution-cli-save',input),
     executionCliTest: id => invoke('factory:execution-cli-test',id),
     executionDefaults: () => invoke('factory:execution-defaults'),

@@ -14,7 +14,7 @@ function createFactoryExecutionResources({ app, projects }) {
     const cli = fs.existsSync(root) ? fs.readdirSync(root).filter(name=>/^[a-f\d-]{36}\.json$/i.test(name)).map(name=>JSON.parse(fs.readFileSync(path.join(root,name),'utf8'))) : [];
     const roleRoot=path.join(app.getPath('userData'),'workspace','factory-roles');
     if(fs.existsSync(roleRoot))for(const name of fs.readdirSync(roleRoot).filter(name=>/^role-[a-f\d-]{36}\.json$/i.test(name))){const role=JSON.parse(fs.readFileSync(path.join(roleRoot,name),'utf8'));if(!role.archived&&!role.resourceId&&role.artifactPath==='implementation.md'&&cliExecutors.includes(role.executor)&&!cli.some(item=>item.legacyRoleId===role.id)){const item={id:randomUUID(),kind:'cli',name:role.name+' · '+role.executor,executor:role.executor,model:role.model||'',runtime:role.runtime||'native',dockerImage:role.dockerImage,revision:1,tested:false,legacyRoleId:role.id};write(file(item.id),item);cli.push(item);}}
-    return [...text,...cli];
+    return [...text,...cli.filter(item=>!item.archived)];
   }
   function get(id) { const item=list().find(item=>item.id===id);if(!item)throw Error('执行配置不存在，请重新选择。');return item; }
   function saveCli({id,expectedRevision=0,name,executor,model='',runtime='native',dockerImage=''}) {
@@ -40,7 +40,8 @@ function createFactoryExecutionResources({ app, projects }) {
     if(developmentResourceId)capture(developmentResourceId);
     models.setDefaultResource(textResourceId);const next={revision:current.revision+1,developmentResourceId};write(defaultsFile,next);return defaults();
   }
+  function remove({id,expectedRevision}){const item=get(id);if(item.revision!==expectedRevision)throw Error('执行配置已变化，请刷新。');if(item.kind==='model')models.remove({id,expectedRevision});else write(file(id),{...item,archived:true});const current=defaults();write(defaultsFile,{revision:current.revision+1,developmentResourceId:current.developmentResourceId===id?'':current.developmentResourceId});}
   function developmentDefault() { const id=defaults().developmentResourceId;return id?capture(id):{executor:'model'}; }
-  return { list,get,saveCli,testCli,capture,defaults,saveDefaults,developmentDefault };
+  return { list,get,remove,saveCli,testCli,capture,defaults,saveDefaults,developmentDefault };
 }
 module.exports={createFactoryExecutionResources};

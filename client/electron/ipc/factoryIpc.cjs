@@ -58,6 +58,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:conversation-draft', (_event, payload) => service.conversations.draft(payload));
   ipcMain.handle('factory:execution-resources',()=>service.requirements.resources.list());
   ipcMain.handle('factory:execution-cli-save',(_event,input)=>service.requirements.resources.saveCli(input));
+  ipcMain.handle('factory:execution-resource-remove',(_event,input)=>service.requirements.resources.remove(input));
   ipcMain.handle('factory:execution-cli-test',(_event,id)=>service.requirements.resources.testCli(id));
   ipcMain.handle('factory:execution-defaults',()=>service.requirements.resources.defaults());
   ipcMain.handle('factory:execution-defaults-save',(_event,input)=>service.requirements.resources.saveDefaults(input));

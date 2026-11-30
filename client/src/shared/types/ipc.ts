@@ -368,6 +368,7 @@ export interface YuDuBidBridge {
     conversationMemoryForget(payload:{id:string;factId:string}):Promise<import('./factoryConversations').FactoryProjectMemory>;
     conversationDraft(payload: { permissions?:import('./factoryConversations').FactoryPermissionMode; modelResourceId?:string; projectContext?:import('./factoryConversations').FactoryProjectContext;projectRevision?:number; id: string; text?: string; references?:import('./factoryConversations').FactoryConversationReference[] }): Promise<void>;
     executionResources():Promise<import('./factoryRequirements').FactoryExecutionResource[]>;
+    executionResourceRemove(input:{id:string;expectedRevision:number}):Promise<void>;
     executionCliSave(input:{id?:string;expectedRevision?:number;name:string;executor:import('./factoryProjects').FactoryCodingExecutor;model?:string;runtime?:'native'|'docker';dockerImage?:string}):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionDefaults():Promise<import('./factoryRequirements').FactoryExecutionDefaults>;

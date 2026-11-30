@@ -281,6 +281,7 @@ function normalizeTextModelProfile(provider, profile) {
     concurrency_limit: Number.isFinite(Number(source.concurrency_limit)) ? Math.max(1, Math.min(100, Math.floor(Number(source.concurrency_limit)))) : 10,
     temperature_enabled: source.temperature_enabled === true,
     temperature: Number.isFinite(Number(source.temperature)) ? Math.max(0, Math.min(2, Number(source.temperature))) : 0.7,
+    api_protocol: ['chat','responses'].includes(source.api_protocol)?source.api_protocol:'auto',
     request_mode: source.request_mode === 'stream' ? 'stream' : 'normal',
   };
 }

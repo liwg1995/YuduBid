@@ -37,7 +37,7 @@ export interface FactoryCodingDelivery {
 }
 
 export interface FactoryCodingModelConfig {
-  name?: string; tested?: boolean; mode: 'global' | 'custom'; revision: number; provider: 'custom' | 'ollama'; baseUrl: string; modelName: string; hasApiKey: boolean; outputLimit: number; requestMode: 'normal' | 'stream';
+  apiProtocol?: 'auto'|'chat'|'responses'; name?: string; tested?: boolean; mode: 'global' | 'custom'; revision: number; provider: 'custom' | 'ollama'; baseUrl: string; modelName: string; hasApiKey: boolean; outputLimit: number; requestMode: 'normal' | 'stream';
 }
 export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 'revision' | 'hasApiKey' | 'tested'> { name?: string; scope?: string; expectedRevision: number; apiKey?: string; clearApiKey?: boolean }
 
