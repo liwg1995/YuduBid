@@ -25,19 +25,19 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
  const children=[...(run.executor&&run.executor!=='model'?[run]:[]),...runs.filter(item=>item.parentRunId===run.id&&!mapped.has(item.id))];
  return <>{file&&<FactoryCodePreview {...file} onClose={()=>setFile(undefined)}/>}
   <details className="factory-execution-activity" open>
-   <summary>文件与命令 · 执行记录{count?` · ${count} 项操作`:''}<span className="factory-execution-latest">{active&&last?label(last.action,last.phase==='started'):statusLabels[run.status]||'执行中'}</span></summary>
+   <summary>文件与命令 · 执行记录{count?` · ${count} 项操作`:''}<span className="factory-execution-latest" data-active={run.status==='running'&&last?.phase==='started'}>{active&&last?label(last.action,last.phase==='started'):statusLabels[run.status]||'执行中'}</span></summary>
    <div className="factory-execution-body">
     {operations.length>6&&<button className="factory-tools-expand" onClick={()=>setAll(value=>!value)}>{all?'仅显示最近操作':'展开全部 '+operations.length+' 条记录'}</button>}
     <ol>{visible.map(event=>{
      if(event.action==='commentary')return <li className="factory-execution-note" key={keyOf(event)}><MarkdownRenderer allowRawHtml={false}>{event.content||''}</MarkdownRenderer></li>;
-     const child=runs.find(item=>item.id===event.commandRunId),working=child?['running','stopping'].includes(child.status):active&&event.phase==='started';
+     const child=runs.find(item=>item.id===event.commandRunId),working=active&&(child?['running','stopping'].includes(child.status):event.phase==='started');
      const failed=event.success===false||child?.status==='failed',finished=event.phase==='completed',status=child?statusLabels[child.status]:working?'执行中':failed?'失败':finished?'成功':'已中断';
      const detail=event.action==='command'?event.command||'Shell命令':event.action==='run'?'npm run '+event.script:event.path||event.skillName||[event.server,event.tool].filter(Boolean).join(' / ');
      const invocation=event.action==='command'?'$ '+event.command:event.action==='run'?'$ npm run '+event.script+(event.command?'\n实际脚本：'+event.command:''):event.action+' '+(detail||'');
      const output=child?child.output:event.output;
      return <li key={keyOf(event)} data-state={working?'running':failed?'failed':'done'}>
       <details className="factory-tool-receipt">
-       <summary title={detail}><span className="factory-tool-icon" aria-hidden="true">{['run','command'].includes(event.action)?<CodeIcon/>:event.action==='list'?<MagnifyingGlassIcon/>:<FileTextIcon/>}</span><span className="factory-tool-label">{failed?'操作未完成':label(event.action,working)}</span><span className="factory-tool-target">{detail}</span></summary>
+       <summary title={detail} data-active={working&&run.status==='running'}><span className="factory-tool-icon" aria-hidden="true">{['run','command'].includes(event.action)?<CodeIcon/>:event.action==='list'?<MagnifyingGlassIcon/>:<FileTextIcon/>}</span><span className="factory-tool-label">{failed?'操作未完成':label(event.action,working)}</span><span className="factory-tool-target">{detail}</span></summary>
        <div className="factory-tool-receipt-body"><small>{['run','command'].includes(event.action)?'Shell':event.action==='mcp'?'工具调用':'文件工具'}</small><pre className="factory-tool-invocation">{invocation}</pre>
         {failed&&<p className="factory-field-hint">{event.error&&/ENOENT|no such file/i.test(event.error)?'文件尚不存在，需新建或确认路径。':'此操作没有成功完成，详情见实际输出。'}</p>}
         <pre className="factory-tool-output">{output!==undefined?(output||event.error||'无输出'):event.error||(working?'等待输出…':finished?'此历史操作没有保存输出快照。':'操作未执行完。')}</pre>
@@ -49,7 +49,7 @@ export default function FactoryExecutionActivity({run,projectId,runs=[]}:{run?:F
      </li>;
     })}</ol>
     {!count&&!children.length&&<p>等待执行器提供操作记录。</p>}
-    {children.map(child=><details className="factory-tool-receipt factory-command-result" key={child.id}><summary><CodeIcon/><span className="factory-tool-label">{['running','stopping'].includes(child.status)?'正在运行':'已运行'}</span><span className="factory-tool-target">{child.kind==='coding'?child.command:'npm run '+child.script}</span></summary><div className="factory-tool-receipt-body"><small>Shell</small><pre>{child.kind==='coding'?child.command:'$ npm run '+child.script+'\n实际脚本：'+child.command}</pre><pre>{child.output||child.error||(['running','stopping'].includes(child.status)?'等待输出…':'无输出')}</pre><footer><time>{new Date(child.finishedAt||child.startedAt).toLocaleTimeString('zh-CN')}</time><span>{statusLabels[child.status]} · 退出码 {child.exitCode??'暂无'}</span></footer></div></details>)}
+    {children.map(child=><details className="factory-tool-receipt factory-command-result" key={child.id}><summary data-active={run.status==='running'&&child.status==='running'}><CodeIcon/><span className="factory-tool-label">{['running','stopping'].includes(child.status)?'正在运行':'已运行'}</span><span className="factory-tool-target">{child.kind==='coding'?child.command:'npm run '+child.script}</span></summary><div className="factory-tool-receipt-body"><small>Shell</small><pre>{child.kind==='coding'?child.command:'$ npm run '+child.script+'\n实际脚本：'+child.command}</pre><pre>{child.output||child.error||(['running','stopping'].includes(child.status)?'等待输出…':'无输出')}</pre><footer><time>{new Date(child.finishedAt||child.startedAt).toLocaleTimeString('zh-CN')}</time><span>{statusLabels[child.status]} · 退出码 {child.exitCode??'暂无'}</span></footer></div></details>)}
     <details className="factory-execution-raw"><summary>原始执行日志</summary><pre>{run.output||'暂无日志'}</pre></details>
    </div>
   </details>
