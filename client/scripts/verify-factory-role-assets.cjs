@@ -81,6 +81,7 @@ const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
       if (messages.length === 1) return 'OK';
       const task = JSON.parse(messages[1].content).task; requests.push(task);
       const actions = messages.filter(item => item.role === 'assistant').map(item => JSON.parse(item.content));
+      if((task.includes('MCP_PARALLEL_')||task.includes('当前节点：方案设计'))&&!actions.some(item=>item.action==='mcp_load'))return JSON.stringify({action:'mcp_load',server:mcp.id,tool:'lookup'});
       if(task.includes('MCP_PARALLEL_')&&!actions.some(item=>item.action==='mcp'))return JSON.stringify({action:'mcp',server:mcp.id,tool:'lookup',arguments:{query:'并行读取'}});
       if (task.includes('当前节点：方案设计') && !actions.some(item => item.action === 'mcp')) return JSON.stringify({ action: 'mcp', server: mcp.id, tool: 'lookup', arguments: { query: '设计规范' } });
       return JSON.stringify(factorySopModelReply(messages));

@@ -390,12 +390,13 @@ function createFactoryConversations({ app, projects, requirements }) {
       let delegates=0;
       const inheritedSkills=resumeTask?(value.messages.find(item=>item.id===resumeTask.id)?.references||[]).filter(item=>['skill','attachment'].includes(item.kind)):[];
       const currentRefs=[...new Map([...inheritedSkills,...(value.messages.at(-1).references||[])].map(item=>[item.kind+':'+item.id,item])).values()];
-      const selectedSkills=[...new Map([...(resumeTask?.skills||[]),...currentRefs.filter(item=>item.kind==='skill').map(item=>item.data)].map(skill=>[skill.id,skill])).values()];
-      function mergeSkills(bound=[]){const skills=[...new Map([...bound,...selectedSkills].map(skill=>[skill.id,skill])).values()];requirements?.assets?.verify({skills});return skills;}
+      const referencedSkills=[...new Map([...(resumeTask?.skills||[]),...currentRefs.filter(item=>item.kind==='skill').map(item=>item.data)].map(skill=>[skill.id,skill])).values()];
+      const selectedSkills=resumeTask?referencedSkills:(requirements?.assets?.developmentSkills?.(referencedSkills)||referencedSkills);
+      function mergeSkills(bound=[]){const skills=resumeTask?[...new Map([...bound,...selectedSkills].map(skill=>[skill.id,skill])).values()]:(requirements?.assets?.developmentSkills?.([...bound,...referencedSkills])||[...bound,...selectedSkills]);requirements?.assets?.verify({skills});return skills;}
       while(reply.action==='delegate'){
        if((read(id).roleCalls||[]).length>=60)throw Error('此对话已达到60条角色记录，请新建对话。');
        if(++delegates>3)throw Error('本轮角色调用超过3次，请拆分任务。');
-       const selected=currentRefs.find(item=>item.kind==='role'&&item.id===reply.roleId);const role=selected?.data?{...selected.data,skills:selected.data.kind==='development'?mergeSkills(selected.data.skills):selected.data.skills}:undefined;
+       const selected=currentRefs.find(item=>item.kind==='role'&&item.id===reply.roleId);const role=selected?.data?{...selected.data,skills:selected.data.kind==='development'?mergeSkills(selected.data.skills):(requirements?.assets?.activeSkills?.(selected.data.skills||[])||selected.data.skills)}:undefined;
        if(role?.kind==='development')assertWritable(currentPermission);
        if(!role)throw Error('只能调用本轮已引用角色。');if(role.kind==='development'&&!value.messages.at(-1).allowDevelopment)throw Error('本轮未允许开发角色修改工作区。');if(role.kind!=='development'&&!['inherit','model',undefined].includes(role.executor))throw Error('文本角色不能使用CLI。');
        if(typeof reply.task!=='string'||!reply.task.trim()||reply.task.length>8000)throw Error('角色任务无效。');

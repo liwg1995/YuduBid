@@ -27,6 +27,7 @@ function createFactoryRequirements({app,projects,staticPreviews}){
  function list(){if(!fs.existsSync(root))return [];return fs.readdirSync(root).filter(name=>/^[a-f\d-]+\.json$/i.test(name)).map(name=>read(name.slice(0,-5))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(({id,title,status,updatedAt,workflow,cursor,parentRequirementId,originConversation})=>({id,title,status,updatedAt,parentRequirementId,originConversation,workflowName:workflow.name,repository:status==='completed'?repository.summary(id):undefined,stage:ordered(workflow)[cursor]?.id==='accept'?'交付复核':ordered(workflow)[cursor]?.name}));}
  function create({title,description,workflowId,sourceMode,sourceProjectId,executor,model,runtime,dockerImage},context,linked){
   const selected=context?.snapshot||sopTemplates.snapshot(workflowId);const workflow=selected.workflow;
+  if(assets?.developmentSkills)selected.roles=selected.roles.map(role=>({...role,skills:workflow.nodes.some(node=>node.id==='implement'&&node.agentId===role.id)?assets.developmentSkills(role.skills||[]):assets.activeSkills(role.skills||[])}));
   const developmentNode=workflow.nodes.find(node=>node.id==='implement');const developmentRole=selected.roles.find(role=>role.id===developmentNode?.agentId);
   const explicitDevelopment=developmentRole?.executor&&developmentRole.executor!=='inherit';
   const defaultDevelopment=!executor&&!explicitDevelopment&&developmentNode&&developmentRole?.kind!=='text'?resources.developmentDefault():undefined;

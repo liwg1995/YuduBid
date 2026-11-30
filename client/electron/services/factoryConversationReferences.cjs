@@ -2,7 +2,7 @@ function safeAddress(value){if(!value)return '';try{const url=new URL(value);url
 function createConversationReferences({requirements,projects,attachments}){
  function catalog(){if(!requirements)return [];return [
  ...requirements.roleLibrary.list().filter(item=>!item.archived).map(item=>({kind:'role',roleKind:item.kind,id:item.id,name:item.name,revision:item.revision,description:item.description})),
- ...requirements.assets.list().skills.map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description,hasScripts:item.hasScripts,fileCount:item.fileCount})),
+ ...requirements.assets.list().skills.filter(item=>item.enabled!==false).map(item=>({kind:'skill',id:item.id,name:item.name,revision:item.revision,description:item.description,hasScripts:item.hasScripts,fileCount:item.fileCount})),
  ...requirements.list().filter(item=>!item.parentRequirementId).map(item=>({kind:'requirement',id:item.id,name:item.title,description:item.status})),
  ...requirements.workflows().filter(item=>item.published).map(item=>({kind:'sop',id:item.id,name:item.name,revision:item.version,description:item.description})),
  ...requirements.repository.managedConnections().map(item=>({kind:'repository',id:'git:'+item.id,name:safeAddress(item.repository)||safeAddress(item.remote)||'Git连接',description:'统一Git连接资料（不联网读取远端源码）'})),
