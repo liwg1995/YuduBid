@@ -31,8 +31,8 @@ module.exports=async({evaluate,uiWait,send,delay,assert,fs,path,shots,workspace}
  }
  await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});await click('展开成果');await uiWait('document.querySelector(".factory-chat-layout[data-results-expanded=true]")');assert(await evaluate('document.querySelector("iframe").clientWidth>1000'),'展开后应用预览获得宽屏空间');await click('恢复分栏');await click('交付物');await uiWait('document.querySelector(".factory-deliverables")');
  await click('收起成果');await uiWait('!document.querySelector(".factory-conversation-results")');
- await evaluate('document.querySelector(".factory-conversation-more summary").click();[...document.querySelectorAll(".factory-conversation-more button")].find(b=>b.textContent.trim()==="项目配置").click()');await uiWait('document.querySelector("textarea[aria-label=项目名称]")');
- assert(!await evaluate('document.querySelector(".factory-conversation-more").open'),'进入项目配置后更多操作自动收起');
+ await evaluate('document.querySelector(".factory-chat-heading-actions .factory-conversation-more summary").click();[...document.querySelectorAll(".factory-chat-heading-actions .factory-conversation-more button")].find(b=>b.textContent.trim()==="项目配置").click()');await uiWait('document.querySelector("textarea[aria-label=项目名称]")');
+ assert(!await evaluate('document.querySelector(".factory-chat-heading-actions .factory-conversation-more").open'),'进入项目配置后更多操作自动收起');
  await evaluate('[...document.querySelectorAll(".app-dialog-card button")].find(b=>b.textContent.trim()==="取消").click()');await uiWait('!document.querySelector("textarea[aria-label=项目名称]")');
  await evaluate('[...document.querySelectorAll(".factory-chat-heading-actions > button")].find(b=>b.textContent.trim()==="查看成果").click()');await uiWait('document.querySelector(".factory-conversation-results")');
 
