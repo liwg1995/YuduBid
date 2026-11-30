@@ -3,8 +3,10 @@ module.exports=async({evaluate,uiWait,send,assert,fs,path,shots})=>{
  const frame='document.querySelector("#loading-fixture").contentWindow';
  await uiWait(frame+'.document.querySelector(".factory-deliverables-loading")');
  assert(!await evaluate(frame+'.document.body.textContent.includes("0 份文档")'),'初次读取不误报零文档');
+ assert(await evaluate('getComputedStyle('+frame+'.document.querySelector(".factory-reading-label svg")).animationName==="factory-loading-spin"'),'读取提示旋转图标启用动画');
+ assert(await evaluate('getComputedStyle('+frame+'.document.querySelector(".factory-document-skeleton i")).animationName==="factory-skeleton-sweep"'),'骨架启用扫光动画');
  const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,'文档初次读取.png'),Buffer.from(shot.data,'base64'));
- await evaluate(frame+'.resolveList('+frame+'.fixtureDocs)');await uiWait(frame+'.resolveRead');await evaluate(frame+'.resolveRead({content:"# 已有设计正文\\n\\n保留阅读位置"})');await uiWait(frame+'.document.body.textContent.includes("已有设计正文")');
+ await evaluate(frame+'.resolveList('+frame+'.fixtureDocs)');await uiWait(frame+'.resolveRead');await evaluate(frame+'.resolveRead({content:"# 已有设计正文\\n\\n保留阅读位置"})');await uiWait(frame+'.document.body.textContent.includes("已有设计正文")');assert(!await evaluate(frame+'.document.querySelector(".factory-reading-label,.factory-deliverables-loading")'),'读取完成后移除加载动画');
  await evaluate(frame+'.document.querySelector("button[aria-label=刷新列表]").click()');await uiWait(frame+'.document.querySelector(".factory-deliverables").getAttribute("aria-busy")==="true"');
  assert(await evaluate(frame+'.document.body.textContent.includes("已有设计正文")'),'刷新时保留目录与正文');
  assert(!await evaluate(frame+'.document.querySelector(".factory-deliverables-loading")'),'刷新不退回初始空白占位');
