@@ -3,8 +3,9 @@ module.exports=async({evaluate,uiWait,send,delay,assert,fs,path,shots})=>{
  await uiWait('(async()=> (await window.yibiao.factory.conversationGet('+JSON.stringify(id)+')).status==="idle")()');
  const value=await evaluate('window.yibiao.factory.conversationGet('+JSON.stringify(id)+')');
  await evaluate('[...document.querySelectorAll("button")].find(button=>button.textContent.trim()==="查看成果").click()');
- await uiWait('document.querySelector(".factory-conversation-results .factory-storage-location")');assert(!await evaluate('document.querySelector(".factory-storage-location").textContent.includes('+JSON.stringify(value.workspace.root)+')'),'不展示绝对路径');assert(await evaluate('[...document.querySelectorAll(".factory-storage-location button")].some(button=>button.textContent.includes("打开文件夹"))'));
- await evaluate('[...document.querySelectorAll(".factory-conversation-results button")].find(button=>button.textContent.trim()==="收起成果").click()');await uiWait('!document.querySelector(".factory-conversation-results")');
+ await uiWait('document.querySelector(".factory-conversation-results .factory-storage-location")');assert(!await evaluate('document.querySelector(".factory-storage-location").textContent.includes('+JSON.stringify(value.workspace.root)+')'),'不展示绝对路径');assert(await evaluate('Boolean(document.querySelector(".factory-storage-location[aria-label=打开文件夹]"))'));
+ await require('./factory-results-layout-desktop.cjs')({evaluate,uiWait,send,delay,assert,fs,path,shots,workspace:value.workspace});
+ await evaluate('[...document.querySelectorAll(".factory-conversation-results button")].find(button=>button.getAttribute("aria-label")==="收起成果").click()');await uiWait('!document.querySelector(".factory-conversation-results")');
  await evaluate('document.querySelector(".factory-chat-delete").click()');await uiWait('document.querySelector(".factory-remove-dialog input[type=radio]")');
  assert(await evaluate('document.querySelector(".factory-remove-options input").checked'),'默认保留产物');await evaluate('document.querySelectorAll(".factory-remove-options input")[1].click()');assert(await evaluate('document.querySelector(".factory-remove-dialog").textContent.includes("系统废纸篓")'));await evaluate('document.querySelector(".factory-remove-options input").click()');
  for(const theme of ['classic','aurora','dark','modern'])for(const width of [1280,520]){

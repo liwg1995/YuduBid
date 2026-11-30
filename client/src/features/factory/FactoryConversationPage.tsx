@@ -1,3 +1,4 @@
+import FactoryConversationMore from './FactoryConversationMore';
 import FactoryConversationRemove from './FactoryConversationRemove';
 import FactoryConversationPlan from './FactoryConversationPlan';
 import FactoryConversationQuestion from './FactoryConversationQuestion';
@@ -173,10 +174,12 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
           <div className="factory-chat-heading-actions" aria-label="对话操作">
             <FactoryConversationRuntime session={session} onRefresh={async()=>{const next=await api().conversationGet(session.id);setSession(current=>current?.id===next.id?next:current);}}/>
             <button type="button" className="factory-chat-delivery-trigger" onClick={()=>setDeliveryId(session.id)}>成果与复核</button>
+            {session.workspace&&<button ref={resultsTrigger} aria-expanded={resultsOpen} onClick={()=>{if(resultsOpen)setResultsOpen(false);else void showResults();}}><CodeIcon/>查看成果</button>}
+            <FactoryConversationMore>
             <FactoryProjectContext session={session} onSaved={async()=>setSession(await api().conversationGet(session.id))}/>
             {session.workspace&&<FactoryCheckpoints id={session.id} kind="conversation" canSave={!running} onRestore={next=>{void act(()=>select(next));}}/>}
-            {session.workspace&&<button ref={resultsTrigger} aria-expanded={resultsOpen} onClick={()=>{if(resultsOpen)setResultsOpen(false);else void showResults();}}><CodeIcon/>查看成果</button>}
             <button data-compact-label="创建流程任务" aria-label="从对话创建流程任务" disabled={busy||running||!session.messages.length||session.queue?.some(item=>item.status==='pending')} title="先结束当前回复并处理待发队列，再整理任务" onClick={()=>{setTaskProposal(undefined);setTaskWorkflow('personal-full-delivery');setTaskOpen(true);}}>从对话创建流程任务</button>
+            </FactoryConversationMore>
           </div>
         </header>
           {session.requirements?.length ? <nav className="factory-chat-task-links" aria-label="关联流程任务"><span>关联流程</span>{session.requirements.map(item=><button key={item.id} onClick={()=>void openFlow(item.id)}>{item.title} · {factoryWorkflowStatus[item.status]||item.status} · 查看任务</button>)}</nav>:null}
