@@ -2710,3 +2710,5 @@
 @media(prefers-reduced-motion:no-preference) {
  .factory-workflow-live > header > strong[data-active=true],.factory-req-runs > details[data-active=true] > summary .factory-req-status { color:transparent; background:linear-gradient(100deg,var(--yb-primary) 30%,var(--yb-text) 50%,var(--yb-primary) 70%); background-size:240% 100%; background-clip:text; animation:factory-step-shimmer 2.4s linear infinite; }
 }
+.factory-req-detail { align-content:start; }
+.factory-confirmed-proposal > summary { cursor:pointer; padding:10px 0; color:var(--yb-text-soft); }
