@@ -296,10 +296,10 @@ const factoryMenu: AppMenuGroup = {
   items: [
     { id: 'factory-chat', label: '开发对话', description: '澄清需求、迭代代码，按需整理为流程任务' },
     { id: 'factory-tasks', label: '流程任务', description: '提出需求，选择标准流程并查看交付进度' },
-    { id: 'factory-templates', label: '流程模板', description: '查看内置流程与自定义交付要求' },
     { id: 'factory-review', label: '待我复核', description: '复核流程产物，通过或退回修改' },
-    { id: 'factory-resources', label: '资源与配置', description: '管理角色、技能、MCP、仓库和执行器' },
     { id: 'factory-archive', label: '交付档案', description: '查看已验收成果与导出记录' },
+    { id: 'factory-templates', label: '流程模板', description: '查看内置流程与自定义交付要求' },
+    { id: 'factory-resources', label: '资源与配置', description: '管理角色、技能、MCP、仓库和执行器' },
   ],
 };
 
