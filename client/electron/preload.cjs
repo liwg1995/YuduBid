@@ -31,6 +31,24 @@ function invoke(channel, ...args) {
   });
 }
 
+// A renderer reload can pick up a new preload while the task-owning Main
+// still runs the previous version. Fall back only for an absent read handler.
+let legacyRequirementProgress = false;
+async function requirementProgress(id) {
+  if (!legacyRequirementProgress) {
+    try { return await ipcRenderer.invoke('factory:requirement-progress', id); }
+    catch (error) {
+      if (!/No handler registered for ['"]factory:requirement-progress['"]/.test(String(error?.message || error))) {
+        console.error('[factory-progress-read-failed]', { channel: 'factory:requirement-progress', name: error?.name });
+        throw new Error(toChineseErrorMessage(error));
+      }
+      legacyRequirementProgress = true;
+      console.warn('[factory-progress-compatibility]', { channel: 'factory:requirement-progress', fallback: 'factory:requirement-get' });
+    }
+  }
+  return { ...await invoke('factory:requirement-get', id), progressCompatibility: true };
+}
+
 const bridge = {
   factory: {
     onConversationUpdate: callback => {const listener=(_event,value)=>callback(value);ipcRenderer.on('factory:conversation-update',listener);return()=>ipcRenderer.removeListener('factory:conversation-update',listener);},
@@ -119,6 +137,11 @@ const bridge = {
     repositoryConfigure: (payload) => invoke('factory:repository-configure', payload),
     repositoryTargetsPrepare: payload => invoke('factory:repository-targets-prepare',payload),
     gitRemove: payload => invoke('factory:git-remove',payload),
+    githubStatus: () => invoke('factory:github-status'),
+    githubConnect: () => invoke('factory:github-connect'),
+    githubFlow: () => invoke('factory:github-flow'),
+    githubCancel: (input) => invoke('factory:github-cancel',input),
+    githubRepositories: (input) => invoke('factory:github-repositories',input),
     gitConnections: () => invoke('factory:git-connections'),
     gitSave: (payload) => invoke('factory:git-save', payload),
     gitTest: (payload) => invoke('factory:git-test', payload),
@@ -134,13 +157,20 @@ const bridge = {
     developmentPreviewStart: (input) => invoke('factory:development-preview-start', input),
     developmentPreviewStop: (input) => invoke('factory:development-preview-stop', input),
     requirementPreviewRemove: (input) => invoke('factory:requirement-preview-remove', input),
+    requirementModulePreviewOpen: (input) => invoke('factory:module-preview-open', input),
     requirementPreviewOpen: (input) => invoke('factory:requirement-preview-open', input),
+    requirementProgress,
+    requirementRunDetails: (input) => invoke('factory:requirement-run-details', input),
+    requirementArchiveChanges: (input) => invoke('factory:requirement-archive-changes', input),
+    requirementArchiveFile: (input) => invoke('factory:requirement-archive-file', input),
     requirementGet: (id) => invoke('factory:requirement-get', id),
     requirementWorkflows: () => invoke('factory:requirement-workflows'),
     requirementCreate: (payload) => invoke('factory:requirement-create', payload),
+    requirementDevelopmentUpdate: (payload) => invoke('factory:requirement-development-update', payload),
     requirementStart: (payload) => invoke('factory:requirement-start', payload),
     requirementStop: (payload) => invoke('factory:requirement-stop', payload),
     requirementReview: (payload) => invoke('factory:requirement-review', payload),
+    codingModelList: payload => invoke('factory:coding-model-list', payload),
     codingModelGet: scope => invoke('factory:coding-model-get',scope),
     codingModelSave: (payload) => invoke('factory:coding-model-save', payload),
     codingModelTest: scope => invoke('factory:coding-model-test',scope),
@@ -159,6 +189,8 @@ const bridge = {
     projectTurnFile: input => invoke('factory:project-turn-file',input),
     projectWorkbench: (payload) => invoke('factory:project-workbench', payload),
     projectPreview: (payload) => invoke('factory:project-preview', payload),
+    projectApplicationPreviewOpen: (payload) => invoke('factory:project-application-preview-open', payload),
+    projectApplicationPreviewSave: (payload) => invoke('factory:project-application-preview-save', payload),
     projectGit: (payload) => invoke('factory:project-git', payload),
     projectStart: (payload) => invoke('factory:project-start', payload),
     projectStop: (payload) => invoke('factory:project-stop', payload),
@@ -243,6 +275,13 @@ const bridge = {
     load: () => invoke('config:load'),
     save: (config) => invoke('config:save', config),
     listModels: (config) => invoke('config:list-models', config),
+    testTextModel: (config, request) => invoke('config:test-text-model', config, request),
+    recordModelConnectionResult: (input) => invoke('config:record-model-connection-result', input),
+    onModelConnectionResult: (callback) => {
+      const listener = (_event, result) => callback(result);
+      ipcRenderer.on('config:model-connection-result', listener);
+      return () => ipcRenderer.removeListener('config:model-connection-result', listener);
+    },
     getModelCapabilities: (config) => invoke('config:get-model-capabilities', config),
     getModelInfo: (modelName) => invoke('config:get-model-info', modelName),
     openConfigFolder: () => invoke('config:open-config-folder'),

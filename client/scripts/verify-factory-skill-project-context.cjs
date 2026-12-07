@@ -24,7 +24,12 @@ const {createFactoryConversations}=require('../electron/services/factoryConversa
   const evidence=skillProjectContext(projects,chat.get(id));assert(JSON.stringify(evidence).length<12000);assert(evidence.documents.find(item=>item.file==='requirement.md').truncated);assert(!JSON.stringify(evidence).includes('SECRET_MARKER'));
   chat.send({id,text:'将需求、设计、测试按技能格式转换并输出文档',references:[meta]});let result;
   for(let n=0;n<500;n++){result=chat.get(id);if(result.status!=='running')break;await new Promise(resolve=>setTimeout(resolve,10));}
-  assert(planned&&executed,result.error);assert.equal(result.status,'failed',result.error);assert.match(result.error,/至少3份有效Word/,'仅检查现有资料不能冒充技能生成');assert.equal(result.executionTask.requiredWordDocuments,3);
+  assert(planned&&executed,result.error);
+  assert(['failed','waiting'].includes(result.status),result.error);
+  const execution=result.workspace.runs.at(-1);
+  assert.equal(execution.deliveryValidation?.passed,false,'仅检查现有资料不能冒充技能生成');
+  assert.match(execution.deliveryValidation.issues.join(' '),/至少3份有效Word/);
+  assert.equal(result.executionTask.requiredWordDocuments,3);
   const missing=skillProjectContext({files(){throw Error('missing');}},{projectId:'fixture'});assert(missing.unavailable.includes('工作区'),'资料读取失败如实标记，不伪造为空项目');
   console.log('技能项目上下文通过：规划与执行复用现有项目/需求/设计/测试依据、短摘要有界、完整文件按需核对、不携带环境密钥、不要求重填配置、无原生Word不能误判完成。');
  }finally{fs.rmSync(root,{recursive:true,force:true});}

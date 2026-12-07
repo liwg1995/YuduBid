@@ -1,3 +1,4 @@
+const skillPolicy = require('./factoryDevelopmentSkills.cjs');
 const {validateSkillFiles,materializeSkillFiles}=require('./factorySkillFiles.cjs');
 const fs=require('node:fs'),path=require('node:path'),{randomUUID,createHash}=require('node:crypto');
 const Ajv=require('ajv'),Ajv2020=require('ajv/dist/2020');
@@ -30,7 +31,19 @@ function createFactoryRoleAssets({app,dialog,safeStorage}){
  function skillState({id,expectedRevision,enabled,pinned}){const pointer=index('skill',id);if(pointer.archived||pointer.revision!==expectedRevision)throw Error('技能已变化，请刷新。');if(enabled!==undefined&&typeof enabled!=='boolean'||pinned!==undefined&&typeof pinned!=='boolean')throw Error('技能状态无效。');write(path.join(directory('skill',id),'index.json'),{...pointer,...(enabled===undefined?{}:{enabled}),...(pinned===undefined?{}:{pinned})});return list();}
  function skillRestore({key}){ensureBuiltins();const item=builtinCatalog.find(item=>item.key===key);if(!item)throw Error('内置技能不存在。');const pointer=index('skill',item.id);write(path.join(directory('skill',item.id),'index.json'),{...pointer,archived:false,enabled:true});return list();}
  function activeSkills(selected=[]){return selected.filter(item=>{const pointer=index('skill',item.id);return !pointer.archived&&pointer.enabled!==false;});}
- function developmentSkills(selected=[]){ensureBuiltins();const defaults=builtinCatalog.filter(item=>{const pointer=index('skill',item.id);return !pointer.archived&&pointer.enabled!==false;}).map(item=>get({kind:'skill',id:item.id}));const skills=[...new Map([...activeSkills(selected),...defaults].map(item=>[item.id,item])).values()].slice(0,4);verify({skills});return skills;}
+ function developmentSkills(selected=[],scope,explicitIds=selected.map(skill=>skill.id),stage='implement'){ensureBuiltins();const defaults=builtinCatalog.filter(item=>{const pointer=index('skill',item.id);return !pointer.archived&&pointer.enabled!==false;}).map(item=>get({kind:'skill',id:item.id}));const skillDirectory=path.join(root,'skill');
+ const design=stage!=='implement'&&scope?.includes('frontend')
+  ? fs.readdirSync(skillDirectory).filter(id=>uuid.test(id)).map(id=>({id,pointer:index('skill',id)}))
+    .filter(({pointer})=>!pointer.archived&&pointer.enabled!==false)
+    .map(({id,pointer})=>read('skill',id,pointer.revision)).find(skillPolicy.isUiDesignSkill)
+  : undefined;
+ const candidates=[...new Map([...defaults,...(design?[design]:[]),...activeSkills(selected)].map(item=>[item.id,item])).values()];
+ const eligible=scope?skillPolicy.select(candidates,scope,explicitIds,stage):candidates;
+ const explicit=new Set(explicitIds);
+ const requested=eligible.filter(skill=>explicit.has(skill.id)||!skill.builtin&&skill.id!==design?.id);
+ verify({skills:requested});
+ const skills=[...requested,...eligible.filter(skill=>!requested.includes(skill))].slice(0,4);
+ verify({skills});return skills;}
  function pairs(value,headers=false){if(value===undefined)return undefined;if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length>24||JSON.stringify(value).length>24000)throw Error('MCP密钥配置须为最多24项的JSON对象。');for(const [key,item]of Object.entries(value)){if(typeof item!=='string'||item.length>8192||item.includes('\0')||!(headers?/^[a-z\d!#$%&'*+.^_`|~-]+$/i:/^[a-z_][a-z\d_]{0,79}$/i).test(key)||(headers&&(/[\r\n]/.test(item)||/^(host|content-length|connection|transfer-encoding|mcp-session-id|mcp-protocol-version)$/i.test(key))))throw Error('MCP请求头或环境变量格式无效。');}return value;}
  function mcpSave(input){const record=metadata(input,'mcp');if(!['http','stdio'].includes(input.transport))throw Error('请选择HTTP或本地stdio连接。');const old=input.id?config(read('mcp',input.id)):undefined;let url='',command='',args=[];
   if(input.transport==='http'){let value;try{value=new URL(input.url);}catch{throw Error('MCP服务地址无效。');}if(!['http:','https:'].includes(value.protocol)||value.username||value.password||value.search||value.hash)throw Error('MCP地址须为不含凭据、查询参数和片段的HTTP地址。');url=value.href;}else{if(typeof input.command!=='string'||!input.command.trim()||input.command.length>1000||/[\r\n\0]/.test(input.command)||!Array.isArray(input.args)||input.args.length>32||input.args.some(arg=>typeof arg!=='string'||arg.length>2000||arg.includes('\0')))throw Error('请填写本地程序路径和有效的JSON参数数组。');command=input.command.trim();args=input.args;}

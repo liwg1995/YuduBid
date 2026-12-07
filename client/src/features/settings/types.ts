@@ -1,14 +1,14 @@
-import type { FeatureModuleSettings, FileParserConfig, ImageModelConfig, ImageModelProfiles, SkillSettings, TextModelConfig, TextModelOptions, TextModelProfiles, TextModelProvider } from '../../shared/types';
-import type { AgentSettings } from '../../shared/types/config';
+import type { FeatureModuleSettings, FileParserConfig, ImageModelConfig, SkillSettings, TextModelOptions } from '../../shared/types';
+import type { AgentSettings, ModelPresets, TextModelPresetConfig } from '../../shared/types/config';
+
+export interface ModelPresetDraft<Model> extends ModelPresets<Model> {
+  editingId: string;
+}
 
 export interface SettingsPageState {
-  textModel: TextModelConfig & {
-    provider: TextModelProvider;
-  };
-  textModelProfiles: TextModelProfiles;
+  textPresets: ModelPresetDraft<TextModelPresetConfig>;
   textModelOptions: TextModelOptions;
-  imageModel: ImageModelConfig;
-  imageModelProfiles: ImageModelProfiles;
+  imagePresets: ModelPresetDraft<ImageModelConfig>;
   fileParser: FileParserConfig;
   skillSettings: SkillSettings;
   featureModuleSettings: FeatureModuleSettings;

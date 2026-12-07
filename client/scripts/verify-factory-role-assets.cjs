@@ -9,7 +9,7 @@ const { createFactoryRoleAssets } = require('../electron/services/factoryRoleAss
 const { createFactoryMcpClient } = require('../electron/services/factoryMcpClient.cjs');
 const { createFactoryProjects } = require('../electron/services/factoryProjects.cjs');
 const { createFactoryRequirements } = require('../electron/services/factoryRequirements.cjs');
-const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
+const { factorySopModelReply, advanceDevelopmentFixture } = require('./factory-sop-model-fixture.cjs');
 
 (async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), '角色技能与工具-'));
@@ -79,7 +79,7 @@ const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
     const requests = [];
     const aiService = { chat: async ({ messages }) => {
       if (messages.length === 1) return 'OK';
-      const task = JSON.parse(messages[1].content).task; requests.push(task);
+      const task = JSON.parse(messages[1].content).task; requests.push({task,context:[messages[0],...messages.slice(2)].map(item=>item.content).join("\n")});
       const actions = messages.filter(item => item.role === 'assistant').map(item => JSON.parse(item.content));
       if((task.includes('MCP_PARALLEL_')||task.includes('当前节点：方案设计'))&&!actions.some(item=>item.action==='mcp_load'))return JSON.stringify({action:'mcp_load',server:mcp.id,tool:'lookup'});
       if(task.includes('MCP_PARALLEL_')&&!actions.some(item=>item.action==='mcp'))return JSON.stringify({action:'mcp',server:mcp.id,tool:'lookup',arguments:{query:'并行读取'}});
@@ -100,8 +100,8 @@ const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
     requirements.sopTemplates.publish({ id: templateId, expectedRevision: updated.revision });
     const id = requirements.create({ title: 'Skill与MCP实际执行', description: '实现加法并测试', sourceMode: 'new', workflowId: templateId });
     requirements.start({ id });
-    async function wait(status) { for (let i = 0; i < 1500; i++) { const value = requirements.get(id); if (value.status !== 'running') { assert.equal(value.status, status, value.error); return value; } await new Promise(resolve => setTimeout(resolve, 10)); } throw Error('SOP执行超时'); }
-    let task = await wait('waiting'); assert(requests.some(value => value.includes('当前节点：方案设计') && value.includes('SKILL_EXECUTION_MARKER')));
+    async function wait(status) { for (let i = 0; i < 1500; i++) { const value = requirements.get(id); if (value.status !== 'running' && !advanceDevelopmentFixture(requirements,value)) { assert.equal(value.status, status, value.error); return value; } await new Promise(resolve => setTimeout(resolve, 10)); } throw Error('SOP执行超时'); }
+    let task = await wait('waiting'); assert(requests.some(value => value.task.includes('当前节点：方案设计') && value.context.includes('SKILL_EXECUTION_MARKER')));
     assert(task.workspace.runs.some(run => run.script === 'test' && run.exitCode === 0));
     assert(task.workspace.runs.some(run => run.output.split('\n').some(line=>{try{const step=JSON.parse(line);return step.action==='mcp'&&step.success;}catch{return false;}})),'实际MCP步骤必须成功'); assert(remoteCalls>=2);
     await requirements.review({ id, decision: 'approve' }); task = await wait('completed');

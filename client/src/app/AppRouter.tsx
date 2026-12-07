@@ -49,7 +49,7 @@ interface AppRouterProps {
   featureModuleSettings?: FeatureModuleSettings | null;
   pluginNavigationTarget?: PluginNavigationTarget | null;
   onSectionChange: (section: SectionId) => void;
-  onRevealModule: (moduleId: FeatureModuleId, opener?: HTMLButtonElement) => void;
+  onRevealModule: (moduleId: FeatureModuleId | 'factory', opener?: HTMLButtonElement) => void;
   onDeveloperModeChange: (developerMode: boolean) => void;
   onFeatureModuleSettingsChange: (settings: FeatureModuleSettings) => void;
   updateDialogRequest?: { id: number; release: LatestReleaseInfo } | null;
@@ -76,7 +76,7 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
       return getStoredUiAppearance() === 'modern' ? <FactoryRequirementPage view={activeSection === 'factory-templates' ? 'templates' : activeSection === 'factory-review' ? 'review' : activeSection === 'factory-archive' ? 'archive' : 'tasks'} onNavigate={onSectionChange} /> : null;
     case 'home':
       return getStoredUiAppearance() === 'modern'
-        ? <ModernHomePage onNavigate={onSectionChange} featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />
+        ? <ModernHomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />
         : <HomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />;
     case 'presales-projects':
       return <PresalesProjectsPage onNavigate={onSectionChange} />;

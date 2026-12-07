@@ -4,6 +4,26 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 const digest=data=>createHash('sha256').update(data).digest('hex');
 function relative(value){return typeof value==='string'&&value.length<240&&!value.includes('\\')&&!value.split('/').some(part=>!part||part.startsWith('.')||part.toLowerCase()==='archive'||/[\x00-\x1f:?#%]/.test(part));}
 function validatePreview(config){if(config?.kind==='development'){require('./factoryDevelopmentPreview.cjs').validateDevelopment(config);return;}if(config?.kind!==undefined&&config.kind!=='static')throw Error('预览类型无效。');if(config?.spaFallback!==undefined&&typeof config.spaFallback!=='boolean')throw Error('SPA入口回退配置无效。');if(!config||!relative(config.directory)||!config.directory.startsWith('source/')||!relative(config.entry)||!config.entry.endsWith('.html'))throw Error('预览需指定 source/ 下的构建目录和 HTML 入口相对路径。');}
+const buildEntries = [
+  'source/frontend/dist/index.html', 'source/frontend/build/index.html',
+  'source/dist/index.html', 'source/build/index.html',
+];
+async function findStaticPreviewEntries(root, candidates) {
+  const available = await Promise.all(candidates.map(async entry => {
+    if (!relative(entry) || !entry.endsWith('.html')) return false;
+    try {
+      let target = root;
+      let stat;
+      for (const part of entry.split('/')) {
+        target = path.join(target, part);
+        stat = await fs.promises.lstat(target);
+        if (stat.isSymbolicLink()) return false;
+      }
+      return stat.isFile() && !/<script[^>]+src=["'][^"']*\.(?:tsx?|jsx|vue)(?:[?"'])/i.test(await fs.promises.readFile(target, 'utf8'));
+    } catch { return false; }
+  }));
+  return candidates.filter((_, index) => available[index]);
+}
 function createFactoryStaticPreview({app,openExternal=url=>require('electron').shell.openExternal(url),now=Date.now,retentionMs=30*24*60*60*1000}){
  let closed=false;
  const root=path.join(app.getPath('userData'),'workspace','factory-static-previews'),sessions=new Map(),opening=new Map();
@@ -29,7 +49,8 @@ function createFactoryStaticPreview({app,openExternal=url=>require('electron').s
     }
    }
    await copy(source);if(!files[config.entry])throw Error('构建目录缺少声明的 HTML 入口，请先构建。');
-   const result={id,entry:config.entry,files,bytes,spaFallback:Boolean(config.spaFallback),createdAt:new Date(now()).toISOString()};fs.writeFileSync(path.join(temporary,'manifest.private'),JSON.stringify(result),'utf8');fs.renameSync(temporary,target);return result;
+   const initialRoute=config.spaFallback&&relative(config.initialRoute)?config.initialRoute:undefined;
+   const result={id,entry:config.entry,initialRoute,files,bytes,spaFallback:Boolean(config.spaFallback),createdAt:new Date(now()).toISOString()};fs.writeFileSync(path.join(temporary,'manifest.private'),JSON.stringify(result),'utf8');fs.renameSync(temporary,target);return result;
   }catch(error){fs.rmSync(temporary,{recursive:true,force:true});throw error;}
  }
  async function launch(id,embedded=false){
@@ -49,11 +70,11 @@ function createFactoryStaticPreview({app,openExternal=url=>require('electron').s
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   if(closed||!fs.existsSync(path.join(folder,'manifest.private'))){server.close();throw Error('预览已删除。');}
-  const url='http://127.0.0.1:'+server.address().port+'/'+token+'/'+record.entry;
+  const url='http://127.0.0.1:'+server.address().port+'/'+token+'/'+(record.initialRoute||record.entry);
   const timer=setTimeout(()=>{server.close();server.closeAllConnections();sessions.delete(id);},30*60*1000);timer.unref();sessions.set(id,{url,server,timer});if(!embedded)await openExternal(url);return url;
  }
  async function open(id){if(opening.has(id))return opening.get(id);const pending=launch(id);opening.set(id,pending);try{return await pending;}finally{opening.delete(id);}}
  function close(){closed=true;clearInterval(gc);for(const session of sessions.values()){clearTimeout(session.timer);session.server.close();session.server.closeAllConnections();}sessions.clear();}
  app.once?.('before-quit',close);return {capture,open,url:id=>launch(id,true),close,remove,state,cleanup};
 }
-module.exports={createFactoryStaticPreview,validatePreview};
+module.exports={createFactoryStaticPreview,validatePreview,findStaticPreviewEntries,buildEntries};

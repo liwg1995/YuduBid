@@ -14,7 +14,7 @@ interface Props {
   developerMode: boolean;
   featureModuleSettings?: FeatureModuleSettings | null;
   assistantPluginEnabled?: boolean;
-  moduleReveal: { moduleId: FeatureModuleId; opener?: HTMLButtonElement } | null;
+  moduleReveal: { moduleId: FeatureModuleId | 'factory'; opener?: HTMLButtonElement } | null;
   onModuleRevealHandled: () => void;
   onSectionChange: (section: SectionId) => void;
 }
@@ -115,9 +115,6 @@ export default function ModernShell({ activeSection, children, developerMode, fe
                   if (group.id === 'workspace') {
                     setNavigationOpen(false);
                     onSectionChange('home');
-                  } else if (group.id === 'factory') {
-                    setNavigationOpen(false);
-                    onSectionChange('factory-chat');
                   } else {
                     setNavigationOpen(true);
                   }
@@ -142,14 +139,14 @@ export default function ModernShell({ activeSection, children, developerMode, fe
                 else navigationToggleRef.current?.focus();
               }
             }}>
-            <aside id="modern-function-navigation" className="modern-navigation modern-navigation-dialog">
+            <aside id="modern-function-navigation" className="modern-navigation modern-navigation-dialog" data-navigation-group={selectedGroup.id}>
               <Dialog.Title className="sr-only">{selectedGroup.label}功能导航</Dialog.Title>
               {navigationContent}
             </aside>
           </Dialog.Content>
         </Dialog.Portal>
       ) : (
-        <aside id="modern-function-navigation" className={`modern-navigation${navigationHidden ? ' is-hidden' : ''}`} aria-label="功能导航" aria-hidden={navigationHidden}>
+        <aside id="modern-function-navigation" className={`modern-navigation${navigationHidden ? ' is-hidden' : ''}`} data-navigation-group={selectedGroup.id} aria-label="功能导航" aria-hidden={navigationHidden}>
           {navigationContent}
         </aside>
       )}

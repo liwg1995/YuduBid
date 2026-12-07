@@ -73,7 +73,29 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     const config = profile(token.profileId).load();
     if (!aiService?.withTextConfig) throw Error('当前文本模型服务不支持独立配置，请重启客户端。');
     const service = aiService.withTextConfig(config);
-    return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: usage.wrap({ contextLimits:()=>service.contextLimits?.()||{},chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); throw Error(message); } } }, {modelName:config.model_name}) };
+    return { metadata: { mode: 'custom', revision: token.revision, modelName: config.model_name }, service: usage.wrap({ contextLimits:()=>service.contextLimits?.()||{},chat: async (request) => { try { return await service.chat(request); } catch (error) { let message = error.message || String(error); if (config.api_key) message = message.split(config.api_key).join('[凭据已隐藏]'); const failure=Error(message);if(error.code==='FACTORY_OUTPUT_TRUNCATED')failure.code=error.code;const issue=require('../utils/modelConnectionError.cjs').modelConnectionIssue(error);if(issue)failure.connectionIssue=issue;throw failure; } } }, {modelName:config.model_name}) };
+  }
+  async function listModels(input = {}) {
+    if (!['custom', 'ollama'].includes(input.provider)) throw Error('请选择服务类型。');
+    let url; try { url = new URL(input.baseUrl); } catch { throw Error('请先填写有效的服务地址。'); }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw Error('请填写不含凭据和查询参数的HTTP服务地址。');
+    const current = selection(input.scope);
+    if (current.archived) throw Error('模型配置已删除。');
+    const effective = !input.scope && current.resourceScope ? selection(current.resourceScope) : current;
+    const previous = effective.profileId ? profile(effective.profileId).load() : {};
+    if (input.apiKey !== undefined && (typeof input.apiKey !== 'string' || input.apiKey.length > 8192)) throw Error('密钥格式无效。');
+    const sameAddress = String(previous.base_url || '').replace(/\/+$/, '') === input.baseUrl.trim().replace(/\/+$/, '');
+    const apiKey = input.apiKey?.trim() || (!input.clearApiKey && sameAddress ? previous.api_key || '' : '');
+    if (!apiKey && input.provider !== 'ollama') throw Error(sameAddress ? '请先填写 API Key。' : '新服务地址需要填写对应的 API Key。');
+    try {
+      const result = await aiService.listModels({ text_model_provider: input.provider, base_url: input.baseUrl.trim(), api_key: apiKey });
+      const models = [...new Set((result.models || []).filter(value => typeof value === 'string' && value.trim() && value.length <= 200))].sort();
+      return { success: result.success && models.length > 0, message: result.success ? (models.length ? `已获取 ${models.length} 个模型，请选择。` : '服务未返回可用模型，可手动填写模型名称。') : result.message, models };
+    } catch (error) {
+      // Never forward a provider response that could echo the Authorization header.
+      console.warn('[factory-model-discovery]', { provider: input.provider, status: error?.status || 'request-failed' });
+      return { success: false, message: '获取模型失败，请检查地址、密钥和网络；也可以手动填写模型名称。', models: [] };
+    }
   }
   async function test(scope) {
     scope ||= selection().resourceScope;
@@ -85,6 +107,6 @@ function createFactoryCodingModelConfig({ app, aiService, storageOptions = {} })
     if(token.mode==='custom')fs.writeFileSync(path.join(root,token.profileId,'connection-tested.json'),JSON.stringify({revision:token.revision,at:new Date().toISOString()}),'utf8');
     return { success: true, message: '模型连接成功。连接测试不代表代码能力或完整工具流程已通过。', revision: token.revision };
   }
-  return { globalInfo:()=>{const config=createConfigStore(app,storageOptions).load();return {modelName:config.model_name||''};},get, save, remove, capture, resolve, test, assertTested, listResources, defaultResourceId, setDefaultResource };
+  return { globalInfo:()=>{const config=createConfigStore(app,storageOptions).load();return {modelName:config.model_name||''};},get, save, remove, capture, resolve, test, listModels, assertTested, listResources, defaultResourceId, setDefaultResource };
 }
 module.exports = { createFactoryCodingModelConfig };

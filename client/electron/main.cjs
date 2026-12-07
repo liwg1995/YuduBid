@@ -1,4 +1,4 @@
-const { app, BrowserWindow, nativeTheme, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, nativeTheme, shell, protocol, net, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -196,6 +196,7 @@ function createMainWindow() {
     },
   });
 
+  require('./utils/rendererHealth.cjs').installRendererHealth({window:appWindow,logger:appLogger,dialog});
   appWindow.setMenuBarVisibility(false);
 
   if (rendererUrl) {

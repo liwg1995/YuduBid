@@ -3,9 +3,23 @@ import type { FactoryCodingExecutor, FactoryProject } from './factoryProjects';
 export interface FactoryRequirementNode { roleName?: string; roleExecutor?: string; roleModel?: string; parallelGroup?: string; id: string; name: string; type: string; artifact?: string; rejectTo?: string }
 export interface FactoryRequirementWorkflow { id: string; name: string; description?: string; version: number; published?: boolean; builtin?: boolean; source: { repository: string; path: string; sha: string; derivedFrom?: string; custom?: boolean }; nodes: FactoryRequirementNode[] }
 export interface FactoryRepositorySummary { category: 'local' | 'prepared' | 'pushed' | 'linked' | 'open' | 'closed' | 'merged' | 'changed' | 'attention'; status: string; remote?: string; branch?: string; commit?: string; pullRequestUrl?: string; checkedAt?: string; branchExists?: boolean; draft?: boolean; error?: string; localCommittedAt?: string; pushedAt?: string }
-export interface FactoryRequirementSummary { originConversation?:{deleted?:boolean;id:string;title:string;requestId?:string;key?:string;messageId:string;excerpt:string;truncated:boolean;at:string}; parentRequirementId?: string; repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
+export type FactoryDevelopmentAction = 'select' | 'review' | 'revise' | 'blocked';
+export interface FactoryArchivedBatch { id: string; modules: string[]; automatic?: boolean; confirmedAt?: string }
+export interface FactoryArchivedChanges {
+  source: 'version' | 'record';
+  files: { path: string; kind: 'added' | 'modified' | 'deleted' | 'recorded' }[];
+  truncated: boolean;
+  report: string;
+}
+export interface FactoryRequirementSummary {confirmedArtifacts?:{id:string;nodeId?:string;path:string;stage:string}[]; confirmedBatches?:FactoryArchivedBatch[]; developmentAction?:FactoryDevelopmentAction; pendingDecision?:string; originConversation?:{deleted?:boolean;id:string;title:string;requestId?:string;key?:string;messageId:string;excerpt:string;truncated:boolean;at:string}; parentRequirementId?: string; repository?: FactoryRepositorySummary; id: string; title: string; status: string; updatedAt: string; workflowName: string; stage?: string }
 export interface FactoryRepositoryTarget {targetId:string;projectId:string;delivery:FactoryRepositoryDelivery}
 export interface FactoryRequirement extends FactoryRequirementSummary {
+  reportRecoveryRunId?: string;
+  developmentBaseline?: boolean;
+  developmentCheckFailures?: string[];
+  progressSnapshot?:boolean;
+  progressCompatibility?:boolean;
+  developmentPlan?:FactoryDevelopmentPlan;
   reviewId?:string; round?:number; invalidatedArtifactIds?:string[];
   reviews?:{id:string;reviewId:string;nodeId:string;round:number;decision:'approve'|'return';note:string;at:string;targetNodeId?:string;artifactIds:string[]}[];
   previews?: {kind?:'static'|'development';development?:{status:string;error?:string;runId?:string;port?:number};spaFallback?:boolean;status?:string;id:string;nodeId:string;entry:string;bytes:number;createdAt:string}[];
@@ -16,7 +30,7 @@ export interface FactoryRequirement extends FactoryRequirementSummary {
   description: string; sourceMode: 'new' | 'existing'; sourceProjectId?: string; executor: FactoryCodingExecutor; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string; dockerImageId?: string; dockerEndpoint?: string; cursor: number; error?: string;
   workflow: { id: string; name: string }; nodes: FactoryRequirementNode[]; workspace?: FactoryProject;
   artifacts: { id: string; nodeId: string; path: string; content: string; hash: string; at: string; runId?: string }[];
-  attempts: { childRequirementId?: string; projectId?: string; nodeId: string; runId: string; at: string; round: number }[];
+  attempts: { kind?: 'development-plan' | 'revision-check' | 'parallel-pilot'; script?: string; batchId?: string; childRequirementId?: string; projectId?: string; nodeId: string; runId: string; at: string; round: number; artifactError?: string }[];
 }
 export interface FactoryRequirementInput { title: string; description: string; workflowId: string; sourceMode: 'new' | 'existing'; sourceProjectId?: string; executor?: FactoryCodingExecutor; model?: string; runtime?: 'native' | 'docker'; dockerImage?: string }
 
@@ -39,3 +53,8 @@ export interface FactoryRoleSnapshot extends FactoryRoleTools {kind?:'text'|'dev
 
 export interface FactoryExecutionResource {mcp?:{available:boolean;reason?:string};legacyRoleId?:string;runtime?:'native'|'docker';dockerImage?:string;id:string;kind:'model'|'cli';name:string;revision:number;tested:boolean;executor:FactoryCodingExecutor;model?:string;modelName?:string;baseUrl?:string;message?:string}
 export interface FactoryExecutionDefaults {revision:number;textResourceId:string;developmentResourceId:string}
+
+export interface FactoryDevelopmentPlan {revision:number;status:'ready'|'running'|'review'|'completed';mode:'step'|'selected'|'all';queuedModuleIds?:string[];modules:{id:string;name:string;scope:string;acceptance:string;layers?:('frontend'|'backend')[];previewRoute?:string;previewEntry?:string;hasPagePreview?:boolean;parallelFile?:string;checks?:string[];humanReview?:boolean;dependencies:string[];status:'pending'|'running'|'review'|'completed'}[];batches:{id:string;moduleIds:string[];status:string;note:string;runId?:string;report?:string;reviewNote?:string;startedAt:string;finishedAt?:string;decision?:string;blockedReason?:string;stalledRetry?:{sourceHash:string;note?:string;strategy?:'FACTORY_FOCUSED_VERIFICATION'};previewId?:string;previewElapsedMs?:number;parallelError?:string;previewError?:string;deferredChecks?:string[];verification?:{script:string;status:string;exitCode?:number;error?:string}[];execution?:{model?:{modelName?:string};executor?:string;loadedSkills?:{name:string;revision:number}[];skillUsage?:{id:string;name:string;revision:number;purpose:string}[];injectedSkills?:{name:string;revision:number}[];usage?:{requests:number;promptTokens:number;cachedTokens:number;cacheReportedRequests?:number};recovery?:{repairs:number;waitSeconds:number;analysisMs?:number};sourceBefore?:string;sourceAfter?:string;inputs?:{path:string;hash:string}[];outputHash?:string}}[]}
+export interface FactoryDevelopmentUpdate {id:string;expectedRevision:number;action:'start'|'approve'|'revise'|'revise-and-retry'|'retry-revision'|'recover-report';mode?:FactoryDevelopmentPlan['mode'];moduleIds?:string[];note?:string;expectedRunId?:string}
+
+export interface FactoryGithubFlow {id?:string;status:string;userCode?:string;verificationUrl?:string;expiresAt?:number;message?:string}

@@ -3,7 +3,7 @@ const {createFactoryCodingModelConfig}=require('../electron/services/factoryCodi
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'独立编程模型回归-'));const globalFile=path.join(root,'user_config.json');fs.writeFileSync(globalFile,'GLOBAL_CONFIG_MUST_NOT_CHANGE','utf8');
  const safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'test',encryptString:value=>Buffer.from(value).reverse(),decryptString:value=>Buffer.from(value).reverse().toString('utf8')};
- const calls=[];const aiService={chat:async()=> 'global',withTextConfig:config=>({chat:async()=>{calls.push({name:config.model_name,key:config.api_key});return config.model_name;}})};
+ const calls=[];const aiService={chat:async()=> 'global',withTextConfig:config=>({chat:async(request)=>{calls.push({name:config.model_name,key:config.api_key});if(request.fixtureTruncated)throw Object.assign(Error('模型响应被截断：'+config.api_key),{code:'FACTORY_OUTPUT_TRUNCATED'});return config.model_name;}})};
  const options={app:{getPath:()=>root},aiService,storageOptions:{safeStorage}};const store=createFactoryCodingModelConfig(options);
  const input={mode:'custom',provider:'custom',baseUrl:'https://example.invalid/v1',modelName:'coding-A',apiKey:'private-coding-key',outputLimit:8192,requestMode:'normal',expectedRevision:0};
  try{
@@ -14,6 +14,7 @@ const {createFactoryCodingModelConfig}=require('../electron/services/factoryCodi
   assert.throws(()=>store.save({...input,expectedRevision:0}),/已变化/);
   store.save({...input,apiKey:undefined,modelName:'coding-B',expectedRevision:1});
   assert.equal(await store.resolve(token).service.chat({}),'coding-A');assert.equal(await store.resolve().service.chat({}),'coding-B');assert.equal(calls.at(-1).key,'private-coding-key');
+  await assert.rejects(()=>store.resolve(token).service.chat({fixtureTruncated:true}),error=>error.code==='FACTORY_OUTPUT_TRUNCATED'&&!error.message.includes('private-coding-key'));
   assert.equal((await store.test()).success,true);
   const restored=createFactoryCodingModelConfig(options);assert.equal(restored.get().modelName,'coding-B');
   store.save({mode:'global',expectedRevision:2});assert.equal(await store.resolve().service.chat({}),'global');

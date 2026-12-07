@@ -1,8 +1,9 @@
+import type { FactoryDevelopmentAction } from './factoryRequirements';
 export interface FactoryTaskPlanItem {documentCode?:string;id:string;kind:'work'|'requirement'|'design'|'test'|'check'|'custom';title:string;status:'pending'|'in_progress'|'completed'|'blocked';reason?:string;evidence:{file?:string;hash?:string;command?:string;runId?:string}[]}
 export interface FactoryTaskPlan {revision:number;items:FactoryTaskPlanItem[]}
 export interface FactoryArtifactImpact {file:string;hash:string;status:'current'|'stale'|'unknown';changed:string[];dependencies:string[]}
 export interface FactoryDeliveryValidation {passed:boolean;expected:string[];artifacts:{file:string;hash:string;kind?:string;documentCode?:string;format?:'markdown'|'word';reused?:boolean}[];audits:{file:string;hash:string;runId:string;passed:boolean}[];issues:string[];limitations:string[]}
-export interface FactoryPendingQuestion {id:string;taskId:string;sourceMessageId:string;createdAt:string;questions:{id:string;question:string;options?:{label:string;value:string}[]}[]}
+export interface FactoryPendingQuestion {kind?:'recovery';recovery?:import('./factoryProjects').FactoryRecoveryProposal;id:string;taskId:string;sourceMessageId:string;createdAt:string;questions:{id:string;question:string;options?:{label:string;value:string}[];recommendation?:{value:string;reason:string}}[]}
 export interface FactoryProjectMemory {revision:number;total:number;facts:{id:string;key:string;text:string;kind:'configured'|'observed'|'user';source:string;sourceId:string;hash?:string;messageId?:string;at:string}[]}
 export interface FactoryChatProject {id:string;name:string;revision:number;context:FactoryProjectContext;sourceProjectId?:string;sourceName?:string;sourcePath?:string;conversationCount:number;createdAt:string;updatedAt:string}
 export interface FactoryWorkflowControl {id:string;requirementId:string;title:string;operation:'pause'|'resume'|'retry'|'takeover'|'inspect';status:string;stage?:string;snapshot:string;createdAt:string;receipt?:FactoryWorkflowControlReceipt}
@@ -12,7 +13,7 @@ export interface FactoryWorkflowProposal {workflowId:string;version:number;name:
 export interface FactoryProjectContext {name:string;goal:string;stack:string;conventions:string;references:FactoryConversationReference[]}
 export interface FactoryConversationReference {hasScripts?:boolean;fileCount?:number;archive?:{files:number;skipped:number};bytes?:number;mime?:string;hash?:string;kind:'attachment'|'role'|'skill'|'requirement'|'sop'|'repository';id:string;name?:string;revision?:number;description?:string;roleKind?:'text'|'development';data?:unknown}
 import type { FactoryProject } from './factoryProjects';
-export interface FactoryConversationSummary { chatProjectId?:string; linkedTasks?:{running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
+export interface FactoryConversationSummary { chatProjectId?:string; linkedTasks?:{decisions?:number;selection?:number;batchReview?:number;batchRevision?:number;blocked?:number;running:number;waiting:number;attention:number}; id: string; title: string; status: string; updatedAt: string; queuedCount?:number; queuePaused?:boolean }
 export type FactoryPermissionMode='read'|'workspace'|'full';
 export interface FactoryQueuedMessage {permissions?:FactoryPermissionMode;
   id:string; text:string; references:FactoryConversationReference[]; allowDevelopment:boolean;
@@ -31,7 +32,7 @@ export interface FactoryConversation extends FactoryConversationSummary {
   lastUsage?:{input:number|null;output:number|null;cached:number|null};
   contextSummary?: {generation?:number;content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
-  requirements?:{id:string;title:string;status:string;sourceMessageId?:string}[];
+  requirements?:{id:string;title:string;status:string;developmentAction?:FactoryDevelopmentAction;sourceMessageId?:string}[];
   messages: { permissions?:FactoryPermissionMode; id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; workflowProposal?:FactoryWorkflowProposal; workflowControl?:FactoryWorkflowControl; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';

@@ -9,6 +9,12 @@ function registerConfigIpc({ configStore, aiService, onConfigSaved }) {
     if (result?.success) onConfigSaved?.(config);
     return result;
   });
+  ipcMain.handle('config:record-model-connection-result', (event, input) => {
+    const result = configStore.recordModelConnectionResult(input);
+    if (result && !event.sender.isDestroyed()) event.sender.send('config:model-connection-result', result);
+    return result;
+  });
+  ipcMain.handle('config:test-text-model', (_event, config, request) => aiService.withTextConfig(config).chat(request));
   ipcMain.handle('config:list-models', (_event, config) => aiService.listModels(config));
   ipcMain.handle('config:get-model-capabilities', (_event, config) => aiService.getModelCapabilities(config));
   ipcMain.handle('config:get-model-info', (_event, modelName) => aiService.getModelInfo(modelName));

@@ -21,6 +21,21 @@ const {runFactoryModelCoding}=require('../electron/services/factoryModelCoding.c
   if(call===2)assert.equal(JSON.parse(messages.at(-1).content).toolResult.alreadyLoaded,true);
   return JSON.stringify(actions[call++]);}},tools:{skill:()=>{loads++;return {content:'FULL_BODY_SENTINEL'};},mcp:()=>{mcpCalls++;return large;},storeResult:resultStore.save,readResult:resultStore.read}});
  assert.equal(loads,1);assert.equal(mcpCalls,1);assert(steps.some(item=>item.action==='mcp_load'));assert(checkpoints.at(-1).operations.some(item=>item.action==='mcp'&&item.resultId));
+ const frontendSkill={id:randomUUID(),revision:1,name:'Design Taste Frontend',defaultRole:'design-taste-frontend',preload:true,requiresApplication:true};
+ const frontendSteps=[];
+ const frontendActions=[
+  {action:'skill',id:frontendSkill.id,revision:1,purpose:'计划检查表单'},
+  {action:'write',path:'source/frontend/Form.vue',content:'首页'},
+  {action:'write',path:'source/frontend/Failed.vue',content:'失败',skillUsage:[{id:frontendSkill.id,purpose:'失败的尝试'}]},
+  {action:'finish',summary:'不带技能应用不能完成'},
+  {action:'write',path:'source/frontend/Feedback.vue',content:'反馈',skillUsage:[{id:frontendSkill.id,purpose:'调整错误反馈的层级'}]},
+  {action:'finish',summary:'完成'}
+ ];
+ await runFactoryModelCoding({request:'实现表单界面',skillCatalog:[frontendSkill],signal:new AbortController().signal,
+  onStep:step=>frontendSteps.push(step),aiService:{chat:async()=>JSON.stringify(frontendActions.shift())},
+  tools:{skill:()=>({content:'前端规范'}),write:({path})=>path.endsWith('Failed.vue')?{error:'写入失败'}:{file:path,hash:path}}});
+ assert(frontendSteps.some(step=>step.action==='delivery-check'&&!step.success));
+ assert.deepEqual(frontendSteps.filter(step=>step.action==='skill-usage').map(step=>step.content),['调整错误反馈的层级']);
  const fixture=path.join(root,'mcp-fixture.cjs');fs.writeFileSync(fixture,`const rl=require('node:readline').createInterface({input:process.stdin});let lists=0;rl.on('line',line=>{const m=JSON.parse(line);if(m.id===undefined)return;let result;if(m.method==='initialize')result={protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:true}}};else if(m.method==='tools/list')result={tools:[{name:'lookup',description:'catalog-'+(++lists),inputSchema:{type:'object'},annotations:{readOnlyHint:true}}]};else {process.stdout.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/tools/list_changed'})+'\\n');result={content:[{type:'text',text:'changed'}]};}process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');});`,'utf8');
  stdio=require('../electron/services/factoryMcpClient.cjs').createFactoryMcpClient({transport:'stdio',command:process.execPath,args:[fixture]},{timeoutMs:2000});const catalog=await stdio.listTools();assert.equal((await stdio.listTools())[0].description,catalog[0].description,'支持变更通知的连接复用完整目录');await stdio.callTool('change',{});assert.notEqual((await stdio.listTools())[0].description,catalog[0].description,'服务变更通知使缓存失效');const refreshed=(await stdio.listTools({fresh:true}))[0].description;assert.notEqual(refreshed,'catalog-2','写入前强制核对最新定义');stdio.close();
  let turns=0,overflow=false;const original='继续原始目标，不重复执行命令';await runFactoryModelCoding({request:original,checkpoint:{operations:[{action:'command',command:'already-executed',success:true}]},signal:new AbortController().signal,onStep:s=>{if(s.action==='context-overflow-retry')overflow=true;},aiService:{chat:async({messages})=>{assert.equal(JSON.parse(messages[1].content).task,original);if(turns++<3)return JSON.stringify({action:'read',path:'file'+turns});if(turns===4)throw Error('maximum context length exceeded');return JSON.stringify({action:'finish',summary:'续接完成'});}},tools:{read:()=>({content:'原文',hash:'stable'})}});assert(overflow,'提供方确认超限后进行有限压缩重试');

@@ -1,7 +1,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const excluded = new Set(['.git', 'node_modules', 'dist', 'build', 'release', 'archive', 'coverage', '.next', '.cache', '.turbo', '.env', '.ssh', '.aws']);
+const excluded = new Set(['.git', 'node_modules', '.npm-cache', 'dist', 'build', 'release', 'archive', 'coverage', '.next', '.cache', '.turbo', '.env', '.ssh', '.aws']);
+function excludedSourceEntry(name){
+  return excluded.has(name)||name.startsWith('.env.')||/\.(pem|key|p12|pfx)$/i.test(name);
+}
 async function factorySourceFingerprint(root) {
   const rootStat = await fs.lstat(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw Error('源码根目录必须为真实目录，不能使用链接。');
@@ -10,7 +13,7 @@ async function factorySourceFingerprint(root) {
     const entries = await fs.readdir(path.join(root, relative), { withFileTypes: true });
     entries.sort((a,b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (excluded.has(entry.name) || entry.name.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(entry.name)) continue;
+      if (excludedSourceEntry(entry.name)) continue;
       const file = path.join(relative, entry.name);
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory())) throw Error('源码核对不支持链接或特殊文件：' + file);
       if (entry.isDirectory()) { await visit(file); continue; }
@@ -21,7 +24,7 @@ async function factorySourceFingerprint(root) {
   }
   await visit(''); return hash.digest('hex');
 }
-module.exports = { factorySourceFingerprint };
+module.exports = { factorySourceFingerprint, excludedSourceEntry };
 
 // Script launch is synchronous; capture the source before the child can change it.
 function factorySourceFingerprintSync(root) {
@@ -32,7 +35,7 @@ function factorySourceFingerprintSync(root) {
   function visit(relative) {
     const entries = sync.readdirSync(path.join(root, relative), {withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (excluded.has(entry.name) || entry.name.startsWith('.env.') || /\.(pem|key|p12|pfx)$/i.test(entry.name)) continue;
+      if (excludedSourceEntry(entry.name)) continue;
       const file = path.join(relative, entry.name);
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory())) throw Error('源码核对不支持链接或特殊文件。');
       if (entry.isDirectory()) { visit(file); continue; }

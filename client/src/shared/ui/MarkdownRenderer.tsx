@@ -3,7 +3,7 @@ import type { Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkSafeHtmlTables from '../utils/remarkSafeHtmlTables';
-import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 interface MarkdownRendererProps {
   children: string;
@@ -145,4 +145,4 @@ function MarkdownRenderer({ children, components, allowRawHtml = false, enableGf
   );
 }
 
-export default MarkdownRenderer;
+export default memo(MarkdownRenderer);

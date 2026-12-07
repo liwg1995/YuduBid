@@ -1,10 +1,24 @@
-const fs=require('node:fs'),path=require('node:path');const {execFileSync}=require('node:child_process');
-const excluded=new Set(['.git','node_modules','dist','build','release','archive','coverage','.next','.cache','.turbo','.ssh','.aws']);
+const fs=require('node:fs'),path=require('node:path');const {execFile,execFileSync}=require('node:child_process');
+const execute=require('node:util').promisify(execFile);
+const excluded=new Set(['.git','node_modules','.npm-cache','dist','build','release','archive','coverage','.next','.cache','.turbo','.ssh','.aws']);
 function allowed(name){return !excluded.has(name)&&!name.startsWith('.env')&&!/\.(pem|key|p12|pfx)$/i.test(name);}
 function createFactoryAutoVersions({app}){
  const parent=path.resolve(app.getPath('userData'),'workspace','factory-code');
  function managed(project){if(!project.requirementPrepared||!fs.existsSync(project.root))return false;const canonicalParent=fs.existsSync(parent)?fs.realpathSync(parent):parent;const relative=path.relative(canonicalParent,project.root);return project.requirementPrepared&&relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)&&fs.realpathSync(project.root)===project.root;}
- function git(project,args,input,trim=true){const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')));const output=execFileSync('git',[...(args[0]==='check-ignore'?[]:['--literal-pathspecs']),'-c','core.fsmonitor=false','-c','core.hooksPath='+path.join(project.root,'.git','app-hooks'),'-c','commit.gpgsign=false','-c','user.name=本地工作区','-c','user.email=workspace@localhost',...args],{cwd:project.root,env,encoding:'utf8',timeout:15000,maxBuffer:2*1024*1024,windowsHide:true,input,stdio:[input===undefined?'ignore':'pipe','pipe','pipe']});return trim?output.trim():output;}
+ function gitArguments(project,args){
+  return [...(args[0]==='check-ignore'?[]:['--literal-pathspecs']),'-c','core.fsmonitor=false','-c','core.hooksPath='+path.join(project.root,'.git','app-hooks'),'-c','commit.gpgsign=false','-c','user.name=本地工作区','-c','user.email=workspace@localhost',...args];
+ }
+ function gitOptions(project){
+  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')));
+  return {cwd:project.root,env,encoding:'utf8',timeout:15000,maxBuffer:2*1024*1024,windowsHide:true};
+ }
+ function git(project,args,input){
+  return execFileSync('git',gitArguments(project,args),{...gitOptions(project),input,stdio:[input===undefined?'ignore':'pipe','pipe','pipe']}).trim();
+ }
+ async function readGit(project,args){
+  const {stdout}=await execute('git',gitArguments(project,args),gitOptions(project));
+  return stdout;
+ }
  function snapshot(project,label){
   if(!managed(project))return undefined;
   try{
@@ -19,13 +33,60 @@ function createFactoryAutoVersions({app}){
    return {enabled:true,commit:git(project,['rev-parse','HEAD']),savedAt:new Date().toISOString()};
   }catch(error){console.warn('[factory-auto-version]',JSON.stringify({projectId:project.id,code:error.code||error.status}));return {enabled:false,error:error.code==='ENOENT'?'未找到 Git，自动版本暂不可用。':'自动版本保存失败，文件仍保留，请检查 Git 和目录权限。'};}
  }
- function history(project){if(!managed(project)||!fs.existsSync(path.join(project.root,'.git','app-managed-version')))return [];try{return git(project,['log','-20','--format=%H%x09%aI%x09%s']).split('\n').filter(Boolean).map(line=>{const [commit,at,...label]=line.split('\t');return {commit,at,label:label.join('\t')};});}catch{return [];}}
- function lastDiff(project){if(!history(project).length)return '';try{return git(project,['diff','--no-ext-diff','--no-textconv','HEAD~1','HEAD','--','.']);}catch{return '';}}
+ function snapshotAsync(project,label){
+  if(!managed(project))return Promise.resolve(undefined);
+  const {Worker}=require('node:worker_threads');
+  return new Promise(resolve=>{
+   const fail=()=>resolve({enabled:false,error:'自动版本保存失败，已保留工作区文件。'});
+   let worker;
+   try{worker=new Worker(path.join(__dirname,'factoryAutoVersionWorker.cjs'),{workerData:{userData:app.getPath('userData'),project:{id:project.id,root:project.root,requirementPrepared:project.requirementPrepared},label}});}
+   catch(error){console.warn('[factory-auto-version-worker]',error.message);fail();return;}
+   worker.once('message',resolve);
+   worker.once('error',error=>{console.warn('[factory-auto-version-worker]',error.message);fail();});
+   worker.once('exit',fail);
+  });
+ }
+ async function history(project){
+  if(!managed(project)||!fs.existsSync(path.join(project.root,'.git','app-managed-version')))return [];
+  try{return (await readGit(project,['log','-20','--format=%H%x09%aI%x09%s'])).trim().split('\n').filter(Boolean).map(line=>{const [commit,at,...label]=line.split('\t');return {commit,at,label:label.join('\t')};});}catch{return [];}
+ }
+ async function lastDiff(project,entries){
+  if(!(entries||await history(project)).length)return '';
+  try{return (await readGit(project,['diff','--no-ext-diff','--no-textconv','HEAD~1','HEAD','--','.'])).trim();}catch{return '';}
+ }
  function owned(project){try{const metadata=path.join(project.root,'.git'),marker=path.join(metadata,'app-managed-version');return managed(project)&&fs.lstatSync(metadata).isDirectory()&&!fs.lstatSync(metadata).isSymbolicLink()&&fs.lstatSync(marker).isFile()&&!fs.lstatSync(marker).isSymbolicLink();}catch{return false;}}
  function safePath(file){return typeof file==='string'&&file.length>0&&!file.includes('\\')&&!file.includes('\0')&&!path.posix.isAbsolute(file)&&!file.includes(':')&&file.split('/').every(part=>part&&part!=='.'&&part!=='..'&&allowed(part));}
  function versions(project,run){if(!owned(project)||!/^([a-f\d]{40}|[a-f\d]{64})$/i.test(run.versionBefore||'')||!/^([a-f\d]{40}|[a-f\d]{64})$/i.test(run.versionAfter||''))throw Error(run.versionError||'此轮没有保存执行前后版本绑定，无法还原历史文件。');}
- function turn(project,run){try{versions(project,run);const entries=git(project,['diff','--no-renames','--name-status','-z',run.versionBefore,run.versionAfter,'--','.'],undefined,false).split('\0').filter(Boolean),files=[];for(let i=0;i<entries.length;i+=2){const [kind,file]=[entries[i],entries[i+1]];if(safePath(file))files.push({path:file,kind:kind==='A'?'added':kind==='D'?'deleted':'modified'});}const selected=files.slice(0,200);let diff='',diffError;try{diff=selected.length?git(project,['diff','--no-ext-diff','--no-textconv','--no-renames',run.versionBefore,run.versionAfter,'--',...selected.map(item=>item.path)],undefined,false):'';}catch{diffError='差异较大或暂不可读，可从文件列表逐个核对。';}return {runId:run.id,available:true,before:run.versionBefore,after:run.versionAfter,files:selected,diff,diffError,truncated:files.length>200||Boolean(diffError)};}catch(error){return {runId:run.id,available:false,reason:['running','stopping'].includes(run.status)?'此轮仍在执行，结束后才会保存完整版本差异。':error.message,files:[],diff:''};}}
- function readTurnFile(project,run,file,side='after'){versions(project,run);if(!safePath(file)||!['before','after'].includes(side))throw Error('历史文件路径或版本无效。');const changed=git(project,['diff','--no-renames','--name-only','-z',run.versionBefore,run.versionAfter,'--','.'],undefined,false).split('\0');if(!changed.includes(file))throw Error('请选择此轮版本差异中的文件。');const commit=side==='before'?run.versionBefore:run.versionAfter;const entry=git(project,['ls-tree','-z',commit,'--',file]);if(!/^(100644|100755) blob [a-f\d]+\t/.test(entry))throw Error('此版本没有可读取的普通文件。');const object=commit+':'+file,size=Number(git(project,['cat-file','-s',object]));if(!Number.isInteger(size)||size>256*1024)throw Error('历史文件超过256KB，暂不支持文本预览。');const content=git(project,['cat-file','blob',object],undefined,false);if(content.includes('\0'))throw Error('此历史文件为二进制，暂不支持文本预览。');return {file,content,hash:require('node:crypto').createHash('sha256').update(content).digest('hex'),commit,side,runId:run.id};}
- return {snapshot,history,lastDiff,turn,readTurnFile};
+ async function turn(project,run,{includeDiff=true}={}){
+  try{
+   versions(project,run);
+   const entries=(await readGit(project,['diff','--no-renames','--name-status','-z',run.versionBefore,run.versionAfter,'--','.'])).split('\0').filter(Boolean);
+   const files=[];
+   for(let i=0;i<entries.length;i+=2){
+    const [kind,file]=[entries[i],entries[i+1]];
+    if(safePath(file))files.push({path:file,kind:kind==='A'?'added':kind==='D'?'deleted':'modified'});
+   }
+   const selected=files.slice(0,200);
+   let diff='',diffError;
+   try{if(includeDiff&&selected.length)diff=await readGit(project,['diff','--no-ext-diff','--no-textconv','--no-renames',run.versionBefore,run.versionAfter,'--',...selected.map(item=>item.path)]);}
+   catch{diffError='差异较大或暂不可读，可从文件列表逐个核对。';}
+   return {runId:run.id,available:true,before:run.versionBefore,after:run.versionAfter,files:selected,diff,diffError,truncated:files.length>200||Boolean(diffError)};
+  }catch(error){return {runId:run.id,available:false,reason:['running','stopping'].includes(run.status)?'此轮仍在执行，结束后才会保存完整版本差异。':error.message,files:[],diff:''};}
+ }
+ async function readTurnFile(project,run,file,side='after'){
+  versions(project,run);
+  if(!safePath(file)||!['before','after'].includes(side))throw Error('历史文件路径或版本无效。');
+  const changed=(await readGit(project,['diff','--no-renames','--name-only','-z',run.versionBefore,run.versionAfter,'--','.'])).split('\0');
+  if(!changed.includes(file))throw Error('请选择此轮版本差异中的文件。');
+  const commit=side==='before'?run.versionBefore:run.versionAfter;
+  const entry=await readGit(project,['ls-tree','-z',commit,'--',file]);
+  if(!/^(100644|100755) blob [a-f\d]+\t/.test(entry))throw Error('此版本没有可读取的普通文件。');
+  const object=commit+':'+file,size=Number(await readGit(project,['cat-file','-s',object]));
+  if(!Number.isInteger(size)||size>256*1024)throw Error('历史文件超过256KB，暂不支持文本预览。');
+  const content=await readGit(project,['cat-file','blob',object]);
+  if(content.includes('\0'))throw Error('此历史文件为二进制，暂不支持文本预览。');
+  return {file,content,hash:require('node:crypto').createHash('sha256').update(content).digest('hex'),commit,side,runId:run.id};
+ }
+ return {snapshot,snapshotAsync,history,lastDiff,turn,readTurnFile};
 }
 module.exports={createFactoryAutoVersions};

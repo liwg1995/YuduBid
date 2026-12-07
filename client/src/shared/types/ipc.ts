@@ -8,7 +8,7 @@ import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './st
 import type * as Blind from './contracts/blindCheckUpstream';
 import type { ChatCompletionRequest, JsonCompletionRequest } from './ai';
 import type { DuplicateCheckWorkspaceState, FileSelectionResult } from './bid';
-import type { ClientConfig, ConfigSaveResult, ImageModelTestResult, ModelCapabilityInfo, ModelInfoResult, ModelListResult } from './config';
+import type { AiConfig, ClientConfig, ConfigSaveResult, ImageModelTestResult, ModelCapabilityInfo, ModelConnectionResultUpdate, ModelInfoResult, ModelListResult, SavedModelConnectionResult } from './config';
 import type { BidExportTemplateConfig, BidExportTemplateRecord } from './exportFormat';
 import type { CodeGenerationSelectResult, CodeGenerationState } from './contracts/codeGeneration';
 import type { GrantApplicationPanel, GrantApplicationProfile, GrantApplicationProject, GrantApplicationProjectList, GrantApplicationState, GrantFormFieldMapping, GrantProposalModuleKey, GrantProposalTemplateMapping, GrantProposalVisualSettings, GrantTemplateFillReport } from './contracts/grantApplication';
@@ -313,7 +313,7 @@ export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 export interface YuDuBidBridge {
   factory: {
     conversationCliStatus(executor: string, options?: { runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
-    onConversationUpdate(callback:(event:{id:string;workspace?:import('./factoryProjects').FactoryProject;state?:import('./factoryConversations').FactoryConversation;live?:import('./factoryConversations').FactoryConversation['live']})=>void):()=>void;
+    onConversationUpdate(callback:(event:{id:string;workspace?:import('./factoryProjects').FactoryProject;workspaceDelta?:boolean;state?:import('./factoryConversations').FactoryConversation;live?:import('./factoryConversations').FactoryConversation['live']})=>void):()=>void;
     deliverablesList(source:import('./factoryDeliverables').FactoryDeliverableSource):Promise<import('./factoryDeliverables').FactoryDeliverable[]>;
     deliverablesRead(input:{source:import('./factoryDeliverables').FactoryDeliverableSource;documentId:string;expectedHash?:string}):Promise<import('./factoryDeliverables').FactoryDeliverableDocument>;
     deliverablesExport(input:import('./factoryDeliverables').FactoryDeliverableExportInput):Promise<import('./factoryDeliverables').FactoryDeliverableExportResult>;
@@ -399,8 +399,13 @@ export interface YuDuBidBridge {
     repositoryConfigure(payload: { targetId?: string; id: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;
     repositoryTargetsPrepare(payload: {id:string;projectIds:string[]}): Promise<import('./factoryRequirements').FactoryRepositoryTarget[]>;
     gitRemove(payload: {connectionId:string}): Promise<void>;
+    githubStatus(): Promise<{connected:boolean;login?:string;message?:string}>;
+    githubConnect(): Promise<import('./factoryRequirements').FactoryGithubFlow>;
+    githubFlow(): Promise<import('./factoryRequirements').FactoryGithubFlow>;
+    githubCancel(input:{id:string}): Promise<import('./factoryRequirements').FactoryGithubFlow>;
+    githubRepositories(input:{page:number}): Promise<{repositories:{name:string;private:boolean;url:string}[];hasMore:boolean}>;
     gitConnections(): Promise<import('./factoryRequirements').FactoryScmSavedConnection[]>;
-    gitSave(payload: { connectionId?: string; projectId?: string; remote?: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryScmSavedConnection>;
+    gitSave(payload: { useGithubAccount?: boolean; connectionId?: string; projectId?: string; remote?: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryScmSavedConnection>;
     gitTest(payload: { connectionId: string }): Promise<{ available: boolean; message: string }>;
     repositoryConnections(payload: { targetId?: string; id: string }): Promise<import('./factoryRequirements').FactoryScmSavedConnection[]>;
     repositoryUseConnection(payload: { targetId?: string; id: string; connectionId: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;
@@ -414,13 +419,20 @@ export interface YuDuBidBridge {
     developmentPreviewStart(input:{id:string;previewId:string}): Promise<unknown>;
     developmentPreviewStop(input:{id:string;previewId:string}): Promise<unknown>;
     requirementPreviewRemove(input: {id:string;previewId:string}): Promise<void>;
+    requirementModulePreviewOpen(input: {id:string;moduleId:string}): Promise<{mode:'application'|'static'}>;
     requirementPreviewOpen(input: {id:string;previewId:string}): Promise<void>;
+    requirementProgress(id: string): Promise<import('./factoryRequirements').FactoryRequirement>;
+    requirementRunDetails(input:{id:string;runId:string}): Promise<{run:import('./factoryProjects').FactoryCommandRun;related:import('./factoryProjects').FactoryCommandRun[]}>;
+    requirementArchiveChanges(input: {id: string; batchId: string}): Promise<import('./factoryRequirements').FactoryArchivedChanges>;
+    requirementArchiveFile(input: {id: string; batchId: string; file: string; source: 'version' | 'record'; side?: 'before' | 'after'}): Promise<import('./factoryProjects').FactoryProjectFile>;
     requirementGet(id: string): Promise<import('./factoryRequirements').FactoryRequirement>;
     requirementWorkflows(): Promise<import('./factoryRequirements').FactoryRequirementWorkflow[]>;
     requirementCreate(payload: import('./factoryRequirements').FactoryRequirementInput): Promise<string>;
-    requirementStart(payload: { id: string; target?: string }): Promise<void>;
+    requirementDevelopmentUpdate(payload: import('./factoryRequirements').FactoryDevelopmentUpdate): Promise<import('./factoryRequirements').FactoryRequirement>;
+    requirementStart(payload: { id: string; target?: string; questionId?:string; answers?:{id:string;value:string}[] }): Promise<void>;
     requirementStop(payload: { id: string }): Promise<void>;
     requirementReview(payload: { id: string; decision: 'approve' | 'return'; note?: string; expectedReviewId?:string }): Promise<void>;
+    codingModelList(payload: { scope?: string; provider: 'custom' | 'ollama'; baseUrl: string; apiKey?: string; clearApiKey?: boolean }): Promise<ModelListResult>;
     codingModelGet(scope?: string): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
     codingModelSave(payload: import('./factoryProjects').FactoryCodingModelInput): Promise<import('./factoryProjects').FactoryCodingModelConfig>;
     codingModelTest(scope?: string): Promise<{ success: boolean; message: string; revision: number }>;
@@ -437,9 +449,11 @@ export interface YuDuBidBridge {
     projectReadFile(payload: { id: string; file: string }): Promise<import('./factoryProjects').FactoryProjectFile>;
     projectWriteFile(payload: { id: string; file: string; content: string; expectedHash: string }): Promise<import('./factoryProjects').FactoryProjectFile>;
     projectTurnFile(input:{id:string;runId:string;file:string;side?:'before'|'after'}):Promise<import('./factoryProjects').FactoryProjectFile&{commit:string;side:'before'|'after';runId:string}>;
-    projectWorkbench(payload: { id: string;runId?:string }): Promise<import('./factoryProjects').FactoryWorkbench>;
-    projectPreview(payload: { id: string; entry: string }): Promise<{url:string;sourceHash:string;createdAt:string;entry:string}>;
-    projectGit(payload: { id: string }): Promise<import('./factoryProjects').FactoryProjectGit>;
+    projectWorkbench(payload: { id: string;runId?:string;scope?:'review' }): Promise<import('./factoryProjects').FactoryWorkbench>;
+    projectPreview(payload: { id: string; entry: string; external?: boolean }): Promise<{url:string;sourceHash:string;createdAt:string;entry:string}>;
+    projectApplicationPreviewOpen(payload: { id: string; route?: string }): Promise<boolean>;
+    projectApplicationPreviewSave(payload: { id: string; address: string }): Promise<string | undefined>;
+    projectGit(payload: { id: string; baselineRunId?: string; runId?: string }): Promise<import('./factoryProjects').FactoryProjectGit>;
     projectStart(payload: { id: string; script: string; packageHash: string }): Promise<string>;
     projectStop(payload: { id: string; runId: string }): Promise<void>;
     loadTemplateDraft(target: FactoryDraftTarget): Promise<FactoryDraftRecord>;
@@ -518,7 +532,10 @@ export interface YuDuBidBridge {
   config: {
     load: () => Promise<ClientConfig>;
     save: (config: ClientConfig) => Promise<ConfigSaveResult>;
-    listModels: (config?: ClientConfig) => Promise<ModelListResult>;
+    testTextModel: (config: AiConfig, request: ChatCompletionRequest) => Promise<string>;
+    recordModelConnectionResult: (input: ModelConnectionResultUpdate) => Promise<SavedModelConnectionResult | null>;
+    onModelConnectionResult: (callback: (result: SavedModelConnectionResult) => void) => () => void;
+    listModels: (config?: Pick<AiConfig, 'api_key' | 'base_url'> & { text_model_provider: string; model_name?: string }) => Promise<ModelListResult>;
     getModelCapabilities: (config?: ClientConfig) => Promise<ModelCapabilityInfo>;
     getModelInfo: (modelName: string) => Promise<ModelInfoResult>;
     openConfigFolder: () => Promise<{ success: boolean; path: string }>;
@@ -542,7 +559,7 @@ export interface YuDuBidBridge {
   ai: {
     chat: (request: ChatCompletionRequest) => Promise<string>;
     requestJson: <TResult = unknown>(request: JsonCompletionRequest) => Promise<TResult>;
-    testImageModel: (config: ClientConfig) => Promise<ImageModelTestResult>;
+    testImageModel: (config: Pick<ClientConfig, 'image_model'>) => Promise<ImageModelTestResult>;
   };
   usageStats: {
     getSummary: (range?: UsageTrendRange) => Promise<UsageStatsSummary>;

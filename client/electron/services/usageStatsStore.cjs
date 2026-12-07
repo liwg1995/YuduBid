@@ -13,12 +13,16 @@ function normalizeNumber(value) {
   return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
 }
 
+function reportedCachedTokens(usage = {}) {
+  const details = usage.prompt_tokens_details || usage.promptTokensDetails || usage.input_token_details || usage.inputTokenDetails || {};
+  return usage.cached_tokens ?? usage.cachedTokens ?? usage.prompt_cached_tokens ?? usage.prompt_cache_hit_tokens ??
+    usage.cache_read_input_tokens ?? usage.cached_content_token_count ?? details.cached_tokens ?? details.cache_read ?? details.cache_read_input_tokens;
+}
 function normalizeUsage(usage = {}) {
-  const promptDetails = usage.prompt_tokens_details || usage.promptTokensDetails || usage.input_token_details || usage.inputTokenDetails || {};
   const promptTokens = normalizeNumber(usage.prompt_tokens ?? usage.input_tokens);
   const completionTokens = normalizeNumber(usage.completion_tokens ?? usage.output_tokens);
   const reasoningTokens = normalizeNumber(usage.reasoning_tokens ?? usage.reasoning_tokens_details?.reasoning_tokens);
-  const cachedTokens = normalizeNumber(usage.cached_tokens ?? usage.cachedTokens ?? usage.prompt_cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.cache_read_input_tokens ?? usage.cached_content_token_count ?? promptDetails.cached_tokens ?? promptDetails.cache_read ?? promptDetails.cache_read_input_tokens);
+  const cachedTokens = normalizeNumber(reportedCachedTokens(usage));
   const totalTokens = normalizeNumber(usage.total_tokens) || promptTokens + completionTokens;
   return { prompt_tokens: promptTokens, completion_tokens: completionTokens, reasoning_tokens: reasoningTokens, cached_tokens: cachedTokens, total_tokens: totalTokens };
 }
@@ -138,4 +142,4 @@ function createUsageStatsStore(app) {
   };
 }
 
-module.exports = { createUsageStatsStore };
+module.exports = { createUsageStatsStore, normalizeUsage, reportedCachedTokens };

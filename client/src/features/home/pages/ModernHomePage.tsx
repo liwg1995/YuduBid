@@ -1,4 +1,4 @@
-import { getSectionModuleId } from '../../../app/menuConfig';
+import { getSectionModuleId, isFeatureModuleEnabled } from '../../../app/menuConfig';
 import type { FeatureModuleId, FeatureModuleSettings } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 import { featureCards } from './HomePage';
@@ -6,8 +6,7 @@ import { navigationIcons } from '../../../components/Sidebar';
 
 interface Props {
   featureModuleSettings?: FeatureModuleSettings | null;
-  onNavigate: (section: SectionId) => void;
-  onRevealModule: (moduleId: FeatureModuleId, opener: HTMLButtonElement) => void;
+  onRevealModule: (moduleId: FeatureModuleId | 'factory', opener: HTMLButtonElement) => void;
 }
 
 const cardDescriptions: Partial<Record<SectionId, string>> = {
@@ -21,20 +20,21 @@ const cardDescriptions: Partial<Record<SectionId, string>> = {
   'patent-projects': '技术挖掘、交底书、查新与修订',
 };
 
-export default function ModernHomePage({ featureModuleSettings, onRevealModule, onNavigate }: Props) {
-  const FactoryIcon = navigationIcons['factory-tasks'];
-  const cards = featureCards.flatMap((item) => {
-    const moduleId = getSectionModuleId(item.section);
-    return moduleId && featureModuleSettings?.modules?.[moduleId]?.enabled !== false
-      ? [{ ...item, moduleId }]
-      : [];
+export default function ModernHomePage({ featureModuleSettings, onRevealModule }: Props) {
+  const entries = [...featureCards];
+  entries.splice(entries.findIndex(item => item.section === 'technical-plan') + 1, 0, {
+    title: '软件工厂', text: '先对话澄清需求，按需转为流程任务推进开发与交付',
+    section: 'factory-tasks', tone: 'violet', icon: 'code', tags: ['需求', '开发', '交付'],
   });
+  const cards = entries.map(item => ({ ...item, moduleId: getSectionModuleId(item.section) })).filter(item =>
+    item.moduleId && isFeatureModuleEnabled(featureModuleSettings, item.moduleId)
+  );
 
   return (
     <div className="modern-home">
       <section className="modern-hero">
         <div className="modern-hero-copy">
-          <span className="modern-eyebrow">工作台首页 <span aria-hidden="true">/</span> {cards.length + 1} 个业务空间</span>
+          <span className="modern-eyebrow">工作台首页 <span aria-hidden="true">/</span> {cards.length} 个业务空间</span>
           <h1>从这里开始，<br /><em>继续手头的工作。</em></h1>
           <p>选择业务空间，在左侧功能导航中继续操作。</p>
         </div>
@@ -48,24 +48,15 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule, 
       </section>
       <section className="modern-workspaces" aria-labelledby="modern-workspaces-heading">
         <div className="modern-section-heading">
-          <div><span>选择入口</span><h2 id="modern-workspaces-heading">业务工作空间</h2></div>
+          <h2 id="modern-workspaces-heading">业务工作空间</h2>
           <p>按工作内容选择对应模块</p>
         </div>
         <div className="modern-card-grid">
-          <button className="modern-workspace-card is-blue module-factory-tasks" type="button" onClick={() => onNavigate('factory-chat')}>
-            <span className="modern-card-arrow" aria-hidden="true">↗</span>
-            <span className="modern-card-copy">
-              <span className="modern-card-icon" aria-hidden="true"><FactoryIcon /></span>
-              <strong>软件工厂</strong>
-              <small>先对话澄清需求，按需转为流程任务推进开发与交付</small>
-            </span>
-          </button>
           {cards.map((item) => {
             const Icon = navigationIcons[item.section];
             return (
-              <button className={`modern-workspace-card is-${item.tone} module-${item.section}`} type="button" key={item.title} onClick={(event) => onRevealModule(item.moduleId, event.currentTarget)}>
+              <button className={`modern-workspace-card is-${item.tone} module-${item.section}`} type="button" key={item.title} onClick={(event) => {if(item.moduleId)onRevealModule(item.moduleId, event.currentTarget);}}>
                 <span className="modern-card-background" aria-hidden="true"><Icon /></span>
-                <span className="modern-card-arrow" aria-hidden="true">☷</span>
                 <span className="modern-card-copy">
                   <span className="modern-card-icon" aria-hidden="true"><Icon /></span>
                   <strong>{item.title}</strong>

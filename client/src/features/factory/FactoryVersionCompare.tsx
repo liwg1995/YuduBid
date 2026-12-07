@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { FactoryHistoryEntry, FactoryStage } from '../../shared/types/factory';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+import DeferredDetails from '../../shared/ui/DeferredDetails';
 import { factoryVersionReviews } from './factoryVersionReviews';
 import { factoryVersionDiff } from './factoryVersionDiff';
 
@@ -65,14 +66,13 @@ export default function FactoryVersionCompare({ versions, outputId, outputs, his
                   <button type="button" onClick={() => { setLeftId(beforeId); setRightId(afterId); }}>仅对比此次返工</button>
                 )}
                 {entry.reportId && outputs[entry.reportId] && (
-                  <details>
-                    <summary>查看退回时的评审报告</summary>
+                  <DeferredDetails summary="查看退回时的评审报告">
                     <div className="factory-diff-review-report">
                       <MarkdownRenderer allowRawHtml={false} enableMermaid={false} components={{ img: ({ alt }) => <span>{alt}</span> }}>
                         {outputs[entry.reportId]}
                       </MarkdownRenderer>
                     </div>
-                  </details>
+                  </DeferredDetails>
                 )}
               </li>
             ))}

@@ -5,9 +5,14 @@ export interface FactoryDiffLine {
   newLine?: number;
 }
 
-export function factoryVersionDiff(before: string, after: string) {
-  const left = before ? before.replace(/\r\n?/g, '\n').split('\n') : [];
-  const right = after ? after.replace(/\r\n?/g, '\n').split('\n') : [];
+export function factoryVersionDiff(before: string, after: string, codeFile = false) {
+  function lines(content: string) {
+    if (!content) return [];
+    const normalized = content.replace(/\r\n?/g, '\n');
+    return (codeFile ? normalized.replace(/\n$/, '') : normalized).split('\n');
+  }
+  const left = lines(before);
+  const right = lines(after);
   let prefix = 0;
   while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix += 1;
   let leftEnd = left.length;

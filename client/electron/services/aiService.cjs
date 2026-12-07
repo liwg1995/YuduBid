@@ -192,14 +192,16 @@ function normalizeRequestTimeoutMs(request) {
   return Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : AI_REQUEST_TIMEOUT_MS;
 }
 
-function createAbortError() {
-  const error = new Error('AI 请求超时');
+function createAbortError(initial = false) {
+  const error = new Error(initial ? '等待模型首包超时' : 'AI 请求超时');
   error.name = 'TimeoutError';
+  error.firstResponse = initial;
+  error.code = initial ? 'FACTORY_FIRST_RESPONSE_TIMEOUT' : 'UND_ERR_BODY_TIMEOUT';
   return error;
 }
 
-// 按“连续无响应时间”计时；收到响应头或数据块后重新计时，避免长流式输出被总时长截断。
-function createOperationTimeout(timeoutMs, externalSignal) {
+// 编程请求等待首个数据块时使用独立时限，之后按连续无输出计时。
+function createOperationTimeout(timeoutMs, externalSignal, firstResponseMs) {
   const controller = new AbortController();
   const abortFromExternal = () => controller.abort();
   if (externalSignal?.aborted) {
@@ -210,6 +212,7 @@ function createOperationTimeout(timeoutMs, externalSignal) {
   let timer;
   let rejectTimeout;
   let timedOut = false;
+  let awaitingResponse = Number.isFinite(firstResponseMs) && firstResponseMs > 0;
   const timeoutPromise = new Promise((_resolve, reject) => {
     rejectTimeout = reject;
   });
@@ -218,14 +221,16 @@ function createOperationTimeout(timeoutMs, externalSignal) {
     timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-      rejectTimeout(createAbortError());
-    }, timeoutMs);
+      rejectTimeout(createAbortError(awaitingResponse));
+    }, awaitingResponse ? firstResponseMs : timeoutMs);
   };
   touch();
 
   return {
     signal: controller.signal,
     touch,
+    receivedChunk() { awaitingResponse = false; touch(); },
+    awaitingResponse: () => awaitingResponse,
     isTimedOut: () => timedOut,
     run(promise) {
       return Promise.race([promise, timeoutPromise]);
@@ -960,6 +965,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
   let responseData = null;
   let errorMessage = '';
   const timeoutMs = normalizeRequestTimeoutMs(request);
+  const firstResponseMs = Math.max(0, Number(request?.first_response_timeout_ms) || 0);
   const requestStartedAt = Date.now();
   request.responseMetaCallback?.({model:config.model_name,provider:config.text_model_provider,finishReason:'',outputChars:0});
 
@@ -974,20 +980,20 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       created_at: new Date().toISOString(),
     });
     const result = await runWithTextRequestSlot(profile.concurrency_limit, request.signal, () => runWithAiRetry(async () => {
-      const timeout = createOperationTimeout(timeoutMs, request.signal);
+      const timeout = createOperationTimeout(timeoutMs, request.signal, firstResponseMs);
       notifyAiRequestStart();
       try {
         let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
-        timeout.touch();
+        if(!firstResponseMs)timeout.touch();
         notifyAiResponse();
-        if(!response.ok&&protocolSetting==='auto'&&protocol==='chat'){const detail=await timeout.run(response.clone().text());if(responsesApi.suggestsResponses(response.status,detail)){console.info('[ai-protocol-fallback]',{model:config.model_name,status:response.status,protocol:'responses'});protocol='responses';requestBody=buildBody();response=await timeout.run(fetchChatCompletion(app,config,requestBody,{signal:timeout.signal,protocol}));timeout.touch();notifyAiResponse();if(response.ok){if(responsesProtocols.size>=128)responsesProtocols.clear();responsesProtocols.add(protocolKey);}}}
+        if(!response.ok&&protocolSetting==='auto'&&protocol==='chat'){const detail=await timeout.run(response.clone().text());if(responsesApi.suggestsResponses(response.status,detail)){console.info('[ai-protocol-fallback]',{model:config.model_name,status:response.status,protocol:'responses'});protocol='responses';requestBody=buildBody();response=await timeout.run(fetchChatCompletion(app,config,requestBody,{signal:timeout.signal,protocol}));if(!firstResponseMs)timeout.touch();notifyAiResponse();if(response.ok){if(responsesProtocols.size>=128)responsesProtocols.clear();responsesProtocols.add(protocolKey);}}}
         if (!response.ok && request.response_format) {
           const detail = await timeout.run(response.text().catch(() => ''));
           if (isResponseFormatUnsupported(detail)) {
             requestBody = buildBody({ omitResponseFormat: true });
-            timeout.touch();
+            if(!firstResponseMs)timeout.touch();
             response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
-            timeout.touch();
+            if(!firstResponseMs)timeout.touch();
             notifyAiResponse();
           } else {
             throw markAiRequestError(new Error(detail || 'AI 请求失败'), {
@@ -999,7 +1005,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
 
         await timeout.run(ensureOk(response, 'AI 请求失败'));
         const parsed = await timeout.run((protocol==='responses'?responsesApi.readResponse:readChatResponse)(response, () => {
-          timeout.touch();
+          timeout.receivedChunk();
           notifyAiResponse();
         }, request.streamCallback));
         if ((!parsed.content || !parsed.content.trim()) && parsed.finishReason !== 'length') {
@@ -1011,7 +1017,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         if (request.signal?.aborted) {
           throw markAiRequestError(error, { retryable: false });
         }
-        if (timeout.isTimedOut()) throw createAbortError();
+        if (timeout.isTimedOut()) throw createAbortError(timeout.awaitingResponse());
         throw error;
       } finally {
         timeout.clear();
@@ -1027,7 +1033,9 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
     const content = result.content;
     request.responseMetaCallback?.({ finishReason: result.finishReason || '', outputChars: content.length, usage:responseData?.usage, model:config.model_name, provider:config.text_model_provider });
     if (request.reject_truncated_output && result.finishReason === 'length') {
-      throw new Error('模型输出达到 Token 上限被截断，本次结果未保存。请提高输出上限后重试。');
+      const error = new Error('模型输出达到 Token 上限被截断，本次响应未用于保存产物。');
+      error.code = 'FACTORY_OUTPUT_TRUNCATED';
+      throw error;
     }
     if (typeof content !== 'string' || !content.trim()) {
       throw new Error('模型服务未返回有效正文，请稍后继续当前任务或切换模型。');
@@ -1054,10 +1062,12 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
     });
     return content;
   } catch (error) {
+    const connectionIssue=!request.signal?.aborted?require('../utils/modelConnectionError.cjs').modelConnectionIssue(error):undefined;
+    if(connectionIssue)console.warn('[ai-connection-failed]',{requestId,code:connectionIssue.code,category:connectionIssue.category,elapsedMs:Date.now()-requestStartedAt});
     errorMessage = request.signal?.aborted
       ? request.abort_message || 'AI 请求已取消'
       : error.name === 'TimeoutError'
-      ? request.timeout_message || `AI 请求超时（${timeoutMs / 1000} 秒）`
+      ? request.timeout_message || (error.firstResponse ? `等待模型首包超时（${firstResponseMs / 1000} 秒）` : `AI 请求超时（${timeoutMs / 1000} 秒）`)
       : error.name === 'AbortError'
       ? 'AI 连接意外中断，请重试'
       : error.message;
@@ -1074,7 +1084,10 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       timeout_ms: timeoutMs,
       created_at: new Date().toISOString(),
     });
-    throw new Error(errorMessage || 'AI 请求失败');
+    const failure=new Error(connectionIssue?.title||errorMessage||'AI 请求失败');
+    if(!request.signal?.aborted&&error.code==='FACTORY_OUTPUT_TRUNCATED')failure.code=error.code;
+    if(connectionIssue)failure.connectionIssue=connectionIssue;
+    throw failure;
   }
 }
 
@@ -1626,6 +1639,7 @@ function createAiService({ app, configStore, usageStatsStore }) {
       try {
         const response = await fetch(`${trimBaseUrl(config.base_url)}/models`, {
           method: 'GET',
+          signal: AbortSignal.timeout(20000),
           headers: createHeaders(config.api_key),
         });
 

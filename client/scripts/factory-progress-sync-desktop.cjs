@@ -1,0 +1,28 @@
+module.exports=async({evaluate,uiWait,assert,fs,path,root,send,shots})=>{
+ const directory=path.join(root,'workspace','factory-requirements'),file=fs.readdirSync(directory).find(name=>name.endsWith('.json'));
+ const source=JSON.parse(fs.readFileSync(path.join(directory,file),'utf8')),id=require('node:crypto').randomUUID();
+ const nodes=[];let node=source.workflow.nodes.find(n=>!source.workflow.edges.some(e=>e.target===n.id));while(node){nodes.push(node);const edge=source.workflow.edges.find(e=>e.source===node.id&&e.when==='success');node=edge&&source.workflow.nodes.find(n=>n.id===edge.target);}
+ const value={...source,id,status:'paused',cursor:nodes.findIndex(n=>n.id==='implement'),attempts:[],pendingDecision:undefined,developmentPlan:undefined};assert(value.cursor>=0);
+ const target=path.join(directory,id+'.json');
+ await evaluate(`(async()=>{const {default:React}=await import('/node_modules/.vite/deps/react.js'),{default:{createRoot}}=await import('/node_modules/.vite/deps/react-dom_client.js'),{default:Progress}=await import('/src/features/factory/FactoryWorkflowProgress.tsx'),{default:Control}=await import('/src/features/factory/FactoryWorkflowControl.tsx'),{ToastProvider}=await import('/src/shared/ui/ToastProvider.tsx'),{AppDialogProvider}=await import('/src/shared/ui/AppDialogProvider.tsx');const e=document.createElement('div');e.id='progress-sync-fixture';e.style='position:fixed;inset:0;z-index:99999;background:var(--yb-card-bg);padding:20px;overflow:auto';document.body.append(e);window.__syncOpen=0;window.__syncRoot=createRoot(e);const h=React.createElement;window.__syncRoot.render(h(ToastProvider,null,h(AppDialogProvider,null,h(Control,{control:{operation:'resume',requirementId:${JSON.stringify(id)},title:'阶段同步验证',status:'interrupted',stage:'需求规格说明',receipt:{state:'completed',status:'running',stage:'需求规格说明',at:'2026-11-30T14:47:36Z'}},conversationId:'fixture',messageId:'fixture',busy:false,onBusy:()=>{},onOpen:()=>window.__syncOpen++,onConversation:()=>{},beforeExecute:async()=>true}),h(Progress,{id:${JSON.stringify(id)},onOpen:()=>window.__syncOpen++}))));})()`);
+ await uiWait('document.querySelector("#progress-sync-fixture .factory-workflow-read-error")');
+ assert(await evaluate('document.querySelector("#progress-sync-fixture .factory-workflow-read-error").textContent.includes("重新读取进度")'));
+ await evaluate('[...document.querySelectorAll("#progress-sync-fixture .factory-workflow-read-error button")].find(e=>e.textContent==="查看当前任务").click()');assert.equal(await evaluate('window.__syncOpen'),1);
+ fs.writeFileSync(target,JSON.stringify(value,null,2),'utf8');
+ await evaluate('[...document.querySelectorAll("#progress-sync-fixture .factory-workflow-read-error button")].find(e=>e.textContent==="重新读取进度").click()');
+ await uiWait('document.querySelector("#progress-sync-fixture .factory-workflow-live > header strong")?.textContent.includes("开发实现")');
+ assert(!await evaluate('Boolean(document.querySelector("#progress-sync-fixture .factory-workflow-read-error"))'));
+ assert(!await evaluate('document.querySelector("#progress-sync-fixture .factory-workflow-control details").open'));
+ assert(await evaluate('document.querySelector("#progress-sync-fixture .factory-workflow-control summary").textContent.includes("历史操作")'));
+ await evaluate('document.querySelector("#progress-sync-fixture .factory-workflow-control summary").click()');assert(await evaluate('document.querySelector("#progress-sync-fixture .factory-workflow-control details").textContent.includes("当时状态：执行中 · 需求规格说明")'));
+ const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,'历史回执与真实开发阶段.png'),Buffer.from(shot.data,'base64'));
+ await evaluate(`(async()=>{const {default:React}=await import('/node_modules/.vite/deps/react.js'),{default:Documents}=await import('/src/features/factory/FactoryDeliverables.tsx'),{ToastProvider}=await import('/src/shared/ui/ToastProvider.tsx');window.__syncRoot.render(React.createElement(ToastProvider,null,React.createElement(Documents,{source:{kind:'requirement',id:${JSON.stringify(id)}}})));})()`);
+ await uiWait('document.querySelector("#progress-sync-fixture .factory-deliverables-document h1")');
+ const available=await evaluate('[...document.querySelectorAll("#progress-sync-fixture select[aria-label=当前交付文档] option")].filter(o=>!o.textContent.includes("待生成")).map(o=>o.value)');assert(available.length>=2,'真实阶段文档至少包含需求与设计');
+ const choose=key=>evaluate('(()=>{const e=document.querySelector("#progress-sync-fixture select[aria-label=当前交付文档]");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(e,'+JSON.stringify(key)+');e.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ const first=await evaluate('document.querySelector("#progress-sync-fixture select[aria-label=当前交付文档]").value'),second=available.find(key=>key!==first);await choose(second);await uiWait('document.querySelector("#progress-sync-fixture .factory-deliverables-document h1")&&!document.querySelector("#progress-sync-fixture [aria-label=正在读取文档]")');
+ fs.renameSync(target,target+'.held');try{await choose(first);await uiWait('document.querySelector("#progress-sync-fixture .factory-deliverables-document h1")&&!document.querySelector("#progress-sync-fixture [aria-label=正在读取文档]")');assert(!await evaluate('Boolean(document.querySelector("#progress-sync-fixture [role=alert]"))'),'缓存命中时无需重新读取磁盘');}finally{fs.renameSync(target+'.held',target);}
+ console.log('阶段文档桌面通过：目录与正文正常显示，切换已读文档直接使用按哈希缓存，不重复读取任务或扫描源码。');
+ await evaluate('window.__syncRoot.unmount();document.querySelector("#progress-sync-fixture").remove()');
+ console.log('阶段同步桌面通过：读取失败有明确刷新和查看入口，恢复文件后点击刷新显示开发实现，历史需求阶段回执默认收起且不改变当前阶段。');
+};

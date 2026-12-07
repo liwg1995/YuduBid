@@ -11,6 +11,7 @@ const allowed = name => !name.split('/').some(part => excluded.has(part.toLowerC
 const now = () => new Date().toISOString();
 const { remoteTarget, normalizeConnection, createFactoryScmProviders } = require('./factoryScmProviders.cjs');
 function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand = 'gh', gitCommand = 'git', scmOptions = {}, storageNamespace }) {
+  const githubConnection=require('./factoryGithubConnection.cjs').createFactoryGithubConnection({command:ghCommand});
   const scm = createFactoryScmProviders({ app, ...scmOptions });
   if(storageNamespace&&!uuid.test(storageNamespace))throw Error('交付目标编号无效。');
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-repository-deliveries', ...(storageNamespace?['targets',storageNamespace]:[])); const active = new Map();
@@ -161,7 +162,8 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   function removeManagedConnection({connectionId}){scm.retire(connectionId);}
   function managedConnections() { return scm.list(); }
-  async function saveManagedConnection({ connectionId, projectId, remote, ...input }) {
+  async function saveManagedConnection({ connectionId, projectId, remote, useGithubAccount, ...input }) {
+    if(useGithubAccount){const target=remoteTarget(remote);if(projectId||target.host!=='github.com'||input.provider!=='github')throw Error('GitHub账号只能用于 github.com 仓库。');input.token=await githubConnection.token();}
     if (projectId) {
       const project = projects.get(projectId);
       const top = (await git(project.root, ['rev-parse', '--show-toplevel'])).trim();
@@ -201,7 +203,7 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
   app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
-  const service = { forTarget, targets, prepareTargets, removeManagedConnection, get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
+  const service = { githubConnection, forTarget, targets, prepareTargets, removeManagedConnection, get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
   return service;
 }
 module.exports = { createFactoryRepositoryDelivery, remoteTarget };

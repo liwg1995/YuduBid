@@ -88,7 +88,7 @@ function App() {
     window.addEventListener(UI_APPEARANCE_CHANGE_EVENT, syncAppearance);
     return () => window.removeEventListener(UI_APPEARANCE_CHANGE_EVENT, syncAppearance);
   }, []);
-  const [moduleReveal, setModuleReveal] = useState<{ moduleId: FeatureModuleId; opener?: HTMLButtonElement } | null>(null);
+  const [moduleReveal, setModuleReveal] = useState<{ moduleId: FeatureModuleId | 'factory'; opener?: HTMLButtonElement } | null>(null);
   const [activeSection, setActiveSection] = useState<SectionId>(initialSectionFromUrl);
   const [developerMode, setDeveloperMode] = useState(false);
   const [featureModuleSettings, setFeatureModuleSettings] = useState<FeatureModuleSettings | null>(null);

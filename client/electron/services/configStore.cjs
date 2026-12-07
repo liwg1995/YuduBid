@@ -22,6 +22,11 @@ function visitSecretFields(config, visitor) {
       if (profile && typeof profile === 'object' && typeof profile.api_key === 'string') visitor(profile, 'api_key');
     }
   }
+  for (const group of ['text_model_presets', 'image_model_presets']) {
+    for (const entry of Array.isArray(config?.[group]?.entries) ? config[group].entries : []) {
+      if (typeof entry?.config?.api_key === 'string') visitor(entry.config, 'api_key');
+    }
+  }
 }
 
 function cloneConfig(config) {
@@ -30,7 +35,7 @@ function cloneConfig(config) {
 
 const textModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'volcengine', 'xiaomi', 'deepseek', 'longcat', 'custom'];
 const imageModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'comfyui', 'volcengine', 'google-ai-studio', 'custom'];
-const featureModuleIds = ['presales', 'bid', 'official-document', 'project-management', 'thesis-tutor', 'copyright', 'patent'];
+const featureModuleIds = ['presales', 'bid', 'factory', 'official-document', 'project-management', 'thesis-tutor', 'copyright', 'patent'];
 const oldXiaomiBaseUrl = 'https://api.xiaomimimo.com/v1';
 const agnesAiCnBaseUrl = 'https://api.agnes-ai.cn/v1';
 const agnesAiGlobalBaseUrl = 'https://apihub.agnes-ai.com/v1';
@@ -251,6 +256,14 @@ function normalizeImageProviderId(value) {
   return value === 'agnes-ai' ? 'agnes-ai-cn' : value;
 }
 
+function normalizeModelConnectionResult(source) {
+  return {
+    status: source.status === 'available' || source.status === 'unavailable' ? source.status : 'untested',
+    tested_at: typeof source.tested_at === 'string' ? source.tested_at : '',
+    last_error: typeof source.last_error === 'string' ? source.last_error : '',
+  };
+}
+
 function normalizeTextModelProfile(provider, profile) {
   const defaults = defaultTextModelProfiles[provider];
   const source = profile || {};
@@ -283,6 +296,7 @@ function normalizeTextModelProfile(provider, profile) {
     temperature: Number.isFinite(Number(source.temperature)) ? Math.max(0, Math.min(2, Number(source.temperature))) : 0.7,
     api_protocol: ['chat','responses'].includes(source.api_protocol)?source.api_protocol:'auto',
     request_mode: source.request_mode === 'stream' ? 'stream' : 'normal',
+    ...normalizeModelConnectionResult(source),
   };
 }
 
@@ -328,9 +342,7 @@ function normalizeImageModelProfile(provider, profile) {
     comfyui_workflow: source.comfyui_workflow !== undefined ? String(source.comfyui_workflow) : (defaults.comfyui_workflow || ''),
     size: source.size !== undefined ? source.size : defaults.size,
     ratio: source.ratio !== undefined ? source.ratio : defaults.ratio,
-    status: source.status !== undefined ? source.status : defaults.status,
-    tested_at: source.tested_at !== undefined ? source.tested_at : defaults.tested_at,
-    last_error: source.last_error !== undefined ? source.last_error : defaults.last_error,
+    ...normalizeModelConnectionResult(source),
   };
 }
 
@@ -400,6 +412,45 @@ function normalizeAgentSettings(sourceSettings) {
   };
 }
 
+function normalizeModelPresets(group, active, profiles, defaults, normalizeProvider, normalizeProfile, lists) {
+  const entries = new Map();
+  for (const entry of Array.isArray(group?.entries) ? group.entries : []) {
+    const provider = normalizeProvider(entry?.config?.provider);
+    if (typeof entry?.id !== 'string' || !entry.id || entries.has(entry.id) || !Object.hasOwn(defaults, provider)) continue;
+    entries.set(entry.id, {
+      id: entry.id,
+      name: (typeof entry.name === 'string' ? entry.name.trim().slice(0, 80) : ''),
+      config: { provider, ...normalizeProfile(provider, entry.config) },
+      models: Array.isArray(entry.models) ? [...new Set(entry.models.filter((model) => typeof model === 'string' && model))].slice(0, 500) : [],
+    });
+  }
+
+  // Older settings stored one profile per provider. Keep the active profile and
+  // every other provider with user-entered settings under stable IDs.
+  if (!entries.size) {
+    for (const [provider, profile] of Object.entries(profiles)) {
+      if (provider !== active.provider && JSON.stringify(profile) === JSON.stringify(normalizeProfile(provider, defaults[provider]))) continue;
+      const id = `legacy-${provider}`;
+      entries.set(id, { id, name: '', config: { provider, ...profile }, models: lists[provider] || [] });
+    }
+  }
+
+  const previousActive = entries.get(group?.active_id);
+  const selected = previousActive?.config.provider === active.provider
+    ? previousActive
+    : entries.get(`legacy-${active.provider}`);
+  const activeId = selected?.id || `legacy-${active.provider}`;
+  // Keep the active preset in sync with the existing settings fields used by
+  // generation services and older config writers, including partial saves.
+  entries.set(activeId, {
+    id: activeId,
+    name: selected?.name || '',
+    config: active,
+    models: selected?.config.provider === active.provider ? selected.models : lists[active.provider] || [],
+  });
+  return { active_id: activeId, entries: [...entries.values()] };
+}
+
 function normalizeConfig(config) {
   const source = config || {};
   const fileParser = source.file_parser ? source.file_parser : {};
@@ -424,6 +475,7 @@ function normalizeConfig(config) {
   const imageModelProfiles = normalizeImageModelProfiles(source.image_model_profiles);
   imageModelProfiles[imageModelProvider] = normalizeImageModelProfile(imageModelProvider, sourceImageModel);
   const activeImageProfile = imageModelProfiles[imageModelProvider];
+  const modelListCache = normalizeModelListCache(source.model_list_cache);
 
   return {
     ...defaultConfig,
@@ -451,8 +503,50 @@ function normalizeConfig(config) {
     agent_settings: normalizeAgentSettings(source.agent_settings),
     developer_mode: source.developer_mode === undefined ? defaultConfig.developer_mode : Boolean(source.developer_mode),
     model_capabilities_cache: Object.fromEntries(Object.entries(sourceCapabilityCache).slice(-50)),
-    model_list_cache: normalizeModelListCache(source.model_list_cache),
+    model_list_cache: modelListCache,
+    text_model_presets: normalizeModelPresets(
+      source.text_model_presets, { provider: textModelProvider, ...activeTextProfile }, textModelProfiles,
+      defaultTextModelProfiles, normalizeTextProviderId, normalizeTextModelProfile, modelListCache.text,
+    ),
+    image_model_presets: normalizeModelPresets(
+      source.image_model_presets, activeImageProfile, imageModelProfiles,
+      defaultImageModelProfiles, normalizeImageProviderId, normalizeImageModelProfile, modelListCache.image,
+    ),
   };
+}
+
+function sameModelConfiguration(left, right) {
+  const { status: _leftStatus, tested_at: _leftTest, last_error: _leftError, ...leftConfig } = left;
+  const { status: _rightStatus, tested_at: _rightTest, last_error: _rightError, ...rightConfig } = right;
+  return JSON.stringify(leftConfig) === JSON.stringify(rightConfig);
+}
+
+function setModelConnectionResult(config, kind, entry, result) {
+  Object.assign(entry.config, result);
+  const { provider, ...profile } = entry.config;
+  if (kind === 'text' && config.text_model_presets.active_id === entry.id) {
+    config.text_model_profiles[provider] = profile;
+  } else if (kind === 'image' && config.image_model_presets.active_id === entry.id) {
+    config.image_model = entry.config;
+    config.image_model_profiles[provider] = entry.config;
+  }
+}
+
+function preserveModelConnectionResults(previous, next) {
+  for (const kind of ['text', 'image']) {
+    const priorEntries = new Map(previous[`${kind}_model_presets`].entries.map((entry) => [entry.id, entry.config]));
+    for (const entry of next[`${kind}_model_presets`].entries) {
+      const prior = priorEntries.get(entry.id);
+      if (!prior) continue;
+      if (sameModelConfiguration(prior, entry.config)) {
+        if (Date.parse(prior.tested_at) > (Date.parse(entry.config.tested_at) || 0)) {
+          setModelConnectionResult(next, kind, entry, normalizeModelConnectionResult(prior));
+        }
+      } else if (prior.tested_at === entry.config.tested_at && entry.config.status !== 'untested') {
+        setModelConnectionResult(next, kind, entry, normalizeModelConnectionResult({}));
+      }
+    }
+  }
 }
 
 function createConfigStore(app, options = {}) {
@@ -567,6 +661,24 @@ function createConfigStore(app, options = {}) {
       }
     },
 
+    recordModelConnectionResult(input) {
+      const { kind, id, config: tested, status, tested_at, last_error } = input || {};
+      if ((kind !== 'text' && kind !== 'image') || typeof id !== 'string'
+        || (status !== 'available' && status !== 'unavailable') || !Number.isFinite(Date.parse(tested_at))) return null;
+      const normalizeProfile = kind === 'text' ? normalizeTextModelProfile : normalizeImageModelProfile;
+      const config = this.load();
+      const entry = config[`${kind}_model_presets`].entries.find((item) => item.id === id);
+      if (!entry || entry.config.provider !== tested?.provider) return null;
+      const snapshot = { provider: tested.provider, ...normalizeProfile(tested.provider, tested) };
+      if (!sameModelConfiguration(entry.config, snapshot) || Date.parse(entry.config.tested_at) > Date.parse(tested_at)) return null;
+      const rawMessage = typeof last_error === 'string' && status === 'unavailable' ? last_error : '';
+      const safeMessage = entry.config.api_key ? rawMessage.replaceAll(entry.config.api_key, '[凭据已隐藏]') : rawMessage;
+      const result = { status, tested_at: new Date(tested_at).toISOString(), last_error: safeMessage.slice(0, 700) };
+      setModelConnectionResult(config, kind, entry, result);
+      persist(config);
+      return { kind, id, ...result };
+    },
+
     save(config) {
       try {
         const incoming = cloneConfig(config || {});
@@ -586,6 +698,7 @@ function createConfigStore(app, options = {}) {
             ...(incoming.image_model_profiles || {}),
           },
         });
+        preserveModelConnectionResults(currentConfig, nextConfig);
         persist(nextConfig);
         return { success: true, message: '配置已保存', config_path: configFile };
       } catch (error) {
