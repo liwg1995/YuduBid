@@ -10,6 +10,11 @@ import HomePage from '../features/home/pages/HomePage';
 import ModernHomePage from '../features/home/pages/ModernHomePage';
 import { getStoredUiAppearance } from '../shared/uiAppearance';
 
+const FactoryResourcesPage = lazy(() => import('../features/factory/FactoryResourcesPage'));
+const FactoryPage = lazy(() => import('../features/factory/FactoryPage'));
+const FactoryConversationPage = lazy(() => import('../features/factory/FactoryConversationPage'));
+const FactoryRequirementPage = lazy(() => import('../features/factory/FactoryRequirementPage'));
+const FactoryProjectPage = lazy(() => import('../features/factory/FactoryProjectPage'));
 const BidOpportunityPage = lazy(() => import('../features/bid-opportunity/pages/BidOpportunityPage'));
 const BidTemplateManagementPage = lazy(() => import('../features/export-format/pages/BidTemplateManagementPage'));
 const CodeGenerationPage = lazy(() => import('../features/code-generation/pages/CodeGenerationPage'));
@@ -44,7 +49,7 @@ interface AppRouterProps {
   featureModuleSettings?: FeatureModuleSettings | null;
   pluginNavigationTarget?: PluginNavigationTarget | null;
   onSectionChange: (section: SectionId) => void;
-  onRevealModule: (moduleId: FeatureModuleId, opener?: HTMLButtonElement) => void;
+  onRevealModule: (moduleId: FeatureModuleId | 'factory', opener?: HTMLButtonElement) => void;
   onDeveloperModeChange: (developerMode: boolean) => void;
   onFeatureModuleSettingsChange: (settings: FeatureModuleSettings) => void;
   updateDialogRequest?: { id: number; release: LatestReleaseInfo } | null;
@@ -53,6 +58,22 @@ interface AppRouterProps {
 
 function AppRouteContent({ activeSection, developerMode, featureModuleSettings, pluginNavigationTarget, onSectionChange, onRevealModule, onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: AppRouterProps) {
   switch (activeSection) {
+    case 'factory-resources':
+      return getStoredUiAppearance() === 'modern' ? <FactoryResourcesPage /> : null;
+    case 'factory-chat':
+      return getStoredUiAppearance() === 'modern' ? <FactoryConversationPage onNavigate={onSectionChange} /> : null;
+    case 'factory-workspace':
+      return getStoredUiAppearance() === 'modern' ? <FactoryProjectPage onNavigate={onSectionChange} /> : null;
+    case 'factory-documents':
+    case 'factory-document-templates':
+    case 'factory-document-review':
+    case 'factory-document-archive':
+      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection === 'factory-documents' ? 'factory-tasks' : activeSection === 'factory-document-review' ? 'factory-review' : activeSection === 'factory-document-archive' ? 'factory-archive' : 'factory-templates'} onNavigate={(section) => onSectionChange(section === 'factory-tasks' ? 'factory-documents' : section === 'factory-templates' ? 'factory-document-templates' : section === 'factory-review' ? 'factory-document-review' : section === 'factory-archive' ? 'factory-document-archive' : section)} /> : null;
+    case 'factory-tasks':
+    case 'factory-templates':
+    case 'factory-review':
+    case 'factory-archive':
+      return getStoredUiAppearance() === 'modern' ? <FactoryRequirementPage view={activeSection === 'factory-templates' ? 'templates' : activeSection === 'factory-review' ? 'review' : activeSection === 'factory-archive' ? 'archive' : 'tasks'} onNavigate={onSectionChange} /> : null;
     case 'home':
       return getStoredUiAppearance() === 'modern'
         ? <ModernHomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />

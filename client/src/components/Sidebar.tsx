@@ -10,13 +10,24 @@ interface SidebarProps {
   activeSection: SectionId;
   developerMode: boolean;
   featureModuleSettings?: FeatureModuleSettings | null;
-  moduleReveal: { moduleId: FeatureModuleId } | null;
+  moduleReveal: { moduleId: FeatureModuleId | 'factory' } | null;
   onModuleRevealHandled: () => void;
   onSectionChange: (section: SectionId) => void;
 }
 
 export const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>> = {
   home: HomeIcon,
+  'factory-resources': TemplateIcon,
+  'factory-chat': SoftwareFactoryIcon,
+  'factory-workspace': SoftwareFactoryIcon,
+  'factory-documents': BriefcaseIcon,
+  'factory-document-templates': TemplateIcon,
+  'factory-document-review': ReviewIcon,
+  'factory-document-archive': ArchiveIcon,
+  'factory-tasks': SoftwareFactoryIcon,
+  'factory-templates': TemplateIcon,
+  'factory-review': ReviewIcon,
+  'factory-archive': ArchiveIcon,
   'presales-projects': ProjectManagementIcon,
   'presales-workbench': BriefcaseIcon,
   'technical-plan': TechnicalPlanIcon,
@@ -301,6 +312,17 @@ function PlanExpansionIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M8.8 15h3" />
       <path d="M18.8 13.2v5.6" />
       <path d="M16 16h5.6" />
+    </svg>
+  );
+}
+
+function SoftwareFactoryIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="3" y="3.5" width="18" height="12" rx="2" />
+      <path d="m9 7-3 2.5L9 12m6-5 3 2.5-3 2.5M12.8 6.5l-1.6 6" />
+      <path d="M12 15.5V19M6 19h12" />
+      <circle cx="4" cy="19" r="1.5" /><circle cx="20" cy="19" r="1.5" />
     </svg>
   );
 }

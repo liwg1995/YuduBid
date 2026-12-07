@@ -1,0 +1,53 @@
+module.exports=async({evaluate,uiWait,send,delay,assert,fs,path,shots})=>{
+ const home=async()=>{await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]").click()');await uiWait('document.querySelector(".modern-home")');};
+ const menu='.modern-navigation[data-navigation-group="factory"]:not(.is-hidden,[data-state=closed])';
+ const buttons=`[...document.querySelectorAll(${JSON.stringify(menu+' nav button')})]`;
+ const opened=()=>uiWait(`${buttons}.some(button=>button.textContent.includes('开发对话'))`);
+ const selectChat=async()=>{await opened();await evaluate(`${buttons}.find(button=>button.textContent.includes('开发对话')).click()`);await uiWait('document.querySelector(".factory-chat-page")');};
+ assert(await evaluate('(()=>{const buttons=[...document.querySelectorAll(".modern-rail-items button")];const i=buttons.findIndex(b=>b.getAttribute("aria-label")==="软件工厂");return i>0&&buttons[i-1].getAttribute("aria-label")==="招投标";})()'),'左侧软件工厂紧随招投标');
+ assert(await evaluate('Boolean(document.querySelector(".modern-rail button[aria-label=软件工厂] svg rect"))'),'软件工厂采用代码终端和流水线图标');
+ for(const theme of ['classic','aurora','dark'])for(const width of [1440,700]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false});await evaluate('document.documentElement.setAttribute("data-ui-theme",'+JSON.stringify(theme)+')');await home();
+  await evaluate('document.querySelector(".module-factory-tasks").click()');await opened();assert(await evaluate('Boolean(document.querySelector(".modern-home"))&&!document.querySelector(".factory-chat-page")'),'首页点击仅展示二级菜单');
+  const names=await evaluate(`${buttons}.map(button=>button.textContent)`);assert.equal(names.length,6);for(const name of ['开发对话','流程任务','待我复核','交付档案','流程模板','资源与配置'])assert(names.some(text=>text.includes(name)));
+  await delay(100);const shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(shots,'软件工厂二级导航-'+theme+'-'+width+'.png'),Buffer.from(shot.data,'base64'));
+  await selectChat();await home();await evaluate('document.querySelector(".modern-rail button[aria-label=软件工厂]").click()');await opened();assert(await evaluate('Boolean(document.querySelector(".modern-home"))'),'左侧分类点击同样仅展示二级菜单');await selectChat();
+ }
+ const clickText = async (text) => {
+  const button = `[...document.querySelectorAll('button')].find(item=>item.textContent.trim()===${JSON.stringify(text)}&&item.getClientRects().length)`;
+  await uiWait(button);
+  await evaluate(button+'.click()');
+ };
+ const settings=async()=>{await evaluate('document.querySelector("button[aria-label=设置]").click()');await clickText('功能管理');};
+ const factorySwitch=`[...document.querySelectorAll('.feature-module-row')].find(row=>row.querySelector('strong')?.textContent==='软件工厂')?.querySelector('input')`;
+ const rail='button[aria-label=软件工厂]';
+ await send('Emulation.clearDeviceMetricsOverride');
+ await settings();
+ await uiWait(factorySwitch+'?.checked');
+ await evaluate(factorySwitch+'.click()');
+ assert(await evaluate(`Boolean(document.querySelector('${rail}'))`),'修改前置草稿，保存前导航仍可用');
+ await clickText('保存设置');
+ await uiWait(`!document.querySelector('${rail}')`);
+ assert.equal(await evaluate('(async()=> (await window.yibiao.config.load()).feature_module_settings.modules.factory.enabled)()'),false);
+ await home();
+ assert(!await evaluate('document.querySelector(".module-factory-tasks")!==null'),'关闭后首页隐藏软件工厂');
+ await settings();
+ await clickText('界面与外观');
+ await uiWait('document.querySelector(".appearance-choice")');
+ await evaluate('[...document.querySelectorAll(".appearance-choice")].find(item=>item.textContent.includes("守矩 Classic")).click()');
+ await uiWait('document.documentElement.dataset.uiAppearance==="classic"');
+ await settings();
+ assert(await evaluate(factorySwitch+'===undefined'),'旧版功能管理没有软件工厂开关');
+ await clickText('界面与外观');
+ await uiWait('document.querySelector(".appearance-choice")');
+ await evaluate('[...document.querySelectorAll(".appearance-choice")].find(item=>item.textContent.includes("启象 Modern")).click()');
+ await uiWait('document.documentElement.dataset.uiAppearance==="modern"');
+ await settings();
+ await uiWait(factorySwitch+'?.checked===false');
+ await evaluate(factorySwitch+'.click()');
+ await clickText('保存设置');
+ await uiWait(`document.querySelector('${rail}')`);
+ await home();
+ await uiWait('document.querySelector(".module-factory-tasks")');
+ console.log('软件工厂导航通过：左侧顺序、统一代码流水线图标、首页与分类先展示六项二级菜单、选择后进入；三主题宽窄布局。');
+};

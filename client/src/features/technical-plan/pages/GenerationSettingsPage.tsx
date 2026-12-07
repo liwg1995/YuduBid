@@ -1,3 +1,4 @@
+import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import type { CredentialCompany } from '../../../shared/types/contracts/credentialLibrary';
 import EnterpriseSearchInput from '../../../shared/ui/EnterpriseSearchInput';
 import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
@@ -351,7 +352,7 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
         </button>
       </div>
     </div>
-    {originalPlanMarkdown && <details className="generation-original-preview"><summary>预览原方案</summary><div className="markdown-viewer"><MarkdownRenderer allowRawHtml={false}>{originalPlanMarkdown}</MarkdownRenderer></div></details>}
+    {originalPlanMarkdown && <DeferredDetails className="generation-original-preview" summary="预览原方案"><div className="markdown-viewer"><MarkdownRenderer allowRawHtml={false}>{originalPlanMarkdown}</MarkdownRenderer></div></DeferredDetails>}
   </section>;
 
   if (getStoredUiAppearance() === 'modern') {

@@ -1,0 +1,17 @@
+const source=require('./factoryLoopForgeWorkflows.json');
+const sourceRoles=require('./factoryLoopForgeRoles.json');
+const clone=value=>JSON.parse(JSON.stringify(value));
+const workflow=clone(source.workflows.find(item=>item.id==='generic-backend-delivery'));
+const originalId=workflow.id;workflow.id='personal-full-delivery';workflow.name='个人完整交付流程';workflow.owner='personal';workflow.description='先形成需求规格、软件设计和测试用例，经个人复核后再编码、评审、执行测试与交付。';
+const roles=clone(sourceRoles[originalId]).map(role=>({...role,id:role.id.replace(originalId,workflow.id),prompt:role.prompt.replace('工作领域：后端服务、数据与 API。','工作领域：个人软件项目，按任务覆盖界面、业务逻辑、服务、数据与接口。')}));
+for(const node of workflow.nodes)if(node.agentId)node.agentId=node.agentId.replace(originalId,workflow.id);
+workflow.nodes.find(node=>node.id==='clarify').name='需求规格说明';workflow.nodes.find(node=>node.id==='design').name='软件设计说明';
+roles.push({id:workflow.id+'-test_design',prompt:'在编码前设计测试用例，读取 requirement.md 和 design.md，将测试范围、环境、前置条件、测试数据、操作步骤、预期结果、边界与异常场景写入 test-cases.md。每个用例关联需求编号。尚未执行的测试不得标记通过。只保存该文档，不修改源码。任务：{{input}}；仓库：{{repository}}。'});
+roles.find(role=>role.id===workflow.id+'-clarify').prompt+='\n需求规格需包含目标、范围、用户、REQ编号、功能与质量要求、约束、验收条件和待确认事项。不得编码。';
+roles.find(role=>role.id===workflow.id+'-design').prompt+='\n读取已复核的requirement.md，设计需包含架构、模块、界面交互、数据与接口、异常处理及需求追踪。技术选择遵循用户约定，不得编码。';
+const map=new Map(workflow.nodes.map(node=>[node.id,node]));
+const gate=(id,name,rejectTo)=>({id,name,type:'approval',rejectTo,maxAttempts:1,position:{x:0,y:0}});
+const cases={id:'test_design',name:'测试方案与用例设计',type:'agent',agentId:workflow.id+'-test_design',maxAttempts:2,position:{x:0,y:0},artifactOutputs:[{name:'test-cases',path:'test-cases.md',mediaType:'text/markdown',required:true}]};
+workflow.nodes=[map.get('clarify'),gate('requirements_check','复核需求规格','clarify'),map.get('design'),gate('design_check','复核软件设计','design'),cases,gate('development_check','复核用例并确认开始开发','test_design'),...['implement','review','test','accept','mr','deliver'].map(id=>map.get(id))];
+workflow.nodes.forEach((node,i)=>{node.position={x:40+(i%3)*250,y:40+Math.floor(i/3)*140};});workflow.edges=workflow.nodes.slice(1).map((node,i)=>({id:'e-'+i,source:workflow.nodes[i].id,target:node.id,when:'success'}));
+module.exports={catalog:{...source,workflows:[...source.workflows,workflow]},roles:{...sourceRoles,[workflow.id]:roles}};

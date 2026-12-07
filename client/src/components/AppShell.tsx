@@ -17,7 +17,7 @@ interface AppShellProps {
   developerMode: boolean;
   featureModuleSettings?: FeatureModuleSettings | null;
   assistantPluginEnabled?: boolean;
-  moduleReveal: { moduleId: FeatureModuleId; opener?: HTMLButtonElement } | null;
+  moduleReveal: { moduleId: FeatureModuleId | 'factory'; opener?: HTMLButtonElement } | null;
   onModuleRevealHandled: () => void;
   onSectionChange: (section: SectionId) => void;
 }

@@ -1,3 +1,5 @@
+const { createFactoryService } = require('../services/factoryService.cjs');
+const { registerFactoryIpc } = require('./factoryIpc.cjs');
 const { registerStorageIpc } = require('./storageIpc.cjs');
 const { createStorageSpaceService } = require('../services/storageSpaceService.cjs');
 const { createFullBlindCheckController } = require('../services/blind-check-upstream/controller.cjs');
@@ -746,7 +748,7 @@ async function fetchLatestReleaseInfo(options = {}) {
     logger?.info('update-check-succeeded', { source: release.source, version: release.version, durationMs: Date.now() - startedAt });
     return release;
   } catch (error) {
-    logger?.[error?.status === 429 ? 'warn' : 'error']('update-check-failed', {
+    logger?.[error?.status === 429 ? 'warning' : 'error']('update-check-failed', {
       errorName: error?.name || 'Error',
       httpStatus: error?.status || 0,
       retryAt: error?.retryAt || 0,
@@ -919,6 +921,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   registerFileIpc({ fileService });
   let credentialLibraryService;
   registerExportIpc({ exportService, getCredentialLibraryService: () => credentialLibraryService, getTenderSource: (payload) => agentServices?.technicalPlanStore?.getTenderSource(payload), getTenderParsedSource: (payload) => agentServices?.technicalPlanStore?.getTenderParsedSource(payload), getScoringCoverage: (payload) => agentServices?.technicalPlanStore?.getScoringCoverage(payload) });
+  registerFactoryIpc(createFactoryService({ app, aiService, fileService, exportService, dialog, shell }));
   registerCodeGenerationIpc({ codeGenerationService });
   registerOfficialDocumentIpc({ officialDocumentService });
   registerGrantApplicationIpc({ grantApplicationService });

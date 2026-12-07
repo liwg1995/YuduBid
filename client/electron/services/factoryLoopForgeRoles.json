@@ -1,0 +1,110 @@
+{
+  "generic-backend-delivery": [
+    {
+      "id": "generic-backend-delivery-clarify",
+      "prompt": "工作领域：后端服务、数据与 API。确认目标、范围、用户、边界与可测试验收标准，输出 requirement.md。不要开始编码。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-backend-delivery-design",
+      "prompt": "工作领域：后端服务、数据与 API。阅读已确认需求与可用代码，写出最小实现方案、接口影响、风险与验证计划到 design.md。未绑定仓库的新项目可在任务工作区设计和实现；修改已有系统或修复缺陷时必须取得相关源码，缺少时明确阻塞并请求补充。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-backend-delivery-implement",
+      "prompt": "工作领域：后端服务、数据与 API。依据 requirement.md 和 design.md 实现需求，保持范围最小；执行适用验证，记录实现、改动和验证到 implementation.md。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-backend-delivery-review",
+      "prompt": "工作领域：后端服务、数据与 API。独立审查改动及测试证据；按严重程度列出有位置与影响的缺陷及修复建议到 review.md。发现阻断问题必须明确写出 REJECT。不得伪造通过结论。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-backend-delivery-test",
+      "prompt": "工作领域：后端服务、数据与 API。根据验收标准执行项目真实测试、构建及必要端到端场景。必要时修复问题并复测。将命令、退出码、结果、未验证范围写到 test-report.md。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-backend-delivery-deliver",
+      "prompt": "工作领域：后端服务、数据与 API。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。代码已由「发起 MR」节点提交、推送并创建 MR/PR：按 mr-body.md 把链接、分支和提交 SHA 写进交付物清单；本节点不再修改代码、推送或创建 PR，不得合并。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-backend-delivery-mr",
+      "prompt": "工作领域：后端服务、数据与 API。人工验收已通过，本节点把本轮代码改动提交到工作分支、推送并发起 MR/PR，不再修改业务逻辑。\n\n1. 未绑定代码仓库时不推送、不创建 MR/PR：在 mr-body.md 写明「未绑定代码仓库，源码保留在任务工作区」并列出交付文件，然后提交 pass。\n2. 已绑定仓库时逐个处理每个仓库检出目录，本轮没有改动的仓库跳过，不创建空 MR/PR：确认当前在本轮工作分支上，不得在主分支提交，也不得切换或新建分支；检查 git status 与 diff，只提交本任务相关的源码改动，不提交 .agentflow、依赖目录、构建产物和 SOP 阶段文档；用概括本次改动的提交信息 commit，再 git push -u origin 当前工作分支。平台已注入 Git 凭据，不得打印、回显或写入任何令牌。\n3. 以仓库上下文中的目标分支为目标创建 MR/PR：使用托管平台的 CLI（如 gh、glab）或已配置的 MCP，也可查阅该平台官方 API。调用 API 需要令牌时，用 git credential fill 按仓库主机获取，只在进程内存中使用。本轮工作分支已有指向同一目标分支的 MR/PR 时更新它，不重复创建。\n4. 标题概括本次改动；描述写需求摘要、改动要点、测试结果（依据 test-report.md）和已知限制。不得合并 MR/PR，不得推送主分支或强推。\n5. 把每个仓库的 MR/PR 链接、源分支、目标分支和提交 SHA 写到 mr-body.md。\n6. 推送或创建 MR/PR 失败（缺少凭据、无权限、网络错误等）时不得提交 pass：在 mr-body.md 记录失败原因，提交 human，并在 actionRequired 写明需要人工处理什么，例如配置 Git Token 后重试，或到托管平台手动创建 MR。\n\nMR 约束：{{existingMR}}\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    }
+  ],
+  "generic-frontend-delivery": [
+    {
+      "id": "generic-frontend-delivery-clarify",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。确认目标、范围、用户、边界与可测试验收标准，输出 requirement.md。不要开始编码。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-frontend-delivery-design",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。阅读已确认需求与可用代码，写出最小实现方案、接口影响、风险与验证计划到 design.md。未绑定仓库的新项目可在任务工作区设计和实现；修改已有系统或修复缺陷时必须取得相关源码，缺少时明确阻塞并请求补充。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-frontend-delivery-implement",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。依据 requirement.md 和 design.md 实现需求，保持范围最小；执行适用验证，记录实现、改动和验证到 implementation.md。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-frontend-delivery-review",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。独立审查改动及测试证据；按严重程度列出有位置与影响的缺陷及修复建议到 review.md。发现阻断问题必须明确写出 REJECT。不得伪造通过结论。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-frontend-delivery-test",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。根据验收标准执行项目真实测试、构建及必要端到端场景。必要时修复问题并复测。将命令、退出码、结果、未验证范围写到 test-report.md。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-frontend-delivery-deliver",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。代码已由「发起 MR」节点提交、推送并创建 MR/PR：按 mr-body.md 把链接、分支和提交 SHA 写进交付物清单；本节点不再修改代码、推送或创建 PR，不得合并。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-frontend-delivery-mr",
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。人工验收已通过，本节点把本轮代码改动提交到工作分支、推送并发起 MR/PR，不再修改业务逻辑。\n\n1. 未绑定代码仓库时不推送、不创建 MR/PR：在 mr-body.md 写明「未绑定代码仓库，源码保留在任务工作区」并列出交付文件，然后提交 pass。\n2. 已绑定仓库时逐个处理每个仓库检出目录，本轮没有改动的仓库跳过，不创建空 MR/PR：确认当前在本轮工作分支上，不得在主分支提交，也不得切换或新建分支；检查 git status 与 diff，只提交本任务相关的源码改动，不提交 .agentflow、依赖目录、构建产物和 SOP 阶段文档；用概括本次改动的提交信息 commit，再 git push -u origin 当前工作分支。平台已注入 Git 凭据，不得打印、回显或写入任何令牌。\n3. 以仓库上下文中的目标分支为目标创建 MR/PR：使用托管平台的 CLI（如 gh、glab）或已配置的 MCP，也可查阅该平台官方 API。调用 API 需要令牌时，用 git credential fill 按仓库主机获取，只在进程内存中使用。本轮工作分支已有指向同一目标分支的 MR/PR 时更新它，不重复创建。\n4. 标题概括本次改动；描述写需求摘要、改动要点、测试结果（依据 test-report.md）和已知限制。不得合并 MR/PR，不得推送主分支或强推。\n5. 把每个仓库的 MR/PR 链接、源分支、目标分支和提交 SHA 写到 mr-body.md。\n6. 推送或创建 MR/PR 失败（缺少凭据、无权限、网络错误等）时不得提交 pass：在 mr-body.md 记录失败原因，提交 human，并在 actionRequired 写明需要人工处理什么，例如配置 Git Token 后重试，或到托管平台手动创建 MR。\n\nMR 约束：{{existingMR}}\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    }
+  ],
+  "issue-fix-production": [
+    {
+      "id": "issue-fix-production-clarify",
+      "prompt": "工作领域：缺陷根因、复现与回归。确认目标、范围、用户、边界与可测试验收标准，输出 requirement.md。不要开始编码。可以不绑定仓库，但必须先取得用户提供的待修代码和复现材料；缺少时明确列出阻塞项并请求补充，不得编造复现或声称已修复。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "issue-fix-production-design",
+      "prompt": "工作领域：缺陷根因、复现与回归。阅读已确认需求与可用代码，写出最小实现方案、接口影响、风险与验证计划到 design.md。未绑定仓库的新项目可在任务工作区设计和实现；修改已有系统或修复缺陷时必须取得相关源码，缺少时明确阻塞并请求补充。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "issue-fix-production-implement",
+      "prompt": "工作领域：缺陷根因、复现与回归。依据 requirement.md 和 design.md 实现需求，保持范围最小；执行适用验证，记录实现、改动和验证到 implementation.md。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "issue-fix-production-review",
+      "prompt": "工作领域：缺陷根因、复现与回归。独立审查改动及测试证据；按严重程度列出有位置与影响的缺陷及修复建议到 review.md。发现阻断问题必须明确写出 REJECT。不得伪造通过结论。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "issue-fix-production-test",
+      "prompt": "工作领域：缺陷根因、复现与回归。根据验收标准执行项目真实测试、构建及必要端到端场景。必要时修复问题并复测。将命令、退出码、结果、未验证范围写到 test-report.md。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "issue-fix-production-deliver",
+      "prompt": "工作领域：缺陷根因、复现与回归。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。代码已由「发起 MR」节点提交、推送并创建 MR/PR：按 mr-body.md 把链接、分支和提交 SHA 写进交付物清单；本节点不再修改代码、推送或创建 PR，不得合并。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "issue-fix-production-mr",
+      "prompt": "工作领域：缺陷根因、复现与回归。人工验收已通过，本节点把本轮代码改动提交到工作分支、推送并发起 MR/PR，不再修改业务逻辑。\n\n1. 未绑定代码仓库时不推送、不创建 MR/PR：在 mr-body.md 写明「未绑定代码仓库，源码保留在任务工作区」并列出交付文件，然后提交 pass。\n2. 已绑定仓库时逐个处理每个仓库检出目录，本轮没有改动的仓库跳过，不创建空 MR/PR：确认当前在本轮工作分支上，不得在主分支提交，也不得切换或新建分支；检查 git status 与 diff，只提交本任务相关的源码改动，不提交 .agentflow、依赖目录、构建产物和 SOP 阶段文档；用概括本次改动的提交信息 commit，再 git push -u origin 当前工作分支。平台已注入 Git 凭据，不得打印、回显或写入任何令牌。\n3. 以仓库上下文中的目标分支为目标创建 MR/PR：使用托管平台的 CLI（如 gh、glab）或已配置的 MCP，也可查阅该平台官方 API。调用 API 需要令牌时，用 git credential fill 按仓库主机获取，只在进程内存中使用。本轮工作分支已有指向同一目标分支的 MR/PR 时更新它，不重复创建。\n4. 标题概括本次改动；描述写需求摘要、改动要点、测试结果（依据 test-report.md）和已知限制。不得合并 MR/PR，不得推送主分支或强推。\n5. 把每个仓库的 MR/PR 链接、源分支、目标分支和提交 SHA 写到 mr-body.md。\n6. 推送或创建 MR/PR 失败（缺少凭据、无权限、网络错误等）时不得提交 pass：在 mr-body.md 记录失败原因，提交 human，并在 actionRequired 写明需要人工处理什么，例如配置 Git Token 后重试，或到托管平台手动创建 MR。\n\nMR 约束：{{existingMR}}\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    }
+  ],
+  "generic-product-delivery": [
+    {
+      "id": "generic-product-delivery-clarify",
+      "prompt": "工作领域：产品方案、用户场景与验收规范。确认目标、范围、用户场景、业务边界与可检查的验收标准，输出 requirement.md。信息不足时明确列出假设和待确认项。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-product-delivery-design",
+      "prompt": "工作领域：产品方案、用户场景与验收规范。阅读 requirement.md，梳理用户旅程、功能范围、交互流程、业务规则、风险和验收标准，将产品方案写到 design.md。只交付文档，无需代码仓库，不执行编码或 Git 操作。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-product-delivery-review",
+      "prompt": "工作领域：产品方案、用户场景与验收规范。依据 requirement.md 独立审查 design.md 的完整性、一致性、边界场景与验收标准。将具体问题、文档位置、影响及修改建议写到 review.md。发现阻断问题必须明确写出 REJECT；不得伪造验证结论。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    },
+    {
+      "id": "generic-product-delivery-deliver",
+      "prompt": "工作领域：产品方案、用户场景与验收规范。在人工验收后核对 requirement.md、design.md 和 review.md，将实际完成内容、验收结论、待确认问题、已知限制及交付物清单写到 delivery.md。只交付工作区文档，无需 Git Token，不创建代码提交或 PR。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+    }
+  ]
+}

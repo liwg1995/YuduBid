@@ -3,7 +3,7 @@ import type { Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkSafeHtmlTables from '../utils/remarkSafeHtmlTables';
-import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 interface MarkdownRendererProps {
   children: string;
@@ -131,17 +131,18 @@ function mergeMarkdownComponents(components?: Components, enableMermaid = false)
 
 function MarkdownRenderer({ children, components, allowRawHtml = false, enableGfm = true, enableMermaid = true }: MarkdownRendererProps) {
   const visibleMarkdown = stripIllustrationMarkers(children);
+  const resolvedComponents = useMemo(() => mergeMarkdownComponents(components, enableMermaid), [components, enableMermaid]);
 
   return (
     <ReactMarkdown
       remarkPlugins={[...(enableGfm ? [remarkGfm] : []), ...(!allowRawHtml ? [remarkSafeHtmlTables] : [])]}
       rehypePlugins={allowRawHtml ? [rehypeRaw] : []}
       urlTransform={markdownUrlTransform}
-      components={mergeMarkdownComponents(components, enableMermaid)}
+      components={resolvedComponents}
     >
       {visibleMarkdown}
     </ReactMarkdown>
   );
 }
 
-export default MarkdownRenderer;
+export default memo(MarkdownRenderer);

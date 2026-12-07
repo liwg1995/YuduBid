@@ -17,6 +17,15 @@ import './styles/startupUpdateNotice.css';
 const MODERN_WELCOME_STORAGE_KEY = 'yudubid-modern-welcome-v2';
 
 const sectionIds = new Set<SectionId>([
+  'factory-chat', 'factory-workspace',
+  'factory-documents',
+  'factory-document-templates',
+  'factory-document-review',
+  'factory-document-archive',
+  'factory-tasks',
+  'factory-templates',
+  'factory-review',
+  'factory-archive',
   'home',
   'presales-projects',
   'presales-workbench',
@@ -79,7 +88,7 @@ function App() {
     window.addEventListener(UI_APPEARANCE_CHANGE_EVENT, syncAppearance);
     return () => window.removeEventListener(UI_APPEARANCE_CHANGE_EVENT, syncAppearance);
   }, []);
-  const [moduleReveal, setModuleReveal] = useState<{ moduleId: FeatureModuleId; opener?: HTMLButtonElement } | null>(null);
+  const [moduleReveal, setModuleReveal] = useState<{ moduleId: FeatureModuleId | 'factory'; opener?: HTMLButtonElement } | null>(null);
   const [activeSection, setActiveSection] = useState<SectionId>(initialSectionFromUrl);
   const [developerMode, setDeveloperMode] = useState(false);
   const [featureModuleSettings, setFeatureModuleSettings] = useState<FeatureModuleSettings | null>(null);
@@ -284,7 +293,7 @@ function App() {
     if (!isSectionVisible(activeSection, developerMode, featureModuleSettings)) {
       setActiveSection('home');
     }
-  }, [activeSection, developerMode, featureModuleSettings]);
+  }, [activeSection, developerMode, featureModuleSettings, uiAppearance]);
 
   if (!startupDone) return <StartupSplash progress={startupProgress} message={startupMessage} />;
   const showModernWelcome = uiAppearance === 'modern' && modernWelcomeOpen;

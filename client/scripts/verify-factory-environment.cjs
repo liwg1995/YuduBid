@@ -1,0 +1,3 @@
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs');
+(async()=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'软件工程环境检查-'));try{const projects=createFactoryProjects({app:{getPath:()=>root}});const result=[];for(const executor of projects.executors()){const value=await projects.codingStatus(executor.id);result.push({executor:executor.id,available:value.available,version:value.version,reason:value.reason,mcp:value.mcp});}console.log(JSON.stringify({checkedAt:new Date().toISOString(),programs:result,note:'程序检测不代表登录、模型权限或真实工具调用已通过。'},null,2));}finally{fs.rmSync(root,{recursive:true,force:true});}})().catch(error=>{console.error(error.message);process.exitCode=1;});

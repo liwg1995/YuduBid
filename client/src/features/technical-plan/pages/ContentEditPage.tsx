@@ -1,3 +1,4 @@
+import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import { buildScoringResponse } from '../services/scoringResponse';
 import { findOriginalPlanSection, getOriginalPlanSections, mappingFingerprint } from '../services/originalPlanSections';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
@@ -1195,13 +1196,12 @@ function ContentEditPage({
                       <span>{originalSections[index]?.title}</span>
                       <button type="button" className="secondary-action" disabled={restoring} onClick={() => changeRestoreSources(item.id, indices.filter((value) => value !== index))}>移除来源</button>
                     </div>)}
-                    {indices.length > 0 && <details>
-                      <summary>核对和裁剪回填内容</summary>
+                    {indices.length > 0 && <DeferredDetails summary="核对和裁剪回填内容">
                       <p>拆分章节时，请为各目标小节保留对应段落。更换来源会重新组装本小节的回填内容。</p>
                       <textarea className="content-restore-editor" aria-label={`${item.title}的回填内容`} disabled={restoring}
                         value={restoreContent(item.id, indices)} onChange={(event) => setRestoreEdits((current) => ({ ...current, [item.id]: event.target.value }))} />
-                      <details><summary>查看渲染预览</summary><MarkdownRenderer allowRawHtml={false}>{restoreContent(item.id, indices)}</MarkdownRenderer></details>
-                    </details>}
+                      <DeferredDetails summary="查看渲染预览"><MarkdownRenderer allowRawHtml={false}>{restoreContent(item.id, indices)}</MarkdownRenderer></DeferredDetails>
+                    </DeferredDetails>}
                   </>}
                 </li>)}</ul>
               ) : scoringRows.length ? (

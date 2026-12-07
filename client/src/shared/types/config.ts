@@ -1,6 +1,24 @@
 export type TextModelProvider = 'agnes-ai-cn' | 'agnes-ai-global' | 'sensenova' | 'ollama' | 'volcengine' | 'xiaomi' | 'deepseek' | 'longcat' | 'custom';
 
-export interface TextModelConfig {
+export interface ModelConnectionResult {
+  status?: ImageModelStatus;
+  tested_at?: string;
+  last_error?: string;
+}
+
+export type SavedModelConnectionResult = {
+  kind: 'text' | 'image';
+  id: string;
+  status: Exclude<ImageModelStatus, 'untested'>;
+  tested_at: string;
+  last_error: string;
+};
+
+export type ModelConnectionResultUpdate = SavedModelConnectionResult & {
+  config: TextModelPresetConfig | ImageModelConfig;
+};
+
+export interface TextModelConfig extends ModelConnectionResult {
   api_key: string;
   base_url: string;
   model_name: string;
@@ -11,10 +29,25 @@ export interface TextModelConfig {
   concurrency_limit?: number;
   temperature_enabled?: boolean;
   temperature?: number;
+  api_protocol?: 'auto' | 'chat' | 'responses';
   request_mode?: 'normal' | 'stream';
 }
 
 export type TextModelProfiles = Record<TextModelProvider, TextModelConfig>;
+
+export interface ModelPreset<Model> {
+  id: string;
+  name: string;
+  config: Model;
+  models: string[];
+}
+
+export interface ModelPresets<Model> {
+  active_id: string;
+  entries: ModelPreset<Model>[];
+}
+
+export type TextModelPresetConfig = TextModelConfig & { provider: TextModelProvider };
 
 export interface AiConfig extends TextModelConfig {
   text_model_provider: TextModelProvider;
@@ -82,7 +115,7 @@ export interface ImageModelTestResult {
 export type ImageModelProvider = 'agnes-ai-cn' | 'agnes-ai-global' | 'sensenova' | 'ollama' | 'comfyui' | 'volcengine' | 'google-ai-studio' | 'custom';
 export type ImageModelStatus = 'untested' | 'available' | 'unavailable';
 
-export interface ImageModelConfig {
+export interface ImageModelConfig extends ModelConnectionResult {
   provider: ImageModelProvider;
   base_url?: string;
   api_key: string;
@@ -90,9 +123,6 @@ export interface ImageModelConfig {
   comfyui_workflow?: string;
   size?: string;
   ratio?: string;
-  status?: ImageModelStatus;
-  tested_at?: string;
-  last_error?: string;
 }
 
 export type ImageModelProfiles = Record<ImageModelProvider, ImageModelConfig>;
@@ -123,6 +153,7 @@ export interface SkillSettings {
 export type FeatureModuleId =
   | 'presales'
   | 'bid'
+  | 'factory'
   | 'official-document'
   | 'grant-application'
   | 'project-management'
@@ -146,6 +177,8 @@ export interface AgentSettings {
 }
 
 export interface ClientConfig extends AiConfig {
+  text_model_presets?: ModelPresets<TextModelPresetConfig>;
+  image_model_presets?: ModelPresets<ImageModelConfig>;
   image_model: ImageModelConfig;
   image_model_profiles: ImageModelProfiles;
   file_parser: FileParserConfig;

@@ -1,0 +1,40 @@
+.model-connection-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.model-connection-status[data-status='testing'] { color: #285daf; }
+.model-connection-status[data-status='available'] { color: #167450; }
+.model-connection-status[data-status='unavailable'] { color: #ac334a; }
+:root[data-ui-theme='dark'] .model-connection-status[data-status='testing'] { color: #aabfff; }
+:root[data-ui-theme='dark'] .model-connection-status[data-status='available'] { color: #79d7b6; }
+:root[data-ui-theme='dark'] .model-connection-status[data-status='unavailable'] { color: #ffa1af; }
+
+.model-connection-dot,
+.model-connection-status .inline-spinner {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+}
+.model-connection-dot {
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: currentColor content-box;
+}
+.model-connection-status .inline-spinner {
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  animation-duration: 980ms;
+}
+:root[data-reduce-motion='true'] .model-connection-status .inline-spinner { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .model-connection-status .inline-spinner { animation: none; }
+}

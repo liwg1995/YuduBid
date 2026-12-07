@@ -1,0 +1,755 @@
+{
+  "source": {
+    "repository": "https://github.com/Tencent/LoopForge",
+    "path": "migrations/seed/001_public_catalog.sql",
+    "sha": "2fcaa548356662936b871852a32a32070349ae16",
+    "adaptation": "个人使用时 approval 显示为复核；节点顺序、产物和退回目标以源模板为准。"
+  },
+  "workflows": [
+    {
+      "version": 1,
+      "updatedAt": "2026-10-15T00:00:00Z",
+      "id": "generic-backend-delivery",
+      "name": "通用后端交付 SOP",
+      "revision": 1,
+      "status": "published",
+      "description": "后端需求从需求定型到独立评审与交付。",
+      "sandboxProfileId": "generic-docker",
+      "generic": true,
+      "owner": "LoopForge",
+      "tags": [
+        "public"
+      ],
+      "nodes": [
+        {
+          "id": "clarify",
+          "name": "需求定型",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-clarify",
+          "maxAttempts": 2,
+          "position": {
+            "x": 100,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "clarify",
+              "path": "requirement.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "design",
+          "name": "方案设计",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-design",
+          "maxAttempts": 2,
+          "position": {
+            "x": 345,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "design",
+              "path": "design.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "implement",
+          "name": "开发实现",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-implement",
+          "maxAttempts": 2,
+          "position": {
+            "x": 590,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "implement",
+              "path": "implementation.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "name": "独立评审",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-review",
+          "maxAttempts": 2,
+          "position": {
+            "x": 835,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "review",
+              "path": "review.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "test",
+          "name": "测试验证",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-test",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1080,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "test",
+              "path": "test-report.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "accept",
+          "name": "人工验收",
+          "type": "approval",
+          "maxAttempts": 1,
+          "rejectTo": "implement",
+          "position": {
+            "x": 1325,
+            "y": 150
+          }
+        },
+        {
+          "id": "deliver",
+          "name": "交付汇总",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-deliver",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1815,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "deliver",
+              "path": "delivery.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "mr",
+          "name": "发起 MR",
+          "type": "agent",
+          "agentId": "generic-backend-delivery-mr",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1570,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "mr-body",
+              "path": "mr-body.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-0",
+          "source": "clarify",
+          "target": "design",
+          "when": "success"
+        },
+        {
+          "id": "e-1",
+          "source": "design",
+          "target": "implement",
+          "when": "success"
+        },
+        {
+          "id": "e-2",
+          "source": "implement",
+          "target": "review",
+          "when": "success"
+        },
+        {
+          "id": "e-3",
+          "source": "review",
+          "target": "test",
+          "when": "success"
+        },
+        {
+          "id": "e-4",
+          "source": "test",
+          "target": "accept",
+          "when": "success"
+        },
+        {
+          "id": "e-5",
+          "source": "accept",
+          "target": "mr",
+          "when": "success"
+        },
+        {
+          "id": "e-6",
+          "source": "mr",
+          "target": "deliver",
+          "when": "success"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "updatedAt": "2026-10-15T00:00:00Z",
+      "id": "generic-frontend-delivery",
+      "name": "通用前端交付 SOP",
+      "revision": 1,
+      "status": "published",
+      "description": "前端需求从页面设计到交互与回归验证。",
+      "sandboxProfileId": "generic-docker",
+      "generic": true,
+      "owner": "LoopForge",
+      "tags": [
+        "public"
+      ],
+      "nodes": [
+        {
+          "id": "clarify",
+          "name": "需求定型",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-clarify",
+          "maxAttempts": 2,
+          "position": {
+            "x": 100,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "clarify",
+              "path": "requirement.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "design",
+          "name": "方案设计",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-design",
+          "maxAttempts": 2,
+          "position": {
+            "x": 345,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "design",
+              "path": "design.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "implement",
+          "name": "开发实现",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-implement",
+          "maxAttempts": 2,
+          "position": {
+            "x": 590,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "implement",
+              "path": "implementation.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "name": "独立评审",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-review",
+          "maxAttempts": 2,
+          "position": {
+            "x": 835,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "review",
+              "path": "review.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "test",
+          "name": "测试验证",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-test",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1080,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "test",
+              "path": "test-report.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "accept",
+          "name": "人工验收",
+          "type": "approval",
+          "maxAttempts": 1,
+          "rejectTo": "implement",
+          "position": {
+            "x": 1325,
+            "y": 150
+          }
+        },
+        {
+          "id": "deliver",
+          "name": "交付汇总",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-deliver",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1815,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "deliver",
+              "path": "delivery.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "mr",
+          "name": "发起 MR",
+          "type": "agent",
+          "agentId": "generic-frontend-delivery-mr",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1570,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "mr-body",
+              "path": "mr-body.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-0",
+          "source": "clarify",
+          "target": "design",
+          "when": "success"
+        },
+        {
+          "id": "e-1",
+          "source": "design",
+          "target": "implement",
+          "when": "success"
+        },
+        {
+          "id": "e-2",
+          "source": "implement",
+          "target": "review",
+          "when": "success"
+        },
+        {
+          "id": "e-3",
+          "source": "review",
+          "target": "test",
+          "when": "success"
+        },
+        {
+          "id": "e-4",
+          "source": "test",
+          "target": "accept",
+          "when": "success"
+        },
+        {
+          "id": "e-5",
+          "source": "accept",
+          "target": "mr",
+          "when": "success"
+        },
+        {
+          "id": "e-6",
+          "source": "mr",
+          "target": "deliver",
+          "when": "success"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "updatedAt": "2026-10-15T00:00:00Z",
+      "id": "issue-fix-production",
+      "name": "通用缺陷修复 SOP",
+      "revision": 1,
+      "status": "published",
+      "description": "先复现，再修复，独立评审并回归。",
+      "sandboxProfileId": "generic-docker",
+      "generic": true,
+      "owner": "LoopForge",
+      "tags": [
+        "public"
+      ],
+      "nodes": [
+        {
+          "id": "clarify",
+          "name": "需求定型",
+          "type": "agent",
+          "agentId": "issue-fix-production-clarify",
+          "maxAttempts": 2,
+          "position": {
+            "x": 100,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "clarify",
+              "path": "requirement.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "design",
+          "name": "方案设计",
+          "type": "agent",
+          "agentId": "issue-fix-production-design",
+          "maxAttempts": 2,
+          "position": {
+            "x": 345,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "design",
+              "path": "design.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "implement",
+          "name": "开发实现",
+          "type": "agent",
+          "agentId": "issue-fix-production-implement",
+          "maxAttempts": 2,
+          "position": {
+            "x": 590,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "implement",
+              "path": "implementation.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "name": "独立评审",
+          "type": "agent",
+          "agentId": "issue-fix-production-review",
+          "maxAttempts": 2,
+          "position": {
+            "x": 835,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "review",
+              "path": "review.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "test",
+          "name": "测试验证",
+          "type": "agent",
+          "agentId": "issue-fix-production-test",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1080,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "test",
+              "path": "test-report.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "accept",
+          "name": "人工验收",
+          "type": "approval",
+          "maxAttempts": 1,
+          "rejectTo": "implement",
+          "position": {
+            "x": 1325,
+            "y": 150
+          }
+        },
+        {
+          "id": "deliver",
+          "name": "交付汇总",
+          "type": "agent",
+          "agentId": "issue-fix-production-deliver",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1815,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "deliver",
+              "path": "delivery.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "mr",
+          "name": "发起 MR",
+          "type": "agent",
+          "agentId": "issue-fix-production-mr",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1570,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "mr-body",
+              "path": "mr-body.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-0",
+          "source": "clarify",
+          "target": "design",
+          "when": "success"
+        },
+        {
+          "id": "e-1",
+          "source": "design",
+          "target": "implement",
+          "when": "success"
+        },
+        {
+          "id": "e-2",
+          "source": "implement",
+          "target": "review",
+          "when": "success"
+        },
+        {
+          "id": "e-3",
+          "source": "review",
+          "target": "test",
+          "when": "success"
+        },
+        {
+          "id": "e-4",
+          "source": "test",
+          "target": "accept",
+          "when": "success"
+        },
+        {
+          "id": "e-5",
+          "source": "accept",
+          "target": "mr",
+          "when": "success"
+        },
+        {
+          "id": "e-6",
+          "source": "mr",
+          "target": "deliver",
+          "when": "success"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "updatedAt": "2026-10-15T00:00:00Z",
+      "id": "generic-product-delivery",
+      "name": "通用产品方案 SOP",
+      "revision": 1,
+      "status": "published",
+      "description": "完成需求分析、产品方案文档与独立验收；无需代码仓库或 Git Token。",
+      "sandboxProfileId": "generic-docker",
+      "generic": true,
+      "owner": "LoopForge",
+      "tags": [
+        "public"
+      ],
+      "nodes": [
+        {
+          "id": "clarify",
+          "name": "需求定型",
+          "type": "agent",
+          "agentId": "generic-product-delivery-clarify",
+          "maxAttempts": 2,
+          "position": {
+            "x": 100,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "clarify",
+              "path": "requirement.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "design",
+          "name": "方案设计",
+          "type": "agent",
+          "agentId": "generic-product-delivery-design",
+          "maxAttempts": 2,
+          "position": {
+            "x": 345,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "design",
+              "path": "design.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "name": "独立评审",
+          "type": "agent",
+          "agentId": "generic-product-delivery-review",
+          "maxAttempts": 2,
+          "position": {
+            "x": 590,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "review",
+              "path": "review.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        },
+        {
+          "id": "accept",
+          "name": "人工验收",
+          "type": "approval",
+          "maxAttempts": 1,
+          "rejectTo": "design",
+          "position": {
+            "x": 835,
+            "y": 150
+          }
+        },
+        {
+          "id": "deliver",
+          "name": "交付汇总",
+          "type": "agent",
+          "agentId": "generic-product-delivery-deliver",
+          "maxAttempts": 2,
+          "position": {
+            "x": 1080,
+            "y": 150
+          },
+          "artifactOutputs": [
+            {
+              "name": "deliver",
+              "path": "delivery.md",
+              "mediaType": "text/markdown",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-0",
+          "source": "clarify",
+          "target": "design",
+          "when": "success"
+        },
+        {
+          "id": "e-1",
+          "source": "design",
+          "target": "review",
+          "when": "success"
+        },
+        {
+          "id": "e-2",
+          "source": "review",
+          "target": "accept",
+          "when": "success"
+        },
+        {
+          "id": "e-3",
+          "source": "accept",
+          "target": "deliver",
+          "when": "success"
+        }
+      ]
+    }
+  ]
+}

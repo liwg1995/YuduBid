@@ -1,9 +1,11 @@
+import { getStoredUiAppearance } from '../shared/uiAppearance';
 import type { AppMenuGroup, AppMenuItem, SectionId } from '../shared/types/navigation';
 import type { FeatureModuleId, FeatureModuleSettings } from '../shared/types';
 
-export const configurableFeatureModules: Array<{ id: FeatureModuleId; label: string; description: string }> = [
+export const configurableFeatureModules: Array<{ id: FeatureModuleId; label: string; description: string; modernOnly?: boolean }> = [
   { id: 'presales', label: '售前工作台', description: '客户材料分析、调研准备、方案架构、可研报告、图表和汇报材料' },
   { id: 'bid', label: '招投标', description: '方案生成、知识库、查重、暗标检查、废标项检查和投标机会' },
+  { id: 'factory', label: '软件工厂', description: '开发对话、流程任务、成果复核和交付档案', modernOnly: true },
   { id: 'official-document', label: '公文写作', description: '智能起草、格式检查、润色改写和模板库' },
   { id: 'grant-application', label: '课题申报', description: '启动诊断、选题政策、申报书撰写、评审优化和答辩' },
   { id: 'project-management', label: '项目协作', description: '项目类型、项目管理和项目历史' },
@@ -235,13 +237,13 @@ const developerMenuItems: AppMenuItem[] = [
   },
 ];
 
-function isFeatureModuleEnabled(moduleSettings: FeatureModuleSettings | null | undefined, moduleId: FeatureModuleId) {
+export function isFeatureModuleEnabled(moduleSettings: FeatureModuleSettings | null | undefined, moduleId: FeatureModuleId) {
   return moduleSettings?.modules?.[moduleId]?.enabled !== false;
 }
 
 export function getSectionModuleId(sectionId: SectionId): FeatureModuleId | null {
-  const moduleGroups = getFeatureModuleMenuGroups();
-  return moduleGroups.find((group) => group.items.some((item) => item.id === sectionId))?.id as FeatureModuleId | null;
+  if (sectionId.startsWith('factory-')) return 'factory';
+  return getFeatureModuleMenuGroups().find((group) => group.items.some((item) => item.id === sectionId))?.id ?? null;
 }
 
 function getFeatureModuleMenuGroups(): Array<AppMenuGroup & { id: FeatureModuleId }> {
@@ -289,7 +291,20 @@ function getFeatureModuleMenuGroups(): Array<AppMenuGroup & { id: FeatureModuleI
   ];
 }
 
-export function getAppMenuGroups(developerMode: boolean, moduleSettings?: FeatureModuleSettings | null): AppMenuGroup[] {
+const factoryMenu: AppMenuGroup = {
+  id: 'factory',
+  label: '软件工厂',
+  items: [
+    { id: 'factory-chat', label: '开发对话', description: '澄清需求、迭代代码，按需整理为流程任务' },
+    { id: 'factory-tasks', label: '流程任务', description: '提出需求，选择标准流程并查看交付进度' },
+    { id: 'factory-review', label: '待我复核', description: '复核流程产物，通过或退回修改' },
+    { id: 'factory-archive', label: '交付档案', description: '查看已验收成果与导出记录' },
+    { id: 'factory-templates', label: '流程模板', description: '查看内置流程与自定义交付要求' },
+    { id: 'factory-resources', label: '资源与配置', description: '管理角色、技能、MCP、仓库和执行器' },
+  ],
+};
+
+export function getAppMenuGroups(developerMode: boolean, moduleSettings?: FeatureModuleSettings | null, includeFactory = false): AppMenuGroup[] {
   const groups: AppMenuGroup[] = [
     {
       id: 'workspace',
@@ -302,6 +317,11 @@ export function getAppMenuGroups(developerMode: boolean, moduleSettings?: Featur
     },
     ...getFeatureModuleMenuGroups().filter((group) => isFeatureModuleEnabled(moduleSettings, group.id)),
   ];
+
+  if (includeFactory && isFeatureModuleEnabled(moduleSettings, 'factory')) {
+    const bidIndex = groups.findIndex(group => group.id === 'bid');
+    groups.splice(bidIndex >= 0 ? bidIndex + 1 : Math.min(2, groups.length), 0, factoryMenu);
+  }
 
   if (!developerMode) {
     return groups;
@@ -325,11 +345,18 @@ export function getSectionOrder(developerMode: boolean, moduleSettings?: Feature
   return getAppMenuItems(developerMode, moduleSettings).map((item) => item.id);
 }
 
-export function getSectionDescriptor(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null): AppMenuItem {
+export function getSectionDescriptor(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null, includeFactory = false): AppMenuItem {
+  const documentLabels: Partial<Record<SectionId, string>> = {
+    'factory-documents': '历史文档任务',
+    'factory-document-templates': '文档模板',
+    'factory-document-review': '文档复核',
+    'factory-document-archive': '文档归档',
+  };
+  if (documentLabels[sectionId]) return { id: sectionId, label: documentLabels[sectionId]!, description: '软件工厂文档编制与归档' };
   if (sectionId === 'settings') {
     return { id: 'settings', label: '设置', description: '应用配置与功能管理' };
   }
-  return getAppMenuItems(developerMode, moduleSettings).find((item) => item.id === sectionId) || {
+  return getAppMenuGroups(developerMode, moduleSettings, includeFactory).flatMap((group) => group.items).find((item) => item.id === sectionId) || {
     id: sectionId,
     label: '当前工作区',
     description: '当前业务页面',
@@ -337,6 +364,9 @@ export function getSectionDescriptor(sectionId: SectionId, developerMode: boolea
 }
 
 export function isSectionVisible(sectionId: SectionId, developerMode: boolean, moduleSettings?: FeatureModuleSettings | null) {
+  if (sectionId.startsWith('factory-')) {
+    return getStoredUiAppearance() === 'modern' && isFeatureModuleEnabled(moduleSettings, 'factory');
+  }
   if (sectionId === 'settings' || sectionId === 'home') {
     return true;
   }

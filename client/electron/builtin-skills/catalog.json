@@ -1,0 +1,22 @@
+[
+  {
+    "key": "design-taste-frontend",
+    "id": "ed4d92f9-1467-4d64-9095-79eeff266f21",
+    "name": "Design Taste Frontend",
+    "description": "前端设计与界面优化，兼顾布局、排版、交互和实际预览。",
+    "version": "2.1.5",
+    "source": "https://github.com/Leonxlnx/taste-skill",
+    "commit": "12af471f627f866411b4bd785b19646d3672784c",
+    "license": "MIT"
+  },
+  {
+    "key": "backend-development",
+    "id": "7c860a76-bdb3-4f72-a6de-73ab45830bbb",
+    "name": "backend-development",
+    "description": "后端开发规范，覆盖接口、数据库、鉴权、性能与测试。",
+    "version": "1.0.0",
+    "source": "https://github.com/mrgoonie/claudekit-skills/tree/main/.claude/skills/backend-development",
+    "commit": "80113d86bc4407f105af40a2c4ea58194f7c370a",
+    "license": "MIT"
+  }
+]

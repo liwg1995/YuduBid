@@ -1,3 +1,8 @@
+import ModelPresetSettings, { modelPresetName } from '../components/ModelPresetSettings';
+import TextModelAdvancedSettings from '../components/TextModelAdvancedSettings';
+import ModelConnectionStatus from '../../../shared/ui/ModelConnectionStatus';
+import ModelNamePicker from '../components/ModelNamePicker';
+import ModelPresetEditor from '../components/ModelPresetEditor';
 import SettingsDisclosure from '../components/SettingsDisclosure';
 import StorageSpaceDialog from '../components/StorageSpaceDialog';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -7,10 +12,11 @@ import brandProducerLogo from '../../../assets/brand-producer-logo.svg';
 import { configurableFeatureModules } from '../../../app/menuConfig';
 import { FloatingToolbar, InputWithAction, MarkdownRenderer, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
-import type { ClientConfig, FeatureModuleId, FeatureModuleSettings, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelStatus, LatestReleaseInfo, ModelListCache, SkillSettings, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateProgressEvent, UpdateSource, UsageStatsSummary, UsageTrendRange } from '../../../shared/types';
+import type { AiConfig, ClientConfig, FeatureModuleId, FeatureModuleSettings, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelStatus, LatestReleaseInfo, SkillSettings, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateProgressEvent, UpdateSource, UsageStatsSummary, UsageTrendRange } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
-import type { SettingsPageState } from '../types';
+import type { ModelConnectionResult, ModelPreset, ModelPresets, SavedModelConnectionResult, TextModelPresetConfig } from '../../../shared/types/config';
+import type { ModelPresetDraft, SettingsPageState } from '../types';
 import { getStoredUiThemePreference, setStoredUiThemePreference, UI_THEME_CHANGE_EVENT, type UiThemePreference } from '../../../shared/uiTheme';
 import { getStoredUiAppearance, setStoredUiAppearance, UI_APPEARANCE_CHANGE_EVENT, type UiAppearance } from '../../../shared/uiAppearance';
 import { getStoredReduceMotion, setStoredReduceMotion, REDUCE_MOTION_CHANGE_EVENT } from '../../../shared/motionPreference';
@@ -20,6 +26,12 @@ import '../settingsAppearance.css';
 import '../settingsDesignSystem.css';
 
 type SettingsTab = 'appearance' | 'general' | 'features' | 'text-model' | 'image-model' | 'file-parser' | 'skills' | 'plugins' | 'usage' | 'about';
+type ModelPresetCollection = 'textPresets' | 'imagePresets';
+type ModelEditor = {
+  [Kind in ModelPresetCollection]: { kind: Kind; previous: SettingsPageState[Kind]; returnFocus: HTMLElement | null };
+}[ModelPresetCollection];
+type ModelPresetChanges = Partial<Pick<SettingsPageState, ModelPresetCollection>>;
+
 type ReleaseDownloadStatus = 'idle' | 'downloading' | 'downloaded' | 'installing' | 'error';
 type ReleaseHistoryItem = Pick<LatestReleaseInfo, 'version' | 'name' | 'body' | 'published_at'>;
 type LocalModelHelpKind = 'ollama-text' | 'ollama-image' | 'comfyui';
@@ -192,7 +204,6 @@ const textProviderDefaults: TextModelProfiles = {
 
 const agnesPaidTextModelNames = new Set(['agnes-2.5-pro', 'agnes-2.5-pro-beta', 'agnes-2.5-pro-alpha']);
 const senseNovaTextModelNames = ['sensenova-6.8-flash-lite', 'deepseek-v4-flash', 'deepseek-flash', 'glm-5.2', 'kimi-k3'];
-const senseNovaImageModelNames = ['sensenova-u1.5-lite', 'sensenova-u1.5-fast'];
 const senseNovaOutputLimits: Record<string, number> = {
   'sensenova-6.8-flash-lite': 65536,
   'deepseek-v4-flash': 131072,
@@ -228,15 +239,6 @@ function isAgnesPaidTextModel(provider: TextModelProvider, modelName: string): b
     && agnesPaidTextModelNames.has(modelName.trim().toLowerCase());
 }
 
-function getAgnesImageModels(provider: ImageModelProvider): string[] {
-  if (provider === 'sensenova') return [...senseNovaImageModelNames];
-  return [];
-}
-
-function normalizeModelListCache(cache?: Partial<ModelListCache>): ModelListCache {
-  return { text: cache?.text || {}, image: cache?.image || {} };
-}
-
 function filterRemoteTextModels(provider: TextModelProvider, models: string[]): string[] {
   if (provider !== 'agnes-ai-cn' && provider !== 'agnes-ai-global') return models;
   return models.filter((model) => !model.startsWith('agnes-image-') && !model.startsWith('agnes-video-'));
@@ -261,7 +263,11 @@ function normalizeTextModelProfile(provider: TextModelProvider, profile?: Partia
     concurrency_limit: profile?.concurrency_limit || 10,
     temperature_enabled: profile?.temperature_enabled === true,
     temperature: profile?.temperature ?? 0.7,
+    api_protocol: profile?.api_protocol || 'auto',
     request_mode: profile?.request_mode === 'stream' ? 'stream' : 'normal',
+    status: profile?.status || 'untested',
+    tested_at: profile?.tested_at || '',
+    last_error: profile?.last_error || '',
   };
 }
 
@@ -308,14 +314,7 @@ function findReleaseAssetSize(release: LatestReleaseInfo | null): number {
   return Number(asset?.size || 0);
 }
 
-function normalizeTextModelProfiles(profiles?: Partial<TextModelProfiles>): TextModelProfiles {
-  return textModelProviders.reduce((nextProfiles, provider) => ({
-    ...nextProfiles,
-    [provider.value]: normalizeTextModelProfile(provider.value, profiles?.[provider.value]),
-  }), {} as TextModelProfiles);
-}
-
-function textProfileFromState(textModel: SettingsPageState['textModel']): TextModelConfig {
+function textProfileFromState(textModel: TextModelPresetConfig): TextModelConfig {
   return {
     api_key: textModel.api_key,
     base_url: textModel.provider === 'custom' || textModel.provider === 'ollama' ? textModel.base_url : textProviderDefaults[textModel.provider].base_url,
@@ -327,7 +326,11 @@ function textProfileFromState(textModel: SettingsPageState['textModel']): TextMo
     concurrency_limit: textModel.concurrency_limit,
     temperature_enabled: textModel.temperature_enabled,
     temperature: textModel.temperature,
+    api_protocol: textModel.api_protocol,
     request_mode: textModel.request_mode,
+    status: textModel.status || 'untested',
+    tested_at: textModel.tested_at || '',
+    last_error: textModel.last_error || '',
   };
 }
 
@@ -540,13 +543,6 @@ function normalizeImageModelProfile(provider: ImageModelProvider, profile?: Part
   };
 }
 
-function normalizeImageModelProfiles(profiles?: Partial<ImageModelProfiles>): ImageModelProfiles {
-  return imageProviders.reduce((nextProfiles, provider) => ({
-    ...nextProfiles,
-    [provider.value]: normalizeImageModelProfile(provider.value, profiles?.[provider.value]),
-  }), {} as ImageModelProfiles);
-}
-
 function imageProfileFromState(imageModel: ImageModelConfig): ImageModelConfig {
   return {
     provider: imageModel.provider,
@@ -564,24 +560,21 @@ function imageProfileFromState(imageModel: ImageModelConfig): ImageModelConfig {
   };
 }
 
-const imageStatusMeta: Record<ImageModelStatus, { label: string; description: string }> = {
+const imageStatusMeta: Record<ImageModelStatus, { description: string }> = {
   untested: {
-    label: '未测试',
-    description: '请点击测试确认当前生图模型可用，正文生成时只有可用状态才会自动配图。',
+    description: '点击测试检查此方案的连接，保存模型可保留测试结果。',
   },
   available: {
-    label: '可用',
-    description: '当前生图模型已通过测试，正文生成时会按内容需要自动配图。',
+    description: '此方案已通过测试。应用使用已保存的默认生图方案自动配图。',
   },
   unavailable: {
-    label: '不可用',
-    description: '当前生图模型测试失败，正文生成会跳过配图。',
+    description: '此方案测试失败，请检查服务地址、模型名称或 API Key。',
   },
 };
 
-function resetImageModelStatus(imageModel: ImageModelConfig): ImageModelConfig {
+function resetModelTest<Model extends ModelConnectionResult>(config: Model): Model {
   return {
-    ...imageModel,
+    ...config,
     status: 'untested',
     tested_at: '',
     last_error: '',
@@ -652,21 +645,40 @@ const parserOptions = [
   },
 ];
 
+function initialPresetDraft<Model>(config: Model, models: string[] = [], presets?: ModelPresets<Model>): ModelPresetDraft<Model> {
+  if (presets) return { ...presets, editingId: presets.active_id };
+  const id = 'initial';
+  return { active_id: id, editingId: id, entries: [{ id, name: '', config, models }] };
+}
+
+function editingPreset<Model>(draft: ModelPresetDraft<Model>): ModelPreset<Model> {
+  return draft.entries.find((entry) => entry.id === draft.editingId)!;
+}
+
+function updatePreset<Model>(draft: ModelPresetDraft<Model>, id: string, update: (entry: ModelPreset<Model>) => ModelPreset<Model>): ModelPresetDraft<Model> {
+  return { ...draft, entries: draft.entries.map((entry) => entry.id === id ? update(entry) : entry) };
+}
+
+function withModelTest<Model extends ModelConnectionResult>(entry: ModelPreset<Model>, result: ModelConnectionResult): ModelPreset<Model> {
+  return { ...entry, config: { ...entry.config, status: result.status, tested_at: result.tested_at, last_error: result.last_error } };
+}
+
+function withPresetConnectionResult<Model extends ModelConnectionResult>(presets: ModelPresets<Model>, id: string, result: ModelConnectionResult): ModelPresets<Model> {
+  return { ...presets, entries: presets.entries.map((entry) => entry.id === id ? withModelTest(entry, result) : entry) };
+}
+
+function savedPresets<Model>(draft: ModelPresetDraft<Model>): ModelPresets<Model> {
+  return { active_id: draft.active_id, entries: draft.entries.map((entry) => ({ ...entry, name: entry.name.trim() })) };
+}
+
 const initialState: SettingsPageState = {
-  textModel: {
-    provider: 'agnes-ai-cn',
-    ...textProviderDefaults['agnes-ai-cn'],
-  },
-  textModelProfiles: createDefaultTextModelProfiles(),
+  textPresets: initialPresetDraft({ provider: 'agnes-ai-cn', ...normalizeTextModelProfile('agnes-ai-cn') }),
   textModelOptions: {
     thinking_enabled: false,
     thinking_budget_tokens: 2048,
     thinking_effort: 'high',
   },
-  imageModel: {
-    ...imageProviderDefaults['agnes-ai-cn'],
-  },
-  imageModelProfiles: createDefaultImageModelProfiles(),
+  imagePresets: initialPresetDraft(normalizeImageModelProfile('agnes-ai-cn')),
   fileParser: {
     provider: 'local',
     mineru_token: '',
@@ -801,6 +813,10 @@ function getInitialSettingsTab(): SettingsTab {
 
 function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: SettingsPageProps) {
   const [state, setState] = useState<SettingsPageState>(initialState);
+  const textPreset = editingPreset(state.textPresets);
+  const imagePreset = editingPreset(state.imagePresets);
+  const { config: textModel, models: textModels } = textPreset;
+  const { config: imageModel, models: imageModels } = imagePreset;
   const [uiThemePreference, setUiThemePreference] = useState<UiThemePreference>(getStoredUiThemePreference);
   const [uiAppearance, setUiAppearance] = useState<UiAppearance>(getStoredUiAppearance);
   const [reduceMotion, setReduceMotion] = useState(getStoredReduceMotion);
@@ -820,6 +836,13 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   }, []);
   const [storageOpen, setStorageOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>(getInitialSettingsTab);
+  const [modelEditor, setModelEditor] = useState<ModelEditor | null>(null);
+  const currentSettingsRef = useRef({ activeTab, modelEditor, textPreset, imagePreset, mounted: true });
+  currentSettingsRef.current = { activeTab, modelEditor, textPreset, imagePreset, mounted: true };
+  useEffect(() => {
+    currentSettingsRef.current.mounted = true;
+    return () => { currentSettingsRef.current.mounted = false; };
+  }, []);
   useEffect(() => {
     if (settingsTabs.some((tab) => tab.id === activeTab)) return;
     window.localStorage.setItem(SETTINGS_ACTIVE_TAB_KEY, DEFAULT_SETTINGS_TAB);
@@ -835,15 +858,55 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const savingConfigRef = useRef(false);
   const [configSaveError, setConfigSaveError] = useState('');
   const [savedConfig, setSavedConfig] = useState<ClientConfig | null>(null);
-  const [textModels, setTextModels] = useState<string[]>([]);
+  const savedConfigRef = useRef(savedConfig);
+  savedConfigRef.current = savedConfig;
   const [loadingModelInfo, setLoadingModelInfo] = useState(false);
   const [reasoningEfforts, setReasoningEfforts] = useState<string[]>([]);
-  const [imageModels, setImageModels] = useState<string[]>([]);
-  const [modelListCache, setModelListCache] = useState<ModelListCache>({ text: {}, image: {} });
-  const [loadingModels, setLoadingModels] = useState<'text' | 'image' | null>(null);
-  const [testingTextModel, setTestingTextModel] = useState(false);
-  const [testingImageModel, setTestingImageModel] = useState(false);
-  const [imageTestPreview, setImageTestPreview] = useState<{ src: string; title: string } | null>(null);
+  const [loadingTextModels, setLoadingTextModels] = useState(false);
+  const [loadingImageModels, setLoadingImageModels] = useState(false);
+  const [testingTextModel, setTestingTextModel] = useState<string | null>(null);
+  const [testingImageModel, setTestingImageModel] = useState<string | null>(null);
+  const [imageTestPreview, setImageTestPreview] = useState<{ id: string; src: string; title: string } | null>(null);
+  useEffect(() => window.yibiao?.config.onModelConnectionResult?.((event) => {
+    const { kind, id, ...result } = event;
+    const current = currentSettingsRef.current;
+    if (kind === 'text') {
+      const editor = current.modelEditor?.kind === 'textPresets' && current.textPreset.id === id ? current.modelEditor : null;
+      const originalConfig = editor?.previous.entries.find((entry) => entry.id === id)?.config;
+      setState((prev) => ({
+        ...prev,
+        textPresets: updatePreset(prev.textPresets, id, (entry) => !editor || entry.config === originalConfig ? withModelTest(entry, result) : entry),
+      }));
+      setSavedConfig((prev) => {
+        if (!prev?.text_model_presets) return prev;
+        const presets = withPresetConnectionResult(prev.text_model_presets, id, result);
+        const active = presets.entries.find((entry) => entry.id === id && id === presets.active_id);
+        return {
+          ...prev,
+          text_model_presets: presets,
+          text_model_profiles: active ? { ...prev.text_model_profiles, [active.config.provider]: textProfileFromState(active.config) } : prev.text_model_profiles,
+        };
+      });
+    } else {
+      const editor = current.modelEditor?.kind === 'imagePresets' && current.imagePreset.id === id ? current.modelEditor : null;
+      const originalConfig = editor?.previous.entries.find((entry) => entry.id === id)?.config;
+      setState((prev) => ({
+        ...prev,
+        imagePresets: updatePreset(prev.imagePresets, id, (entry) => !editor || entry.config === originalConfig ? withModelTest(entry, result) : entry),
+      }));
+      setSavedConfig((prev) => {
+        if (!prev?.image_model_presets) return prev;
+        const presets = withPresetConnectionResult(prev.image_model_presets, id, result);
+        const active = presets.entries.find((entry) => entry.id === id && id === presets.active_id);
+        return {
+          ...prev,
+          image_model_presets: presets,
+          image_model: active?.config || prev.image_model,
+          image_model_profiles: active ? { ...prev.image_model_profiles, [active.config.provider]: active.config } : prev.image_model_profiles,
+        };
+      });
+    }
+  }), []);
   const [appVersion, setAppVersion] = useState('');
   const [updateSource, setUpdateSource] = useState<UpdateSource>(getStoredUpdateSource);
   const [checkingLatestRelease, setCheckingLatestRelease] = useState(false);
@@ -857,13 +920,13 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const [localModelHelpKind, setLocalModelHelpKind] = useState<LocalModelHelpKind | null>(null);
   const [releaseDownloadState, setReleaseDownloadState] = useState<ReleaseDownloadState>(() => createInitialReleaseDownloadState());
   useEffect(() => {
-    if (!updateDialogRequest) return;
+    if (!updateDialogRequest || modelEditor) return;
     setActiveTab('about');
     window.localStorage.setItem(SETTINGS_ACTIVE_TAB_KEY, 'about');
     setLatestRelease(updateDialogRequest.release);
     setReleaseDialogOpen(true);
     onUpdateDialogRequestConsumed?.();
-  }, [updateDialogRequest?.id]);
+  }, [updateDialogRequest?.id, modelEditor]);
   const [usageStats, setUsageStats] = useState<UsageStatsSummary | null>(null);
   const [usageRange, setUsageRange] = useState<UsageTrendRange>('14d');
   const { showToast } = useToast();
@@ -935,29 +998,24 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       const config = await window.yibiao?.config.load();
       if (!config) throw new Error('无法读取本机配置，请重试');
 
-      const textModelProfiles = normalizeTextModelProfiles(config.text_model_profiles);
-      const activeTextProfile = normalizeTextModelProfile(config.text_model_provider, textModelProfiles[config.text_model_provider]);
-      const imageModelProfiles = normalizeImageModelProfiles(config.image_model_profiles);
+      const activeTextProfile: TextModelPresetConfig = {
+        provider: config.text_model_provider,
+        ...normalizeTextModelProfile(config.text_model_provider, config.text_model_profiles[config.text_model_provider]),
+      };
       const activeImageProfile = normalizeImageModelProfile(config.image_model.provider, config.image_model);
-      imageModelProfiles[activeImageProfile.provider] = activeImageProfile;
-
       const featureModuleSettings = normalizeFeatureModuleSettings(config.feature_module_settings);
-      const nextModelListCache = normalizeModelListCache(config.model_list_cache);
+      const textPresets = initialPresetDraft(activeTextProfile, config.model_list_cache?.text[activeTextProfile.provider], config.text_model_presets);
+      const imagePresets = initialPresetDraft(activeImageProfile, config.model_list_cache?.image[activeImageProfile.provider], config.image_model_presets);
 
       setState((prev) => ({
         ...prev,
-        textModel: {
-          provider: config.text_model_provider,
-          ...activeTextProfile,
-        },
-        textModelProfiles,
+        textPresets,
         textModelOptions: {
           thinking_enabled: Boolean(config.text_model_options?.thinking_enabled),
           thinking_budget_tokens: Number(config.text_model_options?.thinking_budget_tokens || 2048),
           thinking_effort: config.text_model_options?.thinking_effort === 'max' ? 'max' : 'high',
         },
-        imageModel: activeImageProfile,
-        imageModelProfiles,
+        imagePresets,
         fileParser: {
           provider: config.file_parser.provider,
           mineru_token: config.file_parser.mineru_token || '',
@@ -974,9 +1032,6 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         },
       }));
       setSavedConfig(config);
-      setModelListCache(nextModelListCache);
-      setTextModels(nextModelListCache.text[config.text_model_provider] || []);
-      setImageModels(nextModelListCache.image[activeImageProfile.provider] || []);
       onDeveloperModeChange?.(Boolean(config.developer_mode));
       onFeatureModuleSettingsChange?.(featureModuleSettings);
       return true;
@@ -990,40 +1045,41 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   };
 
-  const getCurrentTextModelProfiles = (): TextModelProfiles => ({
-    ...state.textModelProfiles,
-    [state.textModel.provider]: textProfileFromState(state.textModel),
-  });
+  const getTextConnection = (model: TextModelPresetConfig, profiles = createDefaultTextModelProfiles()): AiConfig => {
+    const profile = textProfileFromState(model);
+    return {
+      ...profile,
+      text_model_provider: model.provider,
+      text_model_profiles: { ...profiles, [model.provider]: profile },
+      text_model_options: state.textModelOptions,
+    };
+  };
 
-  const getCurrentImageModelProfiles = (): ImageModelProfiles => ({
-    ...state.imageModelProfiles,
-    [state.imageModel.provider]: imageProfileFromState(state.imageModel),
-  });
-
-  const createClientConfig = (): ClientConfig => {
-    const textModelProfiles = getCurrentTextModelProfiles();
-    const activeTextProfile = textModelProfiles[state.textModel.provider];
-    const imageModelProfiles = getCurrentImageModelProfiles();
-    const activeImageProfile = imageModelProfiles[state.imageModel.provider];
+  const createClientConfig = (draft = state): ClientConfig => {
+    const textPresets = savedPresets(draft.textPresets);
+    const imagePresets = savedPresets(draft.imagePresets);
+    const textProfiles = createDefaultTextModelProfiles();
+    const imageProfiles = createDefaultImageModelProfiles();
+    for (const entry of textPresets.entries) textProfiles[entry.config.provider] = textProfileFromState(entry.config);
+    for (const entry of imagePresets.entries) imageProfiles[entry.config.provider] = imageProfileFromState(entry.config);
+    const activeText = textPresets.entries.find((entry) => entry.id === textPresets.active_id)!;
+    const activeImage = imagePresets.entries.find((entry) => entry.id === imagePresets.active_id)!;
+    const imageProfile = imageProfileFromState(activeImage.config);
 
     return {
-      text_model_provider: state.textModel.provider,
-      text_model_profiles: textModelProfiles,
-      text_model_options: state.textModelOptions,
-      api_key: activeTextProfile.api_key,
-      base_url: activeTextProfile.base_url,
-      model_name: activeTextProfile.model_name,
-      image_model: activeImageProfile,
-      image_model_profiles: imageModelProfiles,
+      ...getTextConnection(activeText.config, textProfiles),
+      ...(savedConfig?.text_model_presets && { text_model_presets: textPresets }),
+      ...(savedConfig?.image_model_presets && { image_model_presets: imagePresets }),
+      image_model: imageProfile,
+      image_model_profiles: { ...imageProfiles, [imageProfile.provider]: imageProfile },
       file_parser: {
-        provider: state.fileParser.provider,
-        mineru_token: state.fileParser.mineru_token || '',
+        provider: draft.fileParser.provider,
+        mineru_token: draft.fileParser.mineru_token || '',
       },
-      skill_settings: normalizeSkillSettings(state.skillSettings),
-      feature_module_settings: normalizeFeatureModuleSettings(state.featureModuleSettings),
-      developer_mode: state.general.developer_mode,
-      agent_settings: { ...state.general.agent_settings, schema_version: 1, experimental_writes_enabled: false },
-      model_list_cache: modelListCache,
+      skill_settings: normalizeSkillSettings(draft.skillSettings),
+      feature_module_settings: normalizeFeatureModuleSettings(draft.featureModuleSettings),
+      developer_mode: draft.general.developer_mode,
+      agent_settings: { ...draft.general.agent_settings, schema_version: 1, experimental_writes_enabled: false },
     };
   };
 
@@ -1205,43 +1261,28 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   };
 
   const updateImageModelConfig = (partial: Partial<Omit<ImageModelConfig, 'provider'>>, options: { clearModels?: boolean } = {}) => {
-    if (options.clearModels) {
-      setImageModels([]);
-      setModelListCache((prev) => ({
-        ...prev,
-        image: { ...prev.image, [state.imageModel.provider]: [] },
-      }));
-    }
-
+    setImageTestPreview(null);
     setState((prev) => ({
       ...prev,
-      ...(() => {
-        const imageModel = resetImageModelStatus({ ...prev.imageModel, ...partial });
-        return {
-          imageModel,
-          imageModelProfiles: {
-            ...prev.imageModelProfiles,
-            [prev.imageModel.provider]: imageProfileFromState(imageModel),
-          },
-        };
-      })(),
+      imagePresets: updatePreset(prev.imagePresets, imagePreset.id, (entry) => ({
+        ...entry,
+        config: resetModelTest({ ...entry.config, ...partial }),
+        models: options.clearModels ? [] : entry.models,
+      })),
     }));
   };
 
   const updateImageModelProvider = (provider: ImageModelProvider) => {
-    setImageModels(modelListCache.image[provider] || []);
     setImageTestPreview(null);
     setState((prev) => ({
       ...prev,
-      imageModelProfiles: {
-        ...prev.imageModelProfiles,
-        [prev.imageModel.provider]: imageProfileFromState(prev.imageModel),
-      },
-      imageModel: normalizeImageModelProfile(provider, prev.imageModelProfiles[provider]),
+      imagePresets: updatePreset(prev.imagePresets, imagePreset.id, (entry) => ({
+        ...entry, config: normalizeImageModelProfile(provider), models: [],
+      })),
     }));
   };
 
-  const saveClientConfig = async (config: ClientConfig) => {
+  const saveClientConfig = async (config: ClientConfig, successMessage: string | null = '配置已保存') => {
     if (savingConfigRef.current || configLoading || !savedConfig) return false;
     savingConfigRef.current = true;
     setSavingConfig(true);
@@ -1249,7 +1290,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     try {
       const result = await window.yibiao?.config.save(config);
       if (!result?.success) setConfigSaveError(result?.message || '配置保存失败');
-      showToast(result?.success ? '配置已保存' : result?.message || '配置保存失败', result?.success ? 'success' : 'error');
+      if (result?.success && successMessage) showToast(successMessage, 'success');
+      if (!result?.success) showToast(result?.message || '配置保存失败', 'error');
       if (result?.success) {
         setSavedConfig(config);
         onDeveloperModeChange?.(Boolean(config.developer_mode));
@@ -1267,8 +1309,71 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   };
 
-  const saveTextConfig = async () => {
-    return saveClientConfig(createClientConfig());
+  const saveModelCatalog = async (changes: ModelPresetChanges, successMessage: string | null) => {
+    const saved = savedConfigRef.current;
+    if (!saved) return false;
+    const config = createClientConfig({ ...state, ...changes });
+    const projection = changes.textPresets ? {
+      text_model_presets: config.text_model_presets,
+      text_model_provider: config.text_model_provider,
+      text_model_profiles: config.text_model_profiles,
+      model_name: config.model_name,
+      base_url: config.base_url,
+      api_key: config.api_key,
+    } : {
+      image_model_presets: config.image_model_presets,
+      image_model_profiles: config.image_model_profiles,
+      image_model: config.image_model,
+    };
+    // 模型表单保存时，保留后台请求写入的最新模型能力缓存。
+    const { model_capabilities_cache: _capabilities, ...baseConfig } = saved;
+    if (!await saveClientConfig({ ...baseConfig, ...projection }, successMessage)) return false;
+    setState((prev) => ({ ...prev, ...changes }));
+    return true;
+  };
+
+  const changeModelCatalog = async (kind: ModelPresetCollection, id: string, remove = false) => {
+    if (remove && state[kind].active_id === id) return false;
+    const applyChange = <Model,>(draft: ModelPresetDraft<Model>): ModelPresetDraft<Model> => {
+      if (!remove) return { ...draft, active_id: id };
+      return {
+        ...draft,
+        editingId: draft.editingId === id ? draft.active_id : draft.editingId,
+        entries: draft.entries.filter((entry) => entry.id !== id),
+      };
+    };
+    const changes = kind === 'textPresets'
+      ? { textPresets: applyChange(state.textPresets) }
+      : { imagePresets: applyChange(state.imagePresets) };
+    const saved = await saveModelCatalog(changes, remove ? '模型方案已删除' : '默认模型已切换');
+    if (saved && remove && imageTestPreview?.id === id) setImageTestPreview(null);
+    return saved;
+  };
+
+  const closeModelEditor = () => {
+    if (!modelEditor || savingConfigRef.current) return;
+    const { kind, previous } = modelEditor;
+    const saved = savedConfigRef.current;
+    if (kind === 'textPresets') {
+      setState((prev) => ({ ...prev, textPresets: { ...previous, ...saved?.text_model_presets } }));
+    } else {
+      setState((prev) => ({ ...prev, imagePresets: { ...previous, ...saved?.image_model_presets } }));
+    }
+    setConfigSaveError('');
+    setImageTestPreview(null);
+    setModelEditor(null);
+  };
+
+  const saveModelEditor = async () => {
+    if (!modelEditor) return false;
+    const saved = await saveModelCatalog(modelEditor.kind === 'textPresets'
+      ? { textPresets: state.textPresets }
+      : { imagePresets: state.imagePresets }, '模型方案已保存');
+    if (saved) {
+      setImageTestPreview(null);
+      setModelEditor(null);
+    }
+    return saved;
   };
 
   const updateDeveloperMode = (developerMode: boolean) => {
@@ -1286,53 +1391,72 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }));
   };
 
-  const updateTextModelProvider = (provider: TextModelProvider) => {
-    setTextModels(modelListCache.text[provider] || []);
-    setReasoningEfforts([]);
+  const openModelEditor = (kind: ModelPresetCollection, presetId?: string) => {
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfigSaveError('');
+    setImageTestPreview(null);
+    if (kind === 'textPresets') {
+      const previous = state.textPresets;
+      const provider = previous.entries.find((entry) => entry.id === previous.active_id)?.config.provider || 'custom';
+      const id = presetId || crypto.randomUUID();
+      setModelEditor({ kind, previous, returnFocus });
+      setReasoningEfforts([]);
+      setState((prev) => ({
+        ...prev,
+        textPresets: {
+          ...previous,
+          editingId: id,
+          entries: presetId ? previous.entries : [...previous.entries, {
+            id, name: '', config: { provider, ...normalizeTextModelProfile(provider) }, models: [],
+          }],
+        },
+      }));
+      return;
+    }
+    const previous = state.imagePresets;
+    const provider = previous.entries.find((entry) => entry.id === previous.active_id)?.config.provider || 'custom';
+    const id = presetId || crypto.randomUUID();
+    setModelEditor({ kind, previous, returnFocus });
     setState((prev) => ({
       ...prev,
-      textModelProfiles: {
-        ...prev.textModelProfiles,
-        [prev.textModel.provider]: textProfileFromState(prev.textModel),
-      },
-      textModel: {
-        provider,
-        ...normalizeTextModelProfile(provider, prev.textModelProfiles[provider]),
+      imagePresets: {
+        ...previous,
+        editingId: id,
+        entries: presetId ? previous.entries : [...previous.entries, {
+          id, name: '', config: normalizeImageModelProfile(provider), models: [],
+        }],
       },
     }));
   };
 
+  const updateTextModelProvider = (provider: TextModelProvider) => {
+    setReasoningEfforts([]);
+    setState((prev) => ({
+      ...prev,
+      textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => ({
+        ...entry, config: { provider, ...normalizeTextModelProfile(provider) }, models: [],
+      })),
+    }));
+  };
+
   const updateTextModelConfig = (partial: Partial<TextModelConfig>, options: { clearModels?: boolean } = {}) => {
-    if (options.clearModels) {
-      setTextModels([]);
-      setModelListCache((prev) => ({
-        ...prev,
-        text: { ...prev.text, [state.textModel.provider]: [] },
-      }));
-    }
     if (partial.base_url !== undefined || partial.api_key !== undefined || partial.model_name !== undefined) {
       setReasoningEfforts([]);
     }
 
     setState((prev) => ({
       ...prev,
-      ...(() => {
-        const textModel = { ...prev.textModel, ...partial };
-        const senseNovaLimit = prev.textModel.provider === 'sensenova' ? senseNovaOutputLimits[textModel.model_name] : undefined;
-        if (senseNovaLimit && Number(textModel.output_token_limit || 0) > senseNovaLimit) textModel.output_token_limit = senseNovaLimit;
-        return {
-          textModel,
-          textModelProfiles: {
-            ...prev.textModelProfiles,
-            [prev.textModel.provider]: textProfileFromState(textModel),
-          },
-        };
-      })(),
+      textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => {
+        const config = { ...entry.config, ...partial };
+        const senseNovaLimit = config.provider === 'sensenova' ? senseNovaOutputLimits[config.model_name] : undefined;
+        if (senseNovaLimit && Number(config.output_token_limit || 0) > senseNovaLimit) config.output_token_limit = senseNovaLimit;
+        return { ...entry, config: resetModelTest(config), models: options.clearModels ? [] : entry.models };
+      }),
     }));
   };
 
   const openTextProviderApiKeyPage = async () => {
-    const url = textProviderApiKeyUrls[state.textModel.provider];
+    const url = textProviderApiKeyUrls[textModel.provider];
     if (!url) {
       showToast('自定义服务商没有预置 API Key 获取页面', 'info');
       return;
@@ -1349,7 +1473,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   };
 
   const openImageProviderApiKeyPage = async () => {
-    const url = imageProviderApiKeyUrls[state.imageModel.provider];
+    const url = imageProviderApiKeyUrls[imageModel.provider];
     if (!url) {
       showToast('自定义生图服务没有预置 API Key 获取页面', 'info');
       return;
@@ -1376,103 +1500,90 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   };
 
-  const testTextConfig = async () => {
+  const persistConnectionTest = async (kind: SavedModelConnectionResult['kind'], id: string, config: TextModelPresetConfig | ImageModelConfig, result: Omit<SavedModelConnectionResult, 'kind' | 'id'>) => {
     try {
-      setTestingTextModel(true);
-      const config = createClientConfig();
-      const result = await window.yibiao?.config.save(config);
-      if (!result?.success) throw new Error(result?.message || '保存文本模型配置失败');
-      setSavedConfig(config);
-      const content = await window.yibiao?.ai.chat({
-        messages: [{ role: 'user', content: 'hi' }],
-        temperature: 0,
-        timeout_ms: state.textModel.provider === 'sensenova' ? 60000 : 30000,
-        ...(state.textModel.provider === 'sensenova' && state.textModel.model_name !== 'kimi-k3' ? { reasoning_effort: 'none' } : {}),
-        timeout_message: '文本模型测试超时，请检查 Base URL、API Key 或模型名称',
-        logTitle: '文本模型测试',
-      });
-      const reply = (content || '').trim();
-      showToast(reply ? `测试成功：${reply.slice(0, 160)}` : '测试成功', 'success');
+      const bridge = window.yibiao;
+      if (!bridge?.config.recordModelConnectionResult) throw new Error('请重新打开客户端后保存检测结果');
+      const saved = await bridge.config.recordModelConnectionResult({ kind, id, config, ...result });
+      if (!saved) showToast('方案已有更新，本次检测结果未保存。', 'info');
+      return Boolean(saved);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '测试失败', 'error');
-    } finally {
-      setTestingTextModel(false);
+      showToast(error instanceof Error ? error.message : '检测结果保存失败', 'error');
+      return false;
     }
   };
 
-  const saveImageConfig = async () => {
-    return saveClientConfig(createClientConfig());
+  const testTextConfig = async (target: ModelPreset<TextModelPresetConfig>) => {
+    const { id, config } = target;
+    if (testingTextModel) return;
+    setTestingTextModel(id);
+    const testedAt = new Date().toISOString();
+    let reply = '';
+    let errorMessage = '';
+    try {
+      const bridge = window.yibiao;
+      if (!bridge?.config.testTextModel) throw new Error('请重新打开客户端后测试文本模型');
+      const content = await bridge.config.testTextModel(getTextConnection(config), {
+        messages: [{ role: 'user', content: 'hi' }],
+        temperature: 0,
+        timeout_ms: config.provider === 'sensenova' ? 60000 : 30000,
+        ...(config.provider === 'sensenova' && config.model_name !== 'kimi-k3' ? { reasoning_effort: 'none' } : {}),
+        timeout_message: '文本模型测试超时，请检查 Base URL、API Key 或模型名称',
+        logTitle: '文本模型测试',
+      });
+      reply = (content || '').trim();
+      if (config.api_key) reply = reply.replaceAll(config.api_key, '[凭据已隐藏]');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '文本模型测试失败';
+      errorMessage = config.api_key ? message.replaceAll(config.api_key, '[凭据已隐藏]') : message;
+    }
+    try {
+      const result = { status: errorMessage ? 'unavailable' as const : 'available' as const, tested_at: testedAt, last_error: errorMessage };
+      if (modelEditor) {
+        const current = currentSettingsRef.current;
+        if (!current.mounted || current.modelEditor !== modelEditor || current.textPreset.config !== config) return;
+        setState((prev) => ({ ...prev, textPresets: updatePreset(prev.textPresets, id, (entry) => withModelTest(entry, result)) }));
+      } else if (!await persistConnectionTest('text', id, config, result)) {
+        return;
+      }
+      showToast(errorMessage || `${modelPresetName(target)}检测通过${reply ? ' · ' + reply.slice(0, 100) : ''}`, errorMessage ? 'error' : 'success');
+    } finally {
+      setTestingTextModel(null);
+    }
   };
 
-  const testImageConfig = async () => {
+  const testImageConfig = async (target: ModelPreset<ImageModelConfig>) => {
+    const { id, config } = target;
+    if (testingImageModel) return;
+    setTestingImageModel(id);
+    const testedAt = new Date().toISOString();
+    setImageTestPreview(null);
+    let errorMessage = '';
+    let previewSrc = '';
     try {
-      setTestingImageModel(true);
-      const config = createClientConfig();
-      const result = await window.yibiao?.ai.testImageModel(config);
-      if (!result?.success) {
-        throw new Error(result?.message || '生图模型测试失败');
-      }
-      const testedImageModel: ImageModelConfig = {
-        ...config.image_model,
-        status: 'available',
-        tested_at: new Date().toISOString(),
-        last_error: '',
-      };
-      const testedConfig: ClientConfig = {
-        ...config,
-        image_model: testedImageModel,
-        image_model_profiles: {
-          ...config.image_model_profiles,
-          [testedImageModel.provider]: testedImageModel,
-        },
-      };
-      await window.yibiao?.config.save(testedConfig);
-      setState((prev) => ({
-        ...prev,
-        imageModel: testedConfig.image_model,
-        imageModelProfiles: {
-          ...prev.imageModelProfiles,
-          [testedConfig.image_model.provider]: imageProfileFromState(testedConfig.image_model),
-        },
-      }));
-      setSavedConfig(testedConfig);
-      const previewSrc = result?.image_url || (result?.image_data ? `data:${result.mime_type || 'image/png'};base64,${result.image_data}` : '');
-
-      if (previewSrc) {
-        setImageTestPreview({ src: previewSrc, title: `${imageProviderLabels[state.imageModel.provider]} 测试图片` });
-      }
-
-      showToast(result?.message || '生图模型测试成功', result?.success ? 'success' : 'error');
+      const result = await window.yibiao?.ai.testImageModel({ image_model: imageProfileFromState(config) });
+      if (!result?.success) throw new Error(result?.message || '生图模型测试失败');
+      previewSrc = result.image_url || (result.image_data ? `data:${result.mime_type || 'image/png'};base64,${result.image_data}` : '');
     } catch (error) {
       const message = error instanceof Error ? error.message : '生图模型测试失败';
-      const config = createClientConfig();
-      const failedImageModel: ImageModelConfig = {
-        ...config.image_model,
-        status: 'unavailable',
-        tested_at: new Date().toISOString(),
-        last_error: message,
-      };
-      const failedConfig: ClientConfig = {
-        ...config,
-        image_model: failedImageModel,
-        image_model_profiles: {
-          ...config.image_model_profiles,
-          [failedImageModel.provider]: failedImageModel,
-        },
-      };
-      await window.yibiao?.config.save(failedConfig).catch(() => undefined);
-      setState((prev) => ({
-        ...prev,
-        imageModel: failedConfig.image_model,
-        imageModelProfiles: {
-          ...prev.imageModelProfiles,
-          [failedConfig.image_model.provider]: imageProfileFromState(failedConfig.image_model),
-        },
-      }));
-      setSavedConfig(failedConfig);
-      showToast(message, 'error');
+      errorMessage = config.api_key ? message.replaceAll(config.api_key, '[凭据已隐藏]') : message;
+    }
+    try {
+      const result = { status: errorMessage ? 'unavailable' as const : 'available' as const, tested_at: testedAt, last_error: errorMessage };
+      if (modelEditor) {
+        const current = currentSettingsRef.current;
+        if (!current.mounted || current.modelEditor !== modelEditor || current.imagePreset.config !== config) return;
+        setState((prev) => ({ ...prev, imagePresets: updatePreset(prev.imagePresets, id, (entry) => withModelTest(entry, result)) }));
+      } else if (!await persistConnectionTest('image', id, config, result)) {
+        return;
+      }
+      const current = currentSettingsRef.current;
+      if (previewSrc && current.mounted && current.activeTab === 'image-model' && current.modelEditor === modelEditor) {
+        setImageTestPreview({ id, src: previewSrc, title: `${modelPresetName(target)}的测试图片` });
+      }
+      showToast(errorMessage || `${modelPresetName(target)}检测通过`, errorMessage ? 'error' : 'success');
     } finally {
-      setTestingImageModel(false);
+      setTestingImageModel(null);
     }
   };
 
@@ -1547,49 +1658,35 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
 
   const fetchTextModels = async () => {
     try {
-      setLoadingModels('text');
-      const result = await window.yibiao?.config.listModels(createClientConfig());
-      const builtInModels = getBuiltInTextModels(state.textModel.provider);
-      const remoteModels = filterRemoteTextModels(state.textModel.provider, result?.models || []);
+      setLoadingTextModels(true);
+      const result = await window.yibiao?.config.listModels(getTextConnection(textModel));
+      if (currentSettingsRef.current.modelEditor !== modelEditor) return;
+      const builtInModels = getBuiltInTextModels(textModel.provider);
+      const remoteModels = filterRemoteTextModels(textModel.provider, [...new Set(result?.models || [])]);
       const availableSenseNovaModels = remoteModels.filter((model) => !model.startsWith('sensenova-u1.'));
-      const models = state.textModel.provider === 'sensenova'
+      const models = textModel.provider === 'sensenova'
         ? result?.success ? availableSenseNovaModels : builtInModels
         : remoteModels;
-      setTextModels(models);
-      if (result?.success) {
-        setModelListCache((prev) => ({
-          ...prev,
-          text: { ...prev.text, [state.textModel.provider]: models },
-        }));
-      }
-      if (result?.success && models.length > 0) {
-        setReasoningEfforts([]);
-        setState((prev) => ({
-          ...prev,
-          ...(() => {
-            const textModel = models.includes(prev.textModel.model_name)
-              ? prev.textModel
-              : { ...prev.textModel, model_name: models[0] };
-            return {
-              textModel,
-              textModelProfiles: {
-                ...prev.textModelProfiles,
-                [prev.textModel.provider]: textProfileFromState(textModel),
-              },
-            };
-          })(),
-        }));
-      }
+      setState((prev) => ({
+        ...prev,
+        textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => {
+          if (entry.config !== textModel) return entry;
+          const modelName = textModel.model_name && (textModel.provider === 'custom' || models.includes(textModel.model_name))
+            ? textModel.model_name : models[0] || textModel.model_name;
+          return { ...entry, models, config: modelName === textModel.model_name ? textModel : resetModelTest({ ...textModel, model_name: modelName }) };
+        }),
+      }));
+      if (currentSettingsRef.current.textPreset.config === textModel) setReasoningEfforts([]);
       showToast(result?.message || `获取到 ${result?.models.length || 0} 个文本模型`, result?.success ? 'success' : 'error');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '获取文本模型失败', 'error');
     } finally {
-      setLoadingModels(null);
+      setLoadingTextModels(false);
     }
   };
 
   const fillTextModelParameters = async () => {
-    const modelName = state.textModel.model_name.trim();
+    const modelName = textModel.model_name.trim();
     if (!modelName) {
       showToast('请先填写文本模型名称', 'info');
       return;
@@ -1601,6 +1698,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         showToast(result?.message || '未获取到模型信息', 'info');
         return;
       }
+      if (currentSettingsRef.current.modelEditor !== modelEditor || currentSettingsRef.current.textPreset.config !== textModel) return;
       const model = result.model;
       const partial: Partial<TextModelConfig> = {
         output_token_limit: model.output,
@@ -1611,7 +1709,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       if (model.imageInputStatus === 'supported' || model.imageInputStatus === 'mixed') partial.multimodal_enabled = true;
       if (model.imageInputStatus === 'unsupported') partial.multimodal_enabled = false;
       if (model.temperatureStatus === 'unsupported') partial.temperature_enabled = false;
-      if (state.textModel.reasoning_effort && model.reasoningEfforts.length && !model.reasoningEfforts.includes(state.textModel.reasoning_effort)) partial.reasoning_effort = '';
+      if (textModel.reasoning_effort && model.reasoningEfforts.length && !model.reasoningEfforts.includes(textModel.reasoning_effort)) partial.reasoning_effort = '';
       setReasoningEfforts(model.reasoningEfforts);
       updateTextModelConfig(partial);
       showToast('已获取并填写模型高级参数，请检查后保存', 'success');
@@ -1622,115 +1720,77 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   };
 
-  const fetchImageModels = async () => {
-    try {
-      setLoadingModels('image');
-      if (state.imageModel.provider === 'agnes-ai-cn' || state.imageModel.provider === 'agnes-ai-global' || state.imageModel.provider === 'sensenova' || state.imageModel.provider === 'ollama' || state.imageModel.provider === 'custom') {
-        const providerLabel = imageProviderLabels[state.imageModel.provider];
-        const baseUrl = state.imageModel.provider === 'custom'
-          ? state.imageModel.base_url || ''
-          : state.imageModel.base_url || imageProviderDefaults[state.imageModel.provider].base_url || '';
+  const applyImageModelList = (models: string[]) => {
+    if (models.length && !models.includes(imageModel.model_name) && imageModel.provider !== 'custom') setImageTestPreview(null);
+    setState((prev) => ({
+      ...prev,
+      imagePresets: updatePreset(prev.imagePresets, imagePreset.id, (entry) => {
+        if (entry.config !== imageModel) return entry;
+        const modelName = imageModel.model_name && (imageModel.provider === 'custom' || models.includes(imageModel.model_name))
+          ? imageModel.model_name : models[0] || imageModel.model_name;
+        return {
+          ...entry,
+          models,
+          config: modelName === imageModel.model_name ? imageModel : resetModelTest({ ...imageModel, model_name: modelName }),
+        };
+      }),
+    }));
+  };
 
-        if (state.imageModel.provider !== 'ollama' && !state.imageModel.api_key.trim()) {
-          setImageModels([]);
+  const fetchImageModels = async () => {
+    const { provider, api_key, base_url, model_name } = imageModel;
+    try {
+      setLoadingImageModels(true);
+      if (provider === 'agnes-ai-cn' || provider === 'agnes-ai-global' || provider === 'sensenova' || provider === 'ollama' || provider === 'custom') {
+        const providerLabel = imageProviderLabels[provider];
+
+        if (provider !== 'ollama' && !api_key.trim()) {
           showToast(`请先填写${providerLabel} API Key`, 'info');
           return;
         }
 
-        if (!baseUrl.trim()) {
-          setImageModels([]);
+        if (!base_url?.trim()) {
           showToast(`请先填写${providerLabel} Base URL`, 'info');
           return;
         }
 
-        const config = createClientConfig();
-        const result = await window.yibiao?.config.listModels({
-          ...config,
-          api_key: state.imageModel.api_key,
-          base_url: baseUrl,
-          model_name: state.imageModel.model_name,
-        });
+        const result = await window.yibiao?.config.listModels({ text_model_provider: provider, api_key, base_url, model_name });
         if (!result?.success) {
-          setImageModels([]);
           showToast(result?.message || `获取${providerLabel}模型失败`, 'error');
           return;
         }
 
-        const builtInModels = getAgnesImageModels(state.imageModel.provider);
-        const remoteModels = filterRemoteImageModels(state.imageModel.provider, result.models || []);
-        const availableSenseNovaModels = remoteModels.filter((model) => model.startsWith('sensenova-u1.'));
-        const models = state.imageModel.provider === 'sensenova'
-          ? result?.success ? availableSenseNovaModels : builtInModels
-          : remoteModels;
-        setImageModels(models);
-        setModelListCache((prev) => ({
-          ...prev,
-          image: { ...prev.image, [state.imageModel.provider]: models },
-        }));
-        if (result?.success && models.length > 0) {
-          setState((prev) => ({
-            ...prev,
-            ...(() => {
-              const imageModel = models.includes(prev.imageModel.model_name)
-                ? prev.imageModel
-                : resetImageModelStatus({ ...prev.imageModel, model_name: models[0] });
-              return {
-                imageModel,
-                imageModelProfiles: {
-                  ...prev.imageModelProfiles,
-                  [prev.imageModel.provider]: imageProfileFromState(imageModel),
-                },
-              };
-            })(),
-          }));
-        }
-        const message = remoteModels.length > 0
+        if (currentSettingsRef.current.modelEditor !== modelEditor) return;
+        const remoteModels = filterRemoteImageModels(provider, [...new Set(result.models || [])]);
+        const models = provider === 'sensenova' ? remoteModels.filter((model) => model.startsWith('sensenova-u1.')) : remoteModels;
+        applyImageModelList(models);
+        const message = models.length > 0
           ? `获取到 ${models.length} 个${providerLabel}生图模型`
           : `${providerLabel}接口未返回生图模型`;
-        showToast(message, remoteModels.length > 0 ? 'success' : 'info');
+        showToast(message, models.length > 0 ? 'success' : 'info');
         return;
       }
 
-      if (state.imageModel.provider === 'volcengine') {
-        setImageModels([]);
+      if (provider === 'volcengine') {
         showToast('火山方舟请填写控制台中已开通的模型或推理接入点 ID。');
         return;
       }
 
-      if (state.imageModel.provider === 'google-ai-studio') {
-        const models = [
+      if (provider === 'google-ai-studio') {
+        applyImageModelList([
           'gemini-3.1-flash-image-preview',
           'gemini-3-pro-image-preview',
           'gemini-2.5-flash-image',
-        ];
-        setImageModels(models);
-        setModelListCache((prev) => ({
-          ...prev,
-          image: { ...prev.image, [state.imageModel.provider]: models },
-        }));
-        setState((prev) => ({
-          ...prev,
-          ...(() => {
-            const imageModel = models.includes(prev.imageModel.model_name)
-              ? prev.imageModel
-              : resetImageModelStatus({ ...prev.imageModel, model_name: models[0] });
-            return {
-              imageModel,
-              imageModelProfiles: {
-                ...prev.imageModelProfiles,
-                [prev.imageModel.provider]: imageProfileFromState(imageModel),
-              },
-            };
-          })(),
-        }));
+        ]);
         showToast('已载入 Google AI Studio 生图模型', 'success');
         return;
       }
 
-      setImageModels([]);
       showToast('该服务商模型列表接口暂未接入。');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '获取生图模型失败', 'error');
     } finally {
-      setLoadingModels(null);
+      setLoadingImageModels(false);
     }
   };
 
@@ -1740,15 +1800,12 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
 
     if (activeTab === 'text-model') {
-      return JSON.stringify({
-        provider: state.textModel.provider,
-        profiles: getCurrentTextModelProfiles(),
-        modelListCache: modelListCache.text,
-      }) !== JSON.stringify({
-        provider: savedConfig.text_model_provider,
-        profiles: normalizeTextModelProfiles(savedConfig.text_model_profiles),
-        modelListCache: normalizeModelListCache(savedConfig.model_list_cache).text,
-      });
+      if (!savedConfig.text_model_presets) {
+        const provider = savedConfig.text_model_provider;
+        return textModel.provider !== provider
+          || JSON.stringify(textProfileFromState(textModel)) !== JSON.stringify(normalizeTextModelProfile(provider, savedConfig.text_model_profiles[provider]));
+      }
+      return JSON.stringify(savedPresets(state.textPresets)) !== JSON.stringify(savedConfig.text_model_presets);
     }
 
     if (activeTab === 'general') {
@@ -1757,15 +1814,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
 
     if (activeTab === 'image-model') {
-      return JSON.stringify({
-        provider: state.imageModel.provider,
-        profiles: getCurrentImageModelProfiles(),
-        modelListCache: modelListCache.image,
-      }) !== JSON.stringify({
-        provider: savedConfig.image_model.provider,
-        profiles: normalizeImageModelProfiles(savedConfig.image_model_profiles),
-        modelListCache: normalizeModelListCache(savedConfig.model_list_cache).image,
-      });
+      if (!savedConfig.image_model_presets) {
+        return JSON.stringify(imageProfileFromState(imageModel)) !== JSON.stringify(normalizeImageModelProfile(savedConfig.image_model.provider, savedConfig.image_model));
+      }
+      return JSON.stringify(savedPresets(state.imagePresets)) !== JSON.stringify(savedConfig.image_model_presets);
     }
 
     if (activeTab === 'file-parser') {
@@ -1788,10 +1840,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       return saveClientConfig(createClientConfig());
     }
     if (activeTab === 'text-model') {
-      return saveTextConfig();
+      return saveModelEditor();
     }
     if (activeTab === 'image-model') {
-      return saveImageConfig();
+      return saveModelEditor();
     }
     if (activeTab === 'file-parser') {
       return saveFileParserConfig();
@@ -1805,7 +1857,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     return true;
   };
 
-  const canSaveActiveTab = activeTab === 'general' || activeTab === 'text-model' || activeTab === 'image-model' || activeTab === 'file-parser' || activeTab === 'skills' || activeTab === 'features';
+  const canSaveActiveTab = activeTab === 'general' || activeTab === 'file-parser' || activeTab === 'skills' || activeTab === 'features';
   const activeTabDirty = isActiveTabDirty();
   useEffect(() => {
     if (uiAppearance !== 'modern' || !activeTabDirty) return undefined;
@@ -1825,7 +1877,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     setActiveTab(tab);
   };
   const requestTabChange = (tab: SettingsTab) => {
-    if (tab === activeTab || pendingSection || savingConfigRef.current || configLoading) return;
+    if (tab === activeTab || modelEditor || pendingSection || savingConfigRef.current || configLoading) return;
     if (getStoredUiAppearance() === 'modern' && activeTabDirty) {
       setPendingTab(tab);
       return;
@@ -1853,14 +1905,16 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       setSwitchingTab(false);
     }
   };
-  const currentTextProviderDefault = textProviderDefaults[state.textModel.provider];
-  const imageModelStatus: ImageModelStatus = state.imageModel.status || 'untested';
+  const currentTextProviderDefault = textProviderDefaults[textModel.provider];
+  const imageModelStatus: ImageModelStatus = imageModel.status || 'untested';
   const currentImageStatus = imageStatusMeta[imageModelStatus];
-  const imageTestTime = formatImageTestTime(state.imageModel.tested_at);
-  const comfyUiWorkflowValidation = validateComfyUiWorkflowJson(state.imageModel.comfyui_workflow || '');
+  const imageEditorTesting = testingImageModel === imagePreset.id;
+  const imageTestTime = formatImageTestTime(imageModel.tested_at);
+  const comfyUiWorkflowValidation = validateComfyUiWorkflowJson(imageModel.comfyui_workflow || '');
   const pasteComfyUiWorkflow = async () => {
     try {
       const value = await navigator.clipboard.readText();
+      if (currentSettingsRef.current.modelEditor !== modelEditor) return;
       if (!value.trim()) {
         showToast('剪贴板中没有可粘贴的内容', 'info');
         return;
@@ -1872,7 +1926,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   };
   const formatComfyUiWorkflow = () => {
-    const raw = String(state.imageModel.comfyui_workflow || '').trim();
+    const raw = String(imageModel.comfyui_workflow || '').trim();
     if (!raw) return;
     try {
       updateImageModelConfig({ comfyui_workflow: JSON.stringify(JSON.parse(raw), null, 2) });
@@ -1931,7 +1985,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   return (
     <div className={`settings-page${activeTab === 'appearance' ? ' is-appearance-page' : ''}`}>
       {storageOpen && <StorageSpaceDialog onClose={() => setStorageOpen(false)} />}
-      <SettingsLayout navigationDisabled={configLoading || savingConfig || switchingTab} activeTab={activeTab} tabs={settingsTabs} description={settingsTabDescriptions[activeTab]}
+      <SettingsLayout navigationDisabled={configLoading || savingConfig || switchingTab || Boolean(modelEditor)} activeTab={activeTab} tabs={settingsTabs} description={settingsTabDescriptions[activeTab]}
         onTabChange={(id) => requestTabChange(id as SettingsTab)}
         headerAction={uiAppearance === 'modern' && canSaveActiveTab ? (
           <div className="modern-settings-save-control">
@@ -1942,7 +1996,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
 
       {!savedConfig ? <div className="settings-config-feedback" role={configLoadError ? 'alert' : 'status'}><strong>{configLoadError ? '配置读取失败' : '正在读取配置…'}</strong><p>{configLoadError || '读取完成后即可查看和修改本机设置。'}</p>{configLoadError && <button type="button" className="secondary-action" disabled={configLoading} onClick={() => void loadTextConfig()}>{configLoading ? '正在重试…' : '重新读取'}</button>}</div> : <>
       {configLoadError && <div className="settings-config-feedback is-error" role="alert"><p>{configLoadError} 本页修改仍保留，请重试。</p><button type="button" className="secondary-action" disabled={configLoading} onClick={() => void loadTextConfig()}>重新读取</button></div>}
-      {configSaveError && <div className="settings-config-feedback is-error" role="alert"><p>{configSaveError} 修改尚未保存，请重试“保存设置”。</p></div>}
+      {configSaveError && !modelEditor && <div className="settings-config-feedback is-error" role="alert"><p>{configSaveError} 请重试。</p></div>}
       {activeTab === 'appearance' && (
         <section className="settings-page-section appearance-selection" aria-labelledby="appearance-selection-title">
           <div className="settings-section-title appearance-classic-title"><span /><strong id={uiAppearance === 'modern' ? 'appearance-selection-title' : undefined}>{uiAppearance === 'modern' ? '界面模式' : '界面与外观'}</strong></div>
@@ -2090,25 +2144,47 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       )}
 
       {activeTab === 'text-model' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>文本模型配置</strong>
-          </div>
+        <ModelPresetSettings
+          label="文本模型"
+          presets={modelEditor?.kind === 'textPresets' ? modelEditor.previous : state.textPresets}
+          disabled={configLoading || savingConfig || !savedConfig?.text_model_presets}
+          testingId={testingTextModel || undefined}
+          providerLabel={(provider) => textModelProviders.find((item) => item.value === provider)?.label || provider}
+          getStatus={(entry) => entry.config.status}
+          onCreate={() => openModelEditor('textPresets')}
+          onEdit={(id) => openModelEditor('textPresets', id)}
+          onTest={(entry) => { void testTextConfig(entry); }}
+          onMakeDefault={(id) => changeModelCatalog('textPresets', id)}
+          onRemove={(id) => changeModelCatalog('textPresets', id, true)}
+        />
+      )}
+      {activeTab === 'text-model' && modelEditor?.kind === 'textPresets' && (
+        <ModelPresetEditor
+          title={modelEditor.previous.entries.some((entry) => entry.id === textPreset.id) ? '编辑文本模型' : '添加文本模型'}
+          description="填写连接信息，可先检测，再保存方案。"
+          name={textPreset.name}
+          saving={savingConfig}
+          canSave={activeTabDirty && !testingTextModel && !loadingTextModels && !loadingModelInfo}
+          error={configSaveError}
+          returnFocus={modelEditor.returnFocus}
+          onNameChange={(name) => setState((prev) => ({ ...prev, textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => ({ ...entry, name })) }))}
+          onCancel={closeModelEditor}
+          onSave={() => { void saveModelEditor(); }}
+        >
           <div className="settings-list">
             <label className="settings-row">
               <div className="settings-row-copy">
                 <div className="settings-provider-title">
                   <strong>服务提供商</strong>
-                  {(state.textModel.provider === 'agnes-ai-cn' || state.textModel.provider === 'agnes-ai-global') && (
+                  {(textModel.provider === 'agnes-ai-cn' || textModel.provider === 'agnes-ai-global') && (
                     <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setAgnesNoticeOpen(true)}>
                       查看服务公告
                     </button>
                   )}
-                  {state.textModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-text')}>查看 Ollama 说明</button>}
+                  {textModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-text')}>查看 Ollama 说明</button>}
                 </div>
                 <span>选择服务商会自动使用预置 Base URL；自定义服务商和 Ollama 允许修改</span>
-                {(state.textModel.provider === 'agnes-ai-cn' || state.textModel.provider === 'agnes-ai-global') && (
+                {(textModel.provider === 'agnes-ai-cn' || textModel.provider === 'agnes-ai-global') && (
                   <span>
                     注册地址：
                     <button
@@ -2117,16 +2193,16 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        void openAgnesAiRegisterPage(state.textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
+                        void openAgnesAiRegisterPage(textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
                       }}
                     >
-                      {state.textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl}
+                      {textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl}
                     </button>
                   </span>
                 )}
               </div>
               <select
-                value={state.textModel.provider}
+                value={textModel.provider}
                 onChange={(event) => updateTextModelProvider(event.target.value as TextModelProvider)}
               >
                 {textModelProviders.map((provider) => (
@@ -2141,10 +2217,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               </div>
               <input
                 type="text"
-                value={state.textModel.base_url}
+                value={textModel.base_url}
                 placeholder={currentTextProviderDefault.base_url || '例如 https://api.openai.com/v1'}
                 onChange={(event) => updateTextModelConfig({ base_url: event.target.value }, { clearModels: true })}
-                disabled={state.textModel.provider !== 'custom' && state.textModel.provider !== 'ollama'}
+                disabled={textModel.provider !== 'custom' && textModel.provider !== 'ollama'}
               />
             </label>
             <label className="settings-row">
@@ -2154,44 +2230,35 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               </div>
               <InputWithAction
                 type="password"
+                key={textPreset.id}
                 aria-label="文本模型 API Key"
-                value={state.textModel.api_key}
-                placeholder={state.textModel.provider === 'ollama' ? '本地 Ollama 无需填写' : '请输入文本模型 API Key'}
-                disabled={state.textModel.provider === 'ollama'}
+                value={textModel.api_key}
+                placeholder={textModel.provider === 'ollama' ? '本地 Ollama 无需填写' : '请输入文本模型 API Key'}
+                disabled={textModel.provider === 'ollama'}
                 onChange={(event) => updateTextModelConfig({ api_key: event.target.value }, { clearModels: true })}
                 actionLabel="获取"
                 actionTitle="打开当前服务商的 API Key 获取页面"
-                actionDisabled={!textProviderApiKeyUrls[state.textModel.provider]}
+                actionDisabled={!textProviderApiKeyUrls[textModel.provider]}
                 onAction={() => { void openTextProviderApiKeyPage(); }}
               />
             </label>
-            <label className="settings-row">
+            <div className="settings-row">
               <div className="settings-row-copy">
                 <strong>模型名称</strong>
                 <span>可手动录入，也可从当前 Base URL 拉取可用模型</span>
               </div>
               <div className="settings-control-with-action">
                 <div className="model-select-with-badge">
-                  {textModels.length > 0 ? (
-                    <select
-                      value={state.textModel.model_name}
-                      onChange={(event) => updateTextModelConfig({ model_name: event.target.value })}
-                    >
-                      {textModels.map((model) => (
-                        <option value={model} key={model}>
-                          {model}{isAgnesPaidTextModel(state.textModel.provider, model) ? '（付费）' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={state.textModel.model_name}
-                      placeholder="例如 deepseek-chat"
-                      onChange={(event) => updateTextModelConfig({ model_name: event.target.value })}
-                    />
-                  )}
-                  {isAgnesPaidTextModel(state.textModel.provider, state.textModel.model_name) && (
+                  <ModelNamePicker
+                    key={textModel.provider}
+                    value={textModel.model_name}
+                    models={textModels}
+                    editable={textModel.provider === 'custom'}
+                    placeholder="例如 deepseek-chat"
+                    badgeFor={(name) => isAgnesPaidTextModel(textModel.provider, name) ? '付费' : undefined}
+                    onChange={(name) => updateTextModelConfig({ model_name: name })}
+                  />
+                  {isAgnesPaidTextModel(textModel.provider, textModel.model_name) && (
                     <span className="paid-model-badge" title="该模型为计费模型">付费</span>
                   )}
                 </div>
@@ -2199,96 +2266,91 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   type="button"
                   className="inline-action"
                   onClick={fetchTextModels}
-                  disabled={loadingModels === 'text'}
+                  disabled={loadingTextModels}
                 >
-                  {loadingModels === 'text' && <span className="inline-spinner" aria-hidden="true" />}
-                  {loadingModels === 'text' ? '获取中' : '获取'}
+                  {loadingTextModels && <span className="inline-spinner" aria-hidden="true" />}
+                  {loadingTextModels ? '获取中' : '获取'}
                 </button>
-                <button type="button" className="inline-action" onClick={testTextConfig} disabled={testingTextModel}>
+                <button type="button" className="inline-action" onClick={() => { void testTextConfig(textPreset); }} disabled={Boolean(testingTextModel)}>
                   {testingTextModel && <span className="inline-spinner" aria-hidden="true" />}
                   {testingTextModel ? '测试中' : '测试'}
                 </button>
               </div>
-            </label>
-            <SettingsDisclosure modern={uiAppearance === 'modern'} title="高级参数" hint="多模态、上下文、并发与请求方式">
-            <div className="settings-group-title settings-group-title-with-action">
-              <span>高级参数</span>
-              <button type="button" className="inline-action" onClick={() => { void fillTextModelParameters(); }} disabled={loadingModelInfo}>{loadingModelInfo ? '填充中' : '自动填充高级参数'}</button>
             </div>
-            <label className="settings-row settings-multimodal-row">
-              <div className="settings-row-copy"><strong>支持多模态</strong><span>开启后允许文本模型接收图片；关闭时拦截带图片的请求。</span></div>
-              <input className="settings-advanced-checkbox" type="checkbox" checked={state.textModel.multimodal_enabled === true} onChange={(event) => updateTextModelConfig({ multimodal_enabled: event.target.checked })} aria-label="支持多模态" />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>模型思考强度</strong><span>留空使用服务商默认值；自动填充后可选择模型支持的档位。</span></div>
-              {reasoningEfforts.length ? (
-                <select value={state.textModel.reasoning_effort || ''} onChange={(event) => updateTextModelConfig({ reasoning_effort: event.target.value })}>
-                  <option value="">默认</option>
-                  {reasoningEfforts.map((effort) => <option value={effort} key={effort}>{effort}</option>)}
-                </select>
-              ) : (
-                <input type="text" value={state.textModel.reasoning_effort || ''} placeholder="例如 medium" onChange={(event) => updateTextModelConfig({ reasoning_effort: event.target.value })} />
-              )}
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>上下文长度限制</strong><span>单位 Token；超出时提示缩减或分批处理，0 表示不检查。</span></div>
-              <input type="number" min="0" step="1" value={state.textModel.context_length_limit ?? ''} onChange={(event) => updateTextModelConfig({ context_length_limit: event.target.value === '' ? undefined : Math.max(0, Number(event.target.value)) })} />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>输出 Token 上限</strong><span>0 表示由模型服务商决定。</span></div>
-              <input type="number" min="0" step="1" value={state.textModel.output_token_limit ?? ''} onChange={(event) => updateTextModelConfig({ output_token_limit: event.target.value === '' ? undefined : Math.max(0, Number(event.target.value)) })} />
-            </label>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>并发上限</strong><span>所有文本 AI 请求共用，超出后排队；正文任务自身的并发数仍有效。</span></div>
-              <input type="number" min="1" max="100" step="1" value={state.textModel.concurrency_limit ?? ''} onChange={(event) => updateTextModelConfig({ concurrency_limit: event.target.value === '' ? undefined : Math.max(1, Number(event.target.value)) })} />
-            </label>
-            <div className="settings-row">
-              <div className="settings-row-copy"><strong>模型温度</strong><span>默认关闭以兼容不支持温度参数的模型；开启后使用指定数值。</span></div>
-              <div className="settings-advanced-temperature">
-                <input type="checkbox" checked={state.textModel.temperature_enabled === true} onChange={(event) => updateTextModelConfig({ temperature_enabled: event.target.checked })} aria-label="启用模型温度" />
-                <input type="range" min="0" max="2" step="0.1" disabled={!state.textModel.temperature_enabled} value={state.textModel.temperature ?? 0.7} onChange={(event) => updateTextModelConfig({ temperature: Number(event.target.value) })} aria-label="模型温度数值" />
-                <output>{(state.textModel.temperature ?? 0.7).toFixed(1)}</output>
+            {textPreset.id === testingTextModel || textModel.status && textModel.status !== 'untested' ? (
+              <div className="settings-model-editor-test">
+                <ModelConnectionStatus status={textPreset.id === testingTextModel ? 'testing' : textModel.status || 'untested'} />
+                {textPreset.id !== testingTextModel && textModel.status === 'unavailable' && textModel.last_error && <small>{textModel.last_error}</small>}
               </div>
-            </div>
-            <label className="settings-row">
-              <div className="settings-row-copy"><strong>请求方式</strong><span>流式请求在后端接收，流程仍等待完整结果。</span></div>
-              <select value={state.textModel.request_mode || 'normal'} onChange={(event) => updateTextModelConfig({ request_mode: event.target.value === 'stream' ? 'stream' : 'normal' })}><option value="normal">普通请求</option><option value="stream">流式请求</option></select>
-            </label>
-            </SettingsDisclosure>
+            ) : null}
+            <TextModelAdvancedSettings model={textModel} reasoningEfforts={reasoningEfforts} loading={loadingModelInfo}
+              onFill={() => { void fillTextModelParameters(); }} onChange={updateTextModelConfig} />
           </div>
-        </section>
+        </ModelPresetEditor>
       )}
-
       {activeTab === 'image-model' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>生图模型配置</strong>
-          </div>
+        <>
+          <ModelPresetSettings
+            label="生图模型"
+            presets={modelEditor?.kind === 'imagePresets' ? modelEditor.previous : state.imagePresets}
+            disabled={configLoading || savingConfig || !savedConfig?.image_model_presets}
+            testingId={testingImageModel || undefined}
+            providerLabel={(provider) => imageProviderLabels[provider]}
+            getStatus={(entry) => entry.config.status}
+            onCreate={() => openModelEditor('imagePresets')}
+            onEdit={(id) => openModelEditor('imagePresets', id)}
+            onTest={(entry) => { void testImageConfig(entry); }}
+            onMakeDefault={(id) => changeModelCatalog('imagePresets', id)}
+            onRemove={(id) => changeModelCatalog('imagePresets', id, true)}
+          />
+          {!modelEditor && imageTestPreview && (
+            <div className="image-test-preview settings-model-test-preview">
+              <div>
+                <strong>{imageTestPreview.title}</strong>
+                <button type="button" className="secondary-action" onClick={() => setImageTestPreview(null)}>收起预览</button>
+              </div>
+              <img src={imageTestPreview.src} alt="生图模型测试结果" />
+            </div>
+          )}
+        </>
+      )}
+      {activeTab === 'image-model' && modelEditor?.kind === 'imagePresets' && (
+        <ModelPresetEditor
+          title={modelEditor.previous.entries.some((entry) => entry.id === imagePreset.id) ? '编辑生图模型' : '添加生图模型'}
+          description="填写连接信息，可先生成测试图片，再保存方案。"
+          name={imagePreset.name}
+          saving={savingConfig}
+          canSave={activeTabDirty && !testingImageModel && !loadingImageModels}
+          error={configSaveError}
+          returnFocus={modelEditor.returnFocus}
+          onNameChange={(name) => setState((prev) => ({ ...prev, imagePresets: updatePreset(prev.imagePresets, imagePreset.id, (entry) => ({ ...entry, name })) }))}
+          onCancel={closeModelEditor}
+          onSave={() => { void saveModelEditor(); }}
+        >
           <div className={`image-model-status is-${imageModelStatus}`}>
             <div>
-              <strong>接口状态{uiAppearance === 'modern' ? '' : `：${currentImageStatus.label}`}</strong>
-              <span>{currentImageStatus.description}</span>
-              {imageTestTime && <small>最近测试：{imageTestTime}</small>}
-              {imageModelStatus === 'unavailable' && state.imageModel.last_error && <small>失败原因：{state.imageModel.last_error}</small>}
+              <strong>接口状态</strong>
+              <span>{imageEditorTesting ? '正在请求测试图片。' : currentImageStatus.description}</span>
+              {!imageEditorTesting && imageTestTime && <small>最近测试：{imageTestTime}</small>}
+              {!imageEditorTesting && imageModelStatus === 'unavailable' && imageModel.last_error && <small>失败原因：{imageModel.last_error}</small>}
             </div>
-            <em>{currentImageStatus.label}</em>
+            <ModelConnectionStatus status={imageEditorTesting ? 'testing' : imageModelStatus} />
           </div>
           <div className="settings-list">
             <label className="settings-row">
               <div className="settings-row-copy">
                 <div className="settings-provider-title">
                   <strong>服务提供商</strong>
-                  {(state.imageModel.provider === 'agnes-ai-cn' || state.imageModel.provider === 'agnes-ai-global') && (
+                  {(imageModel.provider === 'agnes-ai-cn' || imageModel.provider === 'agnes-ai-global') && (
                     <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setAgnesNoticeOpen(true)}>
                       查看服务公告
                     </button>
                   )}
-                  {state.imageModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-image')}>查看生图说明</button>}
-                  {state.imageModel.provider === 'comfyui' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('comfyui')}>查看工作流说明</button>}
+                  {imageModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-image')}>查看生图说明</button>}
+                  {imageModel.provider === 'comfyui' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('comfyui')}>查看工作流说明</button>}
                 </div>
                 <span>各家生图接口不统一，先选择服务商再配置模型</span>
-                {(state.imageModel.provider === 'agnes-ai-cn' || state.imageModel.provider === 'agnes-ai-global') && (
+                {(imageModel.provider === 'agnes-ai-cn' || imageModel.provider === 'agnes-ai-global') && (
                   <span>
                     注册地址：
                     <button
@@ -2297,16 +2359,16 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        void openAgnesAiRegisterPage(state.imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
+                        void openAgnesAiRegisterPage(imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
                       }}
                     >
-                      {state.imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl}
+                      {imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl}
                     </button>
                   </span>
                 )}
               </div>
               <select
-                value={state.imageModel.provider}
+                value={imageModel.provider}
                 onChange={(event) => {
                   const provider = event.target.value as ImageModelProvider;
                   updateImageModelProvider(provider);
@@ -2320,34 +2382,35 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
             <label className="settings-row">
               <div className="settings-row-copy">
                 <strong>Base URL</strong>
-                <span>{getImageBaseUrlDescription(state.imageModel.provider)}</span>
+                <span>{getImageBaseUrlDescription(imageModel.provider)}</span>
               </div>
               <input
                 type="text"
-                value={state.imageModel.base_url || ''}
-                placeholder={state.imageModel.provider === 'custom' ? 'https://api.example.com/v1' : imageProviderDefaults[state.imageModel.provider].base_url}
+                value={imageModel.base_url || ''}
+                placeholder={imageModel.provider === 'custom' ? 'https://api.example.com/v1' : imageProviderDefaults[imageModel.provider].base_url}
                 onChange={(event) => updateImageModelConfig({ base_url: event.target.value }, { clearModels: true })}
-                disabled={state.imageModel.provider !== 'custom' && state.imageModel.provider !== 'ollama' && state.imageModel.provider !== 'comfyui'}
+                disabled={imageModel.provider !== 'custom' && imageModel.provider !== 'ollama' && imageModel.provider !== 'comfyui'}
               />
             </label>
             <label className="settings-row">
               <div className="settings-row-copy">
                 <strong>API Key</strong>
-                <span>{getImageApiKeyDescription(state.imageModel.provider)}</span>
+                <span>{getImageApiKeyDescription(imageModel.provider)}</span>
               </div>
               <InputWithAction
                 type="password"
+                key={imagePreset.id}
                 aria-label="生图模型 API Key"
-                value={state.imageModel.api_key}
-                placeholder={state.imageModel.provider === 'ollama' || state.imageModel.provider === 'comfyui' ? '本地服务无需填写' : '请输入生图服务 API Key'}
-                disabled={state.imageModel.provider === 'ollama' || state.imageModel.provider === 'comfyui'}
+                value={imageModel.api_key}
+                placeholder={imageModel.provider === 'ollama' || imageModel.provider === 'comfyui' ? '本地服务无需填写' : '请输入生图服务 API Key'}
+                disabled={imageModel.provider === 'ollama' || imageModel.provider === 'comfyui'}
                 onChange={(event) => updateImageModelConfig({ api_key: event.target.value }, { clearModels: true })}
                 actionLabel="获取"
                 actionTitle="打开当前生图服务商的 API Key 获取页面"
                 onAction={() => { void openImageProviderApiKeyPage(); }}
               />
             </label>
-            {state.imageModel.provider === 'comfyui' ? <SettingsDisclosure modern={uiAppearance === 'modern'} title="ComfyUI 工作流" hint="可选 · 展开编辑 API 格式 JSON"><div className="comfy-workflow-setting">
+            {imageModel.provider === 'comfyui' ? <SettingsDisclosure modern={uiAppearance === 'modern'} title="ComfyUI 工作流" hint="可选 · 展开编辑 API 格式 JSON"><div className="comfy-workflow-setting">
               <div className="comfy-workflow-card">
                 <header className="comfy-workflow-head">
                   <div>
@@ -2356,59 +2419,52 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   </div>
                   <div className="comfy-workflow-actions">
                     <button type="button" onClick={() => void pasteComfyUiWorkflow()}>粘贴</button>
-                    <button type="button" disabled={!state.imageModel.comfyui_workflow?.trim()} onClick={formatComfyUiWorkflow}>格式化</button>
-                    <button type="button" disabled={!state.imageModel.comfyui_workflow} onClick={() => updateImageModelConfig({ comfyui_workflow: '' })}>清空</button>
+                    <button type="button" disabled={!imageModel.comfyui_workflow?.trim()} onClick={formatComfyUiWorkflow}>格式化</button>
+                    <button type="button" disabled={!imageModel.comfyui_workflow} onClick={() => updateImageModelConfig({ comfyui_workflow: '' })}>清空</button>
                   </div>
                 </header>
                 <div className="comfy-workflow-editor">
                   <div className="comfy-workflow-editor-bar"><span>workflow.json</span><small>API FORMAT</small></div>
                   <textarea
                     spellCheck={false}
-                    value={state.imageModel.comfyui_workflow || ''}
+                    value={imageModel.comfyui_workflow || ''}
                     placeholder={'{\n  "3": {\n    "class_type": "KSampler",\n    "inputs": { ... }\n  }\n}'}
                     onChange={(event) => updateImageModelConfig({ comfyui_workflow: event.target.value })}
                   />
                 </div>
-                <footer className={`comfy-workflow-foot is-${comfyUiWorkflowValidation.status}`}><span>{comfyUiWorkflowValidation.label}</span><small>{(state.imageModel.comfyui_workflow || '').length.toLocaleString()} 字符</small></footer>
+                <footer className={`comfy-workflow-foot is-${comfyUiWorkflowValidation.status}`}><span>{comfyUiWorkflowValidation.label}</span><small>{(imageModel.comfyui_workflow || '').length.toLocaleString()} 字符</small></footer>
               </div>
             </div></SettingsDisclosure> : null}
-            <label className="settings-row">
+            <div className="settings-row">
               <div className="settings-row-copy">
                 <strong>模型名称</strong>
-                <span>{state.imageModel.provider === 'comfyui' ? '工作流留空时，填写用于标准工作流的 checkpoint 文件名' : getImageModelDescription(state.imageModel.provider)}</span>
+                <span>{imageModel.provider === 'comfyui' ? '工作流留空时，填写用于标准工作流的 checkpoint 文件名' : getImageModelDescription(imageModel.provider)}</span>
               </div>
               <div className="settings-control-with-action">
-                {imageModels.length > 0 ? (
-                  <select
-                    value={state.imageModel.model_name}
-                    onChange={(event) => updateImageModelConfig({ model_name: event.target.value })}
-                  >
-                    {imageModels.map((model) => <option value={model} key={model}>{model}</option>)}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    value={state.imageModel.model_name}
-                    placeholder={getImageModelPlaceholder(state.imageModel.provider)}
-                    onChange={(event) => updateImageModelConfig({ model_name: event.target.value })}
-                  />
-                )}
+                <ModelNamePicker
+                  key={imageModel.provider}
+                  value={imageModel.model_name}
+                  models={imageModels}
+                  editable={imageModel.provider === 'custom'}
+                  placeholder={getImageModelPlaceholder(imageModel.provider)}
+                  onChange={(name) => updateImageModelConfig({ model_name: name })}
+                />
                 <button
                   type="button"
                   className="inline-action"
                   onClick={fetchImageModels}
-                  disabled={loadingModels === 'image'}
+                  disabled={loadingImageModels}
                 >
-                  {loadingModels === 'image' && <span className="inline-spinner" aria-hidden="true" />}
-                  {loadingModels === 'image' ? '获取中' : '获取'}
+                  {loadingImageModels && <span className="inline-spinner" aria-hidden="true" />}
+                  {loadingImageModels ? '获取中' : '获取'}
                 </button>
-                <button type="button" className="inline-action" onClick={testImageConfig} disabled={testingImageModel}>
+                <button type="button" className="inline-action" onClick={() => { void testImageConfig(imagePreset); }} disabled={Boolean(testingImageModel)}>
                   {testingImageModel && <span className="inline-spinner" aria-hidden="true" />}
                   {testingImageModel ? '测试中' : '测试'}
                 </button>
               </div>
-            </label>
-            {(state.imageModel.provider === 'agnes-ai-cn' || state.imageModel.provider === 'agnes-ai-global') && (
+            </div>
+            {(imageModel.provider === 'agnes-ai-cn' || imageModel.provider === 'agnes-ai-global') && (
               <label className="settings-row">
                 <div className="settings-row-copy">
                   <strong>输出质量与比例</strong>
@@ -2416,7 +2472,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 </div>
                 <div className="settings-control-with-action image-generation-options-control">
                   <select
-                    value={state.imageModel.size || '2K'}
+                    value={imageModel.size || '2K'}
                     onChange={(event) => updateImageModelConfig({ size: event.target.value })}
                   >
                     <option value="1K">1K</option>
@@ -2425,7 +2481,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                     <option value="4K">4K</option>
                   </select>
                   <select
-                    value={state.imageModel.ratio || '1:1'}
+                    value={imageModel.ratio || '1:1'}
                     onChange={(event) => updateImageModelConfig({ ratio: event.target.value })}
                   >
                     {['1:1', '16:9', '9:16', '4:3', '3:4', '2:3', '3:2', '21:9'].map((ratio) => <option value={ratio} key={ratio}>{ratio}</option>)}
@@ -2434,7 +2490,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               </label>
             )}
           </div>
-          {imageTestPreview && (
+          {imageTestPreview?.id === imagePreset.id && (
             <div className="image-test-preview">
               <div>
                 <strong>{imageTestPreview.title}</strong>
@@ -2443,7 +2499,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               <img src={imageTestPreview.src} alt="生图模型测试结果" />
             </div>
           )}
-        </section>
+        </ModelPresetEditor>
       )}
 
       {activeTab === 'file-parser' && (
@@ -2526,7 +2582,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
             默认显示全部模块。关闭后只隐藏侧边栏入口和首页快捷入口，不删除本机工作区数据，后续可随时重新开启。
           </div>
           <div className="settings-list">
-            {configurableFeatureModules.map((module) => {
+            {configurableFeatureModules.filter(module => uiAppearance === 'modern' || !module.modernOnly).map((module) => {
               const enabled = state.featureModuleSettings.modules[module.id]?.enabled !== false;
               return (
                 <label className="settings-row feature-module-row" key={module.id}>

@@ -1,3 +1,5 @@
+const responsesApi=require('./aiResponses.cjs');
+const responsesProtocols=new Set();
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -157,7 +159,7 @@ function buildAiLogFileName(payload) {
 
 function isResponseFormatUnsupported(message) {
   const normalized = String(message || '').toLowerCase();
-  return normalized.includes('response_format') && [
+  return (normalized.includes('response_format')||normalized.includes('text.format')) && [
     'not supported',
     'does not support',
     'not support',
@@ -190,14 +192,16 @@ function normalizeRequestTimeoutMs(request) {
   return Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : AI_REQUEST_TIMEOUT_MS;
 }
 
-function createAbortError() {
-  const error = new Error('AI 请求超时');
+function createAbortError(initial = false) {
+  const error = new Error(initial ? '等待模型首包超时' : 'AI 请求超时');
   error.name = 'TimeoutError';
+  error.firstResponse = initial;
+  error.code = initial ? 'FACTORY_FIRST_RESPONSE_TIMEOUT' : 'UND_ERR_BODY_TIMEOUT';
   return error;
 }
 
-// 按“连续无响应时间”计时；收到响应头或数据块后重新计时，避免长流式输出被总时长截断。
-function createOperationTimeout(timeoutMs, externalSignal) {
+// 编程请求等待首个数据块时使用独立时限，之后按连续无输出计时。
+function createOperationTimeout(timeoutMs, externalSignal, firstResponseMs) {
   const controller = new AbortController();
   const abortFromExternal = () => controller.abort();
   if (externalSignal?.aborted) {
@@ -208,6 +212,7 @@ function createOperationTimeout(timeoutMs, externalSignal) {
   let timer;
   let rejectTimeout;
   let timedOut = false;
+  let awaitingResponse = Number.isFinite(firstResponseMs) && firstResponseMs > 0;
   const timeoutPromise = new Promise((_resolve, reject) => {
     rejectTimeout = reject;
   });
@@ -216,14 +221,16 @@ function createOperationTimeout(timeoutMs, externalSignal) {
     timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-      rejectTimeout(createAbortError());
-    }, timeoutMs);
+      rejectTimeout(createAbortError(awaitingResponse));
+    }, awaitingResponse ? firstResponseMs : timeoutMs);
   };
   touch();
 
   return {
     signal: controller.signal,
     touch,
+    receivedChunk() { awaitingResponse = false; touch(); },
+    awaitingResponse: () => awaitingResponse,
     isTimedOut: () => timedOut,
     run(promise) {
       return Promise.race([promise, timeoutPromise]);
@@ -259,9 +266,10 @@ function hasImageContent(messages) {
     && message.content.some((part) => part?.type === 'local_image' || part?.type === 'image_url'));
 }
 
-function checkTextContextLimit(messages, profile) {
+function checkTextContextLimit(messages, profile, request) {
   const limit = Number(profile.context_length_limit) || 0;
   if (!limit) return;
+  if(request?.factoryContext){const meter=require('./factoryContextBudget.cjs').meter(messages,{contextTokens:limit,outputTokens:profile.output_token_limit,inputRatio:request.factoryTokenRatio});const estimate=meter.estimatedTokens+(hasImageContent(messages)?1024:0);if(estimate>meter.inputTokens)throw Error(`本次输入估算 ${estimate} Token，超过上下文输入预算 ${meter.inputTokens}，原始记录保留。`);return;}
   const characters = messages.reduce((sum, message) => sum + (typeof message.content === 'string'
     ? message.content.length
     : Array.isArray(message.content) ? message.content.reduce((length, part) => length + String(part?.text || '').length, 0) : 0), 0);
@@ -827,7 +835,7 @@ function createChatRequestBody(config, request, options = {}) {
     const providerLimit = config.text_model_provider === 'sensenova' ? SENSENOVA_OUTPUT_LIMITS[config.model_name] : undefined;
     body[field] = Math.floor(providerLimit ? Math.min(outputLimit, providerLimit) : outputLimit);
   }
-  if (profile.request_mode === 'stream') body.stream = true;
+  if (request.stream === true || profile.request_mode === 'stream') body.stream = true;
 
   if (request.chat_template_kwargs && typeof request.chat_template_kwargs === 'object') {
     body.chat_template_kwargs = request.chat_template_kwargs;
@@ -854,50 +862,56 @@ function createChatRequestBody(config, request, options = {}) {
   return body;
 }
 
-async function readChatResponse(response, onChunk) {
+async function readChatResponse(response, onChunk, onDelta) {
   const contentType = response.headers.get('content-type') || '';
-  let raw = '';
-  if (response.body?.getReader) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    const chunks = [];
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value?.byteLength) {
-        onChunk?.();
-        chunks.push(decoder.decode(value, { stream: true }));
-      }
-    }
-    chunks.push(decoder.decode());
-    raw = chunks.join('');
-  } else {
-    raw = await response.text();
-    onChunk?.();
-  }
-  if (!contentType.includes('text/event-stream') && !raw.trimStart().startsWith('data:')) {
-    const data = JSON.parse(raw);
-    if (data.error) throw new Error(data.error.message || String(data.error));
-    return { data, content: data.choices?.[0]?.message?.content || '', finishReason: data.choices?.[0]?.finish_reason };
-  }
-  let content = '';
-  let finishReason = '';
-  let usage = null;
-  let parsedChunks = 0;
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.startsWith('data:')) continue;
+  let raw = '', pending = '', content = '', reasoning = '', finishReason = '', usage = null, parsedChunks = 0;
+  let streaming = contentType.includes('text/event-stream');
+  function consume(line) {
+    if (!line.startsWith('data:')) return;
     const payload = line.slice(5).trim();
-    if (!payload || payload === '[DONE]') continue;
+    if (!payload || payload === '[DONE]') return;
     let chunk;
-    try { chunk = JSON.parse(payload); } catch { continue; }
-    parsedChunks += 1;
-    if (chunk.error) throw new Error(chunk.error.message || '流式请求失败');
-    content += chunk.choices?.[0]?.delta?.content || '';
+    try { chunk = JSON.parse(payload); } catch { throw Error('流式响应数据格式不完整，请重试。'); }
+    parsedChunks++;
+    if (chunk.error) throw Error(chunk.error.message || '流式请求失败');
+    const delta = chunk.choices?.[0]?.delta || {};
+    content += typeof delta.content === 'string' ? delta.content : '';
+    reasoning += typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
     finishReason = chunk.choices?.[0]?.finish_reason || finishReason;
     usage = chunk.usage || usage;
+    onDelta?.({ content, reasoning });
   }
-  if (!parsedChunks) throw new Error('流式响应没有可解析的数据，请改用普通请求重试');
-  return { data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, finishReason };
+  function append(text) {
+    raw += text;
+    if (!streaming && raw.trimStart().startsWith('data:')) { streaming = true; pending = raw; }
+    else if (streaming) pending += text;
+    if (streaming) {
+      const lines = pending.split(/\r?\n/); pending = lines.pop();
+      for (const line of lines) consume(line);
+    }
+  }
+  if (response.body?.getReader) {
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value?.byteLength) { onChunk?.(); append(decoder.decode(value, { stream: true })); }
+      }
+      append(decoder.decode());
+    } catch (error) { await reader.cancel().catch(() => {}); throw error; }
+    finally { reader.releaseLock(); }
+  } else { append(await response.text()); onChunk?.(); }
+  if (!streaming) {
+    const data = JSON.parse(raw);
+    if (data.error) throw Error(data.error.message || String(data.error));
+    const message = data.choices?.[0]?.message || {};
+    onDelta?.({ content: message.content || '', reasoning: message.reasoning_content || '' });
+    return { data, content: message.content || '', reasoningChars:typeof message.reasoning_content==='string'?message.reasoning_content.length:0, finishReason: data.choices?.[0]?.finish_reason };
+  }
+  if (pending) consume(pending);
+  if (!parsedChunks) throw Error('流式响应没有可解析的数据，请改用普通请求重试');
+  return { data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, reasoningChars:reasoning.length, finishReason };
 }
 
 async function fetchChatCompletion(app, config, body, options = {}) {
@@ -906,7 +920,7 @@ async function fetchChatCompletion(app, config, body, options = {}) {
   try {
     const baseUrl = requireBaseUrl(config.base_url, '请先在设置中配置文本模型 Base URL');
     try {
-      return await fetch(`${baseUrl}/chat/completions`, {
+      return await fetch(responsesApi.endpoint(baseUrl,options.protocol), {
         method: 'POST',
         headers: createHeaders(config.api_key),
         body: JSON.stringify(body),
@@ -938,41 +952,48 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
   if (!profile.multimodal_enabled && hasImageContent(request.messages)) {
     throw new Error('当前文本模型未开启多模态，请在设置中启用后重试');
   }
-  checkTextContextLimit(request.messages || [], profile);
+  checkTextContextLimit(request.messages || [], profile,request);
 
   const preparedRequest = { ...request, messages: await prepareMultimodalMessages(request.messages) };
   const requestId = createRequestId();
   const logTitle = resolveAiLogTitle(request, '文本请求');
-  let requestBody = createChatRequestBody(config, preparedRequest);
+  const protocolSetting=profile.api_protocol||'auto';
+  const protocolKey=crypto.createHash('sha256').update(JSON.stringify([config.base_url,config.model_name,config.api_key])).digest('hex');
+  let protocol=protocolSetting==='responses'||protocolSetting==='auto'&&(/\/responses\/?$/.test(config.base_url)||responsesProtocols.has(protocolKey))?'responses':'chat';
+  const buildBody=(options={})=>{const chat=createChatRequestBody(config,preparedRequest,options);return protocol==='responses'?responsesApi.requestBody(chat):chat;};
+  let requestBody = buildBody();
   let responseData = null;
   let errorMessage = '';
   const timeoutMs = normalizeRequestTimeoutMs(request);
+  const firstResponseMs = Math.max(0, Number(request?.first_response_timeout_ms) || 0);
   const requestStartedAt = Date.now();
+  request.responseMetaCallback?.({model:config.model_name,provider:config.text_model_provider,finishReason:'',outputChars:0});
 
   try {
     writeAiLog(app, config, {
       request_id: requestId,
       log_title: logTitle,
       type: 'chat-pending',
-      url: `${trimBaseUrl(config.base_url)}/chat/completions`,
+      url: responsesApi.endpoint(trimBaseUrl(config.base_url),protocol),
       request: requestBody,
       status: 'pending',
       created_at: new Date().toISOString(),
     });
     const result = await runWithTextRequestSlot(profile.concurrency_limit, request.signal, () => runWithAiRetry(async () => {
-      const timeout = createOperationTimeout(timeoutMs, request.signal);
+      const timeout = createOperationTimeout(timeoutMs, request.signal, firstResponseMs);
       notifyAiRequestStart();
       try {
-        let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal }));
-        timeout.touch();
+        let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
+        if(!firstResponseMs)timeout.touch();
         notifyAiResponse();
+        if(!response.ok&&protocolSetting==='auto'&&protocol==='chat'){const detail=await timeout.run(response.clone().text());if(responsesApi.suggestsResponses(response.status,detail)){console.info('[ai-protocol-fallback]',{model:config.model_name,status:response.status,protocol:'responses'});protocol='responses';requestBody=buildBody();response=await timeout.run(fetchChatCompletion(app,config,requestBody,{signal:timeout.signal,protocol}));if(!firstResponseMs)timeout.touch();notifyAiResponse();if(response.ok){if(responsesProtocols.size>=128)responsesProtocols.clear();responsesProtocols.add(protocolKey);}}}
         if (!response.ok && request.response_format) {
           const detail = await timeout.run(response.text().catch(() => ''));
           if (isResponseFormatUnsupported(detail)) {
-            requestBody = createChatRequestBody(config, preparedRequest, { omitResponseFormat: true });
-            timeout.touch();
-            response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal }));
-            timeout.touch();
+            requestBody = buildBody({ omitResponseFormat: true });
+            if(!firstResponseMs)timeout.touch();
+            response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
+            if(!firstResponseMs)timeout.touch();
             notifyAiResponse();
           } else {
             throw markAiRequestError(new Error(detail || 'AI 请求失败'), {
@@ -983,15 +1004,20 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         }
 
         await timeout.run(ensureOk(response, 'AI 请求失败'));
-        return await timeout.run(readChatResponse(response, () => {
-          timeout.touch();
+        const parsed = await timeout.run((protocol==='responses'?responsesApi.readResponse:readChatResponse)(response, () => {
+          timeout.receivedChunk();
           notifyAiResponse();
-        }));
+        }, request.streamCallback));
+        if ((!parsed.content || !parsed.content.trim()) && parsed.finishReason !== 'length') {
+          console.warn('[ai-empty-output]', JSON.stringify({model:config.model_name,provider:config.text_model_provider,finishReason:parsed.finishReason||'unknown',reasoningChars:parsed.reasoningChars||0}));
+          throw markAiRequestError(new Error('模型服务未返回有效正文，请稍后继续当前任务或切换模型。'), {retryable:true});
+        }
+        return parsed;
       } catch (error) {
         if (request.signal?.aborted) {
           throw markAiRequestError(error, { retryable: false });
         }
-        if (timeout.isTimedOut()) throw createAbortError();
+        if (timeout.isTimedOut()) throw createAbortError(timeout.awaitingResponse());
         throw error;
       } finally {
         timeout.clear();
@@ -1005,12 +1031,14 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
     }));
     responseData = result.data;
     const content = result.content;
-    request.responseMetaCallback?.({ finishReason: result.finishReason || '', outputChars: content.length });
+    request.responseMetaCallback?.({ finishReason: result.finishReason || '', outputChars: content.length, usage:responseData?.usage, model:config.model_name, provider:config.text_model_provider });
     if (request.reject_truncated_output && result.finishReason === 'length') {
-      throw new Error('模型输出达到 Token 上限被截断，本次结果未保存。请提高输出上限后重试。');
+      const error = new Error('模型输出达到 Token 上限被截断，本次响应未用于保存产物。');
+      error.code = 'FACTORY_OUTPUT_TRUNCATED';
+      throw error;
     }
     if (typeof content !== 'string' || !content.trim()) {
-      throw new Error('模型未返回可用正文，可能只返回了推理过程。请检查模型输出设置后重试。');
+      throw new Error('模型服务未返回有效正文，请稍后继续当前任务或切换模型。');
     }
     try {
       usageStatsStore?.record({
@@ -1026,7 +1054,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       request_id: requestId,
       log_title: logTitle,
       type: 'chat',
-      url: `${trimBaseUrl(config.base_url)}/chat/completions`,
+      url: responsesApi.endpoint(trimBaseUrl(config.base_url),protocol),
       request: requestBody,
       response: responseData,
       content,
@@ -1034,10 +1062,12 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
     });
     return content;
   } catch (error) {
+    const connectionIssue=!request.signal?.aborted?require('../utils/modelConnectionError.cjs').modelConnectionIssue(error):undefined;
+    if(connectionIssue)console.warn('[ai-connection-failed]',{requestId,code:connectionIssue.code,category:connectionIssue.category,elapsedMs:Date.now()-requestStartedAt});
     errorMessage = request.signal?.aborted
       ? request.abort_message || 'AI 请求已取消'
       : error.name === 'TimeoutError'
-      ? request.timeout_message || `AI 请求超时（${timeoutMs / 1000} 秒）`
+      ? request.timeout_message || (error.firstResponse ? `等待模型首包超时（${firstResponseMs / 1000} 秒）` : `AI 请求超时（${timeoutMs / 1000} 秒）`)
       : error.name === 'AbortError'
       ? 'AI 连接意外中断，请重试'
       : error.message;
@@ -1045,7 +1075,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       request_id: requestId,
       log_title: logTitle,
       type: 'chat-error',
-      url: `${trimBaseUrl(config.base_url)}/chat/completions`,
+      url: responsesApi.endpoint(trimBaseUrl(config.base_url),protocol),
       request: requestBody,
       response: responseData,
       error: errorMessage,
@@ -1054,7 +1084,10 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       timeout_ms: timeoutMs,
       created_at: new Date().toISOString(),
     });
-    throw new Error(errorMessage || 'AI 请求失败');
+    const failure=new Error(connectionIssue?.title||errorMessage||'AI 请求失败');
+    if(!request.signal?.aborted&&error.code==='FACTORY_OUTPUT_TRUNCATED')failure.code=error.code;
+    if(connectionIssue)failure.connectionIssue=connectionIssue;
+    throw failure;
   }
 }
 
@@ -1531,6 +1564,11 @@ async function generateImageWithConfig(app, config, request) {
 
 function createAiService({ app, configStore, usageStatsStore }) {
   return {
+    contextLimits(){const config=configStore.load(),profile=getActiveTextProfile(config);return {modelKey:[config.text_model_provider,config.base_url,config.model_name].join('|'),contextTokens:profile.context_length_limit,outputTokens:profile.output_token_limit};},
+    withTextConfig(config) {
+      const snapshot = JSON.parse(JSON.stringify(config));
+      return { contextLimits:()=>({modelKey:[snapshot.text_model_provider,snapshot.base_url,snapshot.model_name].join('|'),contextTokens:getActiveTextProfile(snapshot).context_length_limit,outputTokens:getActiveTextProfile(snapshot).output_token_limit}),chat: (request) => chatWithConfig(app, snapshot, request, usageStatsStore) };
+    },
     async chat(request) {
       const config = configStore.load();
       const content = await chatWithConfig(app, config, request, usageStatsStore);
@@ -1601,6 +1639,7 @@ function createAiService({ app, configStore, usageStatsStore }) {
       try {
         const response = await fetch(`${trimBaseUrl(config.base_url)}/models`, {
           method: 'GET',
+          signal: AbortSignal.timeout(20000),
           headers: createHeaders(config.api_key),
         });
 

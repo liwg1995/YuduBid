@@ -14,14 +14,15 @@ interface Props {
   developerMode: boolean;
   featureModuleSettings?: FeatureModuleSettings | null;
   assistantPluginEnabled?: boolean;
-  moduleReveal: { moduleId: FeatureModuleId; opener?: HTMLButtonElement } | null;
+  moduleReveal: { moduleId: FeatureModuleId | 'factory'; opener?: HTMLButtonElement } | null;
   onModuleRevealHandled: () => void;
   onSectionChange: (section: SectionId) => void;
 }
 
 export default function ModernShell({ activeSection, children, developerMode, featureModuleSettings, assistantPluginEnabled = false, moduleReveal, onModuleRevealHandled, onSectionChange }: Props) {
-  const groups = getAppMenuGroups(developerMode, featureModuleSettings);
-  const activeGroup = groups.find((group) => group.items.some((item) => item.id === activeSection));
+  const groups = getAppMenuGroups(developerMode, featureModuleSettings, true);
+  const activeGroup = groups.find((group) => group.items.some((item) => item.id === activeSection))
+    || (activeSection.startsWith('factory-') ? groups.find(group => group.id === 'factory') : undefined);
   const [selectedGroupId, setSelectedGroupId] = useState(activeGroup?.id || 'workspace');
   const [compactNavigation, setCompactNavigation] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 1100);
   const [navigationOpen, setNavigationOpen] = useState(() => activeSection !== 'home' && (typeof window === 'undefined' || (window.innerWidth > 1100 && window.localStorage.getItem('yudubid-modern-navigation-open') !== 'false')));
@@ -61,7 +62,7 @@ export default function ModernShell({ activeSection, children, developerMode, fe
   const navigationItems = searchTerm ? groups.flatMap((group) => group.items).filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(searchTerm)) : selectedGroup.items;
   const navigationHidden = !navigationOpen;
   const showCompactNavigation = navigationHidden && !compactNavigation && activeSection !== 'settings' && !(activeSection === 'home' && selectedGroup.id === 'workspace');
-  const descriptor = getSectionDescriptor(activeSection, developerMode, featureModuleSettings);
+  const descriptor = getSectionDescriptor(activeSection, developerMode, featureModuleSettings, true);
   const SettingsIcon = navigationIcons.settings;
   const assistantNavigationGroups = [
     ...groups.filter((group) => group.id !== 'developer').map((group) => ({
@@ -138,14 +139,14 @@ export default function ModernShell({ activeSection, children, developerMode, fe
                 else navigationToggleRef.current?.focus();
               }
             }}>
-            <aside id="modern-function-navigation" className="modern-navigation modern-navigation-dialog">
+            <aside id="modern-function-navigation" className="modern-navigation modern-navigation-dialog" data-navigation-group={selectedGroup.id}>
               <Dialog.Title className="sr-only">{selectedGroup.label}功能导航</Dialog.Title>
               {navigationContent}
             </aside>
           </Dialog.Content>
         </Dialog.Portal>
       ) : (
-        <aside id="modern-function-navigation" className={`modern-navigation${navigationHidden ? ' is-hidden' : ''}`} aria-label="功能导航" aria-hidden={navigationHidden}>
+        <aside id="modern-function-navigation" className={`modern-navigation${navigationHidden ? ' is-hidden' : ''}`} data-navigation-group={selectedGroup.id} aria-label="功能导航" aria-hidden={navigationHidden}>
           {navigationContent}
         </aside>
       )}

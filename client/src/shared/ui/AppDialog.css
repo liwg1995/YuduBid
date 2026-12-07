@@ -60,3 +60,11 @@
   padding-top: 12px;
   background: var(--yb-surface);
 }
+
+.app-dialog-title-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; min-width:0; }
+.app-dialog-title-row > h2 { flex:1; min-width:0; }
+.app-dialog-title-row > .app-dialog-close { display:inline-flex; align-items:center; justify-content:center; flex:0 0 32px; width:32px; height:32px; min-width:32px; min-height:32px; margin:0; padding:6px; border:1px solid transparent; border-radius:var(--yb-radius-sm); color:var(--yb-text-soft); background:transparent; cursor:pointer; }
+.app-dialog-title-row > .app-dialog-close:hover:not(:disabled) { color:var(--yb-text); background:var(--yb-control-bg); border-color:var(--yb-border-soft); }
+.app-dialog-title-row > .app-dialog-close:focus-visible { outline:2px solid var(--yb-primary); outline-offset:2px; }
+.app-dialog-title-row > .app-dialog-close:disabled { opacity:.45; cursor:not-allowed; }
+.app-dialog-close svg { width:18px; height:18px; }

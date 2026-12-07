@@ -1,0 +1,43 @@
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
+const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs');
+const {createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs');
+const {factorySopModelReply}=require('./factory-sop-model-fixture.cjs');
+(async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'角色独立模型-'));const app={getPath:()=>root};
+ const safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'test',encryptString:v=>Buffer.from(v).reverse(),decryptString:v=>Buffer.from(v).reverse().toString('utf8')};
+ const calls=[];const reply=(name,messages)=>{if(messages.length===1)return 'OK';const task=JSON.parse(messages[1].content).task;calls.push({name,task});return JSON.stringify(factorySopModelReply(messages));};
+ const aiService={chat:async({messages})=>reply('global',messages),withTextConfig:config=>({chat:async({messages})=>{if(config.model_name==='broken')throw Error('拒绝 '+config.api_key);return reply(config.model_name,messages);}})};
+ const projects=createFactoryProjects({app,aiService,modelStoreOptions:{safeStorage}});const requirements=createFactoryRequirements({app,projects});const models=projects.codingModel,roles=requirements.roleLibrary;
+ const input={mode:'custom',provider:'custom',baseUrl:'https://fixture.invalid/v1',apiKey:'role-private-fixture-key',outputLimit:4096,requestMode:'normal',expectedRevision:0};
+ const scopeA=randomUUID(),scopeB=randomUUID();
+ try{
+  fs.writeFileSync(path.join(root,'user_config.json'),'GLOBAL_UNCHANGED','utf8');
+  assert.throws(()=>models.get('../unsafe'),/编号/);
+  models.save({...input,scope:scopeA,modelName:'designer-A'});
+  const roleInput={name:'独立设计角色',description:'角色模型',executor:'model',prompt:'读取前序资料，写入{{artifact}}。任务{{input}}，目录{{repository}}。',artifactPath:'design.md',textModelScope:scopeA};
+  assert.throws(()=>roles.save(roleInput),/检测/);
+  await models.test(scopeA);let roleA=roles.save(roleInput);assert.equal(roleA.textModelName,'designer-A');assert.equal(models.get().mode,'global');
+  models.save({...input,scope:scopeB,modelName:'reviewer-B'});await models.test(scopeB);const roleB=roles.save({...roleInput,name:'独立辅助角色',artifactPath:'*',textModelScope:scopeB});
+  const templates=requirements.sopTemplates;const id=templates.copy({id:'generic-backend-delivery'});let record=templates.get(id),draft=record.draft;
+  const snapshot=(role,nodeId)=>({id:nodeId,prompt:role.prompt,executor:'model',textModelSelection:role.textModelSelection,textModelName:role.textModelName,libraryId:role.id,libraryRevision:role.revision,name:role.name});
+  const design=draft.roles.find(r=>r.id.endsWith('-design'));Object.assign(design,snapshot(roleA,design.id));
+  draft.workflow.nodes=require('../electron/services/factorySopTemplates.cjs').ordered(draft.workflow);
+  const reviewIndex=draft.workflow.nodes.findIndex(n=>n.id==='review');
+  const helpers=['step_auxa','step_auxb'].map((nodeId,i)=>({id:nodeId,name:'辅助处理',type:'agent',agentId:nodeId+'-role',maxAttempts:1,parallelGroup:'parallel_roles',position:{x:40+i*250,y:500},artifactOutputs:[{name:nodeId,path:nodeId+'.md',mediaType:'text/markdown',required:true}]}));
+  draft.workflow.nodes.splice(reviewIndex,0,...helpers);draft.workflow.edges=draft.workflow.nodes.slice(1).map((node,i)=>({id:'e'+i,source:draft.workflow.nodes[i].id,target:node.id,when:'success'}));
+  draft.roles.push(snapshot(roleA,helpers[0].agentId),snapshot(roleB,helpers[1].agentId));
+  record=templates.save({id,expectedRevision:record.revision,draft});templates.publish({id,expectedRevision:record.revision});
+  const taskId=requirements.create({title:'角色多模型路由',description:'实现加法并实际测试',workflowId:id,sourceMode:'new'});
+  models.save({...input,scope:scopeA,expectedRevision:1,modelName:'designer-A2'});
+  assert.equal(models.get(scopeA).tested,false);assert.throws(()=>roles.save({...roleA,expectedRevision:roleA.revision}),/检测/);
+  await models.test(scopeA);roleA=roles.save({...roleA,expectedRevision:roleA.revision});assert.equal(roleA.textModelName,'designer-A2');
+  requirements.start({id:taskId});const wait=async status=>{for(let i=0;i<1800;i++){const task=requirements.get(taskId);if(task.status!=='running'){assert.equal(task.status,status,task.error);return task;}await new Promise(r=>setTimeout(r,10));}throw Error('角色模型流程超时');};
+  let task=await wait('waiting');assert(calls.some(c=>c.name==='designer-A'&&c.task.includes('当前节点：方案设计')));assert(calls.some(c=>c.name==='designer-A'&&c.task.includes('step_auxa.md')));assert(calls.some(c=>c.name==='reviewer-B'&&c.task.includes('step_auxb.md')));assert(!calls.some(c=>c.name==='designer-A2'));assert(task.workspace.runs.some(r=>r.codingModel?.modelName==='designer-A'));
+  await requirements.review({id:taskId,decision:'approve'});task=await wait('completed');assert(task.workspace.runs.some(r=>r.script==='test'&&r.exitCode===0),'真实npm执行证据');
+  const failedScope=randomUUID();models.save({...input,scope:failedScope,modelName:'broken'});await assert.rejects(()=>models.test(failedScope),error=>error.message.includes('[凭据已隐藏]')&&!error.message.includes(input.apiKey));assert.equal(models.get(failedScope).tested,false);
+  const restarted=require('../electron/services/factoryCodingModelConfig.cjs').createFactoryCodingModelConfig({app,aiService,storageOptions:{safeStorage}});assert.equal(await restarted.resolve(roles.get(roleB.id).textModelSelection).service.chat({messages:[{role:'user',content:'test'}]}),'OK');
+  assert.equal(fs.readFileSync(path.join(root,'user_config.json'),'utf8'),'GLOBAL_UNCHANGED');
+  function scan(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())scan(file);else if(entry.name.endsWith('.json'))assert(!fs.readFileSync(file,'utf8').includes(input.apiKey),'密钥不得进入快照或明文配置');}}scan(path.join(root,'workspace'));
+  console.log('角色模型通过：未检测阻止使用、独立配置与密钥隔离、串行及并行不同模型实际路由、角色更新不影响已建SOP任务、真实npm、失败凭据隐藏、重启恢复。');
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+})().catch(error=>{console.error(error);process.exitCode=1;});

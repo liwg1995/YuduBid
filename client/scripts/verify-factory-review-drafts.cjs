@@ -1,0 +1,30 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { createFactoryService } = require('../electron/services/factoryService.cjs');
+const root = fs.mkdtempSync(path.join(os.tmpdir(),'审核意见验证-'));
+try {
+  const deps = { app: {getPath:()=>root}, aiService:{chat:()=>new Promise(()=>{})} };
+  const service = createFactoryService(deps);
+  const id=service.create({title:'审核意见任务',brief:'验证保存',templateId:'software-design'});
+  const file=path.join(root,'workspace','factory',id,'task.json');
+  const task=JSON.parse(fs.readFileSync(file,'utf-8'));
+  const reviewId=randomUUID();
+  task.status='waiting'; task.cursor=2; task.reviewId=reviewId;
+  fs.writeFileSync(file,JSON.stringify(task),'utf-8');
+  const payload={id,reviewId,expectedRevision:0,note:'补充边界条件',target:'outline'};
+  const draft=service.saveReviewDraft(payload);
+  assert.equal(draft.revision,1);
+  assert.throws(()=>service.saveReviewDraft(payload),/其他窗口/);
+  const restarted=createFactoryService(deps);
+  assert.equal(restarted.get(id).reviewDraft.note,payload.note);
+  assert.throws(()=>restarted.saveReviewDraft({...payload,expectedRevision:1,target:'../../outside'}),/无效/);
+  assert.throws(()=>restarted.saveReviewDraft({...payload,expectedRevision:1,note:'x'.repeat(4001)}),/无效/);
+  assert.throws(()=>restarted.review({id,reviewId,decision:'approve',note:'旧意见',draftRevision:0}),/其他窗口/);
+  restarted.review({id,reviewId,decision:'approve',note:payload.note,draftRevision:1});
+  assert.equal(restarted.get(id).reviewDraft,undefined);
+  assert.throws(()=>restarted.saveReviewDraft({...payload,expectedRevision:1}),/已更新/);
+  console.log('审核意见保存、重启恢复、修订冲突、非法输入、旧稿提交和过期写入拦截、提交清理通过。');
+} finally { fs.rmSync(root,{recursive:true,force:true}); }

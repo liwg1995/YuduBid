@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-24",
+  "branch": "factory",
+  "corePackagesCompleted": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "acceptancePackage": {
+    "id": 8,
+    "status": "incomplete"
+  },
+  "passed": [
+    "build",
+    "584 IPC contracts",
+    "desktop three themes and wide/narrow layouts",
+    "GitHub isolated private repository push and PR lifecycle",
+    "Vite 7.3.6 development and static build in Chromium",
+    "Next.js 16.4.6 Turbopack and webpack SSR in Chromium"
+  ],
+  "blocked": [
+    {
+      "item": "SenseNova deepseek-v4-flash",
+      "result": "403 access denied"
+    },
+    {
+      "item": "Codex 0.135.0 real coding",
+      "result": "selected model unavailable for account"
+    },
+    {
+      "item": "Claude/Gemini/Qwen/OpenCode/Docker",
+      "result": "not installed"
+    },
+    {
+      "item": "real external MCP",
+      "result": "not configured"
+    },
+    {
+      "item": "Safari",
+      "result": "remote automation disabled"
+    }
+  ],
+  "deferredByUser": [
+    "other Git provider real accounts"
+  ],
+  "globalModelConfigurationChanged": false,
+  "productBranchPushed": false
+}
