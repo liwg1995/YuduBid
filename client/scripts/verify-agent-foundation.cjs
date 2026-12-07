@@ -672,7 +672,7 @@ async function verify() {
   }
   assert.match(settingsPageSource, /Agent 工作台（内测）/);
   assert.match(settingsPageSource, /\{ id: 'general', label: '通用' \}/, '设置页必须提供通用标签入口');
-  assert.match(settingsPageSource, /agent_settings: \{ \.\.\.state\.general\.agent_settings, schema_version: 1, experimental_writes_enabled: false \}/, '设置页必须强制保持 Agent 实验写入口关闭');
+  assert.match(settingsPageSource, /agent_settings:\s*\{\s*\.\.\.draft\.general\.agent_settings,\s*schema_version:\s*1,\s*experimental_writes_enabled:\s*false\s*\}/, '设置页必须强制保持 Agent 实验写入口关闭');
   assert.match(presalesPageSource, /\.agent\.runShadow/, '售前工作台必须通过 Agent 获取结构化建议');
   assert.match(presalesPageSource, /确认执行 Agent 建议/, '售前 Agent 执行前必须显示项目级确认');
   assert.match(presalesPageSource, /analysis: generateAnalysis/);
