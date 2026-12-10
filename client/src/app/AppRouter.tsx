@@ -83,6 +83,7 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
     case 'presales-workbench':
       return <PresalesWorkbenchPage onNavigate={onSectionChange} />;
     case 'existing-plan-expansion':
+      return <TechnicalPlanHome key="existing-plan-expansion" workflowKind="existing-plan-expansion" navigationTarget={pluginNavigationTarget} onSectionChange={onSectionChange} />;
     case 'technical-plan':
       return <TechnicalPlanHome key="technical-plan" workflowKind="technical-plan" navigationTarget={pluginNavigationTarget} onSectionChange={onSectionChange} />;
     case 'feasibility-report':

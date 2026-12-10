@@ -45,6 +45,9 @@ function isCapabilityCacheFresh(item, now = Date.now()) {
 }
 
 function getKnownCapability({ provider, model }) {
+  if (provider === '100milionseek' && model === 'deepseek-v4.1-flash-free') {
+    return { known: true, provider, model, contextLength: 198000, maxOutputTokens: 65536 };
+  }
   if (provider === 'deepseek' && (model === 'deepseek-v4-flash' || model === 'deepseek-v4-pro')) {
     return {
       known: true,

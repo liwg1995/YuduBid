@@ -107,12 +107,29 @@ async function verifyMermaidExport() {
     assert.ok(wideMetrics.width > 1200, `宽 Mermaid 图不应被 1200px 初始窗口裁切：${wideMetrics.width}px`);
     assert.ok(wideMetrics.foregroundRatio > 0.005, '宽 Mermaid 图必须保留完整前景内容');
 
+    const fanCode='flowchart TD\nRoot["总体结构"]\n'+Array.from({length:6},(_,group)=>`Root --> G${group}["功能组 ${group+1}"]\n`+Array.from({length:3},(_,child)=>`G${group} --> L${group}_${child}["技术节点 ${group+1}-${child+1}"]`).join('\n')).join('\n');
+    for(const [name,code] of [['fan',fanCode],['chain',wideCode]]) {
+      const images=await renderService.renderMermaidToDocumentImages(code);
+      const metrics=await Promise.all(images.map(url=>analyzePng(Buffer.from(url.split(',')[1],'base64'))));
+      assert(metrics.length>1, name+' 长图分段保留字号');
+      assert(metrics.every(item=>item.width<1800&&item.foregroundRatio>.005),name+' 重排后的文字和节点清晰可见');
+      if(outputDir) images.forEach((url,index)=>fs.writeFileSync(path.join(outputDir,`document-${name}-${index+1}.png`),Buffer.from(url.split(',')[1],'base64')));
+      console.log('[mermaid-document-layout]',name,metrics.map(item=>({width:item.width,height:item.height})));
+    }
+
     const compactSequence = normalizeMermaidForExport(`sequenceDiagram
       participant A as 拆分器
       participant B as 正文任务
       A->>B: 拆分各组 loop 每组正文 B-->>A: 返回结果 end`);
     assert.match(compactSequence, /\n\s*loop 每组正文\n/, '同一行的 loop 必须拆为独立 Mermaid 语句');
     assert.match(compactSequence, /\n\s*end\s*$/m, '同一行的 end 必须拆为独立 Mermaid 语句');
+    const validSequence = 'sequenceDiagram\nA->>B: Review loop and continue';
+    const originalSequenceSvg = await renderService.renderMermaidToSvg(validSequence);
+    assert.match(originalSequenceSvg, /Review loop and continue/, '有效时序图的消息文字保持原样');
+
+    const historicalFlowchart = 'flowchart TD\nA[启动] --> B[实施]\nloop 执行本轮\nB --> C[验收]\nend';
+    assert.match(await renderService.renderMermaidToSvg(historicalFlowchart), /验收/, '可修复的原始流程图自动重试');
+
     const repairedSvg = await renderService.renderMermaidToSvg(compactSequence);
     assert.match(repairedSvg, /^<svg[\s>]/, '整理后的紧凑时序图必须能够本地渲染');
 
@@ -198,6 +215,24 @@ ${patentLoopFlowchart}
         /图片无法插入，Word 未导出/,
       );
       assert.equal(fs.existsSync(exportPath), false, '图片失败时不应写出不完整的 Word');
+
+      const brokenMermaid = 'flowchart TD\nA[缺少右括号';
+      const mixed = await createExportService().exportWord({
+        outline: [{ id: 'mermaid-mixed', title: '图表回归章节', content: [
+          '图表前正文。', '```mermaid\n' + brokenMermaid + '\n```',
+          '```mermaid\n' + historicalFlowchart + '\n```', '图表后续正文。',
+        ].join('\n\n') }],
+      });
+      assert.equal(mixed.success, true, '单张坏图不应阻止整份 Word 导出');
+      assert.equal(mixed.warnings.length, 1);
+      assert.match(mixed.warnings[0], /图表回归章节.*第 1 张 Mermaid 图未渲染/);
+      const mixedZip = new AdmZip(exportPath);
+      const mixedXml = mixedZip.readAsText('word/document.xml');
+      assert.match(mixedXml, /<w:p>[\s\S]*?<w:t[^>]*>.*Mermaid 图未渲染/);
+      assert.match(mixedXml, /A\[缺少右括号/);
+      assert.match(mixedXml, /图表后续正文/);
+      assert(mixedZip.getEntries().some(entry => entry.entryName.startsWith('word/media/')), '可修复图仍作为图片写入');
+
     } finally {
       dialog.showSaveDialog = originalShowSaveDialog;
       fs.rmSync(exportPath, { force: true });

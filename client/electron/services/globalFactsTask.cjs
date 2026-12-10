@@ -1,4 +1,6 @@
 const { BIDDER_FACT_GROUP_ID, readBidderFacts, bidScope, scopedAi, readGenerationOriginalPlan } = require('./bidScopeWorkflow.cjs');
+const { confirmedFacts } = require('./planExpansionOptions.cjs');
+const { buildPlanExpansionFactsPrompt } = require('../../src/shared/prompts/planExpansionPrompts.cjs');
 function singleLine(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
@@ -329,8 +331,9 @@ async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseServ
   }
 
   const storedPlan = workspaceStore.loadTechnicalPlan() || {};
-  const bidderFacts = readBidderFacts(storedPlan.contentGenerationOptions, credentialLibraryService);
-  const scope = bidScope(storedPlan.contentGenerationOptions);
+  const expansion = storedPlan.workflowKind === 'existing-plan-expansion';
+  const bidderFacts = expansion ? null : readBidderFacts(storedPlan.contentGenerationOptions, credentialLibraryService);
+  const scope = expansion ? 'technical' : bidScope(storedPlan.contentGenerationOptions);
   aiService = scopedAi(aiService, scope, bidderFacts);
   const tenderMarkdown = workspaceStore.readTenderMarkdownForGeneration();
   if (!String(tenderMarkdown || '').trim()) {
@@ -343,21 +346,40 @@ async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseServ
   const originalPlanMarkdown = scope === 'technical' ? readGenerationOriginalPlan(storedPlan, workspaceStore) : '';
 
   let technicalPlan = workspaceStore.updateTechnicalPlan({
-    globalFacts: [],
-    contentGenerationTask: undefined,
-    contentGenerationSections: {},
-    contentGenerationPlans: {},
-    contentGenerationRuntime: undefined,
+    ...(expansion ? {} : { globalFacts: [], contentGenerationTask: undefined, contentGenerationSections: {}, contentGenerationPlans: {}, contentGenerationRuntime: undefined }),
     globalFactsTask: updateTask({ status: 'running', progress: 5, logs }),
   });
   updateTask({ status: 'running', progress: 5, logs }, technicalPlan);
 
   const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(storedPlan);
-  const missingFactPolicy = storedPlan.contentGenerationOptions?.missingFactPolicy || 'infer';
-  const bidAnalysisFactsText = formatBidAnalysisFactsForPrompt(storedPlan);
-  log('正在读取招标文件、Step03 解析结果、目录和参考知识库。', 10);
+  log(expansion ? '正在读取技术要求、原方案和参考知识库。' : '正在读取招标文件、Step03 解析结果、目录和参考知识库。', 10);
   const knowledgeItems = loadKnowledgeItems(knowledgeBaseService, referenceKnowledgeDocumentIds, log);
 
+  if (expansion) {
+    log('正在从技术要求和原方案提取明确事实。', 25);
+    const result = await collectJson(aiService, {
+      messages: buildPlanExpansionFactsPrompt({
+        tenderMarkdown, originalPlanMarkdown, headings: outlineData.outline.map(item => item.title).join('\n'),
+        knowledgeReference: knowledgeItems.map(item => [item.title, item.resume].filter(Boolean).join('：')).join('\n') || '无',
+      }),
+      temperature: 0.2,
+      logTitle: '方案扩写-事实大纲',
+      normalizer: (value) => {
+        if (!Array.isArray(value?.groups)) throw new Error('事实大纲结果缺少 groups');
+        return normalizeGlobalFactsResponse(value);
+      },
+      progressCallback: (message) => log(message, 45),
+    });
+    const groups = confirmedFacts(result.groups).filter(group => group.id !== BIDDER_FACT_GROUP_ID);
+    const message = groups.length ? `事实大纲已生成，共 ${groups.length} 个大项。` : '未提取到明确事实，可以直接进入下一步。';
+    const finalTask = updateTask({ status: 'success', progress: 100, logs: [...logs, message] });
+    technicalPlan = workspaceStore.updateTechnicalPlan({ globalFacts: groups, globalFactsTask: finalTask });
+    updateTask({}, technicalPlan);
+    return;
+  }
+
+  const missingFactPolicy = storedPlan.contentGenerationOptions?.missingFactPolicy || 'infer';
+  const bidAnalysisFactsText = formatBidAnalysisFactsForPrompt(storedPlan);
   log('正在预设后续正文会反复用到的全局事实变量。', 25);
   const firstRound = await collectJson(aiService, {
     messages: buildFirstRoundMessages({ tenderMarkdown, outlineData, bidAnalysisFactsText, knowledgeItems, originalPlanMarkdown, missingFactPolicy }),

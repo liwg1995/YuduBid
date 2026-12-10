@@ -682,6 +682,19 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     return currentTask;
   }
 
+  function recoverInterruptedPlanExpansionTasks() {
+    const projects = technicalPlanStore.listProjects?.('existing-plan-expansion')?.projects || [];
+    for (const project of projects) {
+      const payload = { workflowKind: 'existing-plan-expansion', projectId: project.id };
+      const task = technicalPlanStore.readPlanExpansionRecoveryTask(payload);
+      const active = activeTasks.get('content-generation');
+      if (!task || active?.task_id === task.task_id) continue;
+      const pausedTask = { ...task, status: 'paused', pause_requested: false, logs: [...(task.logs || []).slice(-80), '上次方案扩写已中断，已完成段落保留，可继续未完成章节。'] };
+      const recovered = technicalPlanStore.updateTechnicalPlan({ ...payload, contentGenerationTask: pausedTask });
+      emit(pausedTask, buildSnapshot(getTaskDefinition('content-generation'), recovered, pausedTask));
+    }
+  }
+
   function recoverInterruptedContentGenerationTask() {
     if (activeTasks.has('content-generation')) {
       return;
@@ -925,6 +938,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       return activeTaskControls.get('bid-analysis').requestStop();
     },
     startOutlineGeneration(payload) {
+      if (getWorkflowKind(payload) === 'existing-plan-expansion') throw new Error('方案扩写目录从 DOCX 原稿自动提取，无需生成目录。');
       const technicalPlan = technicalPlanStore.loadTechnicalPlan({ workflowKind: getWorkflowKind(payload), projectId: getProjectId(payload) }) || {};
       const scoreContent = technicalPlan.bidAnalysisTasks?.techRequirements?.content || technicalPlan.techRequirements;
       const scope = bidScope(technicalPlan.contentGenerationOptions);
@@ -990,7 +1004,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       }
     },
     startGlobalFactsGeneration(payload) {
-      return startManagedTask('global-facts-generation', payload, (context) => runGlobalFactsTask({ ...context, credentialLibraryService }), {
+      return startManagedTask('global-facts-generation', payload, (context) => runGlobalFactsTask({ ...context, credentialLibraryService }), getWorkflowKind(payload) === 'existing-plan-expansion' ? { globalFacts: [] } : {
         globalFacts: [],
         contentGenerationTask: undefined,
         contentGenerationSections: {},
@@ -1048,6 +1062,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       return startManagedTask('duplicate-analysis', payload, duplicateCheckService.runAnalysisTask);
     },
     getActiveTasks() {
+      recoverInterruptedPlanExpansionTasks();
       recoverInterruptedBidSectionExtractionTask();
       recoverInterruptedOutlineAndBidTasks();
       recoverInterruptedContentGenerationTask();

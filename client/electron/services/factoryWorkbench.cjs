@@ -30,22 +30,38 @@ function createFactoryWorkbench({ app, projects, staticPreviews, openExternal=ur
     fs.renameSync(file+'.tmp',file);
     return origin;
   }
-  async function openApplication({id,route='/'}) {
+  function validateRoute(route) {
+    if(typeof route!=='string'||!/^\/(?!\/)[a-zA-Z0-9_./:-]{0,199}$/.test(route))throw Error('应用预览路由无效。');
+  }
+  async function openApplication({id,route='/',fallbackEntry}) {
     projects.get(id);
     const origin=applicationAddress(id);
-    if(!origin)return false;
-    if(typeof route!=='string'||!/^\/(?!\/)[a-zA-Z0-9_./:-]{0,199}$/.test(route))throw Error('应用预览路由无效。');
+    validateRoute(route);
+    async function unavailable(message, cause) {
+      console.warn('[factory-application-preview-unavailable]', {id,origin,route,reason:cause?.cause?.code||cause?.code||message});
+      if(fallbackEntry){
+        await preview({id,entry:fallbackEntry,external:true,route});
+        return {mode:'static'};
+      }
+      const error=Error(message);
+      error.code='FACTORY_APPLICATION_UNAVAILABLE';
+      throw error;
+    }
+    if(!origin){
+      if(fallbackEntry){await preview({id,entry:fallbackEntry,external:true,route});return {mode:'static'};}
+      return false;
+    }
     const url=new URL(route,origin);
     let response;
     try{response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(2200),headers:{Accept:'text/html'}});}
-    catch{throw Error('本地应用服务未就绪，请检查工作区配置的预览地址。');}
+    catch(error){return unavailable('本地应用服务未就绪，请启动对应服务或使用静态快照。',error);}
     const redirected=response.status>=300&&response.status<400&&response.headers.has('location')
       && new URL(response.headers.get('location'),url).origin===origin;
     const ready=response.ok&&response.headers.get('content-type')?.includes('text/html')||redirected;
     await response.body?.cancel();
-    if(!ready)throw Error('本地应用服务没有返回可预览的页面（HTTP '+response.status+'）。');
+    if(!ready)return unavailable('本地应用服务没有返回可预览的页面（HTTP '+response.status+'）。');
     await openExternal(url.href);
-    return true;
+    return {mode:'application'};
   }
   async function inspect({ id, runId, scope }) {
     const started = Date.now();
@@ -76,12 +92,13 @@ function createFactoryWorkbench({ app, projects, staticPreviews, openExternal=ur
     if (durationMs >= 250) console.info('[factory-workbench-inspect-slow]', { scope: scope === 'review' || scope === 'preview' ? scope : 'workspace', directories, durationMs });
     return { project: evidenceProject, files, truncated, sourceHash, evidenceError, previewEntries, applicationPreviewAddress:applicationAddress(id), ...(turn ? { turn } : {}) };
   }
-  async function preview({ id, entry, external=false }) {
+  async function preview({ id, entry, external=false, route='/' }) {
+    validateRoute(route);
     const state = await inspect({ id, scope: 'preview' });
     if (!state.previewEntries.includes(entry)) throw Error('请先生成或构建可预览的 HTML 入口，再刷新成果。');
     if (state.project.runs.some(run => ['running', 'stopping'].includes(run.status))) throw Error('请等待当前任务结束后刷新预览，避免预览未写完的文件。');
     const {buildEntries}=require('./factoryStaticPreview.cjs');
-    const captured = await previews.capture(state.project.root, { directory: path.posix.dirname(entry), entry: path.posix.basename(entry), spaFallback:external&&buildEntries.includes(entry) }, true);
+    const captured = await previews.capture(state.project.root, { directory: path.posix.dirname(entry), entry: path.posix.basename(entry), spaFallback:external&&buildEntries.includes(entry), initialRoute:external&&buildEntries.includes(entry)?route.slice(1):undefined }, true);
     const after = await factorySourceFingerprint(projects.workspaceSourceRoot(state.project));
     if (state.sourceHash !== after) { previews.remove(captured.id); throw Error('生成预览期间源码已变化，请刷新后重试。'); }
     let url;
@@ -90,7 +107,8 @@ function createFactoryWorkbench({ app, projects, staticPreviews, openExternal=ur
     const previous = currentPreviews.get(id); currentPreviews.set(id,captured.id); if(previous)previews.remove(previous);
     return { url, sourceHash: after, createdAt: captured.createdAt, entry };
   }
+  const preparation = require('./factoryApplicationPreview.cjs').createFactoryApplicationPreview({app,projects,previews,applicationAddress,openExternal});
   function readTurnFile({id,runId,file,side}){const project=projects.get(id),run=project.runs.find(item=>item.id===runId);if(!run)throw Error('此工作区没有所选执行记录。');return versions.readTurnFile(project,run,file,side);}
-  return { inspect, preview,readTurnFile,openApplication,saveApplication };
+  return { inspect, preview,readTurnFile,openApplication,saveApplication,preparation };
 }
 module.exports = { createFactoryWorkbench };

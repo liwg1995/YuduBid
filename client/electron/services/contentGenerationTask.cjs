@@ -2414,6 +2414,7 @@ function withSection(sections, item, partial) {
 async function runContentGenerationTask({ app, aiService, technicalDiagramService, workspaceStore, knowledgeBaseService, configStore, templateStore, updateTask, payload, taskControl, previousState }) {
   const resume = Boolean(payload.resume);
   const storedPlan = previousState || workspaceStore.loadTechnicalPlan() || {};
+  if (storedPlan.workflowKind === 'existing-plan-expansion') return require('./planExpansionTask.cjs').runPlanExpansionTask({ app,technicalDiagramService,configStore,aiService, workspaceStore, knowledgeBaseService, updateTask, payload, taskControl, previousState: storedPlan });
   const scope = bidScope(storedPlan.contentGenerationOptions);
   let outlineData = storedPlan.outlineData;
 

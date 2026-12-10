@@ -12,7 +12,7 @@
 .modern-rejection-page-head > div:first-child > span, .modern-rejection-sources header span, .modern-rejection-reader-head span, .modern-rejection-result-detail > header span, .modern-rejection-items-context > span { color: #a99bef; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
 .modern-rejection-page-head h2 { margin: 3px 0 2px; font-size: 18px; }
 .modern-rejection-page-head p { margin: 0; color: #92a4b9; font-size: 11px; line-height: 1.5; }
-.modern-rejection-page-head > div:last-child:not(.modern-rejection-result-actions) { display: flex; flex-direction: column; align-items: flex-end; color: #a99bf0; }
+.modern-rejection-page-head > div:last-child:not(:is(.modern-rejection-result-actions, .modern-rejection-result-tools)) { display: flex; flex-direction: column; align-items: flex-end; color: #a99bf0; }
 .modern-rejection-page-head > div:last-child strong { font-size: 21px; }
 .modern-rejection-page-head > div:last-child small { color: #91a2b9; font-size: 10px; }
 .modern-rejection-documents-grid { display: grid; grid-template-columns: minmax(250px, .8fr) minmax(0, 1.2fr); gap: 10px; min-height: 0; flex: 1; }

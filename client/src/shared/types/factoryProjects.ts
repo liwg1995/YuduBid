@@ -5,8 +5,10 @@ export interface FactoryCliDetection { executor: string; available: boolean; mcp
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
 export interface FactoryExecutionFileDiff { file: string; before?: string; after?: string }
 export interface FactoryExecutionEvent {
+  failureCode?:string;sourceHashBefore?:string;sourceHashAfter?:string;
   deferredCheck?: boolean;fileChanges?:FactoryExecutionFileDiff[];estimatedTokens?:number;inputTokens?:number;skillName?:string;skillId?:string;skillRevision?:number;output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
 export interface FactoryCommandRun {
+  failureCode?:string;recovery?:FactoryRecoveryProposal;
   skillUsage?: {id:string;name:string;revision:number;purpose:string}[];
   loadedSkills?: {id:string;name:string;revision:number}[];
   boundSkills?: {id:string;name:string;revision:number}[];
@@ -52,3 +54,21 @@ export interface FactoryCodingModelInput extends Omit<FactoryCodingModelConfig, 
 
 export interface FactoryTurnSnapshot {runId:string;available:boolean;before?:string;after?:string;reason?:string;files:{path:string;kind:'added'|'modified'|'deleted'}[];diff:string;diffError?:string;truncated?:boolean}
 export interface FactoryWorkbench {turn?:FactoryTurnSnapshot;project:FactoryProject;files:string[];truncated:boolean;sourceHash?:string;evidenceError?:string;previewEntries:string[];applicationPreviewAddress?:string}
+
+export interface FactoryApplicationPreviewState {
+  projectId: string;
+  status: 'idle' | 'preparing' | 'ready' | 'stopping' | 'stopped' | 'failed' | 'interrupted';
+  stage: string;
+  mode?: 'application' | 'static' | 'external';
+  sourceHash?: string;
+  outdated?: boolean;
+  entry?: string;
+  url?: string;
+  ports?: number[];
+  note?: string;
+  error?: string;
+  logs?: string;
+  runIds?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}

@@ -9,6 +9,9 @@ function registerTechnicalPlanIpc({ technicalPlanStore, taskService }) {
   ipcMain.handle('technical-plan:load-state', (_event, workflowKind) => technicalPlanStore.loadTechnicalPlan(workflowKind));
   ipcMain.handle('technical-plan:import-tender-document', (_event, workflowKind) => technicalPlanStore.importTenderDocument(workflowKind));
   ipcMain.handle('technical-plan:remove-original-plan', (_event, payload) => technicalPlanStore.removeOriginalPlan(payload));
+  ipcMain.handle('technical-plan:read-plan-expansion-preview', (_event, payload) => technicalPlanStore.readPlanExpansionPreview(payload));
+  ipcMain.handle('technical-plan:save-plan-expansion-chapter', (_event, payload) => technicalPlanStore.savePlanExpansionChapter(payload));
+  ipcMain.handle('technical-plan:prepare-plan-expansion', (_event, payload) => technicalPlanStore.preparePlanExpansion(payload));
   ipcMain.handle('technical-plan:import-original-plan-document', (_event, workflowKind) => technicalPlanStore.importOriginalPlanDocument(workflowKind));
   ipcMain.handle('technical-plan:import-generated-original-plan', () => technicalPlanStore.importGeneratedOriginalPlan());
   ipcMain.handle('technical-plan:read-tender-markdown', (_event, workflowKind) => technicalPlanStore.readTenderMarkdown(workflowKind));

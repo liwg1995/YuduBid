@@ -146,7 +146,7 @@ export default function FactoryReviewEvidence({ task, onWorkspace, batchId }: { 
     </div>}
     {tab === 'preview' && (!projectId ? <p>启动流程准备工作区后可预览。</p> : !state ? !readError && <p role="status">正在读取可预览入口…</p> :
       <FactoryApplicationPreview key={revision} projectId={projectId} route={route}
-        entries={state.previewEntries} applicationAddress={state.applicationPreviewAddress} locked={task.status === 'running'} />)}
+        entries={state.previewEntries} sourceHash={state.sourceHash} applicationAddress={state.applicationPreviewAddress} locked={task.status === 'running'} />)}
     {tab === 'changes' && (batchId ? <div className="factory-batch-changes">
       <h3>本批代码改动</h3>
       {batchDiff?.available ? <>

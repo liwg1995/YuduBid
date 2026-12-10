@@ -1,3 +1,4 @@
+const { MARKER, prepareExpansion, inspectOriginalDocx, isNewExpansionChapter, saveExpansionChapter } = require('./planExpansion.cjs');
 const { normalizeSectionPurpose } = require('./bidScopeWorkflow.cjs');
 const { assertOutlineEditable } = require('./outlineEditPolicy.cjs');
 const crypto = require('node:crypto');
@@ -125,7 +126,7 @@ function flattenOutlineItems(items, parentNodeId = null, level = 1, rows = []) {
       node_id: nodeId,
       parent_node_id: parentNodeId,
       sort_order: index,
-      level,
+      level: isNewExpansionChapter(item) ? item.expansionLevel : level,
       title: String(item?.title || '未命名章节').trim() || '未命名章节',
       description: String(item?.description || '').trim(),
       section_purpose: normalizeSectionPurpose(item?.section_purpose) || null,
@@ -407,7 +408,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
   }
 
   function loadOutlineData(meta) {
-    const rows = db.prepare('SELECT * FROM technical_plan_outline_nodes ORDER BY level ASC, parent_node_id ASC, sort_order ASC').all();
+    const rows = db.prepare('SELECT * FROM technical_plan_outline_nodes ORDER BY parent_node_id ASC, sort_order ASC').all();
     if (!rows.length) return null;
 
     const map = new Map();
@@ -416,6 +417,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
         id: row.node_id,
         title: row.title,
         description: row.description || '',
+        ...(isNewExpansionChapter({ id: row.node_id }) ? { expansionLevel: row.level } : {}),
         section_purpose: normalizeSectionPurpose(row.section_purpose),
         source_requirement_id: row.source_requirement_id || undefined,
         source_requirement_title: row.source_requirement_title || undefined,
@@ -667,6 +669,13 @@ function createTechnicalPlanStore({ app, db, fileService }) {
   }
 
   function clearDownstreamFromTender({ preserveBidSections = false } = {}) {
+    if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') {
+      db.prepare("DELETE FROM technical_plan_tasks WHERE type IN ('bid-analysis', 'global-facts-generation')").run();
+      db.prepare('DELETE FROM technical_plan_bid_items').run();
+      db.prepare('DELETE FROM technical_plan_global_fact_groups').run();
+      updateMeta({ step: 'document-analysis', bid_analysis_mode: 'key' });
+      return;
+    }
     safeRemoveSync(path.join(path.dirname(getPreparedBusinessWordPath(app)), 'business-session.zip'), { message: '无法清理商务工作草稿，请重试' });
     safeRemoveSync(getPreparedBusinessWordPath(app), { message: '无法清理旧商务部分，请关闭相关文档后重试' });
     db.prepare('DELETE FROM technical_plan_tasks').run();
@@ -746,7 +755,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     if (hasOwn(partial, 'techRequirements')) upsertDerivedBidItem('techRequirements', partial.techRequirements, nextBidMode);
     if (hasOwn(partial, 'globalFacts')) {
       replaceGlobalFacts(partial.globalFacts);
-      clearContentGenerationState();
+      if (meta.workflow_kind !== 'existing-plan-expansion') clearContentGenerationState();
     }
 
     for (const [field, type] of Object.entries(taskFieldTypes)) {
@@ -843,8 +852,29 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     return loadTechnicalPlan();
   }
 
-  function updateStep(step) {
-    return updateTechnicalPlan({ step });
+  function updateStep(step, { returnState = true } = {}) {
+    updateTechnicalPlanTransaction({ step });
+    return returnState ? loadTechnicalPlan() : undefined;
+  }
+
+  function readPlanExpansionRecoveryTask() {
+    const meta = ensureMetaRow();
+    if (!meta.outline_project_overview?.startsWith(MARKER)) return undefined;
+    const row = db.prepare("SELECT * FROM technical_plan_tasks WHERE type = 'content-generation' AND status IN ('running', 'pausing', 'stopping')").get();
+    return row ? taskFromRow(row) : undefined;
+  }
+
+  function readPlanExpansionPreview(options) {
+    const started = performance.now();
+    const meta = ensureMetaRow();
+    const result = require('./planExpansionPreview.cjs').readPlanExpansionPreview({
+      originalPlanFile: { sourcePath: meta.original_plan_source_path ? resolveWorkspacePath(meta.original_plan_source_path) : undefined },
+      outlineData: { project_overview: meta.outline_project_overview },
+    }, options?.sectionId);
+    if (process.env.YIBIAO_PROFILE_EXPANSION === '1') {
+      console.debug('[方案扩写] %s：%d 章，%d ms', options?.sectionId ? '章节预览' : '读取目录', result.sections.length, Math.round(performance.now() - started));
+    }
+    return result;
   }
 
   function switchWorkflowKind(workflowKind) {
@@ -892,7 +922,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const changed = outlineMode !== current.outlineMode || JSON.stringify(nextIds) !== JSON.stringify(currentIds);
     const transaction = db.transaction(() => {
       applyPartial({ outlineMode, referenceKnowledgeDocumentIds });
-      if (changed && current.outlineData) {
+      if (changed && current.outlineData && current.workflowKind !== 'existing-plan-expansion') {
         db.prepare('DELETE FROM technical_plan_outline_nodes').run();
         db.prepare("DELETE FROM technical_plan_tasks WHERE type = 'outline-generation'").run();
         updateMeta({ outline_project_name: null, outline_project_overview: null });
@@ -935,7 +965,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     }
     const transaction = db.transaction(() => {
       replaceGlobalFacts(globalFacts);
-      clearContentGenerationState();
+      if (ensureMetaRow().workflow_kind !== 'existing-plan-expansion') clearContentGenerationState();
       const timestamp = now();
       saveTask('global-facts-generation', {
         task_id: `manual-global-facts-${Date.now()}`,
@@ -1079,6 +1109,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
   }
 
   async function importTenderDocument() {
+    if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') assertOriginalPlanEditable();
     if (!fileService?.importDocument) {
       throw new Error('文件导入服务尚未初始化');
     }
@@ -1169,12 +1200,18 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     }
   }
 
-  function assertOriginalPlanEditable() {
-    const state = loadTechnicalPlan();
+  function assertOriginalPlanEditable(state = loadTechnicalPlan()) {
     const tasks = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask];
     if (tasks.some((task) => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status))) {
       throw new Error('请先结束当前项目任务，再修改原方案');
     }
+  }
+
+  function savePlanExpansionChapter(options) {
+    const state = loadTechnicalPlan();
+    assertOriginalPlanEditable(state);
+    const { id, outlineData } = saveExpansionChapter(state, options);
+    return { id, state: updateTechnicalPlan({ outlineData }) };
   }
 
   function invalidateOriginalPlanResults() {
@@ -1212,7 +1249,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       throw new Error('文件导入服务尚未初始化');
     }
 
-    const result = await fileService.importDocument({ title: '选择已有技术方案', filterName: '已有技术方案' });
+    const result = await fileService.importDocument({ title: '选择已有技术方案', filterName: ensureMetaRow().workflow_kind === 'existing-plan-expansion' ? 'DOCX 原方案' : '已有技术方案', ...(ensureMetaRow().workflow_kind === 'existing-plan-expansion' ? { allowedExtensions: ['.docx'] } : {}) });
     if (!result?.success || !result.file_content) {
       return {
         success: false,
@@ -1225,9 +1262,10 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     assertOriginalPlanEditable();
     const markdown = String(result.file_content || '').trim();
     if (!markdown) throw new Error('原方案正文为空');
+    const sourceExt = String(result.file_ext || path.extname(result.file_path || result.file_name || '') || '').toLowerCase();
+    if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') inspectOriginalDocx(result.file_path);
     const targetDir = path.dirname(originalPlanMarkdownPath);
     const tempPath = path.join(targetDir, `original-plan-${Date.now()}.tmp.md`);
-    const sourceExt = String(result.file_ext || path.extname(result.file_path || result.file_name || '') || '').toLowerCase();
     const sourceRelativePath = sourceExt
       ? path.join(originalPlanSourceRelativeDir, `original-plan${sourceExt}`).replace(/\\/g, '/')
       : null;
@@ -1344,6 +1382,10 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     getTenderSource,
     importTenderDocument,
     importTenderMarkdown,
+    readPlanExpansionPreview,
+    savePlanExpansionChapter,
+    readPlanExpansionRecoveryTask,
+    preparePlanExpansion: (options) => prepareExpansion({ loadTechnicalPlan, updateTechnicalPlan }, options),
     importOriginalPlanDocument,
     removeOriginalPlan,
     importOriginalPlanMarkdown,

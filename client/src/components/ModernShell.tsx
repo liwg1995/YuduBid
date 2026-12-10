@@ -5,7 +5,7 @@ import type { FeatureModuleId, FeatureModuleSettings } from '../shared/types';
 import type { SectionId } from '../shared/types/navigation';
 import TaskMonitor from './TaskMonitor';
 import AssistantWidget from '../features/plugin-host/components/AssistantWidget';
-import { navigationIcons } from './Sidebar';
+import { moduleNavigationIcons, navigationIcons } from './Sidebar';
 import logoUrl from '../../assets/icon_256.png';
 
 interface Props {
@@ -104,7 +104,7 @@ export default function ModernShell({ activeSection, children, developerMode, fe
         <div className="modern-rail-brand" aria-label="禹都 AI解决方案助手"><img src={logoUrl} alt="" /></div>
         <div className="modern-rail-items">
           {groups.map((group) => {
-            const Icon = navigationIcons[group.items[0].id];
+            const Icon = moduleNavigationIcons[group.id as FeatureModuleId] || navigationIcons[group.items[0].id];
             return (
               <button key={group.id} type="button" className={activeSection !== 'settings' && selectedGroup.id === group.id ? 'is-active' : ''}
                 title={group.label} aria-label={group.label} aria-pressed={activeSection !== 'settings' && selectedGroup.id === group.id}

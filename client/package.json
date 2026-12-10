@@ -1,6 +1,6 @@
 {
   "name": "yudubid-client",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "禹都AI解决方案助手客户端",
   "author": "禹都一只猫",
@@ -18,6 +18,10 @@
   "scripts": {
     "dev": "concurrently -k -n vite,electron -c blue,magenta \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
     "build": "tsc --noEmit && vite build",
+    "verify:factory-preview": "node scripts/verify-factory-application-preview.cjs && node scripts/verify-factory-development-preview.cjs && node scripts/verify-factory-static-preview.cjs && node scripts/verify-factory-workbench.cjs",
+    "verify:factory-preview-desktop": "node scripts/verify-factory-application-preview-desktop.cjs",
+    "verify:factory-stall": "node scripts/verify-factory-stall-regression.cjs && node scripts/verify-factory-development-batches.cjs && node scripts/verify-factory-execution-recovery.cjs && node scripts/verify-factory-execution-continuation.cjs && node scripts/verify-factory-unified-permissions.cjs",
+    "verify:factory-stall-desktop": "node scripts/verify-factory-stall-desktop.cjs",
     "verify:factory-live": "node scripts/verify-factory-live-runner.cjs",
     "verify:factory-coding-live": "node scripts/verify-factory-coding-live.cjs",
     "verify:factory-model-live": "node scripts/verify-factory-model-live.cjs",
@@ -111,7 +115,14 @@
     "verify:credential-library": "electron scripts/verify-credential-library.cjs",
     "verify:knowledge-library": "electron scripts/verify-knowledge-library-lifecycle.cjs",
     "verify:library-lifecycle": "npm run verify:credential-library && npm run verify:knowledge-library",
-    "verify:library-ipc": "electron scripts/verify-library-ipc-electron.cjs"
+    "verify:library-ipc": "electron scripts/verify-library-ipc-electron.cjs",
+    "verify:rejection-requirements": "node scripts/verify-rejection-requirements.cjs",
+    "verify:rejection-requirements-desktop": "node scripts/verify-rejection-requirements-desktop.cjs",
+    "verify:typo-grouping": "node scripts/verify-typo-grouping.cjs",
+    "verify:typo-store": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/verify-typo-store.cjs",
+    "verify:rejection-verdict": "node scripts/verify-rejection-verdict-recovery.cjs",
+    "verify:text-model-routing": "node scripts/verify-text-model-routing.cjs",
+    "verify:plan-expansion": "node scripts/verify-plan-expansion.cjs"
   },
   "build": {
     "appId": "me.olei.bidkit",
@@ -132,9 +143,16 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "src/shared/prompts/rejectionRequirementPrompts.cjs",
       "assets/icon.ico",
       "assets/icon_256.png",
-      "package.json"
+      "package.json",
+      "src/shared/utils/mermaidSource.mjs",
+      "src/shared/utils/expansionChapterLabels.mjs",
+      "src/shared/utils/typoGrouping.mjs",
+      "src/shared/utils/rejectionRisk.mjs",
+      "src/shared/prompts/rejectionTypoPrompts.cjs",
+      "src/shared/prompts/planExpansionPrompts.cjs"
     ],
     "extraResources": [
       {

@@ -35,3 +35,8 @@
 }
 
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-list article:is(:hover, .is-active) { border-color: var(--yb-border); }
+
+:root .modern-technical-projects .technical-project-rename { display:flex; align-items:center; gap:8px; max-width:680px; }
+:root .modern-technical-projects .technical-project-rename input { box-sizing:border-box; min-height:34px; height:34px; padding:5px 10px; border:1px solid var(--yb-control-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-text); font:inherit; font-size:14px; line-height:22px; }
+:root .modern-technical-projects .technical-project-rename button { flex:0 0 auto; height:34px; min-width:64px; padding:5px 14px; border:1px solid var(--yb-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-text); font:inherit; font-size:14px; line-height:22px; cursor:pointer; }
+:root .modern-technical-projects .technical-project-rename button.primary-action { background:var(--yb-primary); border-color:var(--yb-primary); color:#fff; }

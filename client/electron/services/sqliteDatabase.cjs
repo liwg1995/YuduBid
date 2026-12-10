@@ -3,7 +3,7 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const { getWorkspaceDatabasePath } = require('../utils/paths.cjs');
 
-const schemaVersion = 35;
+const schemaVersion = 36;
 
 function createInitialSchema(db) {
   db.exec(`
@@ -1358,6 +1358,10 @@ const migrations = [
   { version: 34, description: '暗标敏感词适配多企业资信库', up(db) { require('./blind-check-upstream/schema.cjs').migrateBlindCheck(db); } },
   { version: 35, description: '记录投标目录章节用途', up(db) {
     addColumnIfMissing(db, 'technical_plan_outline_nodes', 'section_purpose', 'TEXT');
+  } },
+  { version: 36, description: '保存错别字的原文位置和来源文件', up(db) {
+    addColumnIfMissing(db, 'rejection_check_typo_findings', 'start_offset', 'INTEGER');
+    addColumnIfMissing(db, 'rejection_check_typo_findings', 'source_file', 'TEXT');
   } },
 ];
 

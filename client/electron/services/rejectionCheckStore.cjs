@@ -1,3 +1,4 @@
+const { restoreTypoLocations } = require('../../src/shared/utils/typoGrouping.mjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -84,7 +85,7 @@ function normalizeResultTab(value) {
 }
 
 function normalizeCheckResultTab(value) {
-  return ['rejection', 'qualification', 'scoring', 'facts', 'typo', 'logic', 'submission'].includes(value) ? value : 'rejection';
+  return ['format', 'rejection', 'qualification', 'scoring', 'facts', 'typo', 'logic', 'submission'].includes(value) ? value : 'rejection';
 }
 
 function normalizeSubmissionChecklist(items) {
@@ -116,6 +117,16 @@ function stripTripleQuoteWrapper(content) {
   return String(content || '');
 }
 
+function contentFingerprint(value) {
+  let first = 2166136261;
+  let second = 5381;
+  for (let index = 0; index < value.length; index += 1) {
+    first = Math.imul(first ^ value.charCodeAt(index), 16777619);
+    second = Math.imul(second, 33) ^ value.charCodeAt(index);
+  }
+  return `${value.length}:${first >>> 0}:${second >>> 0}`;
+}
+
 function createDocumentSignature(document) {
   if (!document) return '';
   const content = String(document.content || '').trim();
@@ -124,25 +135,21 @@ function createDocumentSignature(document) {
     document.sourceWorkflowKind || '',
     document.sourceProjectId || '',
     document.fileName,
-    content.length,
-    content.slice(0, 800),
-    content.slice(-800),
+    contentFingerprint(content),
   ].join('\n---yibiao-rejection-signature---\n');
 }
 
-function createRejectionCheckInputSignature(bidDocument, invalidBidAndRejectionItems, customCheckItems) {
+function createRejectionCheckInputSignature(bidDocument, invalidBidAndRejectionItems, customCheckItems, tenderContent = '') {
   const bidSignature = createDocumentSignature(bidDocument);
   const analysis = String(invalidBidAndRejectionItems || '').trim();
   if (!bidSignature || !analysis) return '';
   const custom = String(customCheckItems || '').trim();
   return [
     bidSignature,
-    analysis.length,
-    analysis.slice(0, 800),
-    analysis.slice(-800),
-    custom.length,
-    custom.slice(0, 800),
-    custom.slice(-800),
+    'requirement-review-v3-tender-standard',
+    contentFingerprint(analysis),
+    contentFingerprint(custom),
+    contentFingerprint(tenderContent.trim()),
   ].join('\n---yibiao-rejection-check-input---\n');
 }
 
@@ -484,9 +491,9 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
     if (resultType === 'typo') {
       const insert = db.prepare(`
         INSERT INTO rejection_check_typo_findings (
-          finding_id, wrong_text, correct_text, original_excerpt, reason, location_hint, sort_order, created_at, updated_at
+          finding_id, wrong_text, correct_text, original_excerpt, reason, location_hint, start_offset, source_file, sort_order, created_at, updated_at
         ) VALUES (
-          @finding_id, @wrong_text, @correct_text, @original_excerpt, @reason, @location_hint, @sort_order, @created_at, @updated_at
+          @finding_id, @wrong_text, @correct_text, @original_excerpt, @reason, @location_hint, @start_offset, @source_file, @sort_order, @created_at, @updated_at
         )
       `);
       findings.forEach((item, index) => insert.run({
@@ -496,6 +503,8 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
         original_excerpt: String(item.originalExcerpt || ''),
         reason: String(item.reason || ''),
         location_hint: item.locationHint ? String(item.locationHint) : null,
+        start_offset: Number.isInteger(item.startOffset) && item.startOffset >= 0 ? item.startOffset : null,
+        source_file: item.sourceFile ? String(item.sourceFile) : null,
         sort_order: index,
         created_at: timestamp,
         updated_at: timestamp,
@@ -561,14 +570,16 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
       }));
     }
     if (resultType === 'typo') {
-      return db.prepare('SELECT * FROM rejection_check_typo_findings ORDER BY sort_order ASC').all().map((item) => ({
+      return restoreTypoLocations(db.prepare('SELECT * FROM rejection_check_typo_findings ORDER BY sort_order ASC').all().map((item) => ({
         id: item.finding_id,
+        startOffset: item.start_offset ?? undefined,
+        sourceFile: item.source_file || undefined,
         wrongText: item.wrong_text,
         correctText: item.correct_text,
         originalExcerpt: item.original_excerpt,
         reason: item.reason,
         locationHint: item.location_hint || undefined,
-      }));
+      })), readDocumentMarkdown('bid'), loadDocument('bid')?.fileName);
     }
     return db.prepare('SELECT * FROM rejection_check_logic_findings ORDER BY sort_order ASC').all().map((item) => ({
       id: item.finding_id,
@@ -841,6 +852,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
   fs.mkdirSync(rejectionCheckDir, { recursive: true });
 
   return {
+    createReviewCache: profileKey => require('./rejectionReviewPerformance.cjs').createReviewCache(path.join(rejectionCheckDir, 'review-cache'), profileKey),
     loadRejectionCheck,
     saveRejectionCheck,
     updateRejectionCheck,

@@ -20,6 +20,8 @@ export const appMenuItems: AppMenuItem[] = [
     label: '方案生成',
     description: '完整投标文件、技术文件与商务文件编制',
   },
+  { id: 'existing-plan-expansion', label: '方案扩写', description: '导入 DOCX 原方案，保留原稿格式补充内容' },
+
   {
     id: 'bid-template-management',
     label: '模板管理',

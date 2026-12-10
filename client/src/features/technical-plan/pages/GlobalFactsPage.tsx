@@ -49,22 +49,27 @@ function getProgress(task: BackgroundTaskState | undefined, hasFacts: boolean) {
 function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, task, missingFactPolicy, policyStale, onGlobalFactsSaved, onDraftDirtyChange }: GlobalFactsPageProps) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
+  const expansion = workflowKind === 'existing-plan-expansion';
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(globalFacts[0]?.id || null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [starting, setStarting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [progressCollapsed, setProgressCollapsed] = useState(() => getStoredUiAppearance() === 'modern');
+  const [progressCollapsed, setProgressCollapsed] = useState(() => getStoredUiAppearance() === 'modern' && !expansion);
   const [viewMode, setViewMode] = useState<'edit' | 'preview' | 'compare'>('edit');
   const hasOutline = Boolean(outlineData?.outline?.length);
   const running = starting || task?.status === 'running';
   const taskFailed = task?.status === 'error';
   const activeGroup = globalFacts.find((group) => group.id === selectedGroupId) || globalFacts[0] || null;
   const progress = getProgress(task, globalFacts.length > 0);
-  const statusKey = running ? 'running' : taskFailed ? 'error' : globalFacts.length ? 'success' : 'idle';
+  const noExtractedFacts = expansion && task?.status === 'success' && !globalFacts.length;
+  const statusKey = running ? 'running' : taskFailed ? 'error' : globalFacts.length || noExtractedFacts ? 'success' : 'idle';
+  const idleHint = expansion ? '可点击开始解析，也可以直接进入下一步。' : '等待后台任务返回事实大项。';
+  const emptyHint = noExtractedFacts ? '未提取到明确事实，可以直接进入下一步。' : hasOutline ? idleHint : '请先完成目录生成。';
+  const sourceHint = expansion ? '提取技术要求和原稿中的明确事实，可跳过此步骤。' : '提前设定正文反复使用的人员、时间、型号与服务承诺。';
   const latestLog = task?.logs?.[task.logs.length - 1] || '';
   const totalChars = useMemo(() => globalFacts.reduce((sum, group) => sum + group.content.length, 0), [globalFacts]);
-  const pendingGroups = missingFactPolicy === 'placeholder' ? globalFacts.filter((group) => group.content.includes('【待填写】')) : [];
+  const pendingGroups = !expansion && missingFactPolicy === 'placeholder' ? globalFacts.filter((group) => group.content.includes('【待填写】')) : [];
   const dirty = Boolean(activeGroup && (draftTitle !== activeGroup.title || draftContent !== activeGroup.content));
   useEffect(() => { onDraftDirtyChange?.(getStoredUiAppearance() === 'modern' && dirty); }, [dirty, onDraftDirtyChange]);
   useEffect(() => () => { onDraftDirtyChange?.(false); }, [onDraftDirtyChange]);
@@ -187,16 +192,16 @@ function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, ta
 
   if (getStoredUiAppearance() === 'modern') {
     return <div className={`modern-facts-page is-${viewMode}`}>
-      <header className="modern-facts-overview"><div><h2>全局事实</h2><p>提前设定正文反复使用的人员、时间、型号与服务承诺。</p></div><div className="modern-facts-overview-stats"><span><strong>{globalFacts.length}</strong> 个大项</span><span><strong>{totalChars}</strong> 字</span><button type="button" onClick={() => startGeneration()} disabled={running || !hasOutline}>{running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}</button></div></header>
-      {(pendingGroups.length > 0 || policyStale) && <div className="modern-facts-notices" role="status">{pendingGroups.length > 0 && <p>有 {pendingGroups.length} 个大项包含【待填写】：{pendingGroups.map((group) => group.title).join('、')}。请补齐并保存。</p>}{policyStale && <p>事实缺失处理方式已变更，请重新解析全局事实后继续。</p>}</div>}
+      <header className="modern-facts-overview"><div><h2>{expansion ? '事实大纲' : '全局事实'}</h2><p>{sourceHint}</p></div><div className="modern-facts-overview-stats"><span><strong>{globalFacts.length}</strong> 个大项</span><span><strong>{totalChars}</strong> 字</span><button type="button" onClick={() => startGeneration()} disabled={running || !hasOutline}>{running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}</button></div></header>
+      {(pendingGroups.length > 0 || (!expansion && policyStale)) && <div className="modern-facts-notices" role="status">{pendingGroups.length > 0 && <p>有 {pendingGroups.length} 个大项包含【待填写】：{pendingGroups.map((group) => group.title).join('、')}。请补齐并保存。</p>}{!expansion && policyStale && <p>事实缺失处理方式已变更，请重新解析全局事实后继续。</p>}</div>}
       <div className="modern-facts-layout">
-        <aside className="modern-facts-index" aria-label="全局事实大项列表"><header><div><h3>事实大项</h3></div><small>{statusLabels[statusKey]}</small></header>{(running || taskFailed || !globalFacts.length) && <><button type="button" className="modern-facts-progress" onClick={() => setProgressCollapsed((value) => !value)} aria-expanded={!progressCollapsed}><span>任务状态</span><strong>{statusLabels[statusKey]}</strong><small>{progressCollapsed ? '展开' : '收起'}</small></button>{!progressCollapsed && <div className="modern-facts-progress-detail"><TaskProgressSummary label="全局事实解析" percent={progress} status={taskFailed ? 'exception' : running ? 'active' : 'normal'} /><p>{taskFailed ? task?.error || latestLog || '设定失败，请重新解析。' : latestLog || '首次进入本步骤时会自动开始解析。'}</p></div>}</>}
-          <nav role="tablist" aria-label="全局事实大项" onKeyDown={handleTabListKeyDown}>{globalFacts.length ? globalFacts.map((group, index) => <button key={group.id} type="button" role="tab" id={`modern-fact-tab-${group.id}`} aria-controls="modern-fact-panel" aria-selected={group.id === activeGroup?.id} tabIndex={group.id === activeGroup?.id ? 0 : -1} className={group.id === activeGroup?.id ? 'is-active' : ''} onClick={() => void selectGroup(group.id)}><span>{String(index + 1).padStart(2, '0')}</span><strong>{group.title}</strong><small>{group.content.length} 字{group.content.includes('【待填写】') ? ' · 待补充' : ''}</small></button>) : <p>{running ? '正在生成全局事实' : hasOutline ? '等待后台任务返回事实大项。' : '请先完成目录生成。'}</p>}</nav>
+        <aside className="modern-facts-index" aria-label="全局事实大项列表"><header><div><h3>事实大项</h3></div><small>{statusLabels[statusKey]}</small></header>{(running || taskFailed || !globalFacts.length) && <><button type="button" className="modern-facts-progress" onClick={() => setProgressCollapsed((value) => !value)} aria-expanded={!progressCollapsed}><span>任务状态</span><strong>{statusLabels[statusKey]}</strong><small>{progressCollapsed ? '展开' : '收起'}</small></button>{!progressCollapsed && <div className="modern-facts-progress-detail"><TaskProgressSummary label="全局事实解析" percent={progress} status={taskFailed ? 'exception' : running ? 'active' : 'normal'} /><p>{taskFailed ? task?.error || latestLog || '设定失败，请重新解析。' : latestLog || (expansion ? idleHint : '首次进入本步骤时会自动开始解析。')}</p></div>}</>}
+          <nav role="tablist" aria-label="全局事实大项" onKeyDown={handleTabListKeyDown}>{globalFacts.length ? globalFacts.map((group, index) => <button key={group.id} type="button" role="tab" id={`modern-fact-tab-${group.id}`} aria-controls="modern-fact-panel" aria-selected={group.id === activeGroup?.id} tabIndex={group.id === activeGroup?.id ? 0 : -1} className={group.id === activeGroup?.id ? 'is-active' : ''} onClick={() => void selectGroup(group.id)}><span>{String(index + 1).padStart(2, '0')}</span><strong>{group.title}</strong><small>{group.content.length} 字{!expansion && group.content.includes('【待填写】') ? ' · 待补充' : ''}</small></button>) : <p>{running ? '正在生成全局事实' : emptyHint}</p>}</nav>
           <button type="button" className="modern-facts-add" onClick={addFactGroup} disabled={running || saving}>＋ 新增事实大项</button>
         </aside>
-        <section className="modern-facts-detail" role="tabpanel" id="modern-fact-panel" aria-labelledby={activeGroup ? `modern-fact-tab-${activeGroup.id}` : undefined}><header><div><h3>{activeGroup?.title || '等待全局事实'}</h3><p>{activeGroup ? '保存修改后会清空旧正文生成缓存。' : '生成完成后，可在这里查看和编辑。'}</p></div><div><button type="button" className="is-primary" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || running || saving}>{saving ? '保存中…' : '保存修改'}</button><button type="button" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制内容</button><button type="button" className="is-danger" onClick={deleteActiveGroup} disabled={!activeGroup || running || saving}>删除大项</button></div></header>
+        <section className="modern-facts-detail" role="tabpanel" id="modern-fact-panel" aria-labelledby={activeGroup ? `modern-fact-tab-${activeGroup.id}` : undefined}><header><div><h3>{activeGroup?.title || '等待全局事实'}</h3><p>{activeGroup ? (expansion ? '保存后用于后续扩写。' : '保存修改后会清空旧正文生成缓存。') : '生成完成后，可在这里查看和编辑。'}</p></div><div><button type="button" className="is-primary" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || running || saving}>{saving ? '保存中…' : '保存修改'}</button><button type="button" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制内容</button><button type="button" className="is-danger" onClick={deleteActiveGroup} disabled={!activeGroup || running || saving}>删除大项</button></div></header>
           {activeGroup && <div className="modern-facts-viewbar"><WorkspaceViewControl label="事实内容视图" value={viewMode} onChange={setViewMode} options={[{ value: 'edit', label: '编辑' }, { value: 'preview', label: '预览' }, { value: 'compare', label: '对照' }]} /><span role="status">{saving ? '正在保存' : dirty ? '有未保存的修改' : '已保存'}</span></div>}
-          {activeGroup ? <div className="modern-facts-editor-layout"><div className="modern-facts-editor" hidden={viewMode === 'preview'}><label>大项标题<input value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} /></label><MarkdownEditor ariaLabel="全局事实内容" value={draftContent} onChange={setDraftContent} disabled={running || saving} placeholder="填写后续正文需要统一使用的事实变量..." /></div><div className="modern-facts-preview" hidden={viewMode === 'edit'}><div>实时预览 <span>{dirty ? '尚未保存' : formatUpdatedAt(activeGroup.updated_at)}</span></div><div className="markdown-viewer">{draftContent.trim() ? <MarkdownRenderer allowRawHtml={false}>{draftContent}</MarkdownRenderer> : <p>暂无预览内容</p>}</div></div></div> : running ? <ActivityWaiting title="正在生成全局事实" description="正在整理正文需要统一使用的项目事实，完成后将在这里显示。" progress={progress} /> : <div className="modern-facts-empty"><strong>{hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong><p>{hasOutline ? 'AI 会基于目录生成需要反复使用的事实变量。' : '目录生成完成后，本步骤会自动开始。'}</p></div>}
+          {activeGroup ? <div className="modern-facts-editor-layout"><div className="modern-facts-editor" hidden={viewMode === 'preview'}><label>大项标题<input value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} /></label><MarkdownEditor ariaLabel="全局事实内容" value={draftContent} onChange={setDraftContent} disabled={running || saving} placeholder="填写后续正文需要统一使用的事实变量..." /></div><div className="modern-facts-preview" hidden={viewMode === 'edit'}><div>实时预览 <span>{dirty ? '尚未保存' : formatUpdatedAt(activeGroup.updated_at)}</span></div><div className="markdown-viewer">{draftContent.trim() ? <MarkdownRenderer allowRawHtml={false}>{draftContent}</MarkdownRenderer> : <p>暂无预览内容</p>}</div></div></div> : running ? <ActivityWaiting title="正在生成全局事实" description="正在整理正文需要统一使用的项目事实，完成后将在这里显示。" progress={progress} /> : <div className="modern-facts-empty"><strong>{noExtractedFacts ? '未提取到明确事实' : hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong><p>{hasOutline ? 'AI 会基于目录生成需要反复使用的事实变量。' : '目录生成完成后，本步骤会自动开始。'}</p></div>}
         </section>
       </div>
     </div>;
@@ -206,11 +211,11 @@ function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, ta
     <div className="plan-step-body global-facts-page">
       <section className="global-facts-command-bar">
         <div>
-          <span className="section-kicker">STEP 05</span>
-          <strong>全局事实设定</strong>
-          <p>基于目录提前预设正文会反复用到的事实变量，避免各小节随机生成人员、时间、型号等内容。</p>
+          {!expansion && <span className="section-kicker">STEP 05</span>}
+          <strong>{expansion ? '事实大纲' : '全局事实设定'}</strong>
+          <p>{expansion ? sourceHint : '基于目录提前预设正文会反复用到的事实变量，避免各小节随机生成人员、时间、型号等内容。'}</p>
           {pendingGroups.length > 0 && <div className="global-facts-pending" role="status">还有 {pendingGroups.length} 个事实大项包含【待填写】。请逐项核对并保存，补齐后才能进入正文生成：{pendingGroups.map((group) => group.title).join('、')}。</div>}
-          {policyStale && <div className="global-facts-pending" role="status">事实缺失处理方式已变更，请重新解析全局事实后继续。</div>}
+          {!expansion && policyStale && <div className="global-facts-pending" role="status">事实缺失处理方式已变更，请重新解析全局事实后继续。</div>}
         </div>
         <div className="global-facts-stats">
           <span><strong>{globalFacts.length}</strong> 个大项</span>
@@ -238,7 +243,7 @@ function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, ta
                 <div className={`content-generation-progress-track${running ? ' is-active' : ''}`} aria-label={`全局事实设定进度 ${progress}%`}>
                   <span style={{ width: `${progress}%` }} />
                 </div>
-                <p>{taskFailed ? task?.error || latestLog || '全局事实设定失败，请重新解析。' : latestLog || '首次进入本步骤时会自动开始解析。'}</p>
+                <p>{taskFailed ? task?.error || latestLog || '全局事实设定失败，请重新解析。' : latestLog || (expansion ? idleHint : '首次进入本步骤时会自动开始解析。')}</p>
                 {taskFailed && <small>失败后不会自动重试，可点击“重新解析”。</small>}
               </div>
             )}
@@ -257,7 +262,7 @@ function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, ta
             )) : (
               <div className="global-facts-empty-list">
                 <strong>{running ? '正在生成全局事实' : '暂无全局事实'}</strong>
-                <p>{hasOutline ? '等待后台任务返回事实大项。' : '请先完成目录生成。'}</p>
+                <p>{emptyHint}</p>
               </div>
             )}
           </div>
@@ -271,7 +276,7 @@ function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, ta
             <div>
               <span className="section-kicker">事实内容</span>
               <strong>{activeGroup?.title || '等待全局事实'}</strong>
-              <p>{activeGroup ? '可直接编辑事实变量；保存后会清空旧正文生成缓存，避免继续使用旧内容。' : '全局事实生成完成后，可在这里查看和编辑。'}</p>
+              <p>{activeGroup ? (expansion ? '保存后用于后续扩写。' : '可直接编辑事实变量；保存后会清空旧正文生成缓存，避免继续使用旧内容。') : '全局事实生成完成后，可在这里查看和编辑。'}</p>
             </div>
             <div className="global-facts-reader-actions">
               <button type="button" className="secondary-action" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制</button>
@@ -304,7 +309,7 @@ function GlobalFactsPage({ projectId, workflowKind, outlineData, globalFacts, ta
             </div>
           ) : (
             <div className="markdown-empty-state global-facts-empty">
-              <strong>{hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong>
+              <strong>{noExtractedFacts ? '未提取到明确事实' : hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong>
               <p>{hasOutline ? 'AI 会基于目录提前生成正文可能反复用到的短小事实变量。' : '目录生成完成后，本步骤会自动开始。'}</p>
             </div>
           )}

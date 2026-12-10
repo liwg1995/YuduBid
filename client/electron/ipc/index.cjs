@@ -338,26 +338,14 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     deleteProject(payload = {}) {
       const workflowKind = pickTechnicalPlanWorkflowKind(payload);
       const projectId = normalizeProjectId(payload.projectId || payload.project_id);
-      if (projectId === 'default') {
-        throw new Error('历史项目不能直接删除，可以进入后重置内容');
-      }
       const registry = ensureRegistry();
-      const exists = registry.projects.some((project) => project.workflowKind === workflowKind && project.id === projectId);
-      if (!exists) return this.listProjects(workflowKind);
-      const projects = registry.projects.filter((project) => !(project.workflowKind === workflowKind && project.id === projectId));
-      const nextActiveProjectId = registry.activeProjectIds?.[workflowKind] === projectId
-        ? projects.find((project) => project.workflowKind === workflowKind)?.id
-        : registry.activeProjectIds?.[workflowKind];
-      writeRegistry({
-        ...registry,
-        activeProjectIds: { ...(registry.activeProjectIds || {}), [workflowKind]: nextActiveProjectId },
-        projects,
-      });
+      if (!registry.projects.some(project => project.workflowKind === workflowKind && project.id === projectId)) return this.listProjects(workflowKind);
       const key = `${workflowKind}:${projectId}`;
-      const cached = storeCache.get(key);
-      if (cached?.database?.close) cached.database.close();
-      storeCache.delete(key);
-      fs.rmSync(path.join(app.getPath('userData'), 'technical-plan-projects', workflowKind, projectId), { recursive: true, force: true });
+      const next = require('../services/technicalProjectDeletion.cjs').deleteTechnicalProject({
+        app, workflowKind, projectId, registry, store: pickStore({ workflowKind, projectId }),
+        close: () => { storeCache.get(key)?.database?.close(); storeCache.delete(key); },
+      });
+      writeRegistry(next);
       return this.listProjects(workflowKind);
     },
     switchProject(payload = {}) {
@@ -400,6 +388,19 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     importTenderDocument(payload) {
       const result = pickStore(payload).importTenderDocument();
       return Promise.resolve(result).then((value) => ({ ...value, state: withProjectMeta(value.state, payload) }));
+    },
+    readPlanExpansionPreview(payload) {
+      return pickStore(payload).readPlanExpansionPreview(payload);
+    },
+    readPlanExpansionRecoveryTask(payload) {
+      return pickStore(payload).readPlanExpansionRecoveryTask();
+    },
+    savePlanExpansionChapter(payload) {
+      const result = pickStore(payload).savePlanExpansionChapter(payload);
+      return { ...result, state: withProjectMeta(result.state, payload) };
+    },
+    preparePlanExpansion(payload) {
+      return withProjectMeta(pickStore(payload).preparePlanExpansion(payload), payload);
     },
     importOriginalPlanDocument(payload) {
       const result = pickStore(payload).importOriginalPlanDocument();
@@ -482,7 +483,9 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     },
     updateStep(payload) {
       const step = typeof payload === 'string' ? payload : payload?.step;
-      return withProjectMeta(pickStore(payload).updateStep(step), payload);
+      const store = pickStore(payload);
+      if (payload?.returnState === false) return store.updateStep(step, { returnState: false });
+      return withProjectMeta(store.updateStep(step), payload);
     },
     switchWorkflowKind(workflowKind) {
       return withProjectMeta(pickStore(workflowKind).loadTechnicalPlan(), workflowKind);
@@ -777,6 +780,8 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'technical-plan:delete-project',
     'technical-plan:switch-project',
     'technical-plan:import-tender-document',
+    'technical-plan:read-plan-expansion-preview',
+    'technical-plan:prepare-plan-expansion',
     'technical-plan:import-original-plan-document',
     'technical-plan:import-generated-original-plan',
     'technical-plan:read-tender-markdown',

@@ -5,11 +5,12 @@ import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { Splitter } from 'antd';
 import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
 import ContentChapterNavigator from '../components/ContentChapterNavigator';
+import WordPreviewDialog from '../components/WordPreviewDialog';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import * as Switch from '@radix-ui/react-switch';
-import { Children, isValidElement, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 import { DetailHelpLink, MarkdownEditor, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
 import type { ClientConfig, ImageModelStatus, OutlineData, OutlineItem } from '../../../shared/types';
@@ -301,89 +302,8 @@ function buildOutlineMeta(items: OutlineItem[], sections: ContentGenerationSecti
   return meta;
 }
 
-function MermaidBlock({ code }: { code: string }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [errorMessage, setErrorMessage] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    const container = containerRef.current;
-    const trimmedCode = String(code || '').trim();
-
-    if (!trimmedCode) {
-      setStatus('error');
-      setErrorMessage('Mermaid 图代码为空');
-      if (container) {
-        container.innerHTML = '';
-      }
-      return undefined;
-    }
-
-    setStatus('loading');
-    setErrorMessage('');
-    if (container) {
-      container.innerHTML = '';
-    }
-
-    import('mermaid')
-      .then((module) => {
-        const mermaid = module.default;
-        mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
-        return mermaid.render(`mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`, trimmedCode);
-      })
-      .then(({ svg }) => {
-        if (cancelled || !containerRef.current) {
-          return;
-        }
-        containerRef.current.innerHTML = svg;
-        setStatus('success');
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return;
-        }
-        setStatus('error');
-        setErrorMessage(error instanceof Error ? error.message : 'Mermaid 图渲染失败');
-      });
-
-    return () => {
-      cancelled = true;
-      if (container) {
-        container.innerHTML = '';
-      }
-    };
-  }, [code]);
-
-  return (
-    <figure className={`mermaid-preview-card is-${status}`}>
-      {status === 'loading' && <span>正在渲染 Mermaid 图...</span>}
-      {status === 'error' && (
-        <div className="mermaid-preview-error">
-          <strong>Mermaid 图渲染失败</strong>
-          <small>{errorMessage}</small>
-          <pre>{code}</pre>
-        </div>
-      )}
-      <div ref={containerRef} className="mermaid-preview-canvas" aria-hidden={status !== 'success'} />
-    </figure>
-  );
-}
-
 const MarkdownContent = memo(function MarkdownContent({ content, onPreviewImage }: { content: string; onPreviewImage: (src: string, alt: string) => void }) {
   const markdownComponents = useMemo<Components>(() => ({
-    pre({ children, ...props }) {
-      const child = Children.count(children) === 1 ? Children.only(children) : null;
-      if (isValidElement(child)) {
-        const childProps = child.props as { className?: string; children?: ReactNode };
-        const className = childProps.className || '';
-        if (/\blanguage-mermaid\b/i.test(className)) {
-          return <MermaidBlock code={String(childProps.children || '').replace(/\n$/, '')} />;
-        }
-      }
-
-      return <pre {...props}>{children}</pre>;
-    },
     img({ node: _node, src, alt, ...props }) {
       const imageSrc = String(src || '');
       const imageAlt = String(alt || '正文图片');
@@ -1501,18 +1421,10 @@ function ContentEditPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <Dialog.Root open={Boolean(wordPreview)} onOpenChange={(open) => !open && setWordPreview(null)}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-word-overlay" />
-          <Dialog.Content className="content-word-dialog" aria-describedby="content-word-preview-description">
-            <div className="content-word-dialog-head">
-              <div><Dialog.Title>{wordPreview?.title || 'Word 预览'}</Dialog.Title><Dialog.Description id="content-word-preview-description">从本地生成的 Word 提取正文进行阅读预览；分页和模板样式以实际导出文件为准。</Dialog.Description></div>
-              <Dialog.Close type="button" className="secondary-action">关闭</Dialog.Close>
-            </div>
-            {wordPreview && <Suspense fallback={<div className="content-word-status">正在加载预览组件…</div>}><ContentWordPreview {...wordPreview} /></Suspense>}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <WordPreviewDialog open={Boolean(wordPreview)} onOpenChange={open => { if (!open) setWordPreview(null); }}
+        title={wordPreview?.title || 'Word 预览'} description="从本地生成的 Word 提取正文进行阅读预览，实际分页和模板样式以导出文件为准。">
+        {wordPreview && <Suspense fallback={<div className="content-word-status">正在加载预览组件…</div>}><ContentWordPreview {...wordPreview} /></Suspense>}
+      </WordPreviewDialog>
     </>
   );
 

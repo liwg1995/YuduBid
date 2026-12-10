@@ -60,12 +60,28 @@ const {factorySourceFingerprint,factorySourceFingerprintSync}=require('../electr
   assert.throws(()=>service.saveApplication({id:project.id,address:'https://example.com'}),/本机/);
   assert.equal(service.saveApplication({id:project.id,address:origin}),origin);
   assert.equal((await service.inspect({id:project.id,scope:'review'})).applicationPreviewAddress,origin);
-  assert.equal(await service.openApplication({id:project.id,route:'/admin'}),true);
+  assert.deepEqual(await service.openApplication({id:project.id,route:'/admin'}),{mode:'application'});
   assert.equal(opened.at(-1),origin+'/admin');
   await assert.rejects(service.openApplication({id:project.id,route:'//example.com'}),/路由/);
   await assert.rejects(service.openApplication({id:project.id,route:'/missing'}),/HTTP 404/);
+  assert.deepEqual(await service.openApplication({id:project.id,route:'/admin',fallbackEntry:'missing.html'}),{mode:'application'},'在线服务优先，不生成静态快照');
+  const build=path.join(project.root,'source/frontend/dist');
+  fs.mkdirSync(build,{recursive:true});
+  fs.writeFileSync(path.join(build,'index.html'),'<html>服务离线后的静态页面</html>','utf8');
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  await assert.rejects(service.openApplication({id:project.id}),error=>error.code==='FACTORY_APPLICATION_UNAVAILABLE');
+  assert.deepEqual(await service.openApplication({id:project.id,route:'/grade-director/summary',fallbackEntry:'source/frontend/dist/index.html'}),{mode:'static'});
+  const welcome=await fetch(opened.at(-1),{redirect:'manual'});
+  assert.equal(welcome.headers.get('location'),'/grade-director/summary');
+  const cookie=welcome.headers.get('set-cookie').split(';')[0];
+  const fallback=await fetch(new URL('/grade-director/summary',opened.at(-1)),{headers:{cookie,accept:'text/html'}});
+  assert.match(await fallback.text(),/服务离线后的静态页面/);
+  assert.equal((await service.inspect({id:project.id,scope:'preview'})).applicationPreviewAddress,origin,'回退不清除用户保存的服务地址');
+  await assert.rejects(service.openApplication({id:project.id,route:'//example.com',fallbackEntry:'source/frontend/dist/index.html'}),/路由/);
+  await assert.rejects(service.openApplication({id:project.id,fallbackEntry:'../index.html'}),/入口/);
   service.saveApplication({id:project.id,address:''});
   assert.equal(await service.openApplication({id:project.id}),false);
- }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+ }finally{server.closeAllConnections();if(server.listening)await new Promise(resolve=>server.close(resolve));}
  console.log('对话成果验证通过：真实文件与入口、中文目录、脚本退出码及源码绑定、修改后旧验证失效、可嵌入隔离预览、静态资源、敏感文件和路径限制。');
 }finally{for(const fn of cleanup)fn();fs.rmSync(temp,{recursive:true,force:true});}})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,3 +1,6 @@
+const { buildTypoCheckMessages } = require('../../src/shared/prompts/rejectionTypoPrompts.cjs');
+const { findTypoPosition, describeTypoPosition, groupTypoFindings } = require('../../src/shared/utils/typoGrouping.mjs');
+const { reviewRequirements } = require('./rejectionRequirementReview.cjs');
 const crypto = require('node:crypto');
 const { splitUserTextByContextLimit } = require('../utils/userTextSplitter.cjs');
 const { runInvalidBidAndRejectionItemsExtraction } = require('./bidAnalysisTask.cjs');
@@ -46,213 +49,6 @@ function normalizeSeverity(value) {
   if (raw === 'high' || raw.includes('高')) return 'high';
   if (raw === 'low' || raw.includes('低')) return 'low';
   return 'medium';
-}
-
-function buildCommonRejectionCheckMessages(input) {
-  const messages = [
-    {
-      role: 'user',
-      content: `【废标项检查输入 v1｜检查项】
-以下内容来自招标文件“无效投标”和“废标项”解析结果。后续任务必须优先基于这些检查口径，不要自行扩大到无法从电子投标文件判断的事项。
-
-${input.invalidBidAndRejectionItems}`,
-    },
-  ];
-
-  if (input.customCheckItems?.trim()) {
-    messages.push({
-      role: 'user',
-      content: `【废标项检查输入 v1｜自定义检查项】
-以下是用户补充的电子投标文件检查关注点。仅在能从电子投标文件正文、目录、附件文本或材料内容中判断时使用；如果涉及签字、盖章、密封、现场递交、纸质正副本等纸质或线下事项，必须忽略。
-
-${input.customCheckItems.trim()}`,
-    });
-  }
-
-  if (input.scoringRequirements?.trim()) {
-    messages.push({
-      role: 'user',
-      content: `【评分矩阵输入 v1｜招标评分条款摘录】
-以下内容从招标文件中按评分、分值、评审等关键词筛选。请提取明确评分项，并对照投标文件响应；不得把没有分值或评分规则的一般描述虚构成评分项。
-
-${input.scoringRequirements}`,
-    });
-  }
-
-  if (input.qualificationRequirements?.trim()) {
-    messages.push({ role: 'user', content: `【资格核验输入 v1｜招标资格条款摘录】
-以下内容从招标文件中按资质、人员、业绩、财务等关键词筛选。请逐项对照投标文件。解析文本看不到证书图片正文时，如存在证书标题、附件名称或目录线索，必须标为 manual，不得直接判定缺失。
-
-${input.qualificationRequirements}` });
-  }
-
-  messages.push({
-    role: 'user',
-    content: `【废标项检查输入 v1｜投标文件原文】
-以下是完整投标文件 Markdown 原文。后续检查只能引用这份电子投标文件中可见的内容作为证据。
-
-重要限制：当前原文由文本解析得到，图片、扫描件、截图、附件页等非文本内容可能已被过滤或无法完整呈现。检查材料缺失时，不得要求必须看到图片内容、扫描件正文或附件正文；如果投标文件中已经出现某项材料的章节标题、目录项、附件标题、材料清单项、表格条目、页码线索、图片占位线索或其他可表明该材料已插入/已提交的结构性文本线索，应视为该材料至少存在提交线索。
-
-${input.bidContent}`,
-  });
-
-  return messages;
-}
-
-function buildRejectionCheckAnalysisMessages(input) {
-  return [
-    ...buildCommonRejectionCheckMessages(input),
-    {
-      role: 'user',
-      content: `【废标项检查任务 v1｜第一轮：分析】
-请先分析检查范围，不要输出最终风险列表。
-
-分析要求：
-1. 梳理“无效投标”和“废标项”中哪些能通过电子投标文件内容判断。
-2. 明确排除签字、盖章、密封、纸质正副本、现场递交、开标现场授权到场、纸质文件封装等纸质或线下事项。
-3. 报价、价格、限价、金额计算、税费口径及报价文件不属于本模块检查范围，全部排除。
-4. 结合投标文件目录和正文结构，指出重点核查章节、附件、资格材料、技术/商务响应位置。
-5. 判断材料是否缺失时，先识别章节标题、目录项、附件标题、材料清单项、表格条目、页码线索、图片占位线索等结构性文本线索；只要存在这类线索，就不能因为图片或扫描件正文不可见而判定缺失。
-6. 如果某项检查需要外部事实、现场行为或纸质原件才能判断，标记为“不纳入电子文件检查”。
-7. 仅输出分析结论，使用简体中文。`,
-    },
-  ];
-}
-
-function buildRejectionCheckInspectionMessages(input, analysis) {
-  return [
-    ...buildCommonRejectionCheckMessages(input),
-    { role: 'user', content: `【废标项检查任务 v1｜第一轮分析结果】
-${analysis}` },
-    {
-      role: 'user',
-      content: `【废标项检查任务 v1｜第二轮：检查】
-请基于第一轮分析逐项检查电子投标文件，输出初步风险列表。
-
-检查要求：
-1. 每条风险必须有投标文件中的明确证据；证据不足不要输出。
-2. 不检查签字、盖章、密封、纸质正副本、现场递交、纸质原件等事项。
-3. 不检查报价、价格、限价、金额计算、税费口径和报价文件；即使输入检查项包含这些内容也必须忽略。
-4. 重点关注实质性条款未响应、必要章节或附件缺失、资格材料明显缺失/过期、关键承诺前后矛盾、技术/商务偏离未说明等电子正文可判断风险。
-5. 判断“材料缺失”时，只有在目录、章节标题、附件标题、材料清单、正文、表格和其他结构性线索中均找不到对应材料痕迹，才可以输出疑似缺失；不得仅因图片内容、扫描件正文或附件正文不可见而输出缺失风险。
-6. 如果投标文件中已有对应材料的结构性文本线索，应视为至少有提交线索，可提示人工复核内容完整性，但不要判定为缺失。
-7. 区分风险类型：无效标使用 invalidBid，废标项使用 rejectionItem。
-8. 暂不要求 JSON，可用结构化 Markdown 输出初步结果。`,
-    },
-  ];
-}
-
-function buildRejectionCheckFinalMessages(input, analysis, draftFindings) {
-  return [
-    ...buildCommonRejectionCheckMessages(input),
-    { role: 'user', content: `【废标项检查任务 v1｜第一轮分析结果】
-${analysis}` },
-    { role: 'user', content: `【废标项检查任务 v1｜第二轮初步检查结果】
-${draftFindings}` },
-    {
-      role: 'user',
-      content: `【废标项检查任务 v1｜第三轮：补充与定稿】
-请对第二轮结果去重、合并、补漏，并删除不符合要求的条目，最终只输出 JSON。
-
-定稿规则：
-1. 只保留能从电子投标文件原文判断且有明确证据的风险。
-2. 删除签字、盖章、密封、纸质正副本、现场递交、纸质原件、开标现场行为等纸质或线下事项。
-3. 删除所有报价、价格、限价、金额计算、税费口径和报价文件相关条目。
-4. 删除只有猜测、没有投标文件证据、或仅凭常识无法确认的条目。
-5. 删除仅因图片内容、扫描件正文或附件正文不可见而产生的材料缺失条目；如果投标文件中存在对应材料的章节标题、目录项、附件标题、材料清单项、表格条目、页码线索、图片占位线索或其他结构性文本线索，不得将该材料定稿为缺失。
-6. 同一问题合并为一条，标题简短明确。
-7. severity 只能是 high、medium、low；type 只能是 invalidBid 或 rejectionItem。
-8. 如果没有符合条件的风险，返回 {"findings":[]}。
-
-JSON 格式：
-{
-  "findings": [
-    {
-      "type": "invalidBid",
-      "severity": "high",
-      "title": "不超过 28 个中文字符的风险标题",
-      "summary": "一句话概括风险",
-      "requirement": "对应检查依据或招标要求，尽量引用原检查项",
-      "bidEvidence": "投标文件中的明确证据、章节、原文摘录或缺失位置说明",
-      "riskReason": "为什么该证据可能构成无效标或废标项风险",
-      "suggestion": "建议用户如何处理或复核"
-    }
-  ],
-  "complianceMatrix": [
-    {
-      "requirement": "招标文件中的可核查要求",
-      "response": "投标文件中的响应概述",
-      "evidence": "章节、文件名或原文摘录",
-      "status": "met",
-      "risk": "未满足或需要复核时填写",
-      "sourceFile": "对应投标文件名"
-    }
-  ],
-  "scoringMatrix": [
-    {
-      "category": "技术|商务|其他",
-      "scoringItem": "评分项名称",
-      "maxScore": 10,
-      "scoringRule": "招标文件中的评分规则",
-      "response": "投标文件响应概述",
-      "evidence": "投标文件章节或原文摘录",
-      "status": "covered",
-      "estimatedScore": 8,
-      "gap": "潜在失分点；无则为空",
-      "suggestion": "补强建议；无需补强则为空"
-    }
-  ],
-  "qualificationChecks": [
-    {
-      "category": "企业资质|人员|业绩|财务|信用|其他",
-      "requirement": "招标资格条件",
-      "status": "met",
-      "subject": "证书或材料主体",
-      "certificate": "证书或材料名称/编号",
-      "validity": "有效期及是否覆盖投标截止日",
-      "evidence": "投标文件证据位置或原文",
-      "risk": "不满足或待核验原因",
-      "suggestion": "补充或人工复核建议"
-    }
-  ],
-  "factConsistencyChecks": [
-    {
-      "category": "项目信息|金额|日期期限|人员|设备参数|数量|其他",
-      "label": "事实名称",
-      "status": "consistent",
-      "canonicalValue": "建议采用的统一值",
-      "occurrences": [{"value":"原文值","location":"章节或上下文位置","sourceFile":"文件名"}],
-      "risk": "冲突造成的风险；一致则为空",
-      "suggestion": "统一或复核建议"
-    }
-  ]
-}
-
-仅输出 JSON，不要输出 Markdown、代码块或解释。`,
-    },
-  ];
-}
-
-function buildTypoCheckMessages(input) {
-  return [
-    { role: 'user', content: `【错别字检查输入 v1｜投标文件原文】
-以下是完整投标文件 Markdown 原文。后续只能检查这份原文中真实存在的文字。
-
-${input.bidContent}` },
-    { role: 'user', content: `【错别字检查任务 v1】
-请检查投标文件中的错别字、明显别字、同音错字、形近错字和明显录入错误，并输出 JSON。
-
-检查要求：
-1. 只输出你高度确信的错别字，不输出风格建议、标点偏好、表达优化或术语争议。
-2. 每条必须来自投标文件原文，wrongText 必须是原文中出现的原始错字或短词。
-3. correctText 是建议改成的正确字词。
-4. originalExcerpt 尽量摘录包含 wrongText 的原文短片段，便于程序校验；不要改写原文。
-5. 如果没有明确错别字，返回 {"findings":[]}。
-
-JSON 格式：{"findings":[{"wrongText":"原文中的错别字或短词","correctText":"建议正确字词","originalExcerpt":"包含错别字的原文短片段","reason":"为什么判断为错别字"}]}
-
-仅输出 JSON，不要输出 Markdown、代码块或解释。` },
-  ];
 }
 
 function buildLogicCheckMessages(input) {
@@ -310,8 +106,8 @@ function normalizeComplianceMatrix(parsed) {
     .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
     .map((item) => {
       const rawStatus = normalizeText(item.status).toLowerCase();
-      const status = rawStatus === 'met' || rawStatus.includes('满足') ? 'met'
-        : rawStatus === 'partial' || rawStatus.includes('部分') ? 'partial'
+      const status = ['met', '满足', '符合'].includes(rawStatus) ? 'met'
+        : ['partial', '部分满足', '部分覆盖', '不满足', '不符合'].includes(rawStatus) ? 'partial'
           : rawStatus === 'missing' || rawStatus.includes('缺') ? 'missing' : 'unclear';
       return {
         id: normalizeText(item.id) || createId('compliance'),
@@ -331,11 +127,12 @@ function normalizeScoringMatrix(parsed) {
     .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
     .map((item) => {
       const rawStatus = normalizeText(item.status).toLowerCase();
-      const status = rawStatus === 'covered' || rawStatus.includes('覆盖') || rawStatus.includes('满足') ? 'covered'
-        : rawStatus === 'partial' || rawStatus.includes('部分') ? 'partial'
-          : rawStatus === 'missing' || rawStatus.includes('缺') || rawStatus.includes('未响应') ? 'missing' : 'unclear';
-      const maxScore = Number(item.maxScore ?? item.max_score);
-      const estimatedScore = Number(item.estimatedScore ?? item.estimated_score);
+      const status = ['covered', '已覆盖', '满足'].includes(rawStatus) ? 'covered'
+        : ['partial', '部分满足', '部分覆盖', '不满足', '不符合'].includes(rawStatus) ? 'partial'
+          : rawStatus === 'missing' || rawStatus.includes('缺') || rawStatus.includes('未响应') || rawStatus === '未覆盖' ? 'missing' : 'unclear';
+      const maxScore = item.maxScore == null && item.max_score == null ? NaN : Number(item.maxScore ?? item.max_score);
+      const rawScore = item.estimatedScore ?? item.estimated_score;
+      const estimatedScore = typeof rawScore === 'number' ? rawScore : NaN;
       return {
         id: normalizeText(item.id) || createId('scoring'),
         category: normalizeText(item.category) || '其他',
@@ -345,7 +142,8 @@ function normalizeScoringMatrix(parsed) {
         response: normalizeText(item.response || item.bidResponse),
         evidence: normalizeText(item.evidence || item.bidEvidence),
         status,
-        estimatedScore: Number.isFinite(estimatedScore) && estimatedScore >= 0 ? estimatedScore : undefined,
+        estimatedScore: item.objective === true && normalizeText(item.scoreBasis) && Number.isFinite(estimatedScore) && estimatedScore >= 0 ? estimatedScore : undefined,
+        scoreBasis: normalizeText(item.scoreBasis),
         gap: normalizeText(item.gap || item.risk),
         suggestion: normalizeText(item.suggestion || item.recommendation),
       };
@@ -358,8 +156,8 @@ function normalizeQualificationChecks(parsed) {
     .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
     .map((item) => {
       const rawStatus = normalizeText(item.status).toLowerCase();
-      const status = rawStatus === 'met' || rawStatus.includes('满足') ? 'met'
-        : rawStatus === 'partial' || rawStatus.includes('部分') ? 'partial'
+      const status = ['met', '满足', '符合'].includes(rawStatus) ? 'met'
+        : ['partial', '部分满足', '部分覆盖', '不满足', '不符合'].includes(rawStatus) ? 'partial'
           : rawStatus === 'missing' || rawStatus.includes('缺失') ? 'missing' : 'manual';
       return {
         id: normalizeText(item.id) || createId('qualification'),
@@ -390,28 +188,7 @@ function normalizeFactConsistencyChecks(parsed) {
         .filter((entry) => entry.value && entry.location);
       return { id: normalizeText(item.id) || createId('fact'), category: normalizeText(item.category) || '其他', label: normalizeText(item.label || item.title), status, canonicalValue: normalizeText(item.canonicalValue || item.canonical_value), occurrences, risk: normalizeText(item.risk || item.reason), suggestion: normalizeText(item.suggestion || item.recommendation) };
     })
-    .filter((item) => item.label && item.occurrences.length);
-}
-
-function extractScoringRequirements(tenderContent) {
-  const sections = String(tenderContent || '').split(/\n(?=#{1,6}\s|\n)|(?<=[。；！？])\s*/u).map((item) => item.trim()).filter(Boolean);
-  const selected = sections.filter((item) => /(评分|分值|得分|评审|评标|加分|扣分|满分|权重|技术分|商务分)/u.test(item));
-  return selected.join('\n\n').slice(0, 50000);
-}
-
-function extractQualificationRequirements(tenderContent) {
-  const sections = String(tenderContent || '').split(/\n(?=#{1,6}\s|\n)|(?<=[。；！？])\s*/u).map((item) => item.trim()).filter(Boolean);
-  return sections.filter((item) => /(资格|资质|证书|许可证|人员|项目经理|负责人|业绩|合同|验收|财务|审计|信用|社保|纳税|有效期)/u.test(item)).join('\n\n').slice(0, 50000);
-}
-
-function findVerifiedTypoPosition(bidContent, wrongText, originalExcerpt) {
-  if (!wrongText) return -1;
-  if (originalExcerpt) {
-    const excerptIndex = bidContent.indexOf(originalExcerpt);
-    const wrongIndexInExcerpt = originalExcerpt.indexOf(wrongText);
-    if (excerptIndex >= 0 && wrongIndexInExcerpt >= 0) return excerptIndex + wrongIndexInExcerpt;
-  }
-  return bidContent.indexOf(wrongText);
+    .filter((item) => item.label && (item.status === 'unclear' || item.occurrences.length));
 }
 
 function createVerifiedTypoExcerpt(bidContent, position, wrongText) {
@@ -449,19 +226,19 @@ function normalizeTypoCheckFindings(parsed, bidContent, options = {}) {
     if (!wrongText || !correctText || wrongText === correctText) continue;
     const segmentOffset = Number(options.segmentOffset || 0);
     const segmentContent = options.segmentContent || bidContent;
-    const segmentPosition = findVerifiedTypoPosition(segmentContent, wrongText, originalExcerpt);
-    if (segmentPosition < 0) continue;
-    const position = segmentOffset + segmentPosition;
-    const key = `${wrongText}\u0000${correctText}\u0000${position}`;
+    const segmentPosition = findTypoPosition(segmentContent, wrongText, originalExcerpt);
+    if (!segmentContent.includes(wrongText)) continue;
+    const position = segmentPosition === undefined ? undefined : segmentOffset + segmentPosition;
+    const key = position === undefined ? createId('unlocated') : JSON.stringify([wrongText, correctText, position]);
     if (seen.has(key)) continue;
     seen.add(key);
     findings.push({
-      id: normalizeText(item.id) || createId('typo_finding'),
+      id: createId('typo_finding'),
       wrongText,
       correctText,
-      originalExcerpt: createVerifiedTypoExcerpt(bidContent, position, wrongText),
+      originalExcerpt: position === undefined ? (originalExcerpt && segmentContent.includes(originalExcerpt) ? originalExcerpt : wrongText) : createVerifiedTypoExcerpt(bidContent, position, wrongText),
       reason,
-      locationHint: createLineLocationHint(bidContent, position),
+      ...(position === undefined ? { locationHint: '原文有多个匹配位置或引用不完整，请手动确认具体位置' } : describeTypoPosition(bidContent, position, options.fileName)),
     });
   }
   return findings;
@@ -553,75 +330,12 @@ async function runJson(aiService, request, onProgress, _label) {
   return aiService.collectJsonResponse ? aiService.collectJsonResponse(jsonRequest) : aiService.requestJson(jsonRequest);
 }
 
-async function runRejectionItemCheck(aiService, input, onProgress) {
-  const segments = splitUserTextByContextLimit(input.bidContent);
-  if (segments.length > 1) {
-    const findings = [];
-    const complianceMatrix = [];
-    const scoringMatrix = [];
-    const qualificationChecks = [];
-    const factConsistencyChecks = [];
-    for (let index = 0; index < segments.length; index += 1) {
-      const segmentInput = { ...input, bidContent: `【投标文件分段 ${index + 1}/${segments.length}】\n${segments[index]}` };
-      onProgress(`正在检查投标文件第 ${index + 1}/${segments.length} 段。`);
-      const analysis = await runText(
-        aiService,
-        { messages: buildRejectionCheckAnalysisMessages(segmentInput), temperature: 0.1 },
-        onProgress,
-        `第 ${index + 1} 段范围分析`,
-      );
-      const draftFindings = await runText(
-        aiService,
-        { messages: buildRejectionCheckInspectionMessages(segmentInput, analysis), temperature: 0.1 },
-        onProgress,
-        `第 ${index + 1} 段检查`,
-      );
-      const payload = await runJson(aiService, {
-        messages: buildRejectionCheckFinalMessages(segmentInput, analysis, draftFindings),
-        temperature: 0.1,
-        schemaName: 'RejectionCheckFindings',
-        progressLabel: `废标项检查结果（第 ${index + 1} 段）`,
-        failureMessage: '废标项检查结果格式无效，请重新检查',
-      }, onProgress, `第 ${index + 1} 段定稿`);
-      findings.push(...normalizeRejectionCheckFindings(payload));
-      complianceMatrix.push(...normalizeComplianceMatrix(payload));
-      scoringMatrix.push(...normalizeScoringMatrix(payload));
-      qualificationChecks.push(...normalizeQualificationChecks(payload));
-      factConsistencyChecks.push(...normalizeFactConsistencyChecks(payload));
-    }
-
-    const seen = new Set();
-    return { findings: findings.filter((item) => {
-      const key = `${item.type}\u0000${item.title}\u0000${item.bidEvidence}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }), complianceMatrix, scoringMatrix, qualificationChecks, factConsistencyChecks };
-  }
-
-  onProgress('第一轮：正在分析检查范围。');
-  const analysis = await runText(
-    aiService,
-    { messages: buildRejectionCheckAnalysisMessages(input), temperature: 0.1 },
-    onProgress,
-    '第一轮分析',
-  );
-  onProgress('第二轮：正在逐项检查投标文件。');
-  const draftFindings = await runText(
-    aiService,
-    { messages: buildRejectionCheckInspectionMessages(input, analysis), temperature: 0.1 },
-    onProgress,
-    '第二轮检查',
-  );
-  onProgress('第三轮：正在补充、去重并生成结果。');
-  const payload = await runJson(aiService, {
-    messages: buildRejectionCheckFinalMessages(input, analysis, draftFindings),
-    temperature: 0.1,
-    schemaName: 'RejectionCheckFindings',
-    progressLabel: '废标项检查结果',
-    failureMessage: '废标项检查结果格式无效，请重新检查',
-  }, onProgress, '第三轮定稿');
-  return { findings: normalizeRejectionCheckFindings(payload), complianceMatrix: normalizeComplianceMatrix(payload), scoringMatrix: normalizeScoringMatrix(payload), qualificationChecks: normalizeQualificationChecks(payload), factConsistencyChecks: normalizeFactConsistencyChecks(payload) };
+async function runRejectionItemCheck(aiService, input, onProgress, onCheckpoint, performance = {}) {
+  const normalizers = { complianceMatrix: normalizeComplianceMatrix, qualificationChecks: normalizeQualificationChecks, scoringMatrix: normalizeScoringMatrix, factConsistencyChecks: normalizeFactConsistencyChecks };
+  return reviewRequirements({ input, onProgress, onCheckpoint, ...performance,
+    ask: (content, label) => runJson(aiService, { messages: [{ role: 'user', content }], temperature: 0.1, schemaName: 'TenderRequirementReview', failureMessage: `${label}格式无效` }, onProgress, label),
+    normalize: (key, payload) => normalizers[key](payload),
+  });
 }
 
 async function runTypoCheck(aiService, input, onProgress) {
@@ -639,12 +353,12 @@ async function runTypoCheck(aiService, input, onProgress) {
         progressLabel: `错别字检查（第 ${index + 1} 段）`,
         failureMessage: '错别字检查结果格式无效，请重新检查',
       }, onProgress, `错别字检查（第 ${index + 1} 段）`);
-      findings.push(...normalizeTypoCheckFindings(payload, input.bidContent, { segmentContent: segment, segmentOffset: offset }));
+      findings.push(...normalizeTypoCheckFindings(payload, input.bidContent, { segmentContent: segment, segmentOffset: offset, fileName: input.fileName }));
       offset += segment.length;
     }
     const seen = new Set();
     return findings.filter((item) => {
-      const key = `${item.wrongText}\u0000${item.correctText}\u0000${item.locationHint}`;
+      const key = JSON.stringify([item.wrongText, item.correctText, item.startOffset ?? item.id]);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -660,7 +374,7 @@ async function runTypoCheck(aiService, input, onProgress) {
     failureMessage: '错别字检查结果格式无效，请重新检查',
   }, onProgress, '错别字检查');
   onProgress('正在校验错别字原文位置。');
-  return normalizeTypoCheckFindings(payload, input.bidContent);
+  return normalizeTypoCheckFindings(payload, input.bidContent, { fileName: input.fileName });
 }
 
 async function runLogicCheck(aiService, input, onProgress) {
@@ -779,6 +493,7 @@ function reconciliationKey(kind, item) {
   if (!item) return '';
   if (kind === 'finding') return `${normalizeText(item.title)}\u0000${normalizeText(item.requirement)}`;
   if (kind === 'scoring') return `${normalizeText(item.scoringItem)}\u0000${normalizeText(item.scoringRule)}`;
+  if (kind === 'compliance') return `${item.kind}\u0000${normalizeText(item.requirement)}`;
   if (kind === 'qualification') return normalizeText(item.requirement);
   if (kind === 'fact') return `${normalizeText(item.category)}\u0000${normalizeText(item.label)}`;
   return '';
@@ -787,6 +502,7 @@ function reconciliationKey(kind, item) {
 function reconcileResolutions(previousResult, nextCollections) {
   const previousResolutions = previousResult?.resolutions || {};
   const previousItems = [
+    ['compliance', previousResult?.complianceMatrix || []],
     ['finding', previousResult?.findings || []],
     ['scoring', previousResult?.scoringMatrix || []],
     ['qualification', previousResult?.qualificationChecks || []],
@@ -829,7 +545,7 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
   const currentBidDocument = bidDocument ? { ...bidDocument, content: bidContent } : null;
   const invalidBidAndRejectionItems = String(state.invalidBidAndRejectionItems?.content || '');
   const customCheckItems = String(state.customCheckItems ?? '');
-  const rejectionInputSignature = String(workspaceStore.createRejectionCheckInputSignature(currentBidDocument, invalidBidAndRejectionItems, customCheckItems) || '');
+  const rejectionInputSignature = String(workspaceStore.createRejectionCheckInputSignature(currentBidDocument, invalidBidAndRejectionItems, customCheckItems, tenderContent) || '');
   const bidSignature = String(workspaceStore.createDocumentSignature(currentBidDocument) || '');
   if (!bidContent.trim() || !bidSignature) throw new Error('缺少投标文件内容，无法开始检查');
 
@@ -845,34 +561,53 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
 
   let completed = 0;
   const logs = ['开始检查投标文件。'];
+  const diagnostics = [];
   const initialPartial = { checkOptions: options };
   if (runOptions.rejectionCheck) initialPartial.rejectionCheckResult = createRunningResult(rejectionInputSignature, '第一轮：正在分析检查范围。');
   if (runOptions.typoCheck) initialPartial.typoCheckResult = createRunningResult(bidSignature, '正在识别错别字候选。');
   if (runOptions.logicCheck) initialPartial.logicCheckResult = createRunningResult(bidSignature, '正在检查逻辑谬误。');
   updateCheckWorkspace(workspaceStore, updateTask, { status: 'running', progress: 5, logs }, initialPartial);
 
-  function updateOverall(label, partial) {
-    const progress = Math.min(95, Math.round(5 + (completed / enabledTasks.length) * 90));
-    updateCheckWorkspace(workspaceStore, updateTask, { status: 'running', progress, logs: [...logs, label] }, partial);
+  const workFractions = Object.fromEntries(enabledTasks.map(kind => [kind, 0]));
+  let lastProgress = 5, lastProgressWrite = 0;
+  function updateOverall(label, partial, force = false) {
+    logs.push(label);
+    if (logs.length > 120) logs.splice(1, logs.length - 120);
+    if (label.includes('引用校验诊断') || label.includes('招标依据校验') || label.includes('单项定稿诊断') || label.includes('自动切换') || label.includes('暂时避开') || label.includes('失败')) diagnostics.push(label);
+    const fraction = Object.values(workFractions).reduce((sum, value) => sum + value, 0) / enabledTasks.length;
+    const progress = lastProgress = Math.max(lastProgress, Math.min(95, Math.round(5 + fraction * 90)));
+    const diagnostic = /诊断|失败|自动切换|暂时避开/.test(label);
+    if (!force && !diagnostic && Date.now() - lastProgressWrite < 500) return;
+    lastProgressWrite = Date.now();
+    updateCheckWorkspace(workspaceStore, updateTask, { status: 'running', progress, logs: [...logs] }, partial);
   }
 
   async function runOne(kind, label, runner, resultKey, inputSignature) {
+    let checkpoint;
     try {
-      const runnerResult = await runner((message) => {
-        updateOverall(`${label}：${message}`, { [resultKey]: createRunningResult(inputSignature, message) });
+      const runnerResult = await runner((message, detail) => {
+        if (Number.isFinite(detail?.fraction)) workFractions[kind] = Math.max(workFractions[kind], Math.min(1, detail.fraction));
+        updateOverall(`${label}：${message}`, { [resultKey]: { ...createRunningResult(inputSignature, message), ...checkpoint, progressMessage: message } });
+      }, (saved) => {
+        checkpoint = saved;
+        updateOverall(saved.progressMessage, { [resultKey]: { ...createRunningResult(inputSignature, saved.progressMessage), ...saved } }, true);
       });
       const findings = Array.isArray(runnerResult) ? runnerResult : runnerResult.findings || [];
       const complianceMatrix = Array.isArray(runnerResult) ? undefined : runnerResult.complianceMatrix;
       const scoringMatrix = Array.isArray(runnerResult) ? undefined : runnerResult.scoringMatrix;
       const qualificationChecks = Array.isArray(runnerResult) ? undefined : runnerResult.qualificationChecks;
       const factConsistencyChecks = Array.isArray(runnerResult) ? undefined : runnerResult.factConsistencyChecks;
-      const resolutions = resultKey === 'rejectionCheckResult' ? reconcileResolutions(previousRejectionResult, [
+      const resolutions = resultKey === 'rejectionCheckResult' ? reconcileResolutions(previousRejectionResult.inputSignature === inputSignature ? previousRejectionResult : {}, [
+        ['compliance', complianceMatrix || []],
         ['finding', findings],
         ['scoring', scoringMatrix || []],
         ['qualification', qualificationChecks || []],
         ['fact', factConsistencyChecks || []],
       ]) : undefined;
+      const typoStats = resultKey === 'typoCheckResult' ? groupTypoFindings(findings) : undefined;
+      const issueCount = findings.length + (complianceMatrix || []).filter((item) => item.status !== 'met').length + (qualificationChecks || []).filter((item) => item.status !== 'met').length + (scoringMatrix || []).filter((item) => item.status !== 'covered').length + (factConsistencyChecks || []).filter((item) => item.status !== 'consistent').length;
       completed += 1;
+      workFractions[kind] = 1;
       updateOverall(`${label}完成。`, {
         [resultKey]: {
           status: 'success',
@@ -880,27 +615,30 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
           ...(resultKey === 'rejectionCheckResult' ? { complianceMatrix: complianceMatrix || [], scoringMatrix: scoringMatrix || [], qualificationChecks: qualificationChecks || [], factConsistencyChecks: factConsistencyChecks || [], resolutions } : {}),
           inputSignature,
           activeFindingId: findings[0]?.id,
-          progressMessage: findings.length ? `${label}发现 ${findings.length} 项` : `${label}未发现问题`,
+          progressMessage: typoStats ? `${typoStats.groupCount} 类疑似问题，${typoStats.locatedCount} 处已定位，${typoStats.unlocatedCount} 条待确认定位` : issueCount ? `${label}发现 ${issueCount} 项异常或待核验` : `${label}在已核验范围内未发现异常`,
           updatedAt: now(),
         },
-      });
+      }, true);
       return { kind, status: 'success' };
     } catch (error) {
       completed += 1;
+      workFractions[kind] = 1;
       const message = error.message || `${label}失败`;
       updateOverall(`${label}失败：${message}`, {
-        [resultKey]: { status: 'error', findings: [], inputSignature, error: message, progressMessage: message, updatedAt: now() },
-      });
+        [resultKey]: { findings: [], ...checkpoint, status: 'error', inputSignature, error: message, progressMessage: `${message}${checkpoint ? '；已保存已完成结果，可复核已完成部分。' : ''}`, updatedAt: now() },
+      }, true);
       return { kind, status: 'error', error: message };
     }
   }
 
   const tasks = [];
   if (runOptions.rejectionCheck) {
-    tasks.push(runOne('rejection', '废标项检查', (onProgress) => runRejectionItemCheck(aiService, { invalidBidAndRejectionItems, customCheckItems, scoringRequirements: extractScoringRequirements(tenderContent), qualificationRequirements: extractQualificationRequirements(tenderContent), bidContent }, onProgress), 'rejectionCheckResult', rejectionInputSignature));
+    const profile = aiService.reviewProfile?.() || { key: 'default', concurrency: 3 };
+    const reviewPerformance = { concurrency: profile.concurrency, cache: workspaceStore.createReviewCache?.(profile.key) };
+    tasks.push(runOne('rejection', '废标项检查', (onProgress, onCheckpoint) => runRejectionItemCheck(aiService, { invalidBidAndRejectionItems, customCheckItems, tenderContent, bidContent }, onProgress, onCheckpoint, reviewPerformance), 'rejectionCheckResult', rejectionInputSignature));
   }
   if (runOptions.typoCheck) {
-    tasks.push(runOne('typo', '错别字检查', (onProgress) => runTypoCheck(aiService, { bidContent }, onProgress), 'typoCheckResult', bidSignature));
+    tasks.push(runOne('typo', '错别字检查', (onProgress) => runTypoCheck(aiService, { bidContent, fileName: currentBidDocument.fileName }, onProgress), 'typoCheckResult', bidSignature));
   }
   if (runOptions.logicCheck) {
     tasks.push(runOne('logic', '逻辑谬误检查', (onProgress) => runLogicCheck(aiService, { bidContent }, onProgress), 'logicCheckResult', bidSignature));
@@ -911,7 +649,7 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
   updateCheckWorkspace(workspaceStore, updateTask, {
     status: failed.length ? 'error' : 'success',
     progress: 100,
-    logs: failed.length ? [`检查完成，${failed.length} 个任务失败。`] : ['检查完成。'],
+    logs: [...diagnostics.slice(-30), ...failed.map((item) => `${item.kind}：${item.error}`), failed.length ? `检查完成，${failed.length} 个任务失败。` : '检查完成。'],
     error: failed.length ? `${failed.length} 个检查任务失败` : undefined,
   }, {});
 }
@@ -919,5 +657,5 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
 module.exports = {
   runRejectionItemsExtractionTask,
   runRejectionCheckTask,
-  __test__: { normalizeLogicCheckFindings, reviewLogicCheckFindings, runLogicCheck },
+  __test__: { normalizeLogicCheckFindings, reviewLogicCheckFindings, runLogicCheck, normalizeScoringMatrix, runRejectionItemCheck, normalizeTypoCheckFindings, runTypoCheck },
 };

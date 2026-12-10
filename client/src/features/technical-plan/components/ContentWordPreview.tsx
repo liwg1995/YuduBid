@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import './contentWordPreview.css';
+import { WordPreviewViewport } from './WordPreviewDialog';
 
 interface ContentWordPreviewProps {
   sectionId: string;
@@ -36,9 +36,9 @@ export default function ContentWordPreview({ sectionId, title, content, projectN
     return () => { active = false; };
   }, [sectionId, title, content, projectName, documentProfile, version]);
 
-  return <div className="content-word-preview">
+  return <WordPreviewViewport>
     {loading ? <div className="content-word-status" role="status">正在生成 Word 预览…</div> : null}
     {error ? <div className="content-word-status" role="alert"><strong>Word 预览失败</strong><p>{error}</p><button type="button" className="secondary-action" onClick={() => setVersion((value) => value + 1)}>重试</button></div> : null}
     {html ? <article className="content-word-page" dangerouslySetInnerHTML={{ __html: html }} /> : null}
-  </div>;
+  </WordPreviewViewport>;
 }

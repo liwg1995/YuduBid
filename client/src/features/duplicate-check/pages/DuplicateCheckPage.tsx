@@ -229,7 +229,7 @@ function DuplicateMetadataPane({ analysis, bidFiles }: { analysis?: DuplicateMet
       {analysis && analysis.status !== 'error' && !rows.length && (
         <div className="duplicate-analysis-empty">
           <strong>{isRunning ? '正在提取元数据' : analysis.status === 'pending' ? '等待元数据提取' : '暂无可对比元数据'}</strong>
-          <p>{analysis.message || '请稍候，文件较多时需要一定时间。'}</p>
+          <p>{isRunning ? '文件较多时可能需要一些时间。' : analysis.status === 'pending' ? '任务启动后会在这里展示文件属性。' : '请核对导入文件是否包含可读取的属性信息。'}</p>
         </div>
       )}
 
@@ -309,7 +309,7 @@ function DuplicateOutlinePane({ analysis, bidFiles }: { analysis?: DuplicateOutl
         <section className="duplicate-match-card">
           <div className="duplicate-match-card-head">
             <strong>重复目录</strong>
-            <span>{analysis.message} · 已排除招标目录 {analysis.tenderMatchedItemCount} 项</span>
+            <span>已排除招标目录 {analysis.tenderMatchedItemCount} 项</span>
           </div>
           <div className="duplicate-sentence-list duplicate-outline-list">
             {pageItems.map((group) => {
@@ -348,7 +348,7 @@ function DuplicateOutlinePane({ analysis, bidFiles }: { analysis?: DuplicateOutl
       ) : analysis.status === 'error' || analysis.status === 'running' ? null : (
         <div className="duplicate-analysis-empty">
           <strong>{analysis.status === 'success' ? '未发现重复目录' : '等待目录分析'}</strong>
-          <p>{analysis.status !== 'success' ? analysis.message || '分析完成后显示目录比对结果。' : successfulFiles.length > 0 ? '未发现投标文件之间的目录重复；来自招标文件的目录项已自动排除。' : '暂无可用目录结果。'}</p>
+          <p>{analysis.status !== 'success' ? '分析完成后显示目录比对结果。' : successfulFiles.length > 0 ? '未发现投标文件之间的目录重复；来自招标文件的目录项已自动排除。' : '暂无可用目录结果。'}</p>
         </div>
       )}
     </div>
@@ -387,7 +387,7 @@ function DuplicateContentPane({ analysis, bidFiles }: { analysis?: DuplicateCont
         <section className="duplicate-match-card">
           <div className="duplicate-match-card-head">
             <strong>重复句子</strong>
-            <span>{analysis.message} · 已排除招标引用 {analysis.tenderMatchedSentenceCount} 句</span>
+            <span>已排除招标引用 {analysis.tenderMatchedSentenceCount} 句</span>
           </div>
           <div className="duplicate-sentence-list">
             {pageItems.map((item) => (
@@ -420,7 +420,7 @@ function DuplicateContentPane({ analysis, bidFiles }: { analysis?: DuplicateCont
       ) : analysis.status === 'error' || analysis.status === 'running' ? null : (
         <div className="duplicate-analysis-empty">
           <strong>{analysis.status === 'success' ? '未发现重复句子' : '等待正文比对'}</strong>
-          <p>{analysis.status !== 'success' ? analysis.message || '分析完成后显示正文比对结果。' : '未发现投标文件之间的重复句子；引用招标文件的句子已自动排除。'}</p>
+          <p>{analysis.status !== 'success' ? '分析完成后显示正文比对结果。' : '未发现投标文件之间的重复句子；引用招标文件的句子已自动排除。'}</p>
         </div>
       )}
     </div>
@@ -459,7 +459,7 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
         <section className="duplicate-match-card">
           <div className="duplicate-match-card-head">
             <strong>重复图片</strong>
-            <span>{analysis.message} · 共识别 {analysis.totalImageCount} 张图片</span>
+            <span>共识别 {analysis.totalImageCount} 张图片</span>
           </div>
           <div className="duplicate-image-grid">
             {pageItems.map((item, index) => {
@@ -500,7 +500,7 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
       ) : analysis.status === 'error' || analysis.status === 'running' ? null : (
         <div className="duplicate-analysis-empty">
           <strong>{analysis.status === 'success' ? '未发现重复图片' : '等待图片比对'}</strong>
-          <p>{analysis.status !== 'success' ? analysis.message || '分析完成后显示图片比对结果。' : '未发现投标文件之间完全相同的图片。'}</p>
+          <p>{analysis.status !== 'success' ? '分析完成后显示图片比对结果。' : '未发现投标文件之间完全相同的图片。'}</p>
         </div>
       )}
     </div>

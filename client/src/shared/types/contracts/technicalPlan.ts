@@ -92,6 +92,7 @@ export interface BackgroundTaskState {
       illustration_completed?: number;
       expansion_total?: number;
       expansion_completed?: number;
+      expansion_active_item_ids?: string[];
       expansion_failed?: number;
     };
     images?: Partial<ContentImageStats> & {
@@ -180,6 +181,12 @@ export interface ContentGenerationRuntimeState {
   target_item_id?: string;
   regenerate_requirement?: string;
   expand_only?: boolean;
+  expand_target_item_ids?: string[];
+  completed_item_ids?: string[];
+  requirement?: string;
+  sectionOptions?: Record<string, { words: number; direction: string }>;
+  generation_options?: ContentGenerationOptions;
+  format_preserving?: boolean;
   updated_at?: string;
 }
 
@@ -266,3 +273,18 @@ export interface TechnicalPlanProjectPayload {
   projectId?: string;
   project_id?: string;
 }
+
+export type PlanExpansionPreviewBlock =
+  | { type: 'paragraph'; parts: Array<{ type: 'text'; text: string; bold?: boolean; italic?: boolean } | { type: 'image'; src: string; alt: string }> }
+  | { type: 'table'; rows: Array<{ cells: Array<{ colSpan: number; rowSpan: number; blocks: PlanExpansionPreviewBlock[] }> }> };
+export interface PlanExpansionPreview {
+  sections: Array<{ id: string; title: string; level: number; synthetic?: boolean }>;
+  sectionId?: string;
+  blocks?: PlanExpansionPreviewBlock[];
+}
+
+export type PlanExpansionChapterPosition = 'root' | 'sibling' | 'child';
+export type PlanExpansionChapterInput = { title: string; prompt: string } & (
+  | { id: string }
+  | { position: PlanExpansionChapterPosition; anchorId?: string }
+);

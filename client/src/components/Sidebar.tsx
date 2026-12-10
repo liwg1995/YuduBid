@@ -17,15 +17,15 @@ interface SidebarProps {
 
 export const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGElement>>> = {
   home: HomeIcon,
-  'factory-resources': TemplateIcon,
-  'factory-chat': SoftwareFactoryIcon,
+  'factory-resources': FactoryResourcesIcon,
+  'factory-chat': FactoryChatIcon,
   'factory-workspace': SoftwareFactoryIcon,
   'factory-documents': BriefcaseIcon,
   'factory-document-templates': TemplateIcon,
   'factory-document-review': ReviewIcon,
   'factory-document-archive': ArchiveIcon,
-  'factory-tasks': SoftwareFactoryIcon,
-  'factory-templates': TemplateIcon,
+  'factory-tasks': FactoryTasksIcon,
+  'factory-templates': FactoryTemplatesIcon,
   'factory-review': ReviewIcon,
   'factory-archive': ArchiveIcon,
   'presales-projects': ProjectManagementIcon,
@@ -72,6 +72,11 @@ export const navigationIcons: Record<SectionId, ComponentType<SVGProps<SVGSVGEle
   'bid-opportunity': RadarIcon,
   'developer-test': FlaskIcon,
   settings: GearIcon,
+};
+
+// Module entrances have their own identity instead of inheriting a child action icon.
+export const moduleNavigationIcons: Partial<Record<FeatureModuleId, ComponentType<SVGProps<SVGSVGElement>>>> = {
+  factory: SoftwareFactoryIcon,
 };
 
 const SIDEBAR_COLLAPSED_KEY = 'yudubid-sidebar-collapsed';
@@ -312,6 +317,44 @@ function PlanExpansionIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M8.8 15h3" />
       <path d="M18.8 13.2v5.6" />
       <path d="M16 16h5.6" />
+    </svg>
+  );
+}
+
+function FactoryChatIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M20.5 13.5a3 3 0 0 1-3 3H9l-5.5 4v-14a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3z" />
+      <path d="m9 7-3 3 3 3m6-6 3 3-3 3" />
+    </svg>
+  );
+}
+
+function FactoryTasksIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="3" y="3" width="7" height="5" rx="1" />
+      <rect x="14" y="10" width="7" height="5" rx="1" />
+      <rect x="3" y="17" width="7" height="4" rx="1" />
+      <path d="M6.5 8v4.5H14M17.5 15v4H10" />
+    </svg>
+  );
+}
+
+function FactoryTemplatesIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M7 3h10l4 4v12H7zM17 3v4h4M3 7v14h14" />
+      <path d="M10 10h8M10 13h8M10 16h5" />
+    </svg>
+  );
+}
+
+function FactoryResourcesIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10" />
+      <circle cx="9" cy="6" r="2" /><circle cx="15" cy="12" r="2" /><circle cx="9" cy="18" r="2" />
     </svg>
   );
 }

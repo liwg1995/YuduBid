@@ -20,6 +20,14 @@ const sourceRoles=require('./factoryWorkflowCatalog.cjs').roles;
 const {nodeExecutor}=require('./factoryRolePolicy.cjs');
 function createFactoryRequirements({app,projects,staticPreviews}){
  const developmentPreviews=require('./factoryDevelopmentPreview.cjs').createFactoryDevelopmentPreview({app,projects});
+ const managedPreviews=projects.workbench?.preparation;
+ managedPreviews?.setContextResolver(projectId=>{
+  const owner=projects.get(projectId).sopOwner;
+  if(!owner)return {};
+  let task;try{task=read(owner);}catch{throw Error('工作区正在执行其他任务，请结束后再准备预览。');}
+  if(task.projectId!==projectId||task.status!=='waiting'||active.has(owner))throw Error('请先暂停或结束当前执行，再准备预览。');
+  return {resumeOwner:owner,canResume:()=>read(owner).status==='waiting'};
+ });
  const previews=staticPreviews||require('./factoryStaticPreview.cjs').createFactoryStaticPreview({app});
  const assets=projects.roleAssets;
  const resources=require('./factoryExecutionResources.cjs').createFactoryExecutionResources({app,projects});
@@ -452,7 +460,8 @@ function createFactoryRequirements({app,projects,staticPreviews}){
     const finalChecks=node.id==='test'?developmentBatches.deferredChecks(value):[];
     const saved=developmentBatches.resumeForNode(value,node.id,node.artifactOutputs[0].path,batchId,projects.get(value.projectId).runs)
      ||(batch?.resumedFrom?value.parkedExecution?.[batch.resumedFrom]:undefined);
-    const resumeCheckpoint=developmentBatches.checkpointForModule(saved,checkPolicy);
+    const resumeCheckpoint=developmentBatches.checkpointForModule(saved,checkPolicy,saved?{sourceHash:beforeCoding||await factorySourceFingerprint(projects.workspaceSourceRoot(projects.get(value.projectId)))}:{});
+    if(checkPolicy?.deferred.length)console.info('[factory-batch-check-scope]',{id,batchId,deferred:checkPolicy.deferred,required:checkPolicy.scripts});
     const verification=batch?.automaticRepair?value.developmentPlan.batches.find(item=>item.id===batch.revisionOf)?.verification?.filter(check=>!checkPolicy.deferred.includes(check.script))||[]:[];
     if(batch?.revisionOf&&!batch.automaticRepair&&checkPolicy.retry.length&&value.runtime!=='docker'){
      for(const script of checkPolicy.retry){
@@ -578,7 +587,7 @@ function createFactoryRequirements({app,projects,staticPreviews}){
   }catch(error){const value=read(id);if(value.status==='running'){value.status='failed';value.error=factoryExecutionError(error);save(value);}if(value.projectId)!value.parentRequirementId&&projects.sop.release(value.projectId,owner);}
   finally{active.delete(id);}
  }
- function start({id,target,questionId,answers},fromParent=false){const value=read(id);if(value.developmentPlan&&['ready','review'].includes(value.developmentPlan.status)&&!target)throw Error('请先确认开发计划或当前批次结果。');if(value.pendingDecision&&questionId!==value.pendingDecision)throw Error('请先在对话中判定当前处理建议，再继续执行。');if(value.parentRequirementId&&!fromParent)throw Error('请从父流程重试子流程。');if(['interrupted','paused','failed'].includes(value.status)&&!target)value.resumeChildNode=ordered(value.workflow)[value.cursor]?.id;else delete value.resumeChildNode;if(!['ready','failed','interrupted','stopped','paused'].includes(value.status)||active.has(id)||pausing.has(id))throw Error('当前需求不能重复启动。');
+ function start({id,target,questionId,answers},fromParent=false){const value=read(id);if(managedPreviews?.hasProject(value.projectId))throw Error('请先在应用预览中停止预览，再继续执行。');if(value.developmentPlan&&['ready','review'].includes(value.developmentPlan.status)&&!target)throw Error('请先确认开发计划或当前批次结果。');if(value.pendingDecision&&questionId!==value.pendingDecision)throw Error('请先在对话中判定当前处理建议，再继续执行。');if(value.parentRequirementId&&!fromParent)throw Error('请从父流程重试子流程。');if(['interrupted','paused','failed'].includes(value.status)&&!target)value.resumeChildNode=ordered(value.workflow)[value.cursor]?.id;else delete value.resumeChildNode;if(!['ready','failed','interrupted','stopped','paused'].includes(value.status)||active.has(id)||pausing.has(id))throw Error('当前需求不能重复启动。');
   if(questionId){
    const attempt=value.attempts.at(-1),project=attempt&&projects.get(attempt.projectId||value.projectId);
    const run=project?.runs.find(item=>item.id===attempt.runId);
@@ -617,6 +626,7 @@ function createFactoryRequirements({app,projects,staticPreviews}){
   const value=read(id),plan=value.developmentPlan;
   if(active.has(id)||pausing.has(id)||!['paused','stopped','failed','interrupted'].includes(value.status)||!plan||plan.revision!==expectedRevision)throw Error('开发计划已更新或仍在运行，请刷新后操作。');
   if(value.pendingDecision)throw Error('请先处理当前补充问题。');
+  if(managedPreviews?.hasProject(value.projectId))return managedPreviews.stop({id:value.projectId}).then(()=>developmentUpdate({id,expectedRevision,expectedRunId,action,mode,moduleIds,note}));
   if(developmentPreviews.hasProject(value.projectId))throw Error('请先停止预览服务，再继续开发。');
   if(action==='recover-report')return recoverReport(value,expectedRunId);
   const current=plan.batches.at(-1);
@@ -645,7 +655,7 @@ function createFactoryRequirements({app,projects,staticPreviews}){
   if(action==='start'||action==='retry-revision'||plan.status==='running'||plan.status==='completed'){start({id},Boolean(value.parentRequirementId));}
   return get(id);
  }
- function stop({id},retainLock=false){const value=read(id);if(!['running','waiting','paused'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';delete value.pendingDecision;delete value.technicalRecovery;save(value);if(value.projectId)developmentPreviews.stopProject(value.projectId);for(const attempt of value.attempts.filter(item=>item.childRequirementId)){const child=read(attempt.childRequirementId);if(['running','waiting'].includes(child.status))stop({id:child.id},true);}if(value.projectId){try{projects.sop.stopParallelAuxiliary(value.projectId);}catch{}
+ function stop({id},retainLock=false){const value=read(id);if(!['running','waiting','paused'].includes(value.status))throw Error('当前需求没有运行中的流程。');value.status='stopped';delete value.pendingDecision;delete value.technicalRecovery;save(value);if(value.projectId){developmentPreviews.stopProject(value.projectId);if(managedPreviews?.hasProject(value.projectId))void managedPreviews.stop({id:value.projectId});}for(const attempt of value.attempts.filter(item=>item.childRequirementId)){const child=read(attempt.childRequirementId);if(['running','waiting'].includes(child.status))stop({id:child.id},true);}if(value.projectId){try{projects.sop.stopParallelAuxiliary(value.projectId);}catch{}
  for(const attempt of value.attempts.filter(item=>item.kind==='parallel-pilot')){
   const branch=projects.get(attempt.projectId);
   if(branch.runs.some(run=>run.id===attempt.runId&&['running','stopping'].includes(run.status)))projects.stop({id:branch.id,runId:attempt.runId});
@@ -672,7 +682,7 @@ function createFactoryRequirements({app,projects,staticPreviews}){
   for(const item of restored.context.tasks){const copy=remap(item);copy.projectId=restored.project.id;if(copy.originConversation){delete copy.originConversation.requestId;delete copy.originConversation.key;}copy.status=copy.status==='completed'?'completed':'paused';copy.title=(copy.title+' · 检查点恢复').slice(0,100);copy.checkpointOrigin={id:checkpointId,taskId:item.id};delete copy.previews;delete copy.error;save(copy);}return mapping.get(id);
  }
  function handoff({id}){const value=read(id);if(value.parentRequirementId||!['paused','stopped','failed','interrupted'].includes(value.status)||active.has(id)||pausing.has(id)||!value.projectId)throw Error('请先暂停父流程，再从对话接管。');const project=projects.get(value.projectId);if(project.sopOwner||project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('工作区仍在使用，请等待进程退出。');value.handoffCount=(value.handoffCount||0)+1;value.recheckAfterHandoff=true;save(value);return {projectId:value.projectId,title:value.title,description:value.description};}
- async function review({id,decision,note='',expectedReviewId}){const value=read(id);if(value.parentRequirementId&&read(value.parentRequirementId).status!=='running')throw Error('父流程未运行，请从父流程恢复。');if(value.projectId){const owner=projects.get(value.projectId).sopOwner;if(developmentPreviews.hasProject(value.projectId)||(owner&&owner!==(value.rootRequirementId||id)))throw Error('请先停止开发预览服务，再进行个人复核。');if(!owner&&value.status==='waiting'&&!value.parentRequirementId)projects.sop.acquire(value.projectId,id);}if(value.status!=='waiting'||active.has(id))throw Error('当前没有待复核节点。');if(typeof note!=='string'||note.length>4000)throw Error('复核意见不能超过4000字。');const node=ordered(value.workflow)[value.cursor];if(expectedReviewId!==undefined&&expectedReviewId!==reviewToken(value))throw Error('复核阶段已更新，请重新打开当前成果后提交。');const record={id:randomUUID(),reviewId:reviewToken(value),nodeId:node.id,round:value.round||0,decision,note:note.trim(),at:now(),artifactIds:value.artifacts.map(item=>item.id)};
+ async function review({id,decision,note='',expectedReviewId}){const value=read(id);if(value.parentRequirementId&&read(value.parentRequirementId).status!=='running')throw Error('父流程未运行，请从父流程恢复。');if(value.projectId){if(managedPreviews?.hasProject(value.projectId))await managedPreviews.stop({id:value.projectId});const owner=projects.get(value.projectId).sopOwner;if(developmentPreviews.hasProject(value.projectId)||(owner&&owner!==(value.rootRequirementId||id)))throw Error('请先停止开发预览服务，再进行个人复核。');if(!owner&&value.status==='waiting'&&!value.parentRequirementId)projects.sop.acquire(value.projectId,id);}if(value.status!=='waiting'||active.has(id))throw Error('当前没有待复核节点。');if(typeof note!=='string'||note.length>4000)throw Error('复核意见不能超过4000字。');const node=ordered(value.workflow)[value.cursor];if(expectedReviewId!==undefined&&expectedReviewId!==reviewToken(value))throw Error('复核阶段已更新，请重新打开当前成果后提交。');const record={id:randomUUID(),reviewId:reviewToken(value),nodeId:node.id,round:value.round||0,decision,note:note.trim(),at:now(),artifactIds:value.artifacts.map(item=>item.id)};
   if(decision==='approve'){if(value.sourceHash!==await factorySourceFingerprint(projects.get(value.projectId).root))throw Error('工作区已变化，请返回上游重新检查。');value.reviewedSourceHash=await factorySourceFingerprint(path.join(projects.get(value.projectId).root,'source'));if(read(id).status!=='waiting'||reviewToken(read(id))!==record.reviewId||active.has(id))throw Error('复核状态已变化，请刷新。');value.cursor++;}
   else if(decision==='return'){if(!note.trim())throw Error('请填写返工意见。');value.cursor=ordered(value.workflow).findIndex(item=>item.id===node.rejectTo);if(value.cursor<0)throw Error('模板未配置返工目标。');const target=ordered(value.workflow)[value.cursor];if(target.parallelGroup)value.cursor=ordered(value.workflow).findIndex(item=>item.parallelGroup===target.parallelGroup);if(value.cursor<=ordered(value.workflow).findIndex(item=>item.id==='implement'))delete value.developmentPlan;value.note=note.trim();record.targetNodeId=ordered(value.workflow)[value.cursor].id;value.invalidatedArtifactIds=[...new Set([...(value.invalidatedArtifactIds||[]),...value.artifacts.filter(item=>ordered(value.workflow).findIndex(n=>n.id===item.nodeId)>=value.cursor).map(item=>item.id)])];value.round++;}
   else throw Error('复核操作无效。');(value.reviews ||= []).push(record);value.status='running';delete value.reviewId;delete value.sourceHash;active.add(id);save(value);void execute(id);
@@ -692,7 +702,13 @@ function createFactoryRequirements({app,projects,staticPreviews}){
   if (!module || !task.projectId || !['completed', 'review'].includes(module.status)) throw Error('当前模块尚无可打开的页面预览。');
   const project = projects.get(task.projectId);
   if (!developmentBatches.pageModule(module, plan, project.runs)) throw Error('当前模块尚无可打开的页面预览。');
-  if (await projects.workbench?.openApplication({id:project.id,route:module.previewRoute||'/'})) return {mode:'application'};
+  let applicationError;
+  try {
+   if (await projects.workbench?.openApplication({id:project.id,route:module.previewRoute||'/'})) return {mode:'application'};
+  } catch (error) {
+   if(error.code!=='FACTORY_APPLICATION_UNAVAILABLE')throw error;
+   applicationError=error;
+  }
   const batch = plan.batches.findLast(item => ['review', 'completed'].includes(item.status) && item.moduleIds.includes(moduleId));
   const snapshot = batch && task.previews?.findLast(item => item.batchId === batch.id &&
    (item.moduleId ? item.moduleId === moduleId : item.route === module.previewRoute) &&
@@ -705,7 +721,7 @@ function createFactoryRequirements({app,projects,staticPreviews}){
    const { buildEntries, findStaticPreviewEntries } = require('./factoryStaticPreview.cjs');
    const candidates = [...new Set([module.previewEntry, ...buildEntries].filter(Boolean))];
    const [entry] = await findStaticPreviewEntries(project.root, candidates);
-   if (!entry) throw Error('尚未找到可预览的前端构建，请先生成页面构建产物。');
+   if (!entry) throw Error(applicationError ? applicationError.message+' 当前也没有可用的静态快照或前端构建产物。' : '尚未找到可预览的前端构建，请先生成页面构建产物。');
    const directory = path.posix.dirname(entry), build = path.join(project.root, directory);
    const before = await factorySourceFingerprint(build);
    const captured = await captureModuleBuild(project, module, entry);

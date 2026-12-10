@@ -161,3 +161,282 @@
 :root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-scoring-table-wrap,.rejection-compliance-table-wrap) { min-height:0; overflow:auto; border-radius:6px; }
 :root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-scoring-table,.rejection-compliance-table) :is(th,td) { padding:12px 16px; color:var(--yb-text); background:var(--yb-surface); border-color:var(--yb-border-soft); font-size:14px; line-height:22px; }
 :root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-scoring-table,.rejection-compliance-table) th { position:sticky; top:0; z-index:1; background:var(--yb-control-bg); }
+
+/* 结果页的状态保留独立语义，不随导航选中态变成同一种颜色。 */
+:root .modern-rejection-result-nav button .rejection-check-status {
+  display:inline-flex; align-items:center; gap:6px; align-self:flex-start; width:fit-content;
+  padding:1px 7px; border-radius:4px; font-size:12px; line-height:20px;
+  color:var(--rejection-status-color); background:var(--rejection-status-bg);
+}
+.rejection-check-status.is-idle { --rejection-status-color:#b1bad0; --rejection-status-bg:#b1bad012; }
+.rejection-check-status.is-disabled { --rejection-status-color:#8793a8; --rejection-status-bg:#8793a810; }
+.rejection-check-status.is-running { --rejection-status-color:#8ec5ff; --rejection-status-bg:#4b9fff20; }
+.rejection-check-status.is-success { --rejection-status-color:#8ed8be; --rejection-status-bg:#53cfb118; }
+.rejection-check-status.is-error { --rejection-status-color:#ffacb5; --rejection-status-bg:#f074861c; }
+.rejection-check-status.is-warning { --rejection-status-color:#f0cc83; --rejection-status-bg:#e6ae411c; }
+.rejection-check-status.is-review { --rejection-status-color:#c9b8ff; --rejection-status-bg:#9b8cf61a; }
+.rejection-check-status-icon { display:inline-flex; align-items:center; justify-content:center; width:12px; height:12px; flex:0 0 12px; font-size:11px; font-weight:700; line-height:1; }
+:root .modern-rejection-result-nav button .rejection-check-status-icon { color:inherit; }
+.rejection-check-status.is-running .rejection-check-status-icon { border:1.5px solid currentColor; border-right-color:transparent; border-radius:50%; animation:rejection-status-spin 1s linear infinite; }
+.rejection-check-status.is-idle .rejection-check-status-icon { width:7px; height:7px; flex-basis:7px; margin:0 2.5px; border:1px solid currentColor; border-radius:50%; }
+@keyframes rejection-status-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rejection-check-status.is-running .rejection-check-status-icon { animation:none; } }
+:root[data-reduce-motion="true"] .rejection-check-status.is-running .rejection-check-status-icon { animation:none; }
+
+:root .modern-rejection-results { gap:12px; padding:12px 16px; }
+:root .modern-rejection-results .modern-rejection-results-head { display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; gap:10px 20px; padding:0 0 10px; }
+:root .modern-rejection-results-head > div:first-child { flex:1 1 260px; min-width:0; }
+:root .modern-rejection-results-head h2 { margin:0 0 2px; font-size:18px; line-height:26px; }
+:root .modern-rejection-results-head p { margin:0; font-size:12px; line-height:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+:root .modern-rejection-results-head > .modern-rejection-result-tools { display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; gap:12px 20px; min-width:0; max-width:100%; }
+:root .modern-rejection-inline-progress { flex:0 1 210px; width:210px; min-width:160px; }
+:root .modern-rejection-inline-progress .yb-task-progress-summary { width:100%; max-width:none; margin:0; padding:0; }
+:root .modern-rejection-results-head .modern-rejection-result-actions { flex-wrap:wrap; gap:6px; }
+:root .modern-rejection-results .modern-rejection-riskbar { grid-template-columns:minmax(160px,1.4fr) repeat(4,minmax(65px,1fr)) auto; }
+:root .modern-rejection-results .modern-rejection-riskbar > div { min-height:48px; gap:2px; padding:6px 10px; }
+:root .modern-rejection-results .modern-rejection-riskbar > button { grid-column:auto; padding:6px 12px; }
+:root .modern-rejection-results .modern-rejection-blockers { padding:5px 10px; }
+@media (max-width:1000px) {
+  :root .modern-rejection-results .modern-rejection-riskbar { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  :root .modern-rejection-results .modern-rejection-riskbar > button { grid-column:auto; }
+}
+@media (max-width:650px) {
+  :root .modern-rejection-results-head > .modern-rejection-result-tools { flex:1 1 100%; justify-content:space-between; }
+  :root .modern-rejection-results .modern-rejection-riskbar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+:root .modern-rejection-riskbar strong.is-checking { color:#8ec5ff; font-size:14px; line-height:22px; }
+
+/* 深色背景采用浅黄字与实色深底，避免原先棕红字叠在半透明黄底上。 */
+:root[data-ui-theme='dark'] .typo-original-excerpt mark,
+:root[data-ui-appearance='modern'] .typo-original-excerpt mark {
+  color:#fff3b0; background:#644b14; border:1px solid #d9ab45;
+  padding:1px 4px; border-radius:4px; font-weight:700;
+  box-decoration-break:clone; -webkit-box-decoration-break:clone;
+}
+
+/* 等待面板：让可用空间围绕真实任务信息展开，而非在顶部放置小卡片。 */
+:root .rejection-check-running { display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1 0 auto; width:100%; min-height:280px; gap:0; padding:24px; border:0; border-radius:0; background:transparent; text-align:left; box-shadow:none; }
+:root .rejection-running-panel { width:100%; max-width:760px; color:var(--yb-text); }
+.rejection-running-heading { display:flex; align-items:flex-start; gap:16px; }
+.rejection-running-heading > div { flex:1; min-width:0; }
+:root .rejection-running-heading h3 { margin:6px 0 0; color:var(--yb-text); font-size:18px; line-height:28px; font-weight:600; overflow-wrap:anywhere; }
+.rejection-running-heading > div > span { color:var(--yb-primary); font-size:12px; line-height:20px; }
+.rejection-running-spinner { width:24px; height:24px; flex:0 0 24px; margin-top:3px; border:2px solid var(--yb-border); border-top-color:var(--yb-primary); border-right-color:var(--yb-primary); border-radius:50%; animation:rejection-status-spin 1.4s linear infinite; }
+.rejection-running-source { display:flex; align-items:baseline; gap:12px; margin:16px 0 0 40px; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.rejection-running-source strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--yb-text); font-weight:400; }
+.rejection-running-body { display:grid; gap:24px; margin:24px 0 0 40px; padding-top:20px; border-top:1px solid var(--yb-border-soft); }
+.rejection-running-body.has-stages { grid-template-columns:minmax(170px,.8fr) minmax(0,1.2fr); }
+.rejection-running-phases { display:grid; align-content:start; gap:16px; margin:0; padding:0; list-style:none; }
+.rejection-running-phases li { display:flex; gap:12px; align-items:flex-start; color:var(--yb-text-soft); }
+.rejection-running-phases li > span { display:grid; place-items:center; width:24px; height:24px; flex:0 0 24px; border:1px solid var(--yb-border); border-radius:50%; font-size:11px; }
+.rejection-running-phases strong { display:block; color:inherit; font-size:13px; line-height:22px; font-weight:500; }
+.rejection-running-phases small { display:block; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.rejection-running-phases .is-current { color:var(--yb-primary); }
+.rejection-running-phases .is-current > span { border-color:var(--yb-primary); }
+.rejection-running-phases .is-complete > span { color:var(--yb-text); }
+.rejection-running-context { min-width:0; }
+.rejection-running-context p { margin:0; color:var(--yb-text-soft); font-size:13px; line-height:22px; }
+.rejection-running-context h4 { margin:16px 0 8px; font-size:12px; line-height:20px; font-weight:500; }
+.rejection-running-context ul { display:grid; gap:6px; margin:0; padding-left:16px; color:var(--yb-text-soft); font-size:12px; line-height:20px; overflow-wrap:anywhere; }
+.rejection-running-panel > footer { margin:24px 0 0 40px; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+:root .modern-rejection-result-content:has(> .rejection-check-running) { display:flex; flex-direction:column; }
+:root .modern-rejection-result-content:has(> .rejection-check-running) > .rejection-finding-summary { display:none; }
+:root :is(.modern-rejection-items-content,.modern-rejection-result-content) > .rejection-check-running { flex:1 0 auto; }
+:root .modern-rejection-items .modern-rejection-results-head { display:flex; align-items:center; flex-wrap:wrap; padding-bottom:10px; }
+:root .modern-rejection-riskbar strong.is-pending { color:var(--yb-text-soft); font-size:14px; }
+@media (max-width:650px) {
+  :root .rejection-check-running { padding:16px 8px; }
+  .rejection-running-body.has-stages { grid-template-columns:1fr; gap:20px; }
+  .rejection-running-body,.rejection-running-source,.rejection-running-panel > footer { margin-left:0; }
+}
+@media (prefers-reduced-motion:reduce) { .rejection-running-spinner { animation:none; } }
+:root[data-reduce-motion='true'] .rejection-running-spinner { animation:none; }
+
+:root .modern-rejection-page .rejection-finding-empty {
+  min-height:180px; padding:24px; border:1px dashed var(--yb-border);
+  border-radius:6px; background:transparent; color:var(--yb-text);
+}
+
+/* 阶段状态：编号保持静止，仅当前阶段的外环转动。 */
+.rejection-running-phases { --phase-done:#18775c; --phase-active-bg:rgba(113,101,206,.09); --phase-done-bg:rgba(24,119,92,.08); gap:8px; }
+:root[data-ui-theme='dark'] .rejection-running-phases,
+:root[data-ui-appearance='modern'] .rejection-running-phases { --phase-done:#8ed8be; --phase-done-bg:rgba(83,207,177,.09); --phase-active-bg:rgba(155,140,246,.13); }
+.rejection-running-phases li { padding:8px 10px; border:1px solid transparent; border-radius:6px; transition:color .18s ease, background-color .18s ease, border-color .18s ease; }
+.rejection-running-phases li > span { position:relative; margin-top:2px; }
+.rejection-running-phases li.is-current { border-color:var(--yb-primary); background:var(--phase-active-bg); }
+.rejection-running-phases li.is-current strong { font-weight:600; }
+.rejection-running-phases li.is-current small { color:var(--yb-primary); }
+.rejection-running-phases li.is-current > span { border-color:transparent; }
+.rejection-running-phases li.is-current > span::after { content:''; position:absolute; inset:-1px; border:2px solid var(--yb-primary); border-right-color:transparent; border-bottom-color:transparent; border-radius:50%; animation:rejection-status-spin 1.3s linear infinite; }
+.rejection-running-phases li.is-complete { color:var(--phase-done); }
+.rejection-running-phases li.is-complete > span { color:var(--phase-done); border-color:var(--phase-done); background:var(--phase-done-bg); }
+.rejection-running-phases li.is-complete small { color:var(--phase-done); }
+.rejection-running-phases li:not(.is-current):not(.is-complete) { opacity:.68; }
+@media (prefers-reduced-motion:reduce) { .rejection-running-phases li { transition:none; } .rejection-running-phases li.is-current > span::after { animation:none; } }
+:root[data-reduce-motion='true'] .rejection-running-phases li { transition:none; }
+:root[data-reduce-motion='true'] .rejection-running-phases li.is-current > span::after { animation:none; }
+
+.typo-group-occurrences { display:grid; gap:12px; border-top:1px solid var(--yb-border); padding:12px 16px; }
+.typo-occurrence { min-width:0; padding:12px; border:1px solid var(--yb-border-soft); border-radius:6px; }
+.typo-occurrence > header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; }
+.typo-occurrence > header > div:first-child { flex:1 1 220px; min-width:0; }
+.typo-occurrence > header strong { font-size:14px; font-weight:500; }
+.typo-occurrence > header small { display:block; margin-top:4px; color:var(--yb-text-soft); font-size:12px; overflow-wrap:anywhere; }
+.typo-occurrence-suggestion { margin:12px 0 0; color:var(--yb-text-soft); font-size:13px; }
+.typo-occurrence .rejection-finding-detail { margin-top:12px; padding:0; border:0; }
+
+:root :is(.rejection-finding-summary,.rejection-result-command-bar) > .rejection-check-status {
+  display:inline-flex; align-items:center; align-self:flex-start; gap:6px; flex:0 0 auto;
+  padding:3px 9px; border-radius:4px; color:var(--rejection-status-color);
+  background:var(--rejection-status-bg); font-size:12px; line-height:20px; white-space:nowrap;
+}
+
+.rejection-analysis-source { display:block; margin-top:6px; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+
+/* 表格中的完整证据与处理记录独立查看，避免编辑框撑开列宽和整行。 */
+:root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-compliance-table,.rejection-scoring-table) { table-layout:fixed; min-width:1000px; }
+:root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-compliance-table,.rejection-scoring-table) td { max-width:none; overflow-wrap:anywhere; white-space:normal; text-align:left; vertical-align:middle; font-size:13px; line-height:22px; }
+:root .rejection-scoring-table td:nth-child(2) { white-space:normal; }
+.rejection-cell-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; }
+:root .rejection-requirement-source { font-size:11px; line-height:18px; margin-top:8px; }
+.rejection-resolution-open { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:30px; max-width:100%; padding:4px 8px; border:1px solid var(--yb-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-primary); cursor:pointer; font:inherit; font-size:12px; line-height:20px; white-space:nowrap; }
+.rejection-resolution-open:hover { border-color:var(--yb-primary); }
+.rejection-resolution-open:focus-visible { outline:2px solid var(--yb-primary); outline-offset:2px; }
+.rejection-scoring-table .rejection-resolution-open { margin-top:8px; }
+.app-dialog-card.rejection-resolution-dialog { width:min(760px,calc(100vw - 32px)); max-width:760px; max-height:calc(100vh - 48px); overflow:auto; }
+.rejection-resolution-title { margin:0 0 12px; font-size:15px; line-height:24px; overflow-wrap:anywhere; }
+.rejection-resolution-context { display:grid; grid-template-columns:1fr 1fr; gap:14px 20px; max-height:28vh; overflow:auto; overscroll-behavior:contain; padding:14px; border:1px solid var(--yb-border); border-radius:6px; margin-bottom:16px; }
+.rejection-resolution-context section { min-width:0; }
+.rejection-resolution-context section strong { font-size:12px; color:var(--yb-text-soft); font-weight:500; }
+.rejection-resolution-context section p { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:22px; margin:6px 0 0; }
+.rejection-resolution-field { display:grid; gap:6px; margin:12px 0; font-size:13px; }
+.rejection-resolution-field :is(textarea,select) { width:100%; min-width:0; box-sizing:border-box; color:var(--yb-text); background:var(--yb-control-bg); border:1px solid var(--yb-border); border-radius:6px; padding:8px 10px; font:inherit; line-height:22px; }
+.rejection-resolution-field textarea { min-height:100px; max-height:28vh; resize:vertical; }
+.rejection-resolution-field select { max-width:280px; }
+
+/* 守矩结果工作区：进度并入页头，分类固定在左侧，只有正文独立滚动。 */
+:root .rejection-check-page.is-results { gap:10px; }
+:root .rejection-check-page.is-results .rejection-classic-body { overflow:hidden; }
+:root .rejection-classic-body > .rejection-check-result-panel { padding:16px; gap:12px; overflow:hidden; border-radius:10px; }
+:root .rejection-check-result-title { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px 16px; }
+:root .rejection-check-result-title > div:first-child { min-width:0; flex:1 1 220px; }
+:root .rejection-check-result-title .section-kicker { display:none; }
+:root .rejection-check-result-title h2 { font-size:18px; line-height:26px; margin:0 0 2px; }
+.rejection-classic-file-context { margin:0; font-size:12px; line-height:20px; color:var(--yb-text-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:root .rejection-check-result-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+:root .rejection-check-result-actions .rejection-task-summary, :root .rejection-result-command-bar .rejection-task-summary { width:200px; max-width:100%; padding:0; }
+:root .rejection-check-result-panel .rejection-check-overview { display:grid; grid-template-columns:minmax(140px,1fr) minmax(320px,2fr) auto; align-items:center; gap:12px; padding:10px 12px; border-radius:6px; }
+:root .rejection-check-overview .section-kicker { display:none; }
+:root .rejection-check-overview > div > strong { font-size:14px; line-height:22px; }
+:root .rejection-check-overview dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0; }
+:root .rejection-check-overview dl > div { min-width:0; min-height:0; padding:4px 6px; border:0; background:transparent; text-align:left; }
+:root .rejection-check-overview dt { font-size:11px; line-height:18px; }
+:root .rejection-check-overview dd { font-size:14px; line-height:22px; margin:2px 0 0; }
+.rejection-classic-results-workspace { display:grid; grid-template-columns:190px minmax(0,1fr); flex:1; min-height:0; gap:12px; overflow:hidden; }
+:root .rejection-classic-results-workspace .rejection-check-result-tabs { display:flex; flex-direction:column; gap:4px; padding:4px; overflow:auto; min-height:0; border:1px solid var(--yb-border-soft); border-radius:6px; }
+:root .rejection-classic-results-workspace .rejection-check-result-tab { flex:0 0 auto; min-width:0; min-height:48px; padding:6px 8px; border-radius:5px; }
+:root .rejection-classic-results-workspace .rejection-check-result-tab-main { align-items:flex-start; gap:3px; }
+:root .rejection-classic-results-workspace .rejection-check-result-tab strong { font-size:13px; line-height:20px; font-weight:500; }
+:root .rejection-classic-body .rejection-classic-results-workspace .rejection-check-result-content { justify-content:flex-start; padding:16px; border-radius:6px; gap:14px; min-width:0; }
+:root .rejection-classic-results-workspace .rejection-check-result-content:has(> .rejection-check-running) > .rejection-finding-summary { display:none; }
+
+/* 当前阶段、三个步骤和最近进展在同一视区，详细日志单独滚动。 */
+:root .rejection-check-running { justify-content:flex-start; min-height:0; flex:0 0 auto; padding:16px; }
+:root .rejection-running-panel { max-width:none; }
+:root .rejection-running-heading { gap:12px; }
+:root .rejection-running-heading h3 { font-size:17px; line-height:26px; margin-top:4px; }
+:root .rejection-running-source { margin:10px 0 0 36px; }
+:root .rejection-running-body.has-stages { grid-template-columns:minmax(0,1fr); gap:14px; margin:16px 0 0; padding-top:14px; }
+:root .rejection-running-phases { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+:root .rejection-running-phases li { gap:8px; padding:10px; border:1px solid var(--yb-border-soft); border-radius:6px; min-width:0; }
+:root .rejection-running-phases .is-current { background:color-mix(in srgb,var(--yb-primary) 7%,transparent); }
+:root .rejection-running-phases strong { font-size:12px; line-height:20px; }
+:root .rejection-running-phases small { font-size:11px; line-height:18px; }
+:root .rejection-running-context h4 { margin:10px 0 6px; }
+:root .rejection-running-context ul { max-height:84px; overflow:auto; overscroll-behavior:contain; }
+:root .rejection-running-panel > footer { margin:12px 0 0; }
+@media (max-width:1000px) {
+  :root .rejection-check-result-panel .rejection-check-overview { grid-template-columns:minmax(100px,1fr) minmax(240px,2fr); }
+  :root .rejection-check-overview > button { display:none; }
+  .rejection-classic-results-workspace { grid-template-columns:165px minmax(0,1fr); gap:8px; }
+}
+@media (max-width:700px) {
+  .rejection-classic-results-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  :root .rejection-classic-results-workspace .rejection-check-result-tabs { flex-direction:row; }
+  :root .rejection-classic-results-workspace .rejection-check-result-tab { flex:0 0 140px; }
+  :root .rejection-running-phases { grid-template-columns:minmax(0,1fr); }
+  .rejection-resolution-context { grid-template-columns:1fr; }
+}
+:root .rejection-classic-results-workspace .rejection-check-status { display:inline-flex; align-items:center; gap:6px; width:fit-content; align-self:flex-start; padding:1px 6px; border-radius:4px; color:var(--rejection-status-color); background:var(--rejection-status-bg); font-size:11px; line-height:18px; }
+:root[data-ui-appearance='classic']:not([data-ui-theme='dark']) .rejection-check-page .rejection-check-status.is-running { --rejection-status-color:#1664d9; --rejection-status-bg:#1664d914; }
+:root[data-ui-appearance='classic']:not([data-ui-theme='dark']) .rejection-check-page .rejection-check-status.is-success { --rejection-status-color:#14745a; --rejection-status-bg:#14745a12; }
+:root[data-ui-appearance='classic']:not([data-ui-theme='dark']) .rejection-check-page .rejection-check-status.is-warning { --rejection-status-color:#8b610b; --rejection-status-bg:#b7881214; }
+:root[data-ui-appearance='classic']:not([data-ui-theme='dark']) .rejection-check-page .rejection-check-status.is-error { --rejection-status-color:#b52d40; --rejection-status-bg:#b52d4012; }
+:root[data-ui-appearance='classic']:not([data-ui-theme='dark']) .rejection-check-page .rejection-check-status.is-review { --rejection-status-color:#6950ae; --rejection-status-bg:#6950ae12; }
+:root[data-ui-appearance='classic']:not([data-ui-theme='dark']) .rejection-check-page .rejection-check-status:is(.is-idle,.is-disabled) { --rejection-status-color:#64748b; --rejection-status-bg:#64748b10; }
+.rejection-resolution-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.app-dialog-card.rejection-resolution-dialog { background:var(--yb-surface); color:var(--yb-text); }
+.rejection-resolution-context { display:block; }
+.rejection-resolution-context section { display:grid; grid-template-columns:100px minmax(0,1fr); gap:12px; padding:8px 0; }
+.rejection-resolution-context section + section { border-top:1px solid var(--yb-border-soft); }
+.rejection-resolution-context section p { margin:0; }
+@media (max-width:600px) { .rejection-resolution-context section { grid-template-columns:1fr; gap:4px; } }
+
+/* 处理详情只有一个正文容器，避免通用弹窗为每个字段重复添加内边距。 */
+:root body .app-dialog-card.rejection-resolution-dialog { width:min(660px,calc(100vw - 32px)); max-width:660px; height:auto; min-height:0; gap:0; padding:0; overflow:hidden; }
+:root body .rejection-resolution-dialog > .app-dialog-card-head { padding:18px 20px 14px; gap:6px; border-bottom:1px solid var(--yb-border-soft); }
+:root body .rejection-resolution-dialog > .app-dialog-card-head h2 { font-size:16px; line-height:24px; }
+:root body .rejection-resolution-dialog > .app-dialog-card-head p { margin:0; font-size:12px; line-height:20px; }
+:root body .rejection-resolution-dialog > .rejection-resolution-body { flex:0 1 auto; min-height:0; overflow:auto; padding:16px 20px; color:var(--yb-text); }
+:root body .rejection-resolution-dialog .rejection-resolution-title { margin:0 0 10px; padding:0; font-size:14px; line-height:22px; }
+:root body .rejection-resolution-dialog .rejection-resolution-context { max-height:30vh; padding:0 12px; margin:0 0 14px; }
+:root body .rejection-resolution-dialog .rejection-resolution-context section { grid-template-columns:88px minmax(0,1fr); gap:12px; padding:10px 0; }
+:root body .rejection-resolution-dialog .rejection-resolution-field { display:grid; grid-template-columns:88px minmax(0,1fr); align-items:start; gap:12px; margin:0 0 12px; padding:0; min-height:0; font-size:13px; line-height:22px; }
+:root body .rejection-resolution-dialog .rejection-resolution-field > span { padding-top:7px; }
+:root body .rejection-resolution-dialog .rejection-resolution-field select { max-width:220px; height:36px; padding:6px 10px; }
+:root body .rejection-resolution-dialog .rejection-resolution-field textarea { height:88px; min-height:88px; padding:8px 10px; }
+:root body .rejection-resolution-dialog .rejection-resolution-field:last-child { margin-bottom:0; }
+:root body .rejection-resolution-dialog > .app-dialog-actions { position:static; padding:12px 20px; border-top:1px solid var(--yb-border-soft); }
+:root .rejection-score-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+:root .rejection-score-actions > span { color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+:root .rejection-score-actions .rejection-resolution-open { margin:0; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-item { min-width:0; padding:14px 16px; border-radius:8px; border-left-width:3px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-item header div { display:flex; align-items:center; gap:8px; min-width:0; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-item header strong { font-size:14px; line-height:22px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-canonical { display:flex; flex-direction:column; gap:4px; padding:0; margin:10px 0 0 !important; background:transparent; }
+:root .rejection-fact-canonical > span { color:var(--yb-text-soft); font-size:12px; }
+:root .rejection-fact-canonical > strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; font-size:13px; line-height:22px; font-weight:500; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-advice { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; padding:0; margin:8px 0 0 !important; background:transparent; font-size:13px; line-height:22px; color:var(--yb-text-soft); }
+.rejection-fact-actions { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--yb-border-soft); }
+.rejection-fact-actions > span { font-size:12px; color:var(--yb-text-soft); }
+@media (max-width:1100px) { :root :is(.modern-rejection-page,.rejection-check-page) .rejection-fact-list { grid-template-columns:1fr; } }
+@media (max-width:600px) { :root body .rejection-resolution-dialog :is(.rejection-resolution-field,.rejection-resolution-context section) { grid-template-columns:1fr; gap:4px; } }
+
+/* 分类摘要保持紧凑，说明与统计不再叠加段落的默认上下边距。 */
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-finding-summary { margin:0; gap:6px 16px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-finding-summary > div { min-width:0; flex:1; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-finding-summary p { display:inline; max-width:none; margin:0; font-size:12px; line-height:20px; color:var(--yb-text-soft); }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-finding-summary p + p::before { content:' · '; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues { gap:8px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues > p { max-width:none; margin:0; font-size:12px; line-height:20px; }
+:root .modern-rejection-result-content { gap:10px; }
+:root .rejection-classic-body .rejection-classic-results-workspace .rejection-check-result-content { gap:10px; }
+
+/* 证据用上下分段阅读，长字段名不占窄列，也不会贴着分隔线。 */
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-title { display:block; margin:0 0 14px; padding:0; line-height:24px; }
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-context { max-height:min(240px,30vh); padding:0; border:0; border-radius:0; margin:0 0 16px; }
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-context section { display:block; padding:12px 0; }
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-context section:first-child { padding-top:0; }
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-context section:last-child { padding-bottom:2px; }
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-context section strong { display:block; line-height:20px; font-size:12px; font-weight:500; color:var(--yb-text-soft); }
+:root body .app-dialog-card.rejection-resolution-dialog .rejection-resolution-context section p { margin:6px 0 0; color:var(--yb-text); line-height:22px; }
+
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-compliance-table td.rejection-requirement-risk-status { color:#dc2626; font-weight:600; }
+:root[data-ui-appearance='modern'] .modern-rejection-page .rejection-compliance-table td.rejection-requirement-risk-status,
+:root[data-ui-theme='dark'] .rejection-check-page .rejection-compliance-table td.rejection-requirement-risk-status { color:#ff8d96; }
+.rejection-star-risk { display:block; margin-bottom:6px; color:var(--yb-primary); font-size:12px; line-height:20px; }
+.rejection-star-risk.is-risk { width:fit-content; max-width:100%; padding:2px 6px; border:1px solid currentColor; border-radius:4px; color:#dc2626; font-weight:600; }
+:root[data-ui-appearance='modern'] .rejection-star-risk.is-risk,
+:root[data-ui-theme='dark'] .rejection-star-risk.is-risk { color:#ff8d96; }

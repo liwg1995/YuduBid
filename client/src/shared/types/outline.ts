@@ -2,6 +2,8 @@ export interface OutlineItem {
   id: string;
   title: string;
   description: string;
+  /** Added plan expansion chapter. Its description stores the generation prompt. */
+  expansionLevel?: number;
   section_purpose?: 'technical' | 'business' | 'pricing' | 'general';
   source_requirement_id?: string;
   source_requirement_title?: string;

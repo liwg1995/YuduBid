@@ -225,15 +225,16 @@ const modules=[{id:'api',name:'后端接口',scope:'实现一个接口',acceptan
  fs.writeFileSync(guardedFile,JSON.stringify(guardedTask),'utf8');
  let resumedWithEvidence = false;
  model.chat = ({messages}) => {
-  const plan=JSON.parse(messages[1].content).recoveryPlan;
-  resumedWithEvidence = plan?.diagnosticCode === 'FACTORY_FOCUSED_VERIFICATION' && plan.evidence.lastFailure.output === '用例断言失败';
+  const context=JSON.parse(messages[1].content);
+  assert.notEqual(context.recoveryPlan?.diagnosticCode,'FACTORY_FOCUSED_VERIFICATION');
+  resumedWithEvidence ||= context.historicalFailure?.output === '用例断言失败' && !context.previousCheckpoint.lastFailure;
   throw Object.assign(Error('模型连接已断开'),{code:'ECONNRESET'});
  };
  requirements.start(retry);
  for(let attempt=0;attempt<400&&requirements.get(guarded).status==='running';attempt++)await new Promise(resolve=>setTimeout(resolve,10));
  assert.equal(requirements.get(guarded).status,'failed');
  assert(!requirements.get(guarded).pendingDecision);
- assert(resumedWithEvidence, '旧停滞可使用新策略复用真实核验失败');
+ assert(resumedWithEvidence, '无源码版本的旧失败仅作为历史定位依据，不能继续驱动当前修复');
  console.log('旧停滞恢复通过：直接执行真实构建脚本，失败和通过证据均停在本批复核，后续模块仍未启动。');
 
  console.log('分批开发通过：真实后台计划生成、逐模块、依赖检查、多选依赖排队、优先预览、预览确认门禁、返工、本轮产物、重启持久化与过期操作拦截。');

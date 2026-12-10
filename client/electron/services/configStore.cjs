@@ -1,3 +1,4 @@
+const { normalizeRouting } = require('./textModelRouting.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { getConfigFilePath } = require('../utils/paths.cjs');
@@ -33,7 +34,7 @@ function cloneConfig(config) {
   return JSON.parse(JSON.stringify(config));
 }
 
-const textModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'volcengine', 'xiaomi', 'deepseek', 'longcat', 'custom'];
+const textModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'volcengine', 'xiaomi', 'deepseek', 'longcat', '100milionseek', 'custom'];
 const imageModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'comfyui', 'volcengine', 'google-ai-studio', 'custom'];
 const featureModuleIds = ['presales', 'bid', 'factory', 'official-document', 'project-management', 'thesis-tutor', 'copyright', 'patent'];
 const oldXiaomiBaseUrl = 'https://api.xiaomimimo.com/v1';
@@ -49,6 +50,7 @@ const textProviderBaseUrls = {
   xiaomi: 'https://token-plan-cn.xiaomimimo.com/v1',
   deepseek: 'https://api.deepseek.com',
   longcat: 'https://api.longcat.chat/openai/v1',
+  '100milionseek': 'https://100milionseek.top/v1',
   custom: '',
 };
 
@@ -92,6 +94,15 @@ const defaultTextModelProfiles = {
     api_key: '',
     base_url: textProviderBaseUrls.longcat,
     model_name: 'LongCat-2.0',
+  },
+  '100milionseek': {
+    api_key: '',
+    base_url: textProviderBaseUrls['100milionseek'],
+    model_name: 'deepseek-v4.1-flash-free',
+    context_length_limit: 198000,
+    output_token_limit: 65536,
+    concurrency_limit: 5,
+    api_protocol: 'chat',
   },
   custom: {
     api_key: '',
@@ -282,19 +293,19 @@ function normalizeTextModelProfile(provider, profile) {
   return {
     api_key: source.api_key !== undefined ? source.api_key : defaults.api_key,
     base_url: provider === 'xiaomi' && sourceBaseUrl === oldXiaomiBaseUrl ? defaults.base_url : sourceBaseUrl,
-    model_name: (provider.startsWith('agnes-ai-') || provider === 'sensenova' || provider === 'deepseek' || provider === 'longcat') && !source.model_name
+    model_name: (provider.startsWith('agnes-ai-') || provider === 'sensenova' || provider === 'deepseek' || provider === 'longcat' || provider === '100milionseek') && !source.model_name
       ? defaults.model_name
       : source.model_name !== undefined ? source.model_name : defaults.model_name,
     multimodal_enabled: source.multimodal_enabled === true,
     reasoning_effort: String(source.reasoning_effort || '').trim().slice(0, 40),
-    context_length_limit: Number.isFinite(Number(source.context_length_limit)) ? Math.max(0, Math.floor(Number(source.context_length_limit))) : 0,
+    context_length_limit: Number.isFinite(Number(source.context_length_limit)) ? Math.max(0, Math.floor(Number(source.context_length_limit))) : defaults.context_length_limit || 0,
     output_token_limit: provider === 'sensenova' && senseNovaOutputLimits[modelName]
       ? Math.min(configuredOutputLimit, senseNovaOutputLimits[modelName])
-      : configuredOutputLimit,
-    concurrency_limit: Number.isFinite(Number(source.concurrency_limit)) ? Math.max(1, Math.min(100, Math.floor(Number(source.concurrency_limit)))) : 10,
+      : source.output_token_limit === undefined ? defaults.output_token_limit || 0 : configuredOutputLimit,
+    concurrency_limit: Number.isFinite(Number(source.concurrency_limit)) ? Math.max(1, Math.min(provider === '100milionseek' ? 5 : 100, Math.floor(Number(source.concurrency_limit)))) : defaults.concurrency_limit || 10,
     temperature_enabled: source.temperature_enabled === true,
     temperature: Number.isFinite(Number(source.temperature)) ? Math.max(0, Math.min(2, Number(source.temperature))) : 0.7,
-    api_protocol: ['chat','responses'].includes(source.api_protocol)?source.api_protocol:'auto',
+    api_protocol: ['chat','responses'].includes(source.api_protocol)?source.api_protocol:defaults.api_protocol||'auto',
     request_mode: source.request_mode === 'stream' ? 'stream' : 'normal',
     ...normalizeModelConnectionResult(source),
   };
@@ -501,6 +512,7 @@ function normalizeConfig(config) {
     skill_settings: normalizeSkillSettings(source.skill_settings),
     feature_module_settings: normalizeFeatureModuleSettings(source.feature_module_settings),
     agent_settings: normalizeAgentSettings(source.agent_settings),
+    text_model_routing: normalizeRouting(source.text_model_routing),
     developer_mode: source.developer_mode === undefined ? defaultConfig.developer_mode : Boolean(source.developer_mode),
     model_capabilities_cache: Object.fromEntries(Object.entries(sourceCapabilityCache).slice(-50)),
     model_list_cache: modelListCache,

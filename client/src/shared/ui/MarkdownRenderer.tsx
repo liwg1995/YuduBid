@@ -3,6 +3,7 @@ import type { Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkSafeHtmlTables from '../utils/remarkSafeHtmlTables';
+import { mermaidRenderCandidates } from '../utils/mermaidSource.mjs';
 import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 interface MarkdownRendererProps {
@@ -64,6 +65,8 @@ const defaultMarkdownComponents: Components = {
   },
 };
 
+let mermaidRenderQueue: Promise<unknown> = Promise.resolve();
+
 function MermaidBlock({ code }: { code: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
@@ -72,25 +75,42 @@ function MermaidBlock({ code }: { code: string }) {
   useEffect(() => {
     let cancelled = false;
     const container = containerRef.current;
-    const source = code.trim();
-    if (!source) {
+    const candidates = mermaidRenderCandidates(code);
+    if (!candidates.length) {
       setStatus('error');
       setErrorMessage('Mermaid 图代码为空');
       return undefined;
     }
     setStatus('loading');
     setErrorMessage('');
-    if (container) container.innerHTML = '';
-    import('mermaid')
-      .then((module) => {
-        const mermaid = module.default;
-        const dark = document.documentElement.dataset.uiTheme === 'dark';
-        mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' });
-        return mermaid.render(`markdown-mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`, source);
-      })
-      .then(({ svg }) => {
-        if (cancelled || !containerRef.current) return;
-        containerRef.current.innerHTML = svg;
+    container?.replaceChildren();
+
+    const request = mermaidRenderQueue.then(async () => {
+      const { default: mermaid } = await import('mermaid');
+      if (cancelled || !container?.isConnected) return;
+      const colorScheme = getComputedStyle(container).colorScheme;
+      const dark = colorScheme === 'dark' || (colorScheme !== 'light' && document.documentElement.dataset.uiTheme === 'dark');
+      mermaid.initialize({
+        startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict',
+        htmlLabels: false, flowchart: { htmlLabels: false },
+      });
+      for (const [index, source] of candidates.entries()) {
+        const staging = container.appendChild(document.createElement('div'));
+        try {
+          return await mermaid.render(`markdown-mermaid-${crypto.randomUUID()}`, source, staging);
+        } catch (error) {
+          if (cancelled) return;
+          if (index === candidates.length - 1) throw error;
+        } finally {
+          staging.remove();
+        }
+      }
+    });
+    mermaidRenderQueue = request.catch(() => undefined);
+    request
+      .then(result => {
+        if (cancelled || !container || !result) return;
+        container.innerHTML = result.svg;
         setStatus('success');
       })
       .catch((error) => {

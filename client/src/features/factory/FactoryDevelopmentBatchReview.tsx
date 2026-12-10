@@ -29,7 +29,7 @@ export default function FactoryDevelopmentBatchReview({ task, batch, note, setNo
       {pageModules.length > 0 && <ul className="factory-development-review-pages" aria-label="本批页面">
         {pageModules.map(module => <li key={module.id}>
           <span><strong>{module.name}</strong>{module.previewRoute && <small>{module.previewRoute}</small>}</span>
-          <FactoryModulePreviewButton taskId={task.id} module={module}/>
+          <FactoryModulePreviewButton projectId={task.workspace?.id} locked={task.status === 'running'} module={module}/>
         </li>)}
       </ul>}
       {pageModules.length > 0 && <p>确认前可在浏览器查看实际页面。布局、间距或交互需要调整时，可填写下方意见退回本批。</p>}

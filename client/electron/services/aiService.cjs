@@ -1,3 +1,4 @@
+const { createTextModelRouter, consumeRoutingAttempt, bindRoutingBudget, isRoutingActive } = require('./textModelRouting.cjs');
 const responsesApi=require('./aiResponses.cjs');
 const responsesProtocols=new Set();
 const fs = require('node:fs');
@@ -80,7 +81,7 @@ const textRequestQueue = { active: 0, pending: [] };
 function runWithTextRequestSlot(limit, signal, runner) {
   const maxActive = Math.max(1, Math.min(100, Number(limit) || 10));
   return new Promise((resolve, reject) => {
-    const entry = { maxActive, signal, runner: bindAiRequestActivity(runner), resolve, reject };
+    const entry = { maxActive, signal, runner: bindAiRequestActivity(bindRoutingBudget(runner)), resolve, reject };
     const abort = () => {
       const index = textRequestQueue.pending.indexOf(entry);
       if (index >= 0) textRequestQueue.pending.splice(index, 1);
@@ -384,6 +385,20 @@ function saveGeneratedImage(app, image) {
   };
 }
 
+function httpRequestFailure(response, message) {
+  const error = markAiRequestError(new Error(message), {
+    status: response.status,
+    retryable: (isRetryableHttpStatus(response.status) || isTransientProviderConnectionMessage(message)) && !isNonRecoverableQuotaError(message),
+  });
+  const retryAfter = response.headers?.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    error.retryAfterMs = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Math.max(0, Date.parse(retryAfter) - Date.now()) || 0;
+  }
+  if (isRoutingActive() && response.status === 429) error.aiRequestRetryable = false;
+  return error;
+}
+
 async function ensureOk(response, fallbackMessage) {
   if (response.ok) {
     return;
@@ -397,10 +412,7 @@ async function ensureOk(response, fallbackMessage) {
     detail = await response.text().catch(() => '');
   }
 
-  throw markAiRequestError(new Error(detail || fallbackMessage), {
-    status: response.status,
-    retryable: (isRetryableHttpStatus(response.status) || isTransientProviderConnectionMessage(detail)) && !isNonRecoverableQuotaError(detail),
-  });
+  throw httpRequestFailure(response, detail || fallbackMessage);
 }
 
 async function fetchOpenAICompatibleImageResponse(baseUrl, apiKey, requestBody, fallbackMessage, options = {}) {
@@ -803,6 +815,7 @@ async function collectJsonResponseWithConfig(app, config, request, usageStatsSto
         const repairedParsed = parseJsonContent(repairedContent);
         return normalizeJsonPayload(request, repairedParsed);
       } catch (repairError) {
+        if (repairError?.isAiRequestError || repairError?.aiRequestRetryable || ['AbortError', 'TimeoutError'].includes(repairError?.name) || ['MODEL_ROUTING_NEXT', 'MODEL_ROUTING_BUDGET'].includes(repairError?.code)) throw repairError;
         lastError = repairError;
         await emitProgress(request.progressCallback, `${progressLabel}第 ${attempt + 1}/${totalAttempts} 轮修复未通过：${formatJsonIssues(repairError).join('；').slice(0, 200)}。`);
 
@@ -832,7 +845,7 @@ function createChatRequestBody(config, request, options = {}) {
   if (outputLimit > 0) {
     const isSenseNovaKimi = config.text_model_provider === 'sensenova' && config.model_name === 'kimi-k3';
     const field = isSenseNovaKimi || (config.text_model_provider === 'custom' && profile.reasoning_effort) ? 'max_completion_tokens' : 'max_tokens';
-    const providerLimit = config.text_model_provider === 'sensenova' ? SENSENOVA_OUTPUT_LIMITS[config.model_name] : undefined;
+    const providerLimit = config.text_model_provider === 'sensenova' ? SENSENOVA_OUTPUT_LIMITS[config.model_name] : config.text_model_provider === '100milionseek' ? 65536 : undefined;
     body[field] = Math.floor(providerLimit ? Math.min(outputLimit, providerLimit) : outputLimit);
   }
   if (request.stream === true || profile.request_mode === 'stream') body.stream = true;
@@ -915,6 +928,7 @@ async function readChatResponse(response, onChunk, onDelta) {
 }
 
 async function fetchChatCompletion(app, config, body, options = {}) {
+  consumeRoutingAttempt();
   const controller = options.signal ? null : new AbortController();
   const timer = controller ? setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS) : null;
   try {
@@ -996,10 +1010,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
             if(!firstResponseMs)timeout.touch();
             notifyAiResponse();
           } else {
-            throw markAiRequestError(new Error(detail || 'AI 请求失败'), {
-              status: response.status,
-              retryable: (isRetryableHttpStatus(response.status) || isTransientProviderConnectionMessage(detail)) && !isNonRecoverableQuotaError(detail),
-            });
+            throw httpRequestFailure(response, detail || 'AI 请求失败');
           }
         }
 
@@ -1008,9 +1019,11 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
           timeout.receivedChunk();
           notifyAiResponse();
         }, request.streamCallback));
-        if ((!parsed.content || !parsed.content.trim()) && parsed.finishReason !== 'length') {
+        if (typeof parsed.content !== 'string' || !parsed.content.trim()) {
           console.warn('[ai-empty-output]', JSON.stringify({model:config.model_name,provider:config.text_model_provider,finishReason:parsed.finishReason||'unknown',reasoningChars:parsed.reasoningChars||0}));
-          throw markAiRequestError(new Error('模型服务未返回有效正文，请稍后继续当前任务或切换模型。'), {retryable:true});
+          const emptyError = new Error('模型服务返回空正文，自动重试仍未取得有效内容，请稍后重试本次操作。');
+          emptyError.code = 'AI_EMPTY_OUTPUT';
+          throw markAiRequestError(emptyError, {retryable:true});
         }
         return parsed;
       } catch (error) {
@@ -1026,7 +1039,8 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       maxAttempts: request.max_request_attempts ?? 3,
       onRetry: ({ error, attempt, maxAttempts }) => {
         notifyAiRetry(error, attempt, maxAttempts);
-        return emitProgress(request.progressCallback, `${logTitle}第 ${attempt + 1} 次请求失败，正在重试。`);
+        const reason = error?.code === 'AI_EMPTY_OUTPUT' ? '模型返回空正文' : '请求暂时失败';
+        return emitProgress(request.progressCallback, `${logTitle}：${reason}，正在重试第 ${attempt + 1}/${maxAttempts} 次请求。`);
       },
     }));
     responseData = result.data;
@@ -1085,6 +1099,13 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
       created_at: new Date().toISOString(),
     });
     const failure=new Error(connectionIssue?.title||errorMessage||'AI 请求失败');
+    // Preserve routing decisions after replacing the user-facing error text.
+    for (const key of ['code', 'status', 'statusCode', 'aiRequestRetryable', 'isAiRequestError', 'retryAfterMs']) {
+      if (error[key] !== undefined) failure[key] = error[key];
+    }
+    if (request.signal?.aborted) { failure.name = 'AbortError'; failure.aiRequestRetryable = false; }
+    else if (error.name === 'TimeoutError') failure.name = 'TimeoutError';
+    else if (error.name === 'AbortError') { failure.aiRequestRetryable = true; }
     if(!request.signal?.aborted&&error.code==='FACTORY_OUTPUT_TRUNCATED')failure.code=error.code;
     if(connectionIssue)failure.connectionIssue=connectionIssue;
     throw failure;
@@ -1563,7 +1584,9 @@ async function generateImageWithConfig(app, config, request) {
 }
 
 function createAiService({ app, configStore, usageStatsStore }) {
+  const routeText = createTextModelRouter();
   return {
+    reviewProfile() { const config = configStore.load(); return { key: crypto.createHash('sha256').update(JSON.stringify(config)).digest('hex'), concurrency: Math.max(1, Math.min(3, Number(getActiveTextProfile(config).concurrency_limit) || 3)) }; },
     contextLimits(){const config=configStore.load(),profile=getActiveTextProfile(config);return {modelKey:[config.text_model_provider,config.base_url,config.model_name].join('|'),contextTokens:profile.context_length_limit,outputTokens:profile.output_token_limit};},
     withTextConfig(config) {
       const snapshot = JSON.parse(JSON.stringify(config));
@@ -1571,18 +1594,17 @@ function createAiService({ app, configStore, usageStatsStore }) {
     },
     async chat(request) {
       const config = configStore.load();
-      const content = await chatWithConfig(app, config, request, usageStatsStore);
-      return content;
+      return routeText(config, request, (selected, routed) => chatWithConfig(app, selected, routed, usageStatsStore));
     },
 
     async requestJson(request) {
       const config = configStore.load();
-      return collectJsonResponseWithConfig(app, config, request, usageStatsStore);
+      return routeText(config, request, (selected, routed) => collectJsonResponseWithConfig(app, selected, routed, usageStatsStore));
     },
 
     async collectJsonResponse(request) {
       const config = configStore.load();
-      return collectJsonResponseWithConfig(app, config, request, usageStatsStore);
+      return routeText(config, request, (selected, routed) => collectJsonResponseWithConfig(app, selected, routed, usageStatsStore));
     },
 
     async parseJsonResponseContent(request, content) {

@@ -2,7 +2,7 @@ import { getSectionModuleId, isFeatureModuleEnabled } from '../../../app/menuCon
 import type { FeatureModuleId, FeatureModuleSettings } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 import { featureCards } from './HomePage';
-import { navigationIcons } from '../../../components/Sidebar';
+import { moduleNavigationIcons, navigationIcons } from '../../../components/Sidebar';
 
 interface Props {
   featureModuleSettings?: FeatureModuleSettings | null;
@@ -53,7 +53,7 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule }
         </div>
         <div className="modern-card-grid">
           {cards.map((item) => {
-            const Icon = navigationIcons[item.section];
+            const Icon = (item.moduleId && moduleNavigationIcons[item.moduleId]) || navigationIcons[item.section];
             return (
               <button className={`modern-workspace-card is-${item.tone} module-${item.section}`} type="button" key={item.title} onClick={(event) => {if(item.moduleId)onRevealModule(item.moduleId, event.currentTarget);}}>
                 <span className="modern-card-background" aria-hidden="true"><Icon /></span>

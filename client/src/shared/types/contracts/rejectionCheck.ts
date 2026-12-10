@@ -6,7 +6,7 @@ export type RejectionCheckStep = 'documents' | 'items' | 'results';
 
 export type RejectionResultTab = 'analysis' | 'custom';
 
-export type RejectionCheckResultTab = 'rejection' | 'qualification' | 'scoring' | 'facts' | 'typo' | 'logic' | 'submission';
+export type RejectionCheckResultTab = 'format' | 'rejection' | 'qualification' | 'scoring' | 'facts' | 'typo' | 'logic' | 'submission';
 
 export type RejectionSubmissionCheckStatus = 'pending' | 'passed' | 'risk' | 'notApplicable';
 
@@ -69,7 +69,17 @@ export interface RejectionBidDocument extends RejectionDocumentContent {
 
 export type RejectionComplianceStatus = 'met' | 'partial' | 'missing' | 'unclear';
 
+export interface RejectionCommitmentCheck {
+  status: 'exact' | 'mismatch' | 'missing' | 'unverifiable';
+  expected: string[];
+  actual: string[];
+  message: string;
+}
+
 export interface RejectionComplianceItem {
+  commitmentCheck?: RejectionCommitmentCheck;
+  kind?: 'format' | 'mandatory';
+  requirementSource?: string;
   id: string;
   requirement: string;
   response: string;
@@ -82,9 +92,12 @@ export interface RejectionComplianceItem {
 export type RejectionScoringCoverageStatus = 'covered' | 'partial' | 'missing' | 'unclear';
 
 export interface RejectionScoringMatrixItem {
+  commitmentCheck?: RejectionCommitmentCheck;
   id: string;
   category: string;
   scoringItem: string;
+  requirementSource?: string;
+  scoreBasis?: string;
   maxScore?: number;
   scoringRule: string;
   response: string;
@@ -99,6 +112,8 @@ export interface RejectionScoringMatrixItem {
 export type RejectionQualificationStatus = 'met' | 'partial' | 'missing' | 'manual';
 
 export interface RejectionQualificationCheckItem {
+  commitmentCheck?: RejectionCommitmentCheck;
+  requirementSource?: string;
   id: string;
   category: string;
   requirement: string;
@@ -185,6 +200,8 @@ export interface RejectionCheckResultState {
 }
 
 export interface TypoCheckFinding {
+  startOffset?: number;
+  sourceFile?: string;
   id: string;
   wrongText: string;
   correctText: string;

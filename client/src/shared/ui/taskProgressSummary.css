@@ -17,3 +17,9 @@
 .yb-progress-status { flex:0 0 auto; font-size:12px; line-height:20px; white-space:nowrap; }
 
 .yb-progress-complete.yb-progress-complete { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-start; gap:4px 12px; min-height:24px; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+
+
+/* A progress label sits on its parent's surface in every theme. */
+:root body .yb-task-progress-summary :is(.ant-progress, .ant-progress-outer, .ant-progress-indicator, .ant-progress-text) {
+  background: transparent;
+}

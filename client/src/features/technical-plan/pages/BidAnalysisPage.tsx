@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getBidAnalysisTasks } from '../services/bidAnalysisWorkflow';
+import { canContinuePlanExpansionAnalysis, getBidAnalysisTasks } from '../services/bidAnalysisWorkflow';
 import { MarkdownRenderer, useToast } from '../../../shared/ui';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { ActivityWaiting } from '../../../shared/ui/ActivityWaiting';
@@ -174,6 +174,9 @@ function BidAnalysisPage({
   onProgressChange,
   onRequiredResultChange,
 }: BidAnalysisPageProps) {
+  const expansion = workflowKind === 'existing-plan-expansion';
+  const pageTitle = expansion ? '技术要求解析' : '招标文件解析';
+  const visibleModes = expansion ? modeOptions.filter(option => option.id === 'key') : modeOptions;
   const [running, setRunning] = useState(false);
   const [fullRerunLocked, setFullRerunLocked] = useState(false);
   const [fullRerunSeenRunning, setFullRerunSeenRunning] = useState(false);
@@ -200,7 +203,9 @@ function BidAnalysisPage({
   const taskActive = status === 'running' || status === 'pausing' || status === 'paused' || status === 'stopping';
   const taskRunning = running || fullRerunLocked || taskActive;
   const [controlPending, setControlPending] = useState(false);
-  const requiredDone = requiredTasks.every((task) => tasks[task.id]?.status === 'success' && tasks[task.id]?.content);
+  const requiredDone = expansion
+    ? !taskRunning && canContinuePlanExpansionAnalysis(tasks, status)
+    : requiredTasks.every((task) => tasks[task.id]?.status === 'success' && tasks[task.id]?.content);
 
   const syncProgressForMode = (nextMode: BidAnalysisMode) => {
     const nextTasks = getBidAnalysisTasks(nextMode, generationScope);
@@ -302,19 +307,28 @@ function BidAnalysisPage({
     </button>
   </div> : null;
 
+  const analysisProgress = <section className="modern-bid-analysis-progress" aria-label="解析进度">
+    <div className="modern-bid-analysis-counts" role="status">
+      <span className="is-complete">已成功 <b>{successTaskCount}</b></span>
+      <span className={failedTaskCount ? 'has-errors' : ''}>失败 <b>{failedTaskCount}</b></span>
+      <span className="is-remaining">未结束 <b>{selectedTasks.length - doneCount}</b></span>
+    </div>
+    {(expansion || taskRunning || failedTaskCount > 0) && <TaskProgressSummary label="解析任务进度"
+      detail={`${doneCount}/${selectedTasks.length}${status === 'paused' ? ' · 已暂停' : ''}`}
+      percent={progress} status={status === 'paused' ? 'normal' : taskRunning ? 'active' : failedTaskCount > 0 ? 'exception' : 'normal'}
+      showInterruptedProgress={expansion} />}
+    {!expansion && <p>{requiredDone ? '解析已完成，可以进入下一步。' : '项目概述、技术评分、项目信息、甲方信息和交货服务要求均成功后可继续。'}</p>}
+  </section>;
+
   if (getStoredUiAppearance() === 'modern') {
-    return <div className="modern-bid-analysis">
+    return <div className={`modern-bid-analysis${expansion ? ' has-header-progress' : ''}`}>
       <section className="modern-bid-analysis-start">
-        <div className="modern-bid-analysis-heading"><div><h2>招标文件解析</h2><p>选择解析范围，关键项成功后即可进入目录生成。</p></div>{controls || <button type="button" className="modern-bid-analysis-run modern-inline-operation is-accent" onClick={() => startAnalysis()} disabled={taskRunning || !hasTenderFile}>{taskRunning ? '解析中…' : status === 'stopped' && !allSelectedTasksSucceeded ? '解析未完成项' : failedTaskCount > 0 ? `重试未完成项（${selectedTasks.length - successTaskCount}）` : allSelectedTasksSucceeded ? '重新解析全部' : '开始解析'}</button>}</div>
-        <div className="modern-bid-analysis-modes" role="radiogroup" aria-label="解析模式">{modeOptions.map((option) => <label key={option.id} className={mode === option.id ? 'is-active' : ''}><input type="radio" name="modern-bid-analysis-mode" value={option.id} checked={mode === option.id} disabled={taskRunning} onChange={() => { onModeChange(option.id); syncProgressForMode(option.id); setSelectedTaskId(getBidAnalysisTasks(option.id, generationScope)[0]?.id || 'projectOverview'); }} /><strong>{option.title}</strong><em>{option.badge}</em><small>{option.desc}</small></label>)}</div>
+        <div className="modern-bid-analysis-heading"><div><h2>{pageTitle}</h2><p>{expansion ? '解析技术要求，为原方案章节扩写提供依据。' : '选择解析范围，关键项成功后即可进入目录生成。'}</p></div>{expansion && analysisProgress}{controls || <button type="button" className="modern-bid-analysis-run modern-inline-operation is-accent" onClick={() => startAnalysis()} disabled={taskRunning || !hasTenderFile}>{taskRunning ? '解析中…' : status === 'stopped' && !allSelectedTasksSucceeded ? '解析未完成项' : failedTaskCount > 0 ? `重试未完成项（${selectedTasks.length - successTaskCount}）` : allSelectedTasksSucceeded ? '重新解析全部' : '开始解析'}</button>}</div>
+        {!expansion && <div className="modern-bid-analysis-modes" role="radiogroup" aria-label="解析模式">{visibleModes.map((option) => <label key={option.id} className={mode === option.id ? 'is-active' : ''}><input type="radio" name="modern-bid-analysis-mode" value={option.id} checked={mode === option.id} disabled={taskRunning} onChange={() => { onModeChange(option.id); syncProgressForMode(option.id); setSelectedTaskId(getBidAnalysisTasks(option.id, generationScope)[0]?.id || 'projectOverview'); }} /><strong>{option.title}</strong><em>{option.badge}</em><small>{option.desc}</small></label>)}</div>}
         {!hasTenderFile && <p className="modern-bid-analysis-notice">请先在“上传招标文件”阶段导入文件。</p>}
       </section>
       <div className="modern-bid-analysis-controls">
-        <section className="modern-bid-analysis-progress" aria-label="解析进度">
-          <div className="modern-bid-analysis-counts" role="status"><span>已成功 <b>{successTaskCount}</b></span><span className={failedTaskCount ? 'has-errors' : ''}>失败 <b>{failedTaskCount}</b></span><span>未结束 <b>{selectedTasks.length - doneCount}</b></span></div>
-          {(taskRunning || failedTaskCount > 0) && <TaskProgressSummary label="解析任务进度" detail={`${doneCount}/${selectedTasks.length}${status === 'paused' ? ' · 已暂停' : ''}`} percent={progress} status={status === 'paused' ? 'normal' : taskRunning ? 'active' : 'exception'} />}
-          <p>{requiredDone ? '关键项已完成，可以进入下一步。' : '项目概述、技术评分、项目信息、甲方信息和交货服务要求均成功后可继续。'}</p>
-        </section>
+        {!expansion && analysisProgress}
         <nav className="modern-bid-analysis-tasks" aria-label="解析任务列表">{taskGroups.map((group) => { const groupTasks = selectedTasks.filter((item) => group.ids.includes(item.id)); return groupTasks.length ? <div key={group.title}><h3>{group.title}</h3>{groupTasks.map((item) => { const status = tasks[item.id]?.status || 'idle'; return <button key={item.id} type="button" className={`${visibleSelectedTaskId === item.id ? 'is-active ' : ''}is-${status}`} aria-current={visibleSelectedTaskId === item.id ? 'true' : undefined} title={item.description} onClick={() => setSelectedTaskId(item.id)} disabled={fullRerunLocked}><span><strong>{item.label}</strong><small>{tasks[item.id]?.content ? `${tasks[item.id]?.content.length} 字` : item.description}</small></span><em>{statusLabel[status]}</em></button>; })}</div> : null; })}</nav>
       </div>
       <article className="modern-bid-analysis-result"><header><div><span>解析结果</span><h2>{activeTask?.label || '解析结果'}</h2><p>{activeTask?.description || '选择任务查看解析结果。'}</p></div><div><span className={`modern-bid-analysis-status is-${activeTaskStatus}`}>{statusLabel[activeTaskStatus]}</span>{activeTaskStatus === 'error' && <button type="button" onClick={retryActiveTask} disabled={taskRunning || !hasTenderFile}>重新解析此项</button>}<button type="button" onClick={copyActiveResult} disabled={!activeTaskContent}>复制结果</button></div></header><div className="modern-bid-analysis-result-body" key={visibleSelectedTaskId}>{activeTaskStatus === 'error' && <p className="modern-bid-analysis-error" role="alert">{activeTaskState?.error || '此项解析失败，可点击“重新解析此项”重试。'}{activeTaskContent ? ' 以下保留上次结果供核对。' : ''}</p>}{activeTaskStatus === 'running' ? <ActivityWaiting title={`正在解析${activeTask?.label || '招标文件'}`} description="模型正在提取并整理内容，完成后将在这里显示结果。" /> : activeTaskContent ? activeTask?.output === 'json' ? <JsonResultTable content={activeTaskContent} /> : <div className="markdown-viewer bid-analysis-output"><MarkdownRenderer>{activeTaskContent}</MarkdownRenderer></div> : <div className="modern-bid-analysis-empty"><strong>{activeTaskStatus === 'error' ? '此项尚未解析成功' : '等待解析结果'}</strong><p>{activeTaskStatus === 'error' ? '点击右上方“重新解析此项”重试。' : '开始解析后，选择左侧任务查看输出。'}</p></div>}</div></article>
@@ -325,12 +339,12 @@ function BidAnalysisPage({
     <div className="plan-step-body bid-analysis-page">
       <section className="bid-analysis-command-bar">
         <div>
-          <span className="section-kicker">STEP 03</span>
-          <strong>招标文件解析</strong>
-          <p>并发解析招标文件，关键项成功后进入目录生成。</p>
+          {!expansion && <span className="section-kicker">STEP 03</span>}
+          <strong>{pageTitle}</strong>
+          <p>{expansion ? '解析技术要求，下一步导入原方案并提取目录。' : '并发解析招标文件，关键项成功后进入目录生成。'}</p>
         </div>
-        <div className="bid-analysis-mode-switch" role="radiogroup" aria-label="解析模式">
-          {modeOptions.map((option) => (
+        {!expansion && <div className="bid-analysis-mode-switch" role="radiogroup" aria-label="解析模式">
+          {visibleModes.map((option) => (
             <button
               type="button"
               className={`bid-analysis-mode-pill${mode === option.id ? ' is-active' : ''}`}
@@ -346,7 +360,7 @@ function BidAnalysisPage({
               <small>{option.badge}</small>
             </button>
           ))}
-        </div>
+        </div>}
         {controls || <button type="button" className="primary-action" onClick={() => startAnalysis()} disabled={taskRunning || !hasTenderFile}>
           {taskRunning ? '解析中…' : status === 'stopped' && !allSelectedTasksSucceeded ? '解析未完成项' : failedTaskCount > 0 ? `重试失败项(${failedTaskCount})` : progress > 0 ? '重新解析' : '开始解析'}
         </button>}

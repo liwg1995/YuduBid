@@ -6488,6 +6488,10 @@ button {
   white-space: nowrap;
 }
 
+.export-file-path.technical-plan-export-path :is(span, button) {
+  font-size: 12px;
+}
+
 .export-file-path button:hover {
   text-decoration: underline;
 }
@@ -11998,11 +12002,11 @@ button {
   h5,
   strong,
   label
-) {
+):not(:where(.content-word-page *)) {
   color: var(--yb-text);
 }
 
-:root[data-ui-theme="dark"] body :where([role="dialog"]) :where(p, small, .muted) {
+:root[data-ui-theme="dark"] body :where([role="dialog"]) :where(p, small, .muted):not(:where(.content-word-page *)) {
   color: var(--yb-text-soft);
 }
 
@@ -12037,13 +12041,13 @@ button {
   [class*="-preview "],
   [class$="-item"],
   [class*="-item "]
-) {
+):not(:where(.content-word-page, .content-word-page *, .yb-task-progress-summary *)) {
   color: var(--yb-text);
   background: rgba(21, 31, 50, 0.9);
   border-color: var(--yb-control-border);
 }
 
-:root[data-ui-theme="dark"] body :where([role="dialog"]) :where(pre, code) {
+:root[data-ui-theme="dark"] body :where([role="dialog"]) :where(pre, code):not(:where(.content-word-page *)) {
   color: #d9e6f8;
   background: #0b1423;
   border-color: var(--yb-control-border);

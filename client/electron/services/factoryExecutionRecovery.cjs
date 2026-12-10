@@ -4,6 +4,12 @@ const { executionPolicy, allowsRoutineRecovery } = require('./factoryExecutionPo
 const { factoryModelBlocked } = require('../utils/factoryExecutionError.cjs');
 const decisionReasons = new Set(['missing_information', 'scope_change', 'external_impact']);
 const clean = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
+const missingRunner = receipt => /(?:command not found|(?:node|npm|npx|python3?): not found|不是内部或外部命令)/i.test(receipt?.output || '');
+function verificationDetail(receipt) {
+  const lines = String(receipt?.output || '').split(/\r?\n/);
+  const first = lines.find(line => /^\s*●|error TS\d+|AssertionError|^Error:/.test(line)) || lines.find(line => /^FAIL\b/.test(line));
+  return clean(receipt?.script || receipt?.command || '项目检查', 90) + (first ? '；' + clean(first, 150) : '');
+}
 
 function blockedRecovery(wait, policy, automaticRoutine) {
   const recovery=wait.question.recovery;
@@ -12,12 +18,15 @@ function blockedRecovery(wait, policy, automaticRoutine) {
   let reason='自动排障后，这一步仍未完成。已保留文件和进度，可从当前阶段继续。';
   if(recovery.failureKind==='connection')reason=recovery.reason+'。连接恢复后可继续，已保留进度。';
   else if(recovery.failureKind==='output_limit')reason='模型多次没能完整返回结果。已保留进度，可从当前阶段继续。';
+  else if(recovery.diagnosticCode==='FACTORY_EDIT_BLOCKED')reason='文件修改未保存：'+(recovery.focusFile||'目标文件')+'。连续局部替换未匹配，已停止重复尝试；已有文件和进度已保留。';
+  else if(recovery.diagnosticCode==='FACTORY_RUNNER_MISSING')reason='运行环境异常：命令找不到所需运行器。已保留文件和进度，请查看失败命令。';
   else if(recovery.pathRecovery)reason='工作区中的文件位置仍未核实。已保留进度，可从当前阶段继续。';
   else if(wait.validation?.issues?.length){
     const issue=clean(wait.validation.issues[0],320);
     reason='本阶段的自动检查仍未通过。'+(issue?issue.replace(/[。！？]$/,'')+'。':'')+'已保留改动和进度，可从当前阶段继续。';
   }
-  else if(isVerificationFailure(recovery.evidence?.lastFailure))reason='本阶段的自动检查仍未通过。已保留改动和进度，可从当前阶段继续。';
+  else if(/未取得.*进展|未保存有效产物|重复查阅|反复分片读取/.test(recovery.reason||''))reason='执行停滞：本轮未取得新的有效进展。'+(isVerificationFailure(recovery.evidence?.lastFailure)?'上次检查未通过：'+verificationDetail(recovery.evidence.lastFailure)+'。':'')+'已保留文件和进度。';
+  else if(isVerificationFailure(recovery.evidence?.lastFailure))reason='检查未通过：'+verificationDetail(recovery.evidence.lastFailure)+'。已保留文件和进度。';
   const error=Error(reason);
   error.code='FACTORY_ROUTINE_BLOCKED';
   error.recovery=focusVerificationRecovery({...recovery,failureKind:recovery.failureKind||'stalled',autoContinue:false});
@@ -98,6 +107,7 @@ function failureExcerpt(output) {
 function failureReceipt(event) {
   if (!event || event.success !== false || event.deferredCheck || !['command','run','write','read','list','mkdir'].includes(event.action)) return undefined;
   return {action:event.action,path:event.path,script:event.script,command:clean(event.command,450)||undefined,exitCode:event.exitCode,
+    sourceHashBefore:event.sourceHashBefore,sourceHashAfter:event.sourceHashAfter,
     output:clean(event.failureOutput||event.error||event.output,2100)||undefined,pathRecovery:event.pathRecovery};
 }
 function isVerificationFailure(receipt) {
@@ -124,7 +134,7 @@ function updateFailure(previous, event) {
 function focusVerificationRecovery(proposal) {
   const failure = proposal.evidence?.lastFailure;
   if (!isVerificationFailure(failure) || proposal.failureKind!=='stalled' ||
-    ['FACTORY_REPEATED_TEST_FAILURE','FACTORY_MISSING_PATH','FACTORY_DELIVERY_INCOMPLETE','FACTORY_TOOL_PROTOCOL','FACTORY_READ_LOOP'].includes(proposal.diagnosticCode)) return proposal;
+    ['FACTORY_REPEATED_TEST_FAILURE','FACTORY_MISSING_PATH','FACTORY_DELIVERY_INCOMPLETE','FACTORY_TOOL_PROTOCOL','FACTORY_READ_LOOP','FACTORY_EDIT_BLOCKED','FACTORY_RUNNER_MISSING'].includes(proposal.diagnosticCode)) return proposal;
   return {
     ...proposal,
     diagnosticCode: 'FACTORY_FOCUSED_VERIFICATION',
@@ -153,12 +163,23 @@ async function proposeRecovery({ aiService, request, error, events = [], previou
   const policy = executionPolicy(questionAnswers);
   const allowRoutine = allowsRoutineRecovery(policy, automaticRoutine);
   const evidence=stalledEvidence(events,previousFailure);
+  const recentCommandFailure=events.findLast(event=>event.phase==='completed'&&event.success===false&&['command','run'].includes(event.action));
+  const runnerFailure=failureReceipt(recentCommandFailure);
   const recoverStall = allowRoutine && error.code === 'FACTORY_STALLED';
   const connection=require('../utils/modelConnectionError.cjs').modelConnectionIssue(error);
   let proposal;
   if(error.code==='FACTORY_OUTPUT_TRUNCATED'){
     proposal={reason:'缩小单次操作后，模型输出仍达到 Token 上限。',analysis:'本次截断的响应没有执行。上次成功写入的文件、核验回执和当前批次的检查点可继续使用。',steps:['从当前批次继续，只处理一处剩余改动。读取已有文件后，分段追加报告或保存局部修改。','若分段续接仍被截断，再核对当前模型配置的输出上限与服务商允许的上限。'],impact:'续接沿用当前范围和权限；批次完成后仍进入原有的成果核对。',modelGenerated:false,routineDecisionsDelegated:policy.routineDecisionsDelegated,autoContinue:allowRoutine,failureKind:'output_limit',diagnosticCode:error.code};
     console.info('[factory-recovery-output-limit]',{code:error.code});
+  }else if(error.code==='FACTORY_EDIT_BLOCKED'){
+    proposal={reason,analysis:'局部替换没有成功写入，已有源码保持原样。',steps:['核对失败位置的当前原文和 hash，使用唯一上下文重新提交局部修改。'],
+      impact:'已保留当前批次和原验收要求。',focusFile:error.editRecovery?.path,diagnosticCode:error.code,
+      failureKind:'stalled',modelGenerated:false,autoContinue:false,routineDecisionsDelegated:policy.routineDecisionsDelegated};
+  }else if(runnerFailure&&missingRunner(runnerFailure)){
+    proposal={reason:'命令找不到所需运行器，执行环境尚未就绪。',analysis:'失败发生在运行器启动阶段，不代表项目测试断言失败。',
+      steps:['优先用项目脚本工具执行已有检查，核对所需运行器是否安装及其 PATH。'],impact:'保持当前文件和验收条件，不把环境失败标为测试通过。',
+      evidence:{...evidence,lastFailure:runnerFailure},failureKind:'stalled',diagnosticCode:'FACTORY_RUNNER_MISSING',
+      modelGenerated:false,autoContinue:allowRoutine,routineDecisionsDelegated:policy.routineDecisionsDelegated};
   }else if(error.code==='FACTORY_DELIVERY_INCOMPLETE'){
     proposal={reason:'本阶段的自动检查仍未通过。',analysis:'已有产物和核验记录已保存。',steps:(error.validation?.issues||[]).slice(0,5),
       impact:'只处理本阶段缺项，保留原验收条件。',modelGenerated:false,routineDecisionsDelegated:policy.routineDecisionsDelegated,
@@ -226,4 +247,4 @@ async function proposeRecovery({ aiService, request, error, events = [], previou
   wait.question.kind = 'recovery'; wait.question.recovery = proposal;
   return wait;
 }
-module.exports = { missingPathDetails, proposeRecovery, blockedRecovery, legacyRoutinePause, readLoopPlan, decisionReasons, failureExcerpt, failureReceipt, updateFailure, focusVerificationRecovery };
+module.exports = { missingPathDetails, proposeRecovery, blockedRecovery, legacyRoutinePause, readLoopPlan, decisionReasons, failureExcerpt, failureReceipt, updateFailure, focusVerificationRecovery, isVerificationFailure };

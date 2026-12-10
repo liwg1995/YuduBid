@@ -485,6 +485,8 @@ CREATE TABLE IF NOT EXISTS rejection_check_typo_findings (
   original_excerpt TEXT NOT NULL,
   reason TEXT NOT NULL,
   location_hint TEXT,
+  start_offset INTEGER,
+  source_file TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

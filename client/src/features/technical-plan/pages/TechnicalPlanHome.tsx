@@ -1,3 +1,5 @@
+import ExpansionSettings from '../components/ExpansionSettings';
+import PlanExpansionPage from './PlanExpansionPage';
 import { buildScoringResponse } from '../services/scoringResponse';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -1806,19 +1808,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             <section className="modern-expand-settings">
               <div className="modern-expand-panel-head"><div><h3>扩写参数</h3><p>按目标控制篇幅，按内容需要添加图示。</p></div></div>
               <div className="modern-expand-setting-scroll">
-                <div className="modern-expand-setting-group"><h4>篇幅设置</h4>
-                  <label><span><strong>所选小节目标字数</strong><small>0 表示每个所选小节扩写一轮。</small></span><BufferedNumberInput type="number" min="0" step="500" value={expandTargetWords} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandTargetWords(Math.max(0, Math.round(Number(event.target.value) || 0)))} /></label>
-                  <label><span><strong>补充表格</strong><small>{expandTableOptions.find((option) => option.value === expandTableRequirement)?.description}</small></span><select value={expandTableRequirement} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandTableRequirement(event.target.value as ContentTableRequirement)}>{expandTableOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
-                </div>
-                <div className="modern-expand-setting-group"><h4>图示补充</h4>
-                  <label><span><strong>Mermaid 图</strong><small>补充流程、结构和关系图。</small></span><input type="checkbox" checked={expandUseMermaidImages} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandUseMermaidImages(event.target.checked)} /></label>
-                  <label><span><strong>HTML 配图</strong><small>适用于甘特图、WBS 等图示。</small></span><input type="checkbox" checked={expandUseHtmlImages} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandUseHtmlImages(event.target.checked)} /></label>
-                  {expandUseHtmlImages && <label><span><strong>HTML 配图上限</strong><small>在所选小节中分配。</small></span><BufferedNumberInput type="number" min="0" max={Math.max(1, selectedExpandLeaves.length)} value={expandMaxHtmlImages} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandMaxHtmlImages(Math.max(0, Math.min(Math.round(Number(event.target.value) || 0), Math.max(1, selectedExpandLeaves.length))))} /></label>}
-                  <label><span><strong>技术图谱</strong><small>{expandTechnicalDiagramAvailable ? '适合架构、拓扑与数据流。' : '请先在技能管理启用 technical-diagram。'}</small></span><input type="checkbox" checked={expandUseTechnicalDiagrams && expandTechnicalDiagramAvailable} disabled={expandStarting || isContentGenerating || isContentPaused || !expandTechnicalDiagramAvailable} onChange={(event) => setExpandUseTechnicalDiagrams(event.target.checked)} /></label>
-                  <label><span><strong>AI 生图</strong><small>{expandImageModelAvailable ? '择优生成少量图示。' : '请先在设置中配置生图模型。'}</small></span><input type="checkbox" checked={expandUseAiImages && expandImageModelAvailable} disabled={expandStarting || isContentGenerating || isContentPaused || !expandImageModelAvailable} onChange={(event) => setExpandUseAiImages(event.target.checked)} /></label>
-                  {expandUseAiImages && <label><span><strong>AI 图最大数量</strong><small>只在开启 AI 生图时生效。</small></span><BufferedNumberInput type="number" min="0" max={Math.max(1, selectedExpandLeaves.length)} value={expandMaxAiImages} disabled={expandStarting || isContentGenerating || isContentPaused || !expandUseAiImages || !expandImageModelAvailable} onChange={(event) => setExpandMaxAiImages(Math.max(0, Math.min(Math.round(Number(event.target.value) || 0), Math.max(1, selectedExpandLeaves.length))))} /></label>}
-                </div>
-                <details className="modern-expand-advanced"><summary>高级设置<span>并发控制与一致性检查</span></summary><div className="modern-expand-setting-group"><label><span><strong>扩写并发速度</strong><small>接口限流较严格时建议 1–3。</small></span><BufferedNumberInput type="number" min="1" step="1" value={expandConcurrency} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandConcurrency(Math.max(1, Math.round(Number(event.target.value) || 1)))} /></label><label><span><strong>扩写后一致性审计</strong><small>检查新增内容是否与全局事实冲突。</small></span><input type="checkbox" checked={expandConsistencyAudit} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={(event) => setExpandConsistencyAudit(event.target.checked)} /></label></div></details>
+                <ExpansionSettings options={{minimumWords:expandTargetWords,tableRequirement:expandTableRequirement,contentConcurrency:expandConcurrency,useMermaidImages:expandUseMermaidImages,useHtmlImages:expandUseHtmlImages,maxHtmlImages:expandMaxHtmlImages,useTechnicalDiagrams:expandUseTechnicalDiagrams,useAiImages:expandUseAiImages,maxAiImages:expandMaxAiImages,enableConsistencyAudit:expandConsistencyAudit}} disabled={expandStarting || isContentGenerating || isContentPaused} selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable} imageModelAvailable={expandImageModelAvailable} onChange={options=>{setExpandTargetWords(options.minimumWords||0);setExpandTableRequirement(options.tableRequirement||'moderate');setExpandConcurrency(options.contentConcurrency||3);setExpandUseMermaidImages(Boolean(options.useMermaidImages));setExpandUseHtmlImages(Boolean(options.useHtmlImages));setExpandMaxHtmlImages(options.maxHtmlImages||0);setExpandUseTechnicalDiagrams(Boolean(options.useTechnicalDiagrams));setExpandUseAiImages(Boolean(options.useAiImages));setExpandMaxAiImages(options.maxAiImages||0);setExpandConsistencyAudit(Boolean(options.enableConsistencyAudit));}}/>
               </div>
             </section>
           </div>
@@ -2108,7 +2098,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
               </div>
               <p>{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
               {!exportProgress.running && exportProgress.filePath && (
-                <div className="export-file-path">
+                <div className="export-file-path technical-plan-export-path">
                   <span>生成路径</span>
                   <button
                     type="button"
@@ -2232,8 +2222,8 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
   const [editingProjectName, setEditingProjectName] = useState('');
   const [projectKeyword, setProjectKeyword] = useState('');
   const [loadingProjects, setLoadingProjects] = useState(true);
-  const workflowTitle = '方案生成';
-  const projects = projectList?.projects || [];
+  const workflowTitle = workflowKind === 'existing-plan-expansion' ? '方案扩写' : '方案生成';
+  const projects = projectList?.projects.filter(project => project.workflowKind === workflowKind) || [];
   const normalizedProjectKeyword = projectKeyword.trim().toLowerCase();
   const filteredProjects = useMemo(() => {
     if (!normalizedProjectKeyword) return projects;
@@ -2253,7 +2243,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
     try {
       setLoadingProjects(true);
       setProjectsError('');
-      const nextList = await window.yibiao?.technicalPlan.listProjects('all');
+      const nextList = await window.yibiao?.technicalPlan.listProjects(workflowKind);
       setProjectList(nextList || null);
       return nextList || null;
     } catch (error) {
@@ -2351,7 +2341,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
   };
 
   const deleteProject = async (project: TechnicalPlanProject) => {
-    if (project.id === 'default' || projectActionRef.current) return;
+    if ((project.id === 'default' && project.workflowKind !== 'existing-plan-expansion') || projectActionRef.current) return;
     projectActionRef.current = true;
     setProjectAction('delete');
     try {
@@ -2373,6 +2363,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
       setProjectAction('');
     }
   };
+  if (activeProject && activeProject.workflowKind === 'existing-plan-expansion') return <PlanExpansionPage projectId={activeProject.id} projectName={activeProject.name} onBack={() => { setActiveProject(null); void loadProjects(); }} />;
   if (activeProject) {
     return (
       <TechnicalPlanWorkbench
@@ -2460,7 +2451,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
               ) : (
                 <button type="button" className="project-open-name" disabled={Boolean(projectAction)} onClick={() => void enterProject(project)}>{project.name}</button>
               )}
-              <p>{project.workflowKind === 'existing-plan-expansion' && '历史扩写 · '}{project.id === 'default' ? '历史项目，承接旧版单项目数据' : `创建时间：${new Date(project.created_at).toLocaleString('zh-CN', { hour12: false })}`}</p>
+              <p>{project.workflowKind === 'existing-plan-expansion' && '方案扩写 · '}{project.id === 'default' ? '历史项目，承接旧版单项目数据' : `创建时间：${new Date(project.created_at).toLocaleString('zh-CN', { hour12: false })}`}</p>
             </div>
             <div className="technical-project-actions">
               {editingProjectId === technicalProjectKey(project) ? (
@@ -2477,7 +2468,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
                   重命名
                 </button>
               )}
-              {project.id !== 'default' && (
+              {(project.id !== 'default' || project.workflowKind === 'existing-plan-expansion') && (
                 <button type="button" className="secondary-action danger-action" onClick={() => deleteProject(project)}>
                   删除
                 </button>

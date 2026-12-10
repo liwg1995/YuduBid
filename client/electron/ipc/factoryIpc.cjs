@@ -3,6 +3,12 @@ const { ipcMain, BrowserWindow, app } = require('electron');
 function registerFactoryIpc(service) {
   const unsubscribe=service.conversations.subscribe(event=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:conversation-update',event);});
   app.once('will-quit',unsubscribe);
+  const unsubscribePreview=service.projects.workbench.preparation.subscribe(state=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:application-preview-progress',state);});
+  app.once('will-quit',unsubscribePreview);
+  ipcMain.handle('factory:application-preview-prepare',(_event,input)=>service.projects.workbench.preparation.start(input));
+  ipcMain.handle('factory:application-preview-state',(_event,input)=>service.projects.workbench.preparation.inspect(input));
+  ipcMain.handle('factory:application-preview-stop',(_event,input)=>service.projects.workbench.preparation.stop(input));
+  ipcMain.handle('factory:application-preview-view',(_event,input)=>service.projects.workbench.preparation.open(input));
   ipcMain.handle('factory:attachment-archive-list',(_event,input)=>service.conversations.attachmentArchiveList(input));
   ipcMain.handle('factory:attachment-archive-read',(_event,input)=>service.conversations.attachmentArchiveRead(input));
   ipcMain.handle('factory:attachment-import',(_event,input)=>service.conversations.attachmentImport(input));

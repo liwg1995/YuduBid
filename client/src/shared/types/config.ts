@@ -1,4 +1,4 @@
-export type TextModelProvider = 'agnes-ai-cn' | 'agnes-ai-global' | 'sensenova' | 'ollama' | 'volcengine' | 'xiaomi' | 'deepseek' | 'longcat' | 'custom';
+export type TextModelProvider = 'agnes-ai-cn' | 'agnes-ai-global' | 'sensenova' | 'ollama' | 'volcengine' | 'xiaomi' | 'deepseek' | 'longcat' | '100milionseek' | 'custom';
 
 export interface ModelConnectionResult {
   status?: ImageModelStatus;
@@ -176,7 +176,13 @@ export interface AgentSettings {
   experimental_writes_enabled: boolean;
 }
 
+export interface TextModelRouting {
+  enabled: boolean;
+  backup_ids: string[];
+}
+
 export interface ClientConfig extends AiConfig {
+  text_model_routing?: TextModelRouting;
   text_model_presets?: ModelPresets<TextModelPresetConfig>;
   image_model_presets?: ModelPresets<ImageModelConfig>;
   image_model: ImageModelConfig;

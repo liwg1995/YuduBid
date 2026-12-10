@@ -191,6 +191,15 @@ const bridge = {
     projectPreview: (payload) => invoke('factory:project-preview', payload),
     projectApplicationPreviewOpen: (payload) => invoke('factory:project-application-preview-open', payload),
     projectApplicationPreviewSave: (payload) => invoke('factory:project-application-preview-save', payload),
+    applicationPreviewPrepare: (payload) => invoke('factory:application-preview-prepare', payload),
+    applicationPreviewState: (payload) => invoke('factory:application-preview-state', payload),
+    applicationPreviewStop: (payload) => invoke('factory:application-preview-stop', payload),
+    applicationPreviewView: (payload) => invoke('factory:application-preview-view', payload),
+    onApplicationPreviewProgress: (callback) => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('factory:application-preview-progress', listener);
+      return () => ipcRenderer.removeListener('factory:application-preview-progress', listener);
+    },
     projectGit: (payload) => invoke('factory:project-git', payload),
     projectStart: (payload) => invoke('factory:project-start', payload),
     projectStop: (payload) => invoke('factory:project-stop', payload),
@@ -580,6 +589,9 @@ const bridge = {
     loadState: (payload) => invoke('technical-plan:load-state', payload),
     importTenderDocument: (payload) => invoke('technical-plan:import-tender-document', payload),
     removeOriginalPlan: (payload) => invoke('technical-plan:remove-original-plan', payload),
+    readPlanExpansionPreview: (payload) => invoke('technical-plan:read-plan-expansion-preview', payload),
+    savePlanExpansionChapter: (payload) => invoke('technical-plan:save-plan-expansion-chapter', payload),
+    preparePlanExpansion: (payload) => invoke('technical-plan:prepare-plan-expansion', payload),
     importOriginalPlanDocument: (payload) => invoke('technical-plan:import-original-plan-document', payload),
     importGeneratedOriginalPlan: (payload) => invoke('technical-plan:import-generated-original-plan', payload),
     readTenderMarkdown: (payload) => invoke('technical-plan:read-tender-markdown', payload),

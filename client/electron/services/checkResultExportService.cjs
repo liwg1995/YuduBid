@@ -1,3 +1,5 @@
+const { requirementRisk } = require('../../src/shared/utils/rejectionRisk.mjs');
+const { groupTypoFindings, restoreTypoLocations } = require('../../src/shared/utils/typoGrouping.mjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const AdmZip = require('adm-zip');
@@ -25,27 +27,37 @@ function columnName(index) {
   return result;
 }
 
-function sheetXml(rows, widths = []) {
+function sheetXml(rows, widths = [], options = {}) {
   const cols = widths.length
     ? `<cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('')}</cols>`
     : '';
-  const body = rows.map((row, rowIndex) => `<row r="${rowIndex + 1}">${row.map((value, columnIndex) => {
+  const rowHeight = (row, index) => {
+    if (!options.review) return '';
+    const lines = Math.max(1, ...row.map((value, column) => {
+      const width = Math.max(4, (widths[column] || 18) - 2);
+      return cleanText(value).split(/\r?\n/).reduce((total, line) => total + Math.max(1, Math.ceil(Array.from(line).reduce((size, char) => size + (/[^\x00-\xff]/.test(char) ? 2 : 1), 0) / width)), 0);
+    }));
+    return ` ht="${index === 0 ? Math.max(28, lines * 16 + 8) : Math.min(409, Math.max(28, lines * 16 + 10))}" customHeight="1"`;
+  };
+  const body = rows.map((row, rowIndex) => `<row r="${rowIndex + 1}"${rowHeight(row, rowIndex)}>${row.map((value, columnIndex) => {
     const ref = `${columnName(columnIndex)}${rowIndex + 1}`;
+    const style = options.review ? ` s="${rowIndex === 0 ? 2 : options.cellStyles?.[`${rowIndex},${columnIndex}`] || 1}"` : '';
     return typeof value === 'number' && Number.isFinite(value)
-      ? `<c r="${ref}"><v>${value}</v></c>`
-      : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+      ? `<c r="${ref}"${style}><v>${value}</v></c>`
+      : `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
   }).join('')}</row>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${cols}<sheetData>${body}</sheetData></worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${options.review ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : ''}${cols}<sheetData>${body}</sheetData>${options.review && rows.length > 1 ? `<autoFilter ref="A1:${columnName(rows[0].length - 1)}${rows.length}"/>` : ''}</worksheet>`;
 }
 
 function createXlsx(sheets) {
   const zip = new AdmZip();
   const add = (name, value) => zip.addFile(name, Buffer.from(value, 'utf-8'));
-  add('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_sheet, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`);
+  add('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_sheet, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`);
+  add('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFDC2626"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EDF5"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFEEEE"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs></styleSheet>');
   add('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
   add('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sheet, index) => `<sheet name="${escapeXml(sheet.name).slice(0, 31)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join('')}</sheets></workbook>`);
-  add('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_sheet, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')}</Relationships>`);
-  sheets.forEach((sheet, index) => add(`xl/worksheets/sheet${index + 1}.xml`, sheetXml(sheet.rows, sheet.widths)));
+  add('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_sheet, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')}<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  sheets.forEach((sheet, index) => add(`xl/worksheets/sheet${index + 1}.xml`, sheetXml(sheet.rows, sheet.widths, sheet)));
   return zip.toBuffer();
 }
 
@@ -61,27 +73,69 @@ function rejectionSheets(state) {
   const typo = state?.typoCheckResult || {};
   const logic = state?.logicCheckResult || {};
   const logicFindings = (logic.findings || []).filter((item) => !isSelfRefutingLogicFinding(item));
+  const typoFindings = state?.bidDocument?.content ? restoreTypoLocations(typo.findings || [], state.bidDocument.content, state.bidDocument.fileName) : typo.findings || [];
+  const typoStats = groupTypoFindings(typoFindings);
+  const positionIds = new Map();
+  let pendingIndex = 0;
+  const typoDetails = typoStats.groups.flatMap((group) => group.occurrences.map((item) => {
+    if (item.locationKey && !positionIds.has(item.locationKey)) positionIds.set(item.locationKey, `P${String(positionIds.size + 1).padStart(3, '0')}`);
+    return [`T${String(group.index).padStart(3, '0')}`, item.locationKey ? positionIds.get(item.locationKey) : `U${String(++pendingIndex).padStart(3, '0')}`, item.verified ? '已定位' : '待确认定位', item.sourceFile || state?.bidDocument?.fileName || '', item.locationHint || '待确认定位', item.originalExcerpt, item.wrongText, item.correctText, item.reason, item.ids.length];
+  }));
   const submission = state?.submissionChecklist || [];
   const submissionStatus = { pending: '待确认', passed: '已通过', risk: '有风险', notApplicable: '不适用' };
   const scoringStatus = { covered: '已覆盖', partial: '部分覆盖', missing: '未覆盖', unclear: '待复核' };
   const resolutionStatus = { pending: '待处理', processing: '处理中', resolved: '已解决', accepted: '接受风险' };
-  const qualificationStatus = { met: '满足', partial: '部分满足', missing: '缺失', manual: '人工核验' };
+  const qualificationStatus = { met: '满足', partial: '不完整/不符', missing: '缺项', manual: '人工核验' };
   const factStatus = { consistent: '一致', conflict: '存在冲突', unclear: '待复核' };
   const resolutions = rejection.resolutions || {};
   const resolutionTask = (id) => {
     const item = resolutions[id] || {};
     return [resolutionStatus[item.status] || '待处理', item.note || ''];
   };
-  return [
-    { name: '检查概览', widths: [20, 18, 14], rows: [['检查类型', '状态', '问题数量'], ['废标项', statusText(rejection), rejection.findings?.length || 0], ['错别字', statusText(typo), typo.findings?.length || 0], ['逻辑问题', statusText(logic), logicFindings.length], ['提交前自查', submission.length && submission.every((item) => ['passed', 'notApplicable'].includes(item.status)) ? '已完成' : '待确认', submission.filter((item) => item.status === 'risk').length]] },
+  const sheets = [
+    { name: '检查概览', widths: [20, 18, 18, 16, 18, 18], rows: [['检查类型', '状态', '问题数量/已定位处数', '问题类别数', '待确认定位条数', '建议冲突位置数'], ['格式/资格/强制响应', statusText(rejection), (rejection.findings?.length || 0) + (rejection.complianceMatrix || []).filter((item) => ['partial', 'missing'].includes(item.status)).length + (rejection.qualificationChecks || []).filter((item) => ['partial', 'missing'].includes(item.status)).length], ['错别字', statusText(typo), typoStats.locatedCount, typoStats.groupCount, typoStats.unlocatedCount, typoStats.conflictCount], ['逻辑问题', statusText(logic), logicFindings.length], ['提交前自查', submission.length && submission.every((item) => ['passed', 'notApplicable'].includes(item.status)) ? '已完成' : '待确认', submission.filter((item) => item.status === 'risk').length]] },
+    ...['format', 'mandatory'].map((kind) => ({ name: kind === 'format' ? '格式与框架异常' : '强制响应异常', widths: [8, 48, 48, 54, 18, 44], rows: [['序号', '招标要求', '投标问题', '证据位置', '状态', '招标依据'], ...(rejection.complianceMatrix || []).filter((item) => (kind === 'format' ? item.kind === 'format' : item.kind !== 'format') && ['partial', 'missing'].includes(item.status)).map((item, index) => [index + 1, item.requirement, item.response || item.risk, item.evidence, item.status === 'missing' ? '缺项' : '不完整/不符', item.requirementSource || ''])] })),
+    { name: '待核验事项', widths: [8, 48, 54, 48], rows: [['序号', '要求', '投标证据', '待核验原因'], ...[...(rejection.complianceMatrix || []).filter((item) => item.status === 'unclear'), ...(rejection.qualificationChecks || []).filter((item) => item.status === 'manual')].map((item, index) => [index + 1, item.requirement, item.evidence, item.risk || item.response || '材料内容待核验'])] },
     { name: '废标项', widths: [8, 12, 12, 28, 42, 42, 42, 42, 42, 16, 40], rows: [['序号', '类型', '风险等级', '标题', '摘要', '招标要求', '投标证据', '风险原因', '修改建议', '处理状态', '处理备注'], ...(rejection.findings || []).map((item, index) => [index + 1, item.type === 'invalidBid' ? '无效标' : '废标项', ({ high: '高', medium: '中', low: '低' })[item.severity] || '', item.title, item.summary, item.requirement, item.bidEvidence, item.riskReason, item.suggestion, ...resolutionTask(item.id)])] },
-    { name: '评分项覆盖', widths: [8, 14, 30, 12, 12, 48, 42, 48, 16, 40, 40, 16, 40], rows: [['序号', '类别', '评分项', '预计得分', '最高分', '评分规则', '投标响应', '证据位置', '覆盖状态', '潜在失分', '补强建议', '处理状态', '处理备注'], ...(rejection.scoringMatrix || []).map((item, index) => [index + 1, item.category, item.scoringItem, item.estimatedScore ?? '', item.maxScore ?? '', item.scoringRule, item.response, item.evidence, scoringStatus[item.status] || '待复核', item.gap, item.suggestion, ...resolutionTask(item.id)])] },
-    { name: '资格条件', widths: [8, 16, 48, 16, 28, 28, 28, 48, 40, 40, 16, 40], rows: [['序号', '类别', '招标资格条件', '核验状态', '主体', '证书或材料', '有效期', '投标证据', '风险', '处理建议', '处理状态', '处理备注'], ...(rejection.qualificationChecks || []).map((item, index) => [index + 1, item.category, item.requirement, qualificationStatus[item.status] || '人工核验', item.subject, item.certificate, item.validity, item.evidence, item.risk, item.suggestion, ...resolutionTask(item.id)])] },
+    { name: '评分项覆盖', widths: [8, 14, 30, 12, 12, 48, 42, 48, 16, 40, 40, 16, 40], rows: [['序号', '类别', '评分项', '可核算得分（空白待评审）', '最高分', '评分规则', '投标响应', '证据位置', '覆盖状态', '潜在失分', '补强建议', '处理状态', '处理备注'], ...(rejection.scoringMatrix || []).map((item, index) => [index + 1, item.category, item.scoringItem, item.estimatedScore ?? '', item.maxScore ?? '', item.scoringRule, item.response, item.evidence, scoringStatus[item.status] || '待复核', item.gap, item.suggestion, ...resolutionTask(item.id)])] },
+    { name: '资格条件', widths: [8, 16, 48, 16, 28, 28, 28, 48, 40, 40, 16, 40], rows: [['序号', '类别', '招标资格条件', '核验状态', '主体', '证书或材料', '有效期', '投标证据', '风险', '处理建议', '处理状态', '处理备注'], ...(rejection.qualificationChecks || []).filter((item) => ['partial', 'missing'].includes(item.status)).map((item, index) => [index + 1, item.category, item.requirement, qualificationStatus[item.status] || '人工核验', item.subject, item.certificate, item.validity, item.evidence, item.risk, item.suggestion, ...resolutionTask(item.id)])] },
     { name: '关键事实一致性', widths: [8, 16, 30, 16, 30, 72, 40, 40, 16, 40], rows: [['序号', '类别', '事实名称', '状态', '建议统一值', '全部取值及位置', '风险', '处理建议', '处理状态', '处理备注'], ...(rejection.factConsistencyChecks || []).map((item, index) => [index + 1, item.category, item.label, factStatus[item.status] || '待复核', item.canonicalValue, (item.occurrences || []).map((entry) => `${entry.value}（${entry.sourceFile ? `${entry.sourceFile} · ` : ''}${entry.location}）`).join('\n'), item.risk, item.suggestion, ...resolutionTask(item.id)])] },
-    { name: '错别字', widths: [8, 20, 20, 30, 54, 42], rows: [['序号', '错误文本', '建议改正', '位置', '原文摘录', '判断原因'], ...(typo.findings || []).map((item, index) => [index + 1, item.wrongText, item.correctText, item.locationHint, item.originalExcerpt, item.reason])] },
+    { name: '错别字汇总', review: true, widths: [14, 24, 24, 16, 20, 18, 48], rows: [['分类编号', '错误文本', '建议改正', '已定位处数', '待确认定位条数', '位置记录数', '说明'], ...typoStats.groups.map((group) => [`T${String(group.index).padStart(3, '0')}`, group.wrongText, group.correctText, group.occurrences.filter((item) => item.verified).length, group.occurrences.filter((item) => !item.verified).length, group.occurrences.length, typoStats.conflictCount ? '请留意明细中相同位置编号下的不同修改建议。' : '同一位置的重复报告已合并；不同位置逐处保留。'])] },
+    { name: '错别字明细', review: true, widths: [14, 14, 18, 30, 42, 64, 24, 24, 52, 16], rows: [['分类编号', '位置编号', '定位状态', '来源文件', '位置', '原文摘录', '本处错误文本', '本处建议改正', '判断原因', '合并的报告条数'], ...typoDetails] },
     { name: '逻辑问题', widths: [8, 28, 30, 54, 42, 42], rows: [['序号', '标题', '位置', '原文', '问题原因', '修改建议'], ...logicFindings.map((item, index) => [index + 1, item.title, item.locationHint, item.originalText, item.fallacyReason, item.suggestion])] },
     { name: '提交前自查', widths: [8, 22, 52, 16, 52, 24], rows: [['序号', '类别', '确认事项', '状态', '备注', '最后更新'], ...submission.map((item, index) => [index + 1, item.category, item.label, submissionStatus[item.status] || '待确认', item.note, item.updatedAt || ''])] },
   ];
+  const groups = {
+    '格式与框架异常': { items: (rejection.complianceMatrix || []).filter(item => item.kind === 'format' && ['partial', 'missing'].includes(item.status)), statusColumn: 4 },
+    '强制响应异常': { items: (rejection.complianceMatrix || []).filter(item => item.kind !== 'format' && ['partial', 'missing'].includes(item.status)), statusColumn: 4 },
+    '评分项覆盖': { items: (rejection.scoringMatrix || []).map(item => ({ ...item, kind: 'format', requirement: `${item.scoringItem}\n${item.scoringRule}` })), statusColumn: 8, requirementColumn: 2 },
+    '资格条件': { items: (rejection.qualificationChecks || []).filter(item => ['partial', 'missing'].includes(item.status)), statusColumn: 3, qualification: true },
+  };
+  return sheets.map(sheet => {
+    const group = groups[sheet.name];
+    sheet.review = true;
+    if (sheet.name === '废标项') {
+      sheet.cellStyles = {};
+      (rejection.findings || []).forEach((item, index) => {
+        if (item.severity === 'high') [2, 3, 7].forEach(column => { sheet.cellStyles[`${index + 1},${column}`] = 4; });
+      });
+    }
+    if (!group) return sheet;
+    sheet.cellStyles = {};
+    const riskColumn = sheet.rows[0].length;
+    sheet.rows[0].push('风险提示', '承诺逐字核验', '招标承诺正文', '投标承诺正文');
+    sheet.widths.push(32, 48, 54, 54);
+    group.items.forEach((item, index) => {
+      const risk = requirementRisk(item, group.qualification);
+      sheet.rows[index + 1].push(risk.label, item.commitmentCheck?.message || '', (item.commitmentCheck?.expected || []).join('\n\n'), (item.commitmentCheck?.actual || []).join('\n\n'));
+      if (risk.rejectionRisk) {
+        sheet.cellStyles[`${index + 1},${group.statusColumn}`] = risk.star || risk.commitment ? 4 : 3;
+        sheet.cellStyles[`${index + 1},${riskColumn}`] = risk.star || risk.commitment ? 4 : 3;
+        if (risk.star || risk.commitment) sheet.cellStyles[`${index + 1},${group.requirementColumn ?? (group.qualification ? 2 : 1)}`] = 4;
+      }
+    });
+    return sheet;
+  });
 }
 
 function duplicateSheets(state) {

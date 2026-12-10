@@ -30,6 +30,7 @@ const sectionIds = new Set<SectionId>([
   'presales-projects',
   'presales-workbench',
   'technical-plan',
+  'existing-plan-expansion',
   'feasibility-report',
   'bid-template-management',
   'project-types',
@@ -69,7 +70,7 @@ const sectionIds = new Set<SectionId>([
 ]);
 
 function resolveSection(section: SectionId): SectionId {
-  return section === 'existing-plan-expansion' ? 'technical-plan' : section;
+  return section;
 }
 
 function initialSectionFromUrl(): SectionId {

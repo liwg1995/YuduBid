@@ -219,8 +219,9 @@ function runInvalidBidAndRejectionItemsExtraction({ aiService, fileContent }) {
 }
 
 async function runBidAnalysisTask({ aiService, workspaceStore, updateTask, payload, taskControl }) {
-  const mode = payload.mode || 'key';
-  const scope = bidScope(workspaceStore.loadTechnicalPlan()?.contentGenerationOptions);
+  const expansion = workspaceStore.loadTechnicalPlan()?.workflowKind === 'existing-plan-expansion';
+  const mode = expansion ? 'key' : payload.mode || 'key';
+  const scope = expansion ? 'technical' : bidScope(workspaceStore.loadTechnicalPlan()?.contentGenerationOptions);
   const defaultTasks = getBidAnalysisTasks(mode);
   if (scope !== 'technical' && !defaultTasks.some((task) => task.id === 'responseFileRequirements')) defaultTasks.push(getBidAnalysisTaskById('responseFileRequirements'));
   const fileContent = workspaceStore.readTenderMarkdownForGeneration();
@@ -231,6 +232,7 @@ async function runBidAnalysisTask({ aiService, workspaceStore, updateTask, paylo
   const requestedTaskIds = Array.isArray(payload.task_ids)
     ? new Set(payload.task_ids.filter((taskId) => typeof taskId === 'string'))
     : null;
+  if (expansion && requestedTaskIds && [...requestedTaskIds].some(id => !defaultTasks.some(task => task.id === id))) throw new Error('方案扩写仅解析技术要求相关项目。');
   const mappingOriginal = requestedTaskIds?.has('originalPlanMapping');
   if (mappingOriginal && requestedTaskIds.size !== 1) throw new Error('请单独运行章节映射');
   const mappingState = mappingOriginal ? workspaceStore.loadTechnicalPlan() : null;
@@ -286,6 +288,9 @@ async function runBidAnalysisTask({ aiService, workspaceStore, updateTask, paylo
       contentGenerationRuntime: undefined,
       outlineData: null,
     };
+  }
+  if (expansion) {
+    for (const key of ['outlineData', 'outlineGenerationTask', 'globalFacts', 'globalFactsTask', 'contentGenerationTask', 'contentGenerationSections', 'contentGenerationPlans', 'contentGenerationRuntime']) delete initialPartial[key];
   }
   let technicalPlan = workspaceStore.updateTechnicalPlan(initialPartial);
   const currentTasks = technicalPlan.bidAnalysisTasks || {};

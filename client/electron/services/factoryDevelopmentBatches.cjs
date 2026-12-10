@@ -1,5 +1,6 @@
 const {randomUUID}=require('node:crypto');
 const { normalizeLayers } = require('./factoryDevelopmentSkills.cjs');
+const { isVerificationFailure } = require('./factoryExecutionRecovery.cjs');
 const planPath='development-plan.md';
 function parsePlan(content){
  const fenced=content.match(/```json\s*([\s\S]*?)```/i);let data;try{data=JSON.parse(fenced?fenced[1]:content.trim());}catch{throw Error('开发计划格式无效，请重新生成模块清单。');}
@@ -91,7 +92,7 @@ function batchChecks(task, batch, projectScripts = []) {
  const wholeProject=/^(?:test|e2e|test[:.-](?:all|e2e|integration|full)|(?:e2e|test)[:.-]ci)$/i;
  const hasFinalTest=task.runtime!=='docker'&&task.workflow.nodes.some(node=>node.id==='test'&&node.type==='agent');
  if(!hasFinalTest)return {scripts:declared,retry:previous,deferred:[]};
- const deferred=[...new Set([...declared,...previous].filter(script=>wholeProject.test(script)))];
+ const deferred=[...new Set([...declared,...previous,...projectScripts.map(item=>item.name)].filter(script=>wholeProject.test(script)))];
  const scoped=projectScripts.filter(({name})=>modules.some(item=>
   [`test:${item.id}`,`test:e2e:${item.id}`,`e2e:${item.id}`].includes(name))).map(item=>item.name);
  const previewBuild=modules.some(item=>item.previewEntry||item.previewRoute)&&projectScripts.some(({name})=>name==='build')?['build']:[];
@@ -106,16 +107,30 @@ function deferredScriptForOperation(operation, scripts = []) {
  if(scripts.includes(operation.script))return operation.script;
  if(typeof operation.command!=='string')return undefined;
  const command=operation.command;
- const invocations=command.matchAll(/(?:^|[\n;&|()])\s*(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:(?:run|run-script)\s+)?["']?([\w:.-]+)["']?(?=$|[\s;&|()])/gi);
- for(const [,script] of invocations)if(scripts.includes(script))return script;
+ const targeted=args=>/(?:^|\s)(?:-t|--testNamePattern|--testPathPatterns?|--runTestsByPath|--grep)(?:=|\s+)(?:"[^"]+"|'[^']+'|[^\s;&|]+)/.test(args);
+ const invocations=command.matchAll(/(?:^|[\n;&|()])\s*(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:(?:run|run-script)\s+)?["']?([\w:.-]+)["']?(?=$|[\s;&|()])([^\n;&|]*)/gi);
+ for(const [,script,args] of invocations)if(scripts.includes(script)&&!targeted(args))return script;
  const e2e=scripts.find(script=>/(?:^|[.:-])e2e(?:$|[.:-])/i.test(script));
  if(e2e&&/(?:^|[\n;&|()])\s*(?:(?:npx|pnpm\s+exec|yarn\s+exec|npm\s+exec\s+--)\s+)?(?:[.\w/\\-]*\/)?jest(?:\.cmd)?\s+--config(?:=|\s+)["']?[\w./\\-]*e2e[\w./\\-]*\.json["']?(?:\s+--runInBand)?\s*(?=$|[;&|()])/i.test(command))return e2e;
  return undefined;
 }
-function checkpointForModule(checkpoint, policy) {
- if(!checkpoint||!policy?.deferred.length)return checkpoint;
+function checkpointForModule(checkpoint, policy, {sourceHash} = {}) {
+ if(!checkpoint)return checkpoint;
+ const outdated=failure=>sourceHash&&isVerificationFailure(failure)&&
+  (failure.sourceHashBefore!==sourceHash||failure.sourceHashAfter!==sourceHash);
+ const oldFailure=outdated(checkpoint.lastFailure),oldRecovery=outdated(checkpoint.recovery?.evidence?.lastFailure);
+ if(oldFailure||oldRecovery){
+  const recovery=checkpoint.recovery;
+  const failure=oldFailure?checkpoint.lastFailure:recovery.evidence.lastFailure;
+  checkpoint={...checkpoint,lastFailure:oldFailure?undefined:checkpoint.lastFailure,historicalFailure:failure,
+   recovery:oldRecovery||oldFailure&&recovery?.diagnosticCode==='FACTORY_FOCUSED_VERIFICATION'?undefined:recovery};
+  console.info('[factory-checkpoint-failure-version]',{action:failure.action,script:failure.script,versionKnown:Boolean(failure.sourceHashAfter)});
+ }
+ if(!policy?.deferred.length)return checkpoint;
  const deferE2e=policy.deferred.some(script=>/(?:^|[.:-])e2e(?:$|[.:-])/i.test(script));
- const isDeferredFile=path=>deferE2e&&typeof path==='string'&&/(?:^|[\/_.-])e2e(?:[\/_.-]|$)/i.test(path);
+ const currentFailure=checkpoint.lastFailure||checkpoint.recovery?.evidence?.lastFailure;
+ const scopedFailure=isVerificationFailure(currentFailure)&&!deferredScriptForOperation(currentFailure,policy.deferred);
+ const isDeferredFile=path=>!scopedFailure&&deferE2e&&typeof path==='string'&&/(?:^|[\/_.-])e2e(?:[\/_.-]|$)/i.test(path);
  const irrelevant=operation=>isDeferredFile(operation?.path)||Boolean(deferredScriptForOperation(operation,policy.deferred));
  const {recovery}=checkpoint;
  const staleFocus=isDeferredFile(recovery?.focusFile)||irrelevant(recovery?.evidence?.lastFailure)||
@@ -125,7 +140,7 @@ function checkpointForModule(checkpoint, policy) {
  const filteredRecovery=staleFocus?undefined:recovery?.evidence?{...recovery,evidence:{
   ...recovery.evidence,repeatedReads:recovery.evidence.repeatedReads?.filter(entry=>!isDeferredFile(entry.path)),
  }}:recovery;
- return {...checkpoint,lastFailure,recovery:filteredRecovery,
+ return {...checkpoint,lastFailure,recovery:filteredRecovery,historicalFailure:irrelevant(checkpoint.historicalFailure)?undefined:checkpoint.historicalFailure,
   operations:checkpoint.operations?.filter(operation=>!irrelevant(operation)),
   recentReads:checkpoint.recentReads?.filter(entry=>!isDeferredFile(entry.path))};
 }

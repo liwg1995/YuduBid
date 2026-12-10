@@ -11,6 +11,7 @@ const mammoth = require('mammoth');
 const { getSafeImageDimensions } = require('../utils/safeImageDimensions.cjs');
 const { createCanvas, GlobalFonts, loadImage: loadCanvasImage } = require('@napi-rs/canvas');
 const { getGeneratedImagesDir, getImportedImagesDir, getKnowledgeImageLibraryDir } = require('../utils/paths.cjs');
+const { normalizeMermaidForExport } = require('../../src/shared/utils/mermaidSource.mjs');
 const { createLocalImageRenderService } = require('./localImageRenderService.cjs');
 const { findFeasibilityImportedImage } = require('../utils/importedImages.cjs');
 const { assertRemoteHttpUrl, fetchRemoteWithTimeout, readResponseBuffer } = require('../utils/secureHttp.cjs');
@@ -76,85 +77,6 @@ function horizontalizeMermaidForProjectManagement(code) {
     /^(\s*(?:graph|flowchart))\s+(TD|TB|BT)\b/im,
     (_match, prefix) => `${prefix} LR`,
   );
-}
-
-function normalizeXyChartMermaidForExport(code) {
-  let source = String(code || '').replace(/\r\n?/g, '\n').trim();
-  if (!/^\s*xychart-beta\b/i.test(source)) {
-    return source;
-  }
-
-  source = source
-    .replace(/^\s*xychart-beta\s+/i, 'xychart-beta\n')
-    .replace(/[ \t]+(title|x-axis|y-axis|line|bar)\b/g, '\n$1')
-    .replace(/\n{2,}/g, '\n')
-    .trim();
-
-  source = source.replace(/^(\s*title\s+)(?!["'])(.+)$/gim, (_match, prefix, title) => {
-    const cleanTitle = String(title || '').trim().replace(/^["']|["']$/g, '');
-    return `${prefix}"${cleanTitle}"`;
-  });
-
-  source = source.replace(/^(\s*y-axis\s+)(?!["'\[])(.+?)\s+(-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?)\s*$/gim, (_match, prefix, label, range) => {
-    const cleanLabel = String(label || '').trim().replace(/^["']|["']$/g, '');
-    return `${prefix}"${cleanLabel}" ${range}`;
-  });
-
-  return source;
-}
-
-function normalizeMermaidForProjectManagementExport(code) {
-  return normalizeMermaidForExport(horizontalizeMermaidForProjectManagement(code));
-}
-
-function normalizeFlowchartForExport(source) {
-  let invalidLoopDepth = 0;
-  const normalizedLines = [];
-
-  for (const rawLine of String(source || '').split('\n')) {
-    const trimmedLine = rawLine.trim();
-    if (/^loop(?:\s|$)/i.test(trimmedLine)) {
-      invalidLoopDepth += 1;
-      continue;
-    }
-    if (invalidLoopDepth > 0 && /^end\s*$/i.test(trimmedLine)) {
-      invalidLoopDepth -= 1;
-      continue;
-    }
-
-    const multiSourceEdge = rawLine.match(/^(\s*)((?:[A-Za-z][\w-]*\s*&\s*)+[A-Za-z][\w-]*)\s*(-->|---|-.->|==>)\s*(.+?)\s*$/);
-    if (multiSourceEdge) {
-      const [, indent, sources, arrow, target] = multiSourceEdge;
-      normalizedLines.push(...sources.split(/\s*&\s*/).map((nodeId) => `${indent}${nodeId} ${arrow} ${target}`));
-      continue;
-    }
-
-    normalizedLines.push(rawLine);
-  }
-
-  return normalizedLines.join('\n')
-    .replace(/\s*;\s*/g, '\n')
-    .replace(/[ \t]+(?=[A-Za-z][\w-]*(?:\[[^\n]*?\]|\([^\n]*?\)|\{[^\n]*?\})?\s*(?:-->|---|-.->|==>))/g, '\n');
-}
-
-function normalizeMermaidForExport(code) {
-  let source = normalizeXyChartMermaidForExport(code)
-    .replace(/^\s*```(?:mermaid)?\s*/i, '')
-    .replace(/\s*```\s*$/i, '')
-    .replace(/\r\n?/g, '\n')
-    .trim();
-
-  if (/^\s*sequenceDiagram\b/i.test(source)) {
-    source = source
-      .replace(/[ \t]+(?=(?:loop|alt|opt|par|critical|break|rect)\b)/gi, '\n')
-      .replace(/[ \t]+(?=(?:else|and)\b)/gi, '\n')
-      .replace(/[ \t]+end(?=\s|$)/gi, '\nend\n')
-      .replace(/[ \t]+(?=[A-Za-z][\w-]*\s*(?:--?>>?|->>?)\s*[A-Za-z][\w-]*\s*:)/g, '\n');
-  } else if (/^\s*(?:flowchart|graph)\b/i.test(source)) {
-    source = normalizeFlowchartForExport(source);
-  }
-
-  return source.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function looksLikeMarkdownTemplate(value) {
@@ -2370,29 +2292,38 @@ async function loadImageWithRetry(source, context = {}, options = {}) {
   return null;
 }
 
+function addMermaidExportWarning(context, index, detail) {
+  const chapter = compactText(context.chapterTitle || '', 80);
+  const location = chapter ? `「${chapter}」` : '';
+  const message = `${location}第 ${index} 张 Mermaid 图未渲染：${compactText(detail || '未知错误', 120)}`;
+  addWarning(context, message);
+  return message;
+}
+
 async function imageRunFromNode(node, context, options = {}) {
   let loaded = null;
   const legacyMermaid = isLegacyMermaidImageUrl(node.url);
   const imageLabel = compactText(node.alt || (legacyMermaid ? 'Mermaid 图' : node.url) || '未知图片', 80);
-  const isMermaidImage = legacyMermaid || /mermaid/i.test(String(node.alt || ''));
   const mermaidIndex = legacyMermaid ? (context.convertedMermaidCount || 0) + 1 : 0;
   if (legacyMermaid) reportConversionProgress(context, `正在本地转换 Mermaid 图 ${mermaidIndex}/${context.stats?.mermaidCount || mermaidIndex}。`);
+  const failedImage = (detail) => {
+    if (options.throwOnFailure) throw new Error(detail);
+    const message = legacyMermaid
+      ? addMermaidExportWarning(context, mermaidIndex, detail)
+      : `图片无法导出：${imageLabel}，${detail}`;
+    if (!legacyMermaid) addWarning(context, message);
+    return textRun(`[${message}]`, { color: 'C83220' });
+  };
   try {
     if (legacyMermaid) {
       const code = decodeLegacyMermaidImageUrl(node.url);
-      const dataUrl = await localImageRenderService.renderMermaidToDataUrl(normalizeMermaidForExport(code));
+      const dataUrl = await localImageRenderService.renderMermaidToDataUrl(code);
       loaded = await loadImage(dataUrl, context);
     } else {
       loaded = await loadImageWithRetry(node.url, context, options.loadRetry);
     }
   } catch (error) {
-    const detail = compactText(error.message || '图片读取失败', 120);
-    const warning = `图片无法导出：${imageLabel}，${detail}`;
-    const message = isMermaidImage
-      ? '图片无法导出：Mermaid 图，本地转换失败。请检查图表内容。'
-      : warning;
-    addWarning(context, warning);
-    return textRun(`[${message}]`, { color: 'C83220' });
+    return failedImage(compactText(error.message || '图片读取失败', 120));
   } finally {
     if (legacyMermaid) {
       context.convertedMermaidCount = mermaidIndex;
@@ -2400,26 +2331,20 @@ async function imageRunFromNode(node, context, options = {}) {
     }
   }
   if (!loaded?.buffer || !loaded.type) {
-    const message = `图片无法导出：${imageLabel}，未找到可用图片数据`;
-    addWarning(context, message);
-    return textRun(`[${message}]`, { color: 'C83220' });
+    return failedImage('未找到可用图片数据');
   }
 
   try {
     loaded = await normalizeImageForDocx(loaded);
   } catch (error) {
-    const message = `图片无法导出：${imageLabel}，${error.message || '图片格式转换失败'}`;
-    addWarning(context, message);
-    return textRun(`[${message}]`, { color: 'C83220' });
+    return failedImage(error.message || '图片格式转换失败');
   }
 
   let size;
   try {
     size = getSafeImageDimensions(loaded.buffer);
   } catch (error) {
-    const message = `图片无法导出：${imageLabel}，图片尺寸识别失败`;
-    addWarning(context, message);
-    return textRun(`[${message}]`, { color: 'C83220' });
+    return failedImage('图片尺寸识别失败');
   }
   const maxImageWidth = context.projectManagementDocumentEnabled
     ? PROJECT_MANAGEMENT_IMAGE_MAX_WIDTH
@@ -3240,18 +3165,20 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         const total = context.stats?.mermaidCount || nextIndex;
         reportConversionProgress(context, `正在本地转换 Mermaid 图 ${nextIndex}/${total}。`);
         const mermaidCode = context.projectManagementDocumentEnabled
-          ? normalizeMermaidForProjectManagementExport(node.value)
-          : normalizeMermaidForExport(node.value);
+          ? horizontalizeMermaidForProjectManagement(node.value)
+          : node.value;
         try {
-          const imageDataUrl = await localImageRenderService.renderMermaidToDataUrl(mermaidCode);
-          blocks.push(await imageParagraphFromSource(imageDataUrl, 'Mermaid 图', context));
+          const images = await localImageRenderService.renderMermaidToDocumentImages(mermaidCode);
+          for (let part = 0; part < images.length; part++) {
+            blocks.push(await imageParagraphFromSource(images[part], images.length > 1 ? `Mermaid 图（${part + 1}/${images.length}）` : 'Mermaid 图', context, { throwOnFailure: true }));
+          }
+          if (optimized && (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled)) {
+            blocks.push(createCaptionParagraph(context, 'figure', `Mermaid 图 ${nextIndex}`, 'Mermaid 图'));
+          }
         } catch (error) {
-          const message = `图片无法导出：Mermaid 图，本地渲染失败：${compactText(error?.message || '未知错误', 120)}`;
-          addWarning(context, message);
-          blocks.push(textRun(`[${message}]`, { color: 'C83220' }));
-        }
-        if (optimized && (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled)) {
-          blocks.push(createCaptionParagraph(context, 'figure', `Mermaid 图 ${nextIndex}`, 'Mermaid 图'));
+          const message = addMermaidExportWarning(context, nextIndex, error?.message);
+          blocks.push(paragraph([textRun(`[${message}。下方保留图表源码。]`, { color: 'C83220' })]));
+          if (node.value) blocks.push(...codeBlockParagraphs(node.value));
         }
         context.convertedMermaidCount = nextIndex;
         reportConversionProgress(context, `Mermaid 图 ${nextIndex}/${total} 已处理。`);
@@ -3347,7 +3274,7 @@ async function addMarkdownContent(children, content, context) {
   children.push(...await markdownToDocxBlocks(content, context));
 }
 
-async function addOutlineItems(children, items, context, level = 1) {
+async function addOutlineItems(children, items, context, depth = 1) {
   const optimized = Boolean(context.wordOptimizationEnabled);
   const officialDocument = Boolean(context.officialDocumentEnabled);
   const projectManagementDocument = Boolean(context.projectManagementDocumentEnabled);
@@ -3356,9 +3283,10 @@ async function addOutlineItems(children, items, context, level = 1) {
   const structuredDocument = projectManagementDocument || presalesProposalDocument;
   const formalDocument = officialDocument || structuredDocument || patentDisclosureDocument;
   for (const item of items || []) {
+    const level = context.reformattedExpansion ? item.sourceLevel : depth;
     const customHeading = customHeadingStyle(context, level);
     const rawTitle = item.title || '未命名章节';
-    const cleanTitle = stripLeadingNumbering(rawTitle) || rawTitle;
+    const cleanTitle = (context.reformattedExpansion ? rawTitle : stripLeadingNumbering(rawTitle)) || rawTitle;
     const suppressSmallestNumber = context.customTemplateEnabled && context.exportFormat.heading_border?.enabled && context.exportFormat.heading_border.min_heading_left_enabled && level >= 6;
     const title = context.customTemplateEnabled
       ? context.exportFormat.auto_numbering_enabled
@@ -3366,13 +3294,13 @@ async function addOutlineItems(children, items, context, level = 1) {
         : staticHeadingTitle(item.id, cleanTitle, customHeading)
       : optimized || structuredDocument
       ? cleanTitle
-      : `${item.id || ''} ${rawTitle}`.trim();
-    const shouldRenderTitle = !((officialDocument || patentDisclosureDocument) && item.hideTitle);
+      : context.reformattedExpansion ? rawTitle : `${item.id || ''} ${rawTitle}`.trim();
+    const shouldRenderTitle = !context.fragmentOnly && !((officialDocument || patentDisclosureDocument || context.reformattedExpansion) && item.hideTitle);
     if (shouldRenderTitle) {
       const titleRun = textRun(title, {
         bold: customHeading ? customHeading.bold : true,
         font: customHeading?.font || (projectManagementDocument ? '楷体_GB2312' : optimized || officialDocument || presalesProposalDocument || patentDisclosureDocument ? '黑体' : undefined),
-        color: customHeading ? colorWithoutHash(customHeading.text_color) : optimized || formalDocument ? '000000' : undefined,
+        color: customHeading ? colorWithoutHash(customHeading.text_color) : optimized || formalDocument || context.reformattedExpansion ? '000000' : undefined,
         size: customHeading ? pointsToHalfPoints(chineseSizeToPoints(customHeading.size)) : projectManagementDocument ? (level === 1 ? 32 : 30) : presalesProposalDocument ? (level === 1 ? 30 : 28) : officialDocument ? 32 : undefined,
         cleanMarkdown: structuredDocument,
       });
@@ -3408,6 +3336,7 @@ async function addOutlineItems(children, items, context, level = 1) {
 
     if (!item.children?.length) {
       if (String(item.content || '').trim()) {
+        context.chapterTitle = rawTitle;
         await addMarkdownContent(children, item.content, context);
       }
       context.convertedLeafCount = (context.convertedLeafCount || 0) + 1;
@@ -3415,7 +3344,7 @@ async function addOutlineItems(children, items, context, level = 1) {
       continue;
     }
 
-    await addOutlineItems(children, item.children, context, level + 1);
+    await addOutlineItems(children, item.children, context, depth + 1);
   }
 }
 
@@ -3494,6 +3423,8 @@ async function buildDocxResult(payload, options = {}) {
     || (documentScope === 'bid' && exportMode === 'basic' ? false : isWordOptimizationEnabled(options.config))
   );
   const context = {
+    fragmentOnly: options.fragmentOnly === true,
+    reformattedExpansion: options.reformattedExpansion === true,
     baseDir: payload.base_dir || payload.baseDir,
     textOnly: options.textOnly === true,
     onProgress: options.onProgress,
@@ -3534,7 +3465,7 @@ async function buildDocxResult(payload, options = {}) {
     ? createPresalesProposalCover(payload)
     : [];
   const tocChildren = structuredDocumentEnabled ? createProjectManagementTocPage() : [];
-  const children = structuredDocumentEnabled
+  const children = options.fragmentOnly ? [] : structuredDocumentEnabled
     ? []
     : feasibilityReportEnabled && !customCoverEnabled
     ? [
@@ -3935,6 +3866,70 @@ async function buildDocxBuffer(payload, options = {}) {
   return result.buffer;
 }
 
+function prepareReformattedExpansion(payload, sourcePath, keepSourceNumbering) {
+  const { inspectOriginalDocx, planExpansionLayout } = require('./planExpansion.cjs');
+  const source = inspectOriginalDocx(sourcePath);
+  const layout = planExpansionLayout(source, { project_overview: payload.originalSourceMarker, outline: payload.outline });
+  // Strip visible list prefixes before applying a new numbering scheme, while keeping names such as 5G.
+  const numberedHeadingPrefix = /^(?:(?:\d+(?:[.．]\d+)*|[一二三四五六七八九十]+)(?:[、)）]|[.．](?!\d)|\s+)|[（(](?:\d+|[一二三四五六七八九十]+)[）)]|第[一二三四五六七八九十百\d]+[章节篇卷])\s*/;
+  const headingNumbers = [];
+  // Keep the flat source order. A parent heading can have its own prose before its first child.
+  const outline = layout.map(({ item, level, anchor, added, numberedTitle }) => {
+    const hasHeading = added || Boolean(anchor.headingXml);
+    if (hasHeading) {
+      const current = headingNumbers[level - 1] || 0;
+      headingNumbers.length = level;
+      headingNumbers[level - 1] = current + 1;
+    }
+    return {
+      id: Array.from(headingNumbers, (value) => value || 1).join('.'),
+      title: keepSourceNumbering ? numberedTitle
+        : item.title.replace(numberedHeadingPrefix, '') || item.title,
+      sourceLevel: level,
+      hideTitle: !hasHeading,
+      content: [added ? '' : anchor.description, item.content].filter(Boolean).join('\n\n'),
+    };
+  });
+
+  return { ...payload, outline };
+}
+
+function assertExpansionExportTarget(filePath, sourcePath) {
+  const targetPath = fs.existsSync(filePath) ? fs.realpathSync(filePath) : path.resolve(filePath);
+  if (targetPath === fs.realpathSync(sourcePath)) {
+    throw new Error('请另存为新文件，不能覆盖已保存的 DOCX 原稿。');
+  }
+}
+
+async function exportPreservedPlanWord(payload, templatePath, onProgress) {
+  const { buildPreservedDocx, inspectOriginalDocx } = require('./planExpansion.cjs');
+  const progressContext = { onProgress };
+  const result = await dialog.showSaveDialog({
+    title: '按原稿格式导出方案扩写',
+    defaultPath: path.join(app.getPath('documents'), `${sanitizeFilename(payload.project_name || '方案扩写')}-扩写.docx`),
+    filters: [{ name: 'Word 文档', extensions: ['docx'] }],
+  });
+  if (result.canceled || !result.filePath) {
+    reportProgress(progressContext, 0, '已取消导出。', { phase: 'canceled' });
+    return { success: false, canceled: true, message: '已取消导出' };
+  }
+  assertExpansionExportTarget(result.filePath, templatePath);
+
+  reportProgress(progressContext, 5, '正在检查原稿并定位新增章节。');
+  const data = { project_overview: payload.originalSourceMarker, outline: payload.outline };
+  const hasRich = payload.outline.some(item => /^\s*\||```|!\[/m.test(item.content || ''));
+  const buffer = hasRich
+    ? await require('./planExpansionRichExport.cjs').buildRichPreservedDocx(templatePath, data, { onProgress })
+    : buildPreservedDocx(templatePath, data);
+
+  reportProgress(progressContext, 95, '正在写入 Word 文件。');
+  if (inspectOriginalDocx(templatePath).marker !== payload.originalSourceMarker) throw new Error('原稿已变化，未写入导出文件，请重新检查。');
+  await fs.promises.writeFile(result.filePath, buffer);
+  const message = '已保留原稿格式导出方案。';
+  reportProgress(progressContext, 100, message, { phase: 'success' });
+  return { success: true, path: result.filePath, filePath: result.filePath, message, warnings: [] };
+}
+
 async function exportOriginalTemplateWord(payload = {}, onProgress) {
   if (!Array.isArray(payload.outline) || !payload.outline.length) {
     throw new Error('没有可导出的目录内容');
@@ -3948,6 +3943,7 @@ async function exportOriginalTemplateWord(payload = {}, onProgress) {
     throw new Error('原格式导出当前仅支持 DOCX 原方案，请使用 DOCX 原方案重新导入，或改用优化格式导出');
   }
 
+  if (payload.preserveOriginalFormat === true) return exportPreservedPlanWord(payload, templatePath, onProgress);
   const progressContext = { onProgress, warnings: [], stats: countOutlineStats(payload.outline || []) };
   const defaultFilename = `${sanitizeFilename(payload.project_name || '已有方案扩写')}-原格式.docx`;
   const defaultDir = app?.getPath ? app.getPath('documents') : process.env.USERPROFILE || process.cwd();
@@ -4097,6 +4093,9 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         throw new Error('请先到 设置 > 技能管理 启用 word-optimization');
       }
 
+      const reformattedExpansion = documentScope === 'bid' && payload.workflowKind === 'existing-plan-expansion'
+        && Boolean(payload.originalSourceMarker);
+      const expansionSourcePath = reformattedExpansion ? resolveTemplatePath(payload.originalTemplatePath) : undefined;
       const combineBusiness = documentScope === 'bid' && payload.includeBusinessWord === true;
       let businessFile;
       let businessBuffer = combineBusiness ? preparedBusinessBuffer : undefined;
@@ -4144,8 +4143,13 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         ? `检测到 ${stats.mermaidCount} 张 Mermaid 图，导出时会转换为 Word 图片。`
         : '正在准备 Word 导出。');
 
+      if (reformattedExpansion) {
+        if (expansionSourcePath) assertExpansionExportTarget(result.filePath, expansionSourcePath);
+        payload = prepareReformattedExpansion(payload, expansionSourcePath, exportMode === 'basic');
+      }
+
       const warnings = [];
-      const buildResult = await buildDocxResult(payload, { onProgress, warnings, config, textOnly: options.textOnly });
+      const buildResult = await buildDocxResult(payload, { onProgress, warnings, config, textOnly: options.textOnly, reformattedExpansion });
       const imageWarnings = buildResult.warnings.filter((warning) => String(warning).startsWith('图片无法导出：'));
       if (imageWarnings.length) {
         const message = `有 ${imageWarnings.length} 处图片无法插入，Word 未导出。请回到正文生成阶段修复或替换图片后重试。`;

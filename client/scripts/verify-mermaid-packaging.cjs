@@ -12,6 +12,7 @@ const resourceEntry = packageJson.build?.extraResources?.find((entry) => (
 assert.equal(packageJson.dependencies?.mermaid, undefined, 'Mermaid 不应作为生产依赖打入应用');
 assert.ok(packageJson.devDependencies?.mermaid, 'Mermaid 必须保留为 Renderer 构建依赖');
 assert.equal(resourceEntry?.to, 'mermaid/mermaid.min.js', 'Mermaid 独立资源目标路径不正确');
+assert.ok(packageJson.build?.files?.includes('src/shared/utils/mermaidSource.mjs'), '打包应用必须包含 Main 与 Renderer 共用的 Mermaid 兼容规则');
 assert.ok(fs.existsSync(sourcePath), `Mermaid 浏览器资源不存在：${sourcePath}`);
 
 const source = fs.readFileSync(sourcePath, 'utf-8');

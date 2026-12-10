@@ -2,9 +2,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {spawn} = require('node:child_process');
+const { factoryExecutionEnvironment } = require('./factoryExecutionEnvironment.cjs');
 const hash = content => createHash('sha256').update(content).digest('hex');
 // File tools are exposed only for full access; command isolation is selected by Main.
-function createFullAccessTools({root, signal, onWrite, sandbox}) {
+function createFullAccessTools({root, signal, onWrite, sandbox, environment = process.env}) {
   function target(value) {
     if (signal.aborted) throw Error('执行已停止。');
     if (typeof value !== 'string' || value.includes('\0')) throw Error('文件路径无效。');
@@ -36,7 +37,7 @@ function createFullAccessTools({root, signal, onWrite, sandbox}) {
       const directory=fs.realpathSync(target(cwd||'.'));
       if(sandbox){const relative=path.relative(fs.realpathSync(root),directory);if(relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('命令目录必须位于工作区内。');}
       return new Promise((resolve,reject)=>{
-        const env={...process.env};
+        const env=factoryExecutionEnvironment(environment);
         const bash=fs.existsSync('/bin/bash');
         const windows=process.platform==='win32';
         const shell=bash?'/bin/bash':'/bin/sh';
@@ -61,7 +62,7 @@ function createFullAccessTools({root, signal, onWrite, sandbox}) {
         child.stdout.on('data',append);child.stderr.on('data',append);
         const cleanup=()=>{clearTimeout(timer);clearTimeout(force);signal.removeEventListener('abort',stop);};
         child.once('error',error=>{cleanup();reject(error);});
-        child.once('close',code=>{cleanup();resolve({command,cwd:directory,exitCode:code,status:!signal.aborted&&!timedOut&&code===0?'passed':'failed',output,truncated,error:signal.aborted?'执行已停止。':timedOut?'命令超过120秒，已停止。':undefined});});
+        child.once('close',code=>{cleanup();if(code===127)console.warn('[factory-command-runner-missing]',{exitCode:code,sandbox:Boolean(sandbox)});resolve({command,cwd:directory,exitCode:code,status:!signal.aborted&&!timedOut&&code===0?'passed':'failed',output,truncated,error:signal.aborted?'执行已停止。':timedOut?'命令超过120秒，已停止。':undefined});});
       });
     },
   };

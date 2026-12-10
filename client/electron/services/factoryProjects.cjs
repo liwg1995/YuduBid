@@ -242,7 +242,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     return launch(project, run, process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'npm', process.platform === 'win32' ? ['/d', '/s', '/c', 'npm.cmd run ' + script] : ['run', script], undefined, {timeoutMs});
   }
   function environment() {
-    return { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1', PATH: [process.env.PATH, ...(process.platform === 'win32' ? [process.env.APPDATA && path.join(process.env.APPDATA, 'npm'), path.join(os.homedir(), '.local', 'bin')] : ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.bun', 'bin'), path.join(os.homedir(), '.opencode', 'bin')])].filter(Boolean).join(path.delimiter) };
+    return require('./factoryExecutionEnvironment.cjs').factoryExecutionEnvironment();
   }
   function codingCommand(model, review = false, executor = 'codex', extraArgs = [], permissions) {
     let schema;
@@ -507,12 +507,13 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
           tools: {
             ...((run.allowScripts||run.permissions==='full')&&!run.review&&!run.artifactOnly?{command:async input=>{
               const deferred=deferredCheck(input);if(deferred)return deferred;
-              const check=Boolean(run.completionTask)&&/test|pytest|tsc|build|generate_docs|audit/i.test(input.command||'');
+              const check=require('./factoryExecutionRecovery.cjs').isVerificationFailure({action:'command',command:input.command})||Boolean(run.completionTask)&&/test|pytest|tsc|build|generate_docs|audit/i.test(input.command||'');
               let before, previousReport;
               if(check)try{before=sourceHash();}catch{}
               try{previousReport=readReport()?.hash||null;}catch{}
               const tools=require('./factoryFullAccessTools.cjs').createFullAccessTools({root:rootOf(project),signal:controller.signal,...(run.permissions==='full'?{}:{sandbox:{home:path.join(store,'command-runtime',run.id,'home'),temporary:path.join(store,'command-runtime',run.id,'tmp')}})});
               const result=await watchOperation(()=>tools.command(input));
+              let after;if(check)try{after=sourceHash();}catch{}
               if(result.status==='passed'&&reportPath&&previousReport!==undefined){
                 try{
                   const report=readReport();
@@ -522,8 +523,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
                   }
                 }catch(error){console.warn('[factory-sop-command-report]',{runId:run.id,code:error.code});}
               }
-              if(result.status==='passed'&&check){let after;try{after=sourceHash();}catch{}(run.taskChecks||=[]).push({command:input.command.slice(0,400),runId:result.runId||run.id,sourceHashBefore:before,sourceHashAfter:after});persist();}
-              return result;
+              if(result.status==='passed'&&check){(run.taskChecks||=[]).push({command:input.command.slice(0,400),runId:result.runId||run.id,sourceHashBefore:before,sourceHashAfter:after});persist();}
+              return check?{...result,sourceHashBefore:before,sourceHashAfter:after}:result;
             }}:{}),
             taskUpdate:input=>{if(run.review||!run.completionTask?.plan)throw Error('当前没有可更新的任务清单。');if(input.evidencePaths!==undefined&&(!Array.isArray(input.evidencePaths)||input.evidencePaths.length>12))throw Error('最多提供12项文件依据。');const evidence=(input.evidencePaths||[]).map(file=>({file,hash:artifactTools.hash(rootOf(project),file)}));run.completionTask.plan=planTools.update(run.completionTask.plan,{...input,evidence});persist();return planTools.summarize(run.completionTask.plan);},
             artifactRegister:input=>{if(run.review||!run.completionTask)throw Error('当前不能登记交付文档。');const record=artifacts(id).register({file:input.path,dependencies:input.dependencies,contextKey:run.completionTask.artifactContextKey,skillKey:run.completionTask.artifactSkillKey,runId:run.id});const task=run.completionTask;task.reusableArtifacts=artifacts(id).list({contextKey:task.artifactContextKey,skillKey:task.artifactSkillKey}).items.filter(item=>item.status==='current').map(({file,hash})=>({file,hash}));task.plan=planTools.reconcile(task.plan,require('./factoryConversationTask.cjs').assessDocuments(task,rootOf(project)),{checks:checkEvidence()});persist();return {file:record.file,hash:record.hash,dependencies:record.dependencies.map(item=>item.file),plan:planTools.summarize(task.plan)};},
@@ -548,6 +549,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
                 if(result.status==='passed'){(run.taskChecks||=[]).push({command:result.command,runId:childId,sourceHashBefore:result.sourceHashBefore,sourceHashAfter:result.sourceHashAfter});persist();}
               }
               return { runId:result.id,command:result.command,script,status:result.status,exitCode:result.exitCode,output:result.output.slice(-12000),
+                sourceHashBefore:result.sourceHashBefore,sourceHashAfter:result.sourceHashAfter,
                 failureOutput:result.status==='failed'?require('./factoryExecutionRecovery.cjs').failureExcerpt(result.output):undefined,error:result.error,
                 reused:Boolean(reusable),notice:reusable?'源码与上次检查一致，已复用真实回执。先处理失败点，再运行检查。':undefined };
             }),
@@ -635,6 +637,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     timeout?.unref();
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     function append(chunk) {
+      options.onOutput?.(chunk);
       run.output += options.redactChunk?options.redactChunk(chunk):chunk;
       if (run.output.length > limit) { run.output = run.output.slice(-limit); run.truncated = true; }
       if (Date.now() - lastSave > 1000) { lastSave = Date.now(); persist(); }
@@ -728,13 +731,38 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       const temporary=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temporary,require('./factorySopScript.cjs').scriptReport(node,run),{encoding:'utf8',flag:'wx'});fs.renameSync(temporary,target);}finally{fs.rmSync(temporary,{force:true});}
     },
     transferPreviewOwner: ({id,expected,owner})=>{const project=read(id);if(sopOwners.get(id)!==expected||project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('工作区尚未暂停或正在运行其他任务。');sopOwners.set(id,owner);},
-    startDevelopment: ({id,owner,config,port})=>{
+    startPreviewCommand: ({id,owner,directory,action,script,preset,port,token,backendPort,onOutput})=>{
+      const project=read(id);
+      if(sopOwners.get(id)!==owner||project.runs.some(run=>['running','stopping'].includes(run.status)&&run.sopOwner!==owner))throw Error('工作区正在执行其他任务。');
+      const cwd=fileOf(project,directory==='.'?'':directory),info=packageInfo({...project,scriptDirectory:directory==='.'?'':directory});
+      if(!['install','build','serve'].includes(action)||!fs.statSync(cwd).isDirectory())throw Error('预览命令无效。');
+      if(action!=='install'&&(!/^[a-z\d:_-]+$/i.test(script)||!info.scripts.some(item=>item.name===script)))throw Error('预览脚本不存在，请检查项目的 package.json。');
+      const args=action==='install'?[fs.existsSync(path.join(cwd,'package-lock.json'))?'ci':'install','--no-audit','--no-fund']:['run',script];
+      if(action==='serve'&&preset==='next')args.push('--','--hostname','127.0.0.1','--port',String(port));
+      const env={...Object.fromEntries(Object.entries(environment()).filter(([key])=>/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|LANG|LC_.*|SystemRoot|WINDIR|ComSpec|PATHEXT|CI|NO_COLOR|FORCE_COLOR)$/i.test(key))),NEXT_TELEMETRY_DISABLED:'1'};
+      const runtime=path.join(app.getPath('userData'),'workspace','factory-preview-runtime');
+      if(action==='serve'){
+        fs.mkdirSync(runtime,{recursive:true});
+        for(const name of ['factoryPreviewListenHook.cjs','factoryPreviewViteRunner.cjs']){
+          const content=fs.readFileSync(path.join(__dirname,name),'utf8'),target=path.join(runtime,name);
+          if(!fs.existsSync(target)||fs.readFileSync(target,'utf8')!==content){const temporary=target+'.'+randomUUID()+'.tmp';fs.writeFileSync(temporary,content,'utf8');fs.renameSync(temporary,target);}
+        }
+        Object.assign(env,{PORT:String(port),HOST:'127.0.0.1',FACTORY_PREVIEW_PORT:String(port),FACTORY_PREVIEW_TOKEN:token,NODE_OPTIONS:'--require '+JSON.stringify(path.join(runtime,'factoryPreviewListenHook.cjs').replace(/\\/g,'/'))});
+      }
+      if(backendPort)Object.assign(env,{BACKEND_PORT:String(backendPort),FACTORY_PREVIEW_BACKEND:'http://127.0.0.1:'+backendPort});
+      if(action==='serve'&&preset==='vite')env.FACTORY_PREVIEW_MODE=info.scripts.find(item=>item.name===script)?.command.match(/--mode(?:=|\s+)["']?([\w-]+)/)?.[1]||'development';
+      const run={id:randomUUID(),sopOwner:owner,kind:'script',script:'开发预览 · '+action+' · '+directory,command:action==='serve'&&preset==='vite'?'Vite 本地预览':'npm '+args.join(' '),status:'running',startedAt:now(),output:'',truncated:false};
+      if(action==='serve'&&preset==='vite')return launch(project,run,'node',[path.join(runtime,'factoryPreviewViteRunner.cjs')],undefined,{cwd,env,onOutput});
+      return launch(project,run,process.platform==='win32'?(process.env.ComSpec||'cmd.exe'):'npm',process.platform==='win32'?['/d','/s','/c','npm.cmd '+args.join(' ')]:args,undefined,{cwd,env,onOutput,timeoutMs:action==='serve'?undefined:10*60*1000});
+    },
+    startDevelopment: ({id,owner,config,port,token,onOutput})=>{
       const project=read(id),info=packageInfo(project);if(sopOwners.get(id)!==owner||project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('工作区正在执行其他任务。');
       if(!info.scripts.some(item=>item.name===config.script))throw Error('package.json没有所选启动脚本：'+config.script);
       const extra=config.preset==='vite'?['--host','127.0.0.1','--port',String(port),'--strictPort']:config.preset==='next'?['--hostname','127.0.0.1','--port',String(port)]:[];
       const args=['run',config.script,...(extra.length?['--',...extra]:[])];const run={id:randomUUID(),sopOwner:owner,kind:'script',script:'开发预览 · '+config.script,command:'npm run '+config.script,status:'running',startedAt:now(),output:'',truncated:false};
       const env={...Object.fromEntries(Object.entries(environment()).filter(([key])=>/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|LANG|LC_.*|SystemRoot|WINDIR|ComSpec|PATHEXT|CI|NO_COLOR|FORCE_COLOR)$/i.test(key))),PORT:String(port),HOST:'127.0.0.1',NEXT_TELEMETRY_DISABLED:'1'};
-      return launch(project,run,process.platform==='win32'?(process.env.ComSpec||'cmd.exe'):'npm',process.platform==='win32'?['/d','/s','/c','npm.cmd '+args.join(' ')]:args,undefined,{env});
+      if(token){const directory=path.join(app.getPath('userData'),'workspace','factory-preview-runtime');fs.mkdirSync(directory,{recursive:true});const target=path.join(directory,'factoryPreviewListenHook.cjs');if(!fs.existsSync(target))fs.writeFileSync(target,fs.readFileSync(path.join(__dirname,'factoryPreviewListenHook.cjs'),'utf8'),'utf8');Object.assign(env,{FACTORY_PREVIEW_PORT:String(port),FACTORY_PREVIEW_TOKEN:token,NODE_OPTIONS:'--require '+JSON.stringify(target.replace(/\\/g,'/'))});}
+      return launch(project,run,process.platform==='win32'?(process.env.ComSpec||'cmd.exe'):'npm',process.platform==='win32'?['/d','/s','/c','npm.cmd '+args.join(' ')]:args,undefined,{env,onOutput});
     },
     startBuildBaseline: ({id,owner,packageHash}) => {
       if(sopOwners.get(id)!==owner)throw Error('工作区未取得当前需求的执行权。');

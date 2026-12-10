@@ -1,5 +1,5 @@
 import { buildInvalidBidAndRejectionItemsPrompt } from '../../../shared/prompts';
-import type { BidAnalysisMode } from '../types';
+import type { BackgroundTaskStatus, BidAnalysisMode, BidAnalysisTasks } from '../types';
 
 export interface BidAnalysisTaskDefinition {
   id: string;
@@ -267,4 +267,11 @@ export function getBidAnalysisTasks(mode: BidAnalysisMode, scope: 'technical' | 
 
 export function getBidAnalysisTaskById(taskId: string) {
   return bidAnalysisTasks.find((task) => task.id === taskId);
+}
+
+export function canContinuePlanExpansionAnalysis(tasks: BidAnalysisTasks, status?: BackgroundTaskStatus) {
+  return (!status || status === 'success') && getBidAnalysisTasks('key').every(({ id }) => {
+    const result = tasks[id];
+    return result?.status === 'success' && Boolean(result.content?.trim());
+  });
 }

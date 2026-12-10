@@ -1179,3 +1179,8 @@
     min-width: 0;
   }
 }
+
+.rejection-requirement-issues { display: grid; gap: 16px; min-width: 0; }
+.rejection-requirement-issues > p { color: var(--yb-text-secondary); margin: 0; }
+.rejection-requirement-source { display: block; margin-top: 8px; opacity: .7; }
+.rejection-requirement-issues td { vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }

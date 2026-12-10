@@ -508,13 +508,17 @@ function createFileService({ app, configStore } = {}) {
     async importDocument(options = {}) {
       const config = configStore ? configStore.load() : { file_parser: { provider: 'local' } };
       const provider = config.file_parser?.provider || 'local';
-      const supportedExtensions = getSelectableExtensions(provider);
+      const configuredExtensions = getSelectableExtensions(provider);
+      const supportedExtensions = Array.isArray(options.allowedExtensions)
+        ? new Set([...configuredExtensions].filter(ext => options.allowedExtensions.includes(ext)))
+        : configuredExtensions;
+      if (!supportedExtensions.size) return { success: false, message: '当前解析服务不支持所需文件格式，请调整文件解析设置。' };
       const result = await dialog.showOpenDialog({
         title: options.title || '选择招标文件',
         properties: ['openFile'],
         filters: [
           { name: options.filterName || parserLabels[provider] || '招标文件', extensions: [...supportedExtensions].map((item) => item.slice(1)) },
-          { name: '所有文件', extensions: ['*'] },
+          ...(!options.allowedExtensions ? [{ name: '所有文件', extensions: ['*'] }] : []),
         ],
       });
 
@@ -527,7 +531,7 @@ function createFileService({ app, configStore } = {}) {
       const parser = resolveFileParser(config, filePath);
 
       if (!supportedExtensions.has(ext)) {
-        return { success: false, message: `当前${parserLabels[provider] || '解析方式'}不支持该文件格式` };
+        return { success: false, message: options.allowedExtensions ? `请选择支持的文件格式：${[...supportedExtensions].join('、')}` : `当前${parserLabels[provider] || '解析方式'}不支持该文件格式` };
       }
 
       let fileContent = '';

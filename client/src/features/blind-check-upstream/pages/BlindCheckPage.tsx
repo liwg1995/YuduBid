@@ -934,7 +934,7 @@ export default function BlindCheckPage() {
     // 没有问题的类别不显示；当前选中的类别保留，避免重新检查后页签消失。
     const tabs: StepTab<BlindCheckResultTab>[] = showTabs
       ? [
-        { id: 'all', label: '全部', summary: summary.total ? `高 ${summary.high} · 中 ${summary.medium} · 低 ${summary.low}` : result.ruleErrors?.length ? '有规则未完成' : '未发现问题' },
+        { id: 'all', label: '全部', summary: summary.total ? `共 ${summary.total} 处` : result.ruleErrors?.length ? '有规则未完成' : '未发现问题' },
         ...categoryTabs
           .filter((tab) => tab === resultTab || (issueStats.byCategory.get(tab)?.total || 0) > 0)
           .map((tab) => {

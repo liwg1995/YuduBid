@@ -1,3 +1,4 @@
+import TextModelRoutingSettings from '../components/TextModelRoutingSettings';
 import ModelPresetSettings, { modelPresetName } from '../components/ModelPresetSettings';
 import TextModelAdvancedSettings from '../components/TextModelAdvancedSettings';
 import ModelConnectionStatus from '../../../shared/ui/ModelConnectionStatus';
@@ -143,6 +144,7 @@ const textModelProviders: Array<{ value: TextModelProvider; label: string }> = [
   { value: 'xiaomi', label: '小米 token plan' },
   { value: 'deepseek', label: 'DeepSeek' },
   { value: 'longcat', label: '龙猫' },
+  { value: '100milionseek', label: '100milionseek' },
   { value: 'custom', label: '自定义' },
 ];
 
@@ -151,6 +153,7 @@ const agnesAiCnRegisterUrl = 'https://platform.agnes-ai.cn';
 const agnesAiGlobalRegisterUrl = 'https://platform.agnes-ai.com';
 const agnesAiCnBaseUrl = 'https://api.agnes-ai.cn/v1';
 const agnesAiGlobalBaseUrl = 'https://apihub.agnes-ai.com/v1';
+const hundredMilionSeekInfoUrl = 'https://100milionseek.top/?ref=ymrm5ehy';
 const senseNovaDocsUrl = 'https://platform.sensenova.cn/docs';
 const agnesAiNotice = `🔔 Agnes AI 国内站与国际站使用公告
 
@@ -199,6 +202,7 @@ const textProviderDefaults: TextModelProfiles = {
   xiaomi: { api_key: '', base_url: 'https://token-plan-cn.xiaomimimo.com/v1', model_name: '' },
   deepseek: { api_key: '', base_url: 'https://api.deepseek.com', model_name: 'deepseek-v4-flash' },
   longcat: { api_key: '', base_url: 'https://api.longcat.chat/openai/v1', model_name: 'LongCat-2.0' },
+  '100milionseek': { api_key: '', base_url: 'https://100milionseek.top/v1', model_name: 'deepseek-v4.1-flash-free', context_length_limit: 198000, output_token_limit: 65536, concurrency_limit: 5, api_protocol: 'chat' },
   custom: { api_key: '', base_url: '', model_name: '' },
 };
 
@@ -220,6 +224,7 @@ const textProviderApiKeyUrls: Partial<Record<TextModelProvider, string>> = {
   xiaomi: 'https://platform.xiaomimimo.com/console/api-keys',
   deepseek: 'https://platform.deepseek.com/api_keys',
   longcat: 'https://longcat.chat/platform/api_keys',
+  '100milionseek': hundredMilionSeekInfoUrl,
 };
 
 function createDefaultTextModelProfiles(): TextModelProfiles {
@@ -231,6 +236,7 @@ function createDefaultTextModelProfiles(): TextModelProfiles {
 
 function getBuiltInTextModels(provider: TextModelProvider): string[] {
   if (provider === 'sensenova') return [...senseNovaTextModelNames];
+  if (provider === '100milionseek') return ['deepseek-v4.1-flash-free'];
   return [];
 }
 
@@ -258,12 +264,12 @@ function normalizeTextModelProfile(provider: TextModelProvider, profile?: Partia
     model_name: profile?.model_name || defaults.model_name,
     multimodal_enabled: profile?.multimodal_enabled === true,
     reasoning_effort: profile?.reasoning_effort || '',
-    context_length_limit: profile?.context_length_limit || 0,
-    output_token_limit: profile?.output_token_limit || 0,
-    concurrency_limit: profile?.concurrency_limit || 10,
+    context_length_limit: profile?.context_length_limit ?? defaults.context_length_limit ?? 0,
+    output_token_limit: profile?.output_token_limit ?? defaults.output_token_limit ?? 0,
+    concurrency_limit: profile?.concurrency_limit || defaults.concurrency_limit || 10,
     temperature_enabled: profile?.temperature_enabled === true,
     temperature: profile?.temperature ?? 0.7,
-    api_protocol: profile?.api_protocol || 'auto',
+    api_protocol: profile?.api_protocol || defaults.api_protocol || 'auto',
     request_mode: profile?.request_mode === 'stream' ? 'stream' : 'normal',
     status: profile?.status || 'untested',
     tested_at: profile?.tested_at || '',
@@ -697,6 +703,7 @@ const initialState: SettingsPageState = {
   },
   featureModuleSettings: createDefaultFeatureModuleSettings(),
   general: {
+    text_model_routing: { enabled: false, backup_ids: [] },
     developer_mode: false,
     agent_settings: { schema_version: 1, enabled: false, experimental_writes_enabled: false },
   },
@@ -1023,6 +1030,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         skillSettings: normalizeSkillSettings(config.skill_settings),
         featureModuleSettings,
         general: {
+          text_model_routing: config.text_model_routing || { enabled: false, backup_ids: [] },
           developer_mode: Boolean(config.developer_mode),
           agent_settings: {
             schema_version: 1,
@@ -1078,6 +1086,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       },
       skill_settings: normalizeSkillSettings(draft.skillSettings),
       feature_module_settings: normalizeFeatureModuleSettings(draft.featureModuleSettings),
+      text_model_routing: draft.general.text_model_routing,
       developer_mode: draft.general.developer_mode,
       agent_settings: { ...draft.general.agent_settings, schema_version: 1, experimental_writes_enabled: false },
     };
@@ -1489,14 +1498,14 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   };
 
-  const openAgnesAiRegisterPage = async (url: string) => {
+  const openProviderInfoPage = async (url: string) => {
     try {
       const result = await window.yibiao?.openExternal(url);
       if (result && !result.success) {
-        showToast(result.message || '打开 agnes-ai 注册页面失败', 'error');
+        showToast(result.message || '打开服务商页面失败', 'error');
       }
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '打开 agnes-ai 注册页面失败', 'error');
+      showToast(error instanceof Error ? error.message : '打开服务商页面失败', 'error');
     }
   };
 
@@ -1809,7 +1818,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
 
     if (activeTab === 'general') {
-      return Boolean(state.general.developer_mode) !== Boolean(savedConfig.developer_mode)
+      return JSON.stringify(state.general.text_model_routing) !== JSON.stringify(savedConfig.text_model_routing || { enabled: false, backup_ids: [] })
+        || Boolean(state.general.developer_mode) !== Boolean(savedConfig.developer_mode)
         || state.general.agent_settings.enabled !== Boolean(savedConfig.agent_settings?.enabled);
     }
 
@@ -2069,6 +2079,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           </div>
           {uiAppearance === 'modern' && <p className="modern-settings-effect-note">减少动态效果立即生效；其他配置修改后，请点击右上角“保存设置”。</p>}
           <div className="settings-list">
+            <TextModelRoutingSettings providerLabel={provider => textModelProviders.find(item => item.value === provider)?.label || provider} value={state.general.text_model_routing} models={state.textPresets.entries} activeId={state.textPresets.active_id} onChange={text_model_routing => setState(prev => ({ ...prev, general: { ...prev.general, text_model_routing } }))} />
             <div className="settings-row settings-action-row">
               <div className="settings-row-copy"><strong>存储空间</strong><span>查看占用，清理历史残留、页面缓存与开发日志；保留业务资料和配置</span></div>
               <div className="settings-action-cell"><button type="button" className="inline-action" onClick={() => setStorageOpen(true)}>管理存储空间</button></div>
@@ -2184,6 +2195,12 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   {textModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-text')}>查看 Ollama 说明</button>}
                 </div>
                 <span>选择服务商会自动使用预置 Base URL；自定义服务商和 Ollama 允许修改</span>
+                {textModel.provider === '100milionseek' && <span>
+                  <button type="button" className="inline-action" onClick={(event) => {
+                    event.preventDefault(); event.stopPropagation();
+                    void openProviderInfoPage(hundredMilionSeekInfoUrl);
+                  }}>获取信息</button>
+                </span>}
                 {(textModel.provider === 'agnes-ai-cn' || textModel.provider === 'agnes-ai-global') && (
                   <span>
                     注册地址：
@@ -2193,7 +2210,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        void openAgnesAiRegisterPage(textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
+                        void openProviderInfoPage(textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
                       }}
                     >
                       {textModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl}
@@ -2359,7 +2376,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        void openAgnesAiRegisterPage(imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
+                        void openProviderInfoPage(imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl);
                       }}
                     >
                       {imageModel.provider === 'agnes-ai-cn' ? agnesAiCnRegisterUrl : agnesAiGlobalRegisterUrl}

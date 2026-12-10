@@ -310,6 +310,11 @@ export interface AgentContinuousRun {
 
 export type AgentContinuousRunInput = Omit<AgentContinuousRun, 'updatedAt'>;
 
+interface TechnicalPlanUpdateStep {
+  (payload: TechnicalPlanProjectPayload & { step: TechnicalPlanStep; returnState: false }): Promise<void>;
+  (payload: TechnicalPlanStep | (TechnicalPlanProjectPayload & { step: TechnicalPlanStep })): Promise<TechnicalPlanState>;
+}
+
 export interface YuDuBidBridge {
   factory: {
     conversationCliStatus(executor: string, options?: { runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
@@ -451,8 +456,13 @@ export interface YuDuBidBridge {
     projectTurnFile(input:{id:string;runId:string;file:string;side?:'before'|'after'}):Promise<import('./factoryProjects').FactoryProjectFile&{commit:string;side:'before'|'after';runId:string}>;
     projectWorkbench(payload: { id: string;runId?:string;scope?:'review' }): Promise<import('./factoryProjects').FactoryWorkbench>;
     projectPreview(payload: { id: string; entry: string; external?: boolean }): Promise<{url:string;sourceHash:string;createdAt:string;entry:string}>;
-    projectApplicationPreviewOpen(payload: { id: string; route?: string }): Promise<boolean>;
+    projectApplicationPreviewOpen(payload: { id: string; route?: string; fallbackEntry?: string }): Promise<false | { mode: 'application' | 'static' }>;
     projectApplicationPreviewSave(payload: { id: string; address: string }): Promise<string | undefined>;
+    applicationPreviewPrepare(payload: { id: string; mode?: 'application' | 'static'; entry?: string; rebuild?: boolean }): Promise<import('./factoryProjects').FactoryApplicationPreviewState>;
+    applicationPreviewState(payload: { id: string }): Promise<import('./factoryProjects').FactoryApplicationPreviewState>;
+    applicationPreviewStop(payload: { id: string }): Promise<import('./factoryProjects').FactoryApplicationPreviewState>;
+    applicationPreviewView(payload: { id: string; route?: string }): Promise<{ mode: 'application' | 'static' | 'external' }>;
+    onApplicationPreviewProgress(callback: (state: import('./factoryProjects').FactoryApplicationPreviewState) => void): () => void;
     projectGit(payload: { id: string; baselineRunId?: string; runId?: string }): Promise<import('./factoryProjects').FactoryProjectGit>;
     projectStart(payload: { id: string; script: string; packageHash: string }): Promise<string>;
     projectStop(payload: { id: string; runId: string }): Promise<void>;
@@ -817,12 +827,15 @@ export interface YuDuBidBridge {
     loadState: (payload?: TechnicalPlanWorkflowKind | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind })) => Promise<TechnicalPlanState>;
     importTenderDocument: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
     removeOriginalPlan: (payload: TechnicalPlanProjectPayload) => Promise<TechnicalPlanState>;
+    readPlanExpansionPreview: (payload: TechnicalPlanProjectPayload & { sectionId?: string }) => Promise<import('./contracts/technicalPlan').PlanExpansionPreview>;
+    savePlanExpansionChapter: (payload: TechnicalPlanProjectPayload & import('./contracts/technicalPlan').PlanExpansionChapterInput) => Promise<{ id: string; state: TechnicalPlanState }>;
+    preparePlanExpansion: (payload: TechnicalPlanProjectPayload & { requirement?: string }) => Promise<TechnicalPlanState>;
     importOriginalPlanDocument: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
     importGeneratedOriginalPlan: (payload?: TechnicalPlanProjectPayload & { sourceProjectId?: string; source_project_id?: string }) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string; tenderMarkdown?: string }>;
     readTenderMarkdown: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<string>;
     saveSelectedBidSection: (payload: TechnicalPlanProjectPayload & { sectionId: string }) => Promise<TechnicalPlanState>;
     readOriginalPlanMarkdown: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<string>;
-    updateStep: (payload: TechnicalPlanStep | (TechnicalPlanProjectPayload & { step: TechnicalPlanStep })) => Promise<TechnicalPlanState>;
+    updateStep: TechnicalPlanUpdateStep;
     switchWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;
     saveOutlineConfig: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; outlineMode: OutlineMode; referenceKnowledgeDocumentIds: string[] }) => Promise<TechnicalPlanState>;
     saveOutline: (payload: OutlineData | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; outlineData: OutlineData })) => Promise<TechnicalPlanState>;

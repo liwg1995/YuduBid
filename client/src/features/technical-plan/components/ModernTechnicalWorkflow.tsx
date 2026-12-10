@@ -4,7 +4,7 @@ import type { TechnicalPlanStep } from '../types';
 import './modernTechnicalWorkflow.css';
 
 export type WorkflowStepStatus = 'pending' | 'running' | 'waiting' | 'success' | 'error' | 'paused';
-interface StepItem { id: TechnicalPlanStep; label: string; status?: WorkflowStepStatus }
+interface StepItem { id: TechnicalPlanStep; label: string; status?: WorkflowStepStatus; available?: boolean }
 const statusLabels: Record<WorkflowStepStatus, string> = { pending: '未完成', running: '进行中', waiting: '等待确认', success: '已完成', error: '失败', paused: '已暂停' };
 export interface WorkflowAction { id: string; label: string; icon?: ReactNode; variant?: 'primary' | 'secondary' | 'danger'; disabled?: boolean; tooltip?: string; onClick: () => void }
 
@@ -43,7 +43,7 @@ export default function ModernTechnicalWorkflow({ modern, projectName, activeSte
         <nav aria-label="技术方案步骤">
           {steps.map((step, index) => {
             const isCurrent = index === activeIndex;
-            const isAvailable = !isCurrent && (step.status === 'success' || steps.slice(0, index).every((previous) => previous.status === 'success') || index < activeIndex || (index === activeIndex + 1 && !nextDisabled));
+            const isAvailable = step.available ?? (!isCurrent && (step.status === 'success' || steps.slice(0, index).every((previous) => previous.status === 'success') || index < activeIndex || (index === activeIndex + 1 && !nextDisabled)));
             return <button key={step.id} type="button" className={`${isCurrent ? 'is-current' : ''}${step.status === 'success' ? ' is-past' : ''}`}
               aria-current={isCurrent ? 'step' : undefined} disabled={!isAvailable} title={!isAvailable && !isCurrent ? index === activeIndex + 1 && nextDisabled ? nextHint : '请按顺序完成前面的步骤' : undefined}
               onClick={() => { onStepChange(step.id); setStepsOpen(false); }}>
