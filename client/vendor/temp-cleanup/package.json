@@ -1,0 +1,7 @@
+{
+  "name": "@yudubid/temp-cleanup",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "license": "AGPL-3.0-only"
+}

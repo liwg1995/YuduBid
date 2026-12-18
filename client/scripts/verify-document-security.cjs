@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const { createRequire } = require('node:module');
 const PptxGenJS = require('pptxgenjs');
 const { svgBufferToPngBuffer } = require('../electron/services/exportService.cjs');
 const { getSafeImageDimensions } = require('../electron/utils/safeImageDimensions.cjs');
@@ -95,6 +96,11 @@ async function verifySvgClassStyleRasterization() {
 async function main() {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-document-security-'));
   try {
+    // 只允许 PptxGenJS 解析到仓库的禁用实现，防止回退到嵌套安装的第三方解析器。
+    const fromPptx = createRequire(require.resolve('pptxgenjs'));
+    const disabled = require('../vendor/safe-image-size');
+    assert.equal(fromPptx('image-size'), disabled);
+    assert.throws(() => disabled(Buffer.alloc(0)), /已被安全禁用/);
     const png = verifySafeImageDimensions();
     const svg = await verifySvgClassStyleRasterization();
     const pdf = await verifyPdfConversion(tempDir);
