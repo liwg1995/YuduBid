@@ -127,6 +127,21 @@ async function test(root,app,db) {
   reset();
   // 211 字来自原表和题注，概述不应在这 211 字后面追加。
   const options={allocation:'smart',minimumWords:550,useSvgImages:true,imageQuantity:100,tableRequirement:'heavy',autoSubchapters:true};
+  // 同一模型结果下，对照确认页和真正落库的表格，验证明确的禁图表要求。
+  for (const requirement of ['不要图表。','本节不需要任何图表。','请勿使用图表。','正文中不要出现图片和表格。','只写文字。','不配图，不配表。','不要图，只用表格。']) {
+    reset();
+    const request={targetItemIds:[b],replaceExisting:true,requirement,
+      generationOptions:{...options,autoSubchapters:false,tableRequirement:'moderate',minimumWords:300}};
+    const plan=await preview(request);
+    const keepTable=requirement==='不要图，只用表格。';
+    assert.equal(plan.rows[0].figure,'none',requirement);
+    assert.equal(plan.rows[0].table,keepTable?'moderate':'none',requirement);
+    respond=()=>({paragraphs:['扩写测试的正文'.repeat(45)],tables:[{headers:['数据','说明'],rows:[['测试项','表内信息']]}]});
+    await success({...request,confirmedPlan:plan});
+    assert.equal(load().outlineData.outline.find(item=>item.id===b).content.includes('表内信息'),keepTable,requirement);
+  }
+  reset();
+  console.log('通过 普通小节禁图表指令、单独保留表格和实际落库结果');
   const summaryRequest={targetItemIds:[parent],replaceExisting:true,generationOptions:options};
   const summaryPlan=await preview(summaryRequest);
   const row=summaryPlan.rows[0];

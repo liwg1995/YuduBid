@@ -9,7 +9,7 @@ function drawingIntent(direction) {
   for (const clause of clauses) {
     const text = clause.trim();
     if (!text) continue;
-    const negative = /(?:不要|无需|不必|禁止|取消|不需要|不再|不用|不允许|勿|不(?=配|插|用|加|画|绘|出|生成|提供|添加))\s*(?!(?:遗漏|漏掉|删|少于|低于|超过|改变|修改|保留原文))[^，。；\n]{0,18}图|(?:只写|仅写|只要|仅需)(?:纯)?文字/.test(text);
+    const negative = /(?:不要|无需|不必|禁止|取消|不需要|不再|不用|不允许|勿|不(?=配|插|用|加|画|绘|出|生成|提供|添加|含|带))\s*(?!(?:遗漏|漏掉|删|少于|低于|超过|改变|修改|保留原文))[^，。；\n]{0,18}图|(?:只写|仅写|只要|仅需)(?:纯)?文字/.test(text);
     if (negative) {
       prohibited = true;
       continue;
@@ -29,7 +29,8 @@ export function directionDetails(direction, scoped = direction) {
     && !/新增|追加|补充|至少|不少于/.test(text));
   const words = Number(clause?.match(/(?:^|[^\d])([1-9]\d{1,3})\s*字/)?.[1]);
   const summaryWords = words && words <= 5000 ? words : undefined;
-  const noTable = /(?:不要|不需要|不必|无需|不用|禁止|不再|取消|不)(?:新增|添加|补充|使用|附|配|加|插入|生成|做|制|输出|提供)?(?:任何|新的|额外的)?(?:图和|图、|图或|图与)?表(?:格|单)?(?=[，,。！？；;、\s]|$)|(?:只写|仅写|只要|仅需)(?:纯)?文字/.test(direction);
+  // “图表”同时约束两项。单独禁图或禁表仍然允许用户保留另一项。
+  const noTable = /(?:不要|不需要|不必|无需|不用|禁止|不再|取消|不允许|勿|不)\s*(?:新增|添加|补充|使用|附|配|加|插入|生成|做|制|输出|提供|出现|包含|含|带)?\s*(?:任何|新的|额外的)?\s*(?:图(?:片|示)?\s*(?:和|、|或|与|以及|及)?\s*)?表(?:格|单)?(?=[，,。！？；;、\s]|$)|(?:只写|仅写|只要|仅需)(?:纯)?文字/.test(direction);
   const { noFigure, figureDirection, positive, requested } = drawingIntent(direction);
   const wantsFigure = !noFigure && (requested || !!softwareMode(positive) || /(?:配|附|出|画|绘制|绘|绘出|画出|生成|添加|提供|补充)[^。；，\n]{0,12}图|流向图|数据流图|时序图|逐线(?:说明)?表/.test(positive));
   const flowTable = !noTable && wantsFigure && /流向|数据流|交互|时序|逐线表/.test(positive) &&

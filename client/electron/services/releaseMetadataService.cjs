@@ -29,19 +29,38 @@ function releaseHistory(payload, includePrerelease) {
 /** Release 元数据请求共用短时缓存和限流冷却；不缓存失败为有效版本。 */
 function createReleaseJsonFetcher({ fetchImpl = (...args) => fetch(...args), now = Date.now, syncPending } = {}) {
   const entries = new Map();
+  // 启动检查、更新历史和下载校验可能共用同一请求。最后一个调用方退出才终止网络请求。
+  async function subscribe(entry, signal) {
+    entry.users++;
+    let cancel;
+    try {
+      if (!signal) return await entry.pending;
+      return await new Promise((resolve, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener('abort', cancel, { once: true });
+        entry.pending.then(resolve, reject);
+        if (signal.aborted) cancel();
+      });
+    } finally {
+      if (cancel) signal.removeEventListener('abort', cancel);
+      entry.users--;
+      if (!entry.users && entry.pending) entry.controller.abort();
+    }
+  }
   return async function fetchReleaseJson(url, signal, source = 'github') {
     const key = `${source}:${url}`;
     const previous = entries.get(key);
-    if (previous?.pending) return previous.pending;
+    signal?.throwIfAborted();
+    if (previous?.pending && !previous.controller.signal.aborted) return subscribe(previous, signal);
     if (previous?.expiresAt > now()) {
       if (previous.error) throw previous.error;
       return previous.value;
     }
-    const entry = {};
-    const pending = (async () => {
+    const entry = { controller: new AbortController(), users: 0 };
+    entry.pending = (async () => {
       const response = await fetchImpl(url, {
         headers: { Accept: source === 'github' ? 'application/vnd.github+json' : 'application/json', 'User-Agent': 'YuDuBid-Client' },
-        signal,
+        signal: entry.controller.signal,
       });
       if (!response.ok) {
         if (source === 'gitcode' && response.status === 404 && syncPending) throw syncPending('GitCode Release 尚未同步完成');
@@ -64,14 +83,12 @@ function createReleaseJsonFetcher({ fetchImpl = (...args) => fetch(...args), now
       entry.value = value;
       entry.expiresAt = now() + 5 * 60 * 1000;
       return value;
-    })();
-    entry.pending = pending;
-    entries.set(key, entry);
-    try { return await pending; }
-    finally {
+    })().finally(() => {
       delete entry.pending;
-      if (!entry.expiresAt) entries.delete(key);
-    }
+      if (!entry.expiresAt && entries.get(key) === entry) entries.delete(key);
+    });
+    entries.set(key, entry);
+    return subscribe(entry, signal);
   };
 }
 

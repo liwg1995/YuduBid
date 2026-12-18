@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const AdmZip = require('adm-zip');
-const { Document, Packer, Paragraph, ImageRun, Table, TableCell, TableRow, HeadingLevel } = require('docx');
+const { Document, Packer, Paragraph, TextRun, ImageRun, Table, TableCell, TableRow, HeadingLevel } = require('docx');
 const { inspectOriginalDocx, expansionHeadingXml } = require('../electron/services/planExpansion.cjs');
 const { cloneDefaultBidExportTemplate } = require('../electron/services/bidTemplateFormat.cjs');
 
@@ -256,6 +256,48 @@ async function verify(root) {
     assert(values.includes(expected), expected + ' ' + JSON.stringify(values));
   }
   assert.match(listResult.warnings.join(''),/表 41.*表 75/);
+  // 同号数量与图表引用混排。对照最终 XML，不能仅看警告计数。
+  const quantityFile = path.join(root,'交付数字与并列引用.docx');
+  const quantities = [
+    '本期须提交施工图7张、设备清单表5份。',
+    '原始施工图7,000张，清单表5,000份。核对表5名称。',
+    '另附效果图 ８ 幅，统计表 6 套，见图7和8。',
+    '见图7，8人负责验收，另见表5及6个验收指标。',
+    '详见图7，8%为预留量。见表5，6月复查。',
+    '见图7，8:30开始测试。','见图7，8GB内存。','图7，8号楼为新建设施。',
+    '见表5，6、7号设备均需改造。','参考图7时，参照图8本身。','见图7，8，9。',
+    '参见图7和8，核对表5及6。', '详见图7、8及9。', '见图7与8对照。',
+    '参见图7，8和9。', '对照图7、图8、图9。', '参见图7～9及表5至6。',
+  ];
+  const inputDoc = await Packer.toBuffer(new Document({sections:[{children:[
+    heading('原有章节'), ...quantities.map(line=>new Paragraph(line)),
+    new Paragraph({children:[new TextRun('施工图'),new TextRun('7'),new TextRun('张，见图7和'),new TextRun({text:'8',bold:true}),new TextRun('。')]}),
+    ...[7,8,9].flatMap(i=>[new Paragraph({children:[picture()]}),new Paragraph('图 '+i+' 设计'+i)]),
+    ...[5,6].flatMap(i=>[new Paragraph('表 '+i+' 验收'+i),table('表内见图7及8，交付施工图7张。')]),
+  ]}]}));
+  fs.writeFileSync(quantityFile,inputDoc);
+  const original = inspectOriginalDocx(quantityFile);
+  const quantityResult = await service.exportWord({workflowKind:'existing-plan-expansion',documentScope:'bid',
+    originalTemplatePath:quantityFile,originalSourceMarker:original.marker,exportMode:'basic',
+    outline:[...original.sections.map(({id,title})=>({id,title,content:''})),{...added,expansionLevel:2,content:[
+      '新增部分详见图11和12。','新增部分详见图11、12。','交付施工图11张和示意图12幅。',
+      reference,'图 11 采购',reference,'图 12 交付'].join('\n\n')}]});
+  assert(quantityResult.success);
+  const view = require('cheerio').load(new AdmZip(target).readAsText('word/document.xml'),{xmlMode:true});
+  const outputText = view('w\\:p').toArray().map(p=>view(p).find('w\\:t').text());
+  for (const expected of [quantities[0], '原始施工图7,000张，清单表5,000份。核对表1名称。', '另附效果图 ８ 幅，统计表 6 套，见图1和2。',
+    '见图1，8人负责验收，另见表1及6个验收指标。','详见图1，8%为预留量。见表1，6月复查。',
+    '见图1，8:30开始测试。','见图1，8GB内存。','图1，8号楼为新建设施。',
+    '见表1，6、7号设备均需改造。','参考图1时，参照图2本身。','见图1，2，3。',
+    '参见图1和2，核对表1及2。','详见图1、2及3。','见图1与2对照。','参见图1，2和3。',
+    '对照图1、图2、图3。','参见图1～3及表1至2。','施工图7张，见图1和2。',
+    '表内见图1及2，交付施工图7张。','新增部分详见图4和5。','新增部分详见图4、5。',
+    '交付施工图11张和示意图12幅。','图 4 采购','图 5 交付','表 2 验收6']) {
+    assert(outputText.includes(expected),expected+' '+JSON.stringify(outputText));
+  }
+  assert.deepEqual(quantityResult.warnings, []);
+  assert.deepEqual(fs.readFileSync(quantityFile),inputDoc);
+  console.log('通过 交付数量、原稿和新增并列引用、跨样式与表内文字保护');
   console.log('通过 自动列表起始值、整节重写、重复与失效题注、并列引用与图号对调');
   console.log('通过 原稿和新增章同号、混合样式、表格内引用、跨节引用、书签与未知编号保护');
   console.log('通过 原稿和新增章节统一正文、图表和题注，保留普通说明与合并单元格');

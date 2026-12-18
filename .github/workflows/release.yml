@@ -126,6 +126,9 @@ jobs:
       - name: Smoke test Electron native dependencies
         run: npm run smoke:electron-native
 
+      - name: Verify expansion confirmation and saved content
+        run: npm run verify:expansion-confirmation
+
       - name: Sync package version from tag
         env:
           TAG_NAME: ${{ inputs.tag_name || github.ref_name }}

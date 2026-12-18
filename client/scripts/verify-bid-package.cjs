@@ -26,6 +26,23 @@ app
     const { compareReleaseVersions } = read('src/shared/utils/releaseVersion.mjs');
     assert(compareReleaseVersions('v1.2.0-rc.10', '1.2.0-rc.2') > 0);
     assert.equal(updates.releaseHistory([{ tag_name: 'v1.2.0-rc.10' }], false).length, 0);
+    const { pickReleaseDownloadAsset } = read('electron/services/releaseCatalogService.cjs');
+    const files = ['mac-arm64.dmg', 'mac-x64.zip'].map(name => ({
+      name, browser_download_url: 'https://github.com/liwg1995/YuduBid/releases/download/v1.0.0/' + name,
+    }));
+    assert.equal(pickReleaseDownloadAsset(files, { platform: 'darwin', arch: 'x64' }).name, 'mac-x64.zip');
+    const { directionDetails } = read('src/shared/utils/expansionDirections.mjs');
+    const direction = directionDetails('本节不要图表。');
+    assert(direction.noTable && direction.noFigure);
+    const { ReferenceRun, createExpansionReferences } = read('electron/services/planExpansionReferences.cjs');
+    const refs = createExpansionReferences(message => assert.fail(message));
+    refs.begin(1, 1, true);
+    refs.caption('图', '1', { number: '7' });
+    refs.caption('图', '2', { number: '8' });
+    const line = new ReferenceRun({ text: '施工图7张，参见图7和8。' }, refs);
+    refs.collect([line]);
+    refs.finish();
+    assert.equal(line.updated, '施工图7张，参见图1和2。');
     const { db } = read('electron/services/sqliteDatabase.cjs').createSqliteDatabase(app);
     const store = read('electron/services/technicalPlanStore.cjs').createTechnicalPlanStore({ app, db });
     const figures = read('electron/services/bidFigure.cjs');

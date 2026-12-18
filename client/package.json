@@ -76,7 +76,7 @@
     "verify:offline": "npm run verify:ipc-contract && npm run verify:update-integrity && npm run verify:secure-http && npm run verify:config-secrets && npm run verify:plugin-compatibility && npm run verify:task-recovery && npm run verify:thesis-tutor && npm run verify:project-management && npm run verify:model-capabilities && npm run verify:agent-foundation && npm run verify:packaging-dependencies && npm run verify:mermaid-packaging && npm run verify:renderer-packaging && npm run verify:asset-packaging && npm run verify:document-security && npm run verify:code-generation && npm run verify:patent-generation && npm run verify:software-copyright && npm run verify:bid-release",
     "verify:config-secrets": "node scripts/verify-config-secrets.cjs",
     "verify:secure-http": "node scripts/verify-secure-http.cjs",
-    "verify:update-integrity": "node scripts/verify-update-integrity.cjs && node scripts/verify-release-metadata.cjs && node scripts/verify-release-channels.cjs",
+    "verify:update-integrity": "node scripts/verify-update-integrity.cjs && node scripts/verify-release-metadata.cjs && node scripts/verify-release-channels.cjs && node scripts/verify-update-logging.cjs && node scripts/verify-update-download.cjs",
     "verify:plugin-compatibility": "node scripts/verify-plugin-compatibility.cjs",
     "verify:document-security": "node scripts/verify-document-security.cjs",
     "verify:svg-layouts": "electron scripts/verify-svg-layouts.cjs",

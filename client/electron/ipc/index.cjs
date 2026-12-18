@@ -7,9 +7,8 @@ const { registerFullBlindCheckIpc } = require('./fullBlindCheckIpc.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { normalizeVersion } = require('../../src/shared/utils/releaseChannel.mjs');
-const { compareReleaseVersions } = require('../../src/shared/utils/releaseVersion.mjs');
-const { createReleaseJsonFetcher, shouldIncludePrerelease, releaseHistory, selectSynchronizedReleases } = require('../services/releaseMetadataService.cjs');
+const { shouldIncludePrerelease } = require('../services/releaseMetadataService.cjs');
+const { fetchLatestReleaseInfo, fetchReleaseHistory } = require('../services/releaseCatalogService.cjs');
 const { BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerAgentIpc } = require('./agentIpc.cjs');
@@ -73,22 +72,7 @@ const { createThesisTutorService } = require('../services/thesisTutorService.cjs
 const { createUsageStatsStore } = require('../services/usageStatsStore.cjs');
 const { createAgentHost } = require('../agents/agentHost.cjs');
 const { registerUsageStatsIpc } = require('./usageStatsIpc.cjs');
-const { isOfficialReleaseDownloadUrl } = require('../utils/updateIntegrity.cjs');
 const { createAppLogger } = require('../utils/appLogger.cjs');
-
-const releasesApiUrl = 'https://api.github.com/repos/liwg1995/YuduBid/releases';
-const gitcodeReleasesApiUrl = 'https://api.gitcode.com/api/v5/repos/oleime/YuduBid/releases';
-const updateSources = new Set(['auto', 'github', 'gitcode']);
-
-function releaseSyncPending(message) {
-  const error = new Error(message);
-  error.syncPending = true;
-  return error;
-}
-
-function normalizeUpdateSource(value) {
-  return updateSources.has(value) ? value : 'auto';
-}
 
 function normalizeTechnicalPlanWorkflowKind(value) {
   return value === 'existing-plan-expansion' ? 'existing-plan-expansion' : 'technical-plan';
@@ -544,205 +528,6 @@ function normalizeExternalUrl(value) {
   }
 }
 
-function normalizeReleaseAsset(asset) {
-  return {
-    name: String(asset?.name || ''),
-    browser_download_url: String(asset?.browser_download_url || ''),
-    size: Number(asset?.size || 0),
-    digest: String(asset?.digest || ''),
-    type: String(asset?.type || ''),
-  };
-}
-
-function pickReleaseDownloadAsset(assets = []) {
-  const candidates = (Array.isArray(assets) ? assets : [])
-    .map(normalizeReleaseAsset)
-    .filter((asset) => {
-      const name = asset.name.toLowerCase();
-      return (
-        asset.name &&
-        asset.type !== 'source' &&
-        isOfficialReleaseDownloadUrl(asset.browser_download_url) &&
-        !name.endsWith('-sha256.txt') &&
-        !name.endsWith('.blockmap') &&
-        name !== 'latest.yml' &&
-        name !== 'latest-mac.yml'
-      );
-    });
-  const arch = process.arch;
-  const platform = process.platform;
-  const byName = (predicate) => candidates.find((asset) => predicate(String(asset?.name || '').toLowerCase()));
-
-  if (platform === 'win32') {
-    return (
-      byName((name) => name.endsWith('.exe') && name.includes('win') && name.includes('x64')) ||
-      byName((name) => name.endsWith('.exe') && name.includes('win')) ||
-      byName((name) => name.endsWith('.exe')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('win') && name.includes('x64')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('win'))
-    );
-  }
-
-  if (platform === 'darwin') {
-    const archKeyword = arch === 'arm64' ? 'arm64' : 'x64';
-    return (
-      byName((name) => name.endsWith('.dmg') && name.includes(archKeyword)) ||
-      byName((name) => name.endsWith('.dmg') && name.includes('mac')) ||
-      byName((name) => name.endsWith('.dmg')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('mac') && name.includes(archKeyword) && name.includes('manual-package')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('mac') && name.includes('manual-package')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('mac') && name.includes(archKeyword) && name.includes('package')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('mac') && name.includes(archKeyword)) ||
-      byName((name) => name.endsWith('.zip') && name.includes('mac') && name.includes('package')) ||
-      byName((name) => name.endsWith('.zip') && name.includes('mac'))
-    );
-  }
-
-  return candidates[0];
-}
-
-const fetchReleaseJson = createReleaseJsonFetcher({ syncPending: releaseSyncPending });
-
-function releaseAssets(release) {
-  return (Array.isArray(release?.assets) ? release.assets : []).map(normalizeReleaseAsset);
-}
-
-function releasePackageAssets(release) {
-  return releaseAssets(release).filter((asset) => /\.(exe|msi|dmg|zip)$/i.test(asset.name)
-    && isOfficialReleaseDownloadUrl(asset.browser_download_url));
-}
-
-function checksumAsset(release, platform) {
-  const name = `YuDuBid-${normalizeVersion(release.tag_name)}-${platform}-sha256.txt`;
-  return releaseAssets(release).find((asset) => asset.name === name && isOfficialReleaseDownloadUrl(asset.browser_download_url));
-}
-
-function releaseIsSynchronized(githubRelease, gitcodeRelease) {
-  const githubPackages = releasePackageAssets(githubRelease);
-  const gitcodePackages = new Map(releasePackageAssets(gitcodeRelease).map((asset) => [asset.name, asset]));
-  if (!githubPackages.some((asset) => /\.exe$/i.test(asset.name))
-    || !githubPackages.some((asset) => /\.dmg$/i.test(asset.name))) return false;
-  if (githubPackages.some((asset) => {
-    const mirror = gitcodePackages.get(asset.name);
-    return !mirror || !/^sha256:[a-f0-9]{64}$/i.test(asset.digest);
-  })) return false;
-
-  if (['Windows', 'macOS'].some((platform) => !checksumAsset(githubRelease, platform)
-    || !checksumAsset(gitcodeRelease, platform))) return false;
-  return new Map(githubPackages.map((asset) => [asset.name, asset.digest]));
-}
-
-async function verifyGitcodeReleaseChecksums(release, verifiedDigests, signal) {
-  const checksumFiles = ['Windows', 'macOS'].map((platform) => checksumAsset(release, platform));
-  const contents = await Promise.all(checksumFiles.map(async (asset) => {
-    const response = await fetch(asset.browser_download_url, {
-      signal,
-      headers: { 'User-Agent': 'YuDuBid-Client' },
-    });
-    if (!response.ok) return null;
-    const body = await response.text();
-    return body.length <= 16384 ? body : null;
-  }));
-  if (contents.some((body) => body === null)) return false;
-  const checksums = new Map();
-  for (const body of contents) {
-    for (const line of body.split(/\r?\n/)) {
-      const match = /^([a-f0-9]{64})\s+\*?(.+)$/i.exec(line.trim());
-      if (match) checksums.set(match[2], `sha256:${match[1].toLowerCase()}`);
-    }
-  }
-  return [...verifiedDigests].every(([name, digest]) => checksums.get(name) === digest.toLowerCase());
-}
-
-async function fetchSynchronizedReleases(includePrerelease, signal, logger, limit = 1) {
-  return selectSynchronizedReleases([
-    fetchReleaseJson(`${releasesApiUrl}?per_page=100`, signal),
-    fetchReleaseJson(`${gitcodeReleasesApiUrl}?per_page=100&direction=desc`, signal, 'gitcode'),
-  ], {
-    includePrerelease, logger, limit,
-    async verify(githubRelease, gitcodeRelease) {
-      const digests = releaseIsSynchronized(githubRelease, gitcodeRelease);
-      return digests && await verifyGitcodeReleaseChecksums(gitcodeRelease, digests, signal) ? digests : null;
-    },
-  });
-}
-
-function gitcodeReleaseInfo(release, verifiedDigests) {
-  const assets = releaseAssets(release);
-  const downloadAsset = pickReleaseDownloadAsset(assets);
-  for (const asset of assets) {
-    if (verifiedDigests.has(asset.name)) asset.digest = verifiedDigests.get(asset.name);
-  }
-
-  return {
-    version: normalizeVersion(release.tag_name),
-    name: String(release.name || release.tag_name),
-    body: String(release.body || ''),
-    published_at: String(release.created_at || ''),
-    html_url: `https://gitcode.com/oleime/YuduBid/releases/${encodeURIComponent(release.tag_name)}`,
-    download_url: downloadAsset.browser_download_url,
-    download_name: downloadAsset.name,
-    platform: process.platform,
-    arch: process.arch,
-    source: 'gitcode',
-    assets,
-  };
-}
-
-function githubReleaseInfo(release, verifiedDigests) {
-  const assets = releaseAssets(release);
-  for (const asset of assets) {
-    if (verifiedDigests.has(asset.name)) asset.digest = verifiedDigests.get(asset.name);
-  }
-  const downloadAsset = pickReleaseDownloadAsset(assets);
-  return {
-    version: normalizeVersion(release.tag_name || release.name || ''),
-    name: String(release.name || release.tag_name || ''),
-    body: String(release.body || ''),
-    published_at: String(release.published_at || ''),
-    html_url: String(release.html_url || 'https://github.com/liwg1995/YuduBid/releases/latest'),
-    download_url: downloadAsset ? downloadAsset.browser_download_url : '',
-    download_name: String(downloadAsset?.name || ''),
-    platform: process.platform,
-    arch: process.arch,
-    source: 'github',
-    assets,
-  };
-}
-
-async function fetchLatestReleaseInfo(options = {}) {
-  const startedAt = Date.now();
-  const logger = options.logger;
-  const source = normalizeUpdateSource(options.source);
-  const includePrerelease = Boolean(options.includePrerelease);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-  try {
-    logger?.info('update-check-started', { includePrerelease, source });
-    const { synchronized, pending } = await fetchSynchronizedReleases(includePrerelease, controller.signal, logger);
-    if (pending) return pending;
-    if (!synchronized.length) throw releaseSyncPending('暂未找到 GitHub 与 GitCode 产物均已同步的版本，请稍后再检查。');
-    const latest = synchronized[0];
-    const release = source === 'github'
-      ? githubReleaseInfo(latest.githubRelease, latest.verifiedDigests)
-      : gitcodeReleaseInfo(latest.gitcodeRelease, latest.verifiedDigests);
-    logger?.info('update-check-succeeded', { source: release.source, version: release.version, durationMs: Date.now() - startedAt });
-    return release;
-  } catch (error) {
-    logger?.[error?.status === 429 ? 'warning' : 'error']('update-check-failed', {
-      errorName: error?.name || 'Error',
-      httpStatus: error?.status || 0,
-      retryAt: error?.retryAt || 0,
-      message: error?.message || String(error),
-      causeCode: error?.cause?.code || '',
-      durationMs: Date.now() - startedAt,
-    });
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function registerUnavailableTechnicalPlanIpc(error) {
   const message = `工作区数据库初始化失败：${error?.message || String(error)}`;
   const throwUnavailable = () => {
@@ -1012,68 +797,18 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   });
 
   ipcMain.handle('app:get-latest-version', (_event, source) => fetchLatestReleaseInfo({ includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source }));
-  ipcMain.handle('app:get-release-history', async (_event, source) => {
-    const channel = source === 'gitcode' ? 'gitcode' : 'github';
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    try {
-      const url = channel === 'gitcode' ? `${gitcodeReleasesApiUrl}?per_page=100&direction=desc` : `${releasesApiUrl}?per_page=100`;
-      const payload = await fetchReleaseJson(url, controller.signal, channel);
-      return releaseHistory(payload, shouldIncludePrerelease(app));
-    } finally {
-      clearTimeout(timer);
-    }
-  });
+  ipcMain.handle('app:get-release-history', (_event, source) => fetchReleaseHistory(source, shouldIncludePrerelease(app)));
   ipcMain.handle('app:open-log-directory', async () => {
     fs.mkdirSync(appLogger.directory, { recursive: true });
     const error = await shell.openPath(appLogger.directory);
     return error ? { success: false, message: error } : { success: true };
   });
-  ipcMain.handle('app:download-release-installer', async (event, source) => {
-    const webContents = event.sender;
-    const selectedSource = normalizeUpdateSource(source);
-    const checkedRelease = await fetchLatestReleaseInfo({ includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source: selectedSource });
-    if (checkedRelease.syncPending) {
-      return { success: false, downloaded: false, message: checkedRelease.syncMessage };
-    }
-    if (compareReleaseVersions(checkedRelease.version, app.getVersion()) <= 0) {
-      return { success: false, downloaded: false, message: '当前没有可升级的版本，请刷新更新状态。' };
-    }
-    const sources = selectedSource === 'auto' && checkedRelease.source === 'gitcode' ? ['gitcode', 'github'] : [checkedRelease.source];
-    let lastError;
-    for (const candidate of sources) {
-      try {
-        const release = candidate === checkedRelease.source
-          ? checkedRelease
-          : await fetchLatestReleaseInfo({ includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source: candidate });
-        if (release.syncPending) return { success: false, downloaded: false, message: release.syncMessage };
-        if (release.version !== checkedRelease.version) {
-          return { success: false, downloaded: false, message: '两个更新渠道的版本已发生变化，请刷新状态后重试。' };
-        }
-        const asset = release.assets.find((item) => item.browser_download_url === release.download_url && item.name === release.download_name);
-        if (!asset) throw new Error('未找到当前系统的官方安装包');
-        const result = await downloadReleaseInstaller({
-          app,
-          mainWindow,
-          url: asset.browser_download_url,
-          fileName: asset.name,
-          version: release.version,
-          size: asset.size,
-          digest: asset.digest,
-          logger: appLogger,
-          onProgress: (progress) => webContents.send('app:update-progress', progress),
-        });
-        if (result.success) return { ...result, source: candidate };
-        if (result.canceled) return result;
-        lastError = new Error(result.message || '下载安装包失败');
-      } catch (error) {
-        lastError = error;
-      }
-      appLogger?.warning('update-download-source-failed', { source: candidate, message: lastError?.message || String(lastError) });
-    }
-    return { success: false, downloaded: false, message: lastError?.message || '下载安装包失败' };
-  });
-
+  ipcMain.handle('app:download-release-installer', (event, source) => downloadReleaseInstaller({
+    app, mainWindow, source, logger: appLogger,
+    onProgress: (progress) => {
+      if (!event.sender.isDestroyed()) event.sender.send('app:update-progress', progress);
+    },
+  }));
   ipcMain.handle('app:cancel-release-installer-download', () => cancelReleaseInstallerDownload({ mainWindow }));
 
   ipcMain.handle('app:install-downloaded-release', () => installDownloadedRelease({ app, mainWindow }));

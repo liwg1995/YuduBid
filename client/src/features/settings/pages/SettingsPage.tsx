@@ -970,7 +970,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         const percent = Math.max(0, Math.min(100, Number(event.percent || 0)));
         return {
           ...prev,
-          // 100% 只表示文件传输结束；Main 仍需完成大小和 SHA-256 校验。
+          // 等主进程返回下载结果后再开放安装入口。
           status: 'downloading',
           percent,
           transferred: Number(event.transferred || prev.transferred || 0),
@@ -978,7 +978,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           bytesPerSecond: Number(event.bytesPerSecond || 0),
           fileName: event.fileName || prev.fileName,
           version: event.version || prev.version,
-          message: percent >= 100 ? '下载完成，正在校验安装包' : '正在下载安装包',
+          message: percent >= 100 ? '安装包校验通过' : '正在下载安装包',
         };
       });
     });
@@ -1173,7 +1173,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       fileName: latestRelease.download_name || '',
       version: latestRelease.version,
       total: size,
-      message: '正在下载安装包',
+      message: '正在核对版本与安装包信息',
     }));
 
     try {
@@ -1222,11 +1222,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         showToast(result.message || '取消更新下载失败', 'error');
         return;
       }
-      setReleaseDownloadState(createInitialReleaseDownloadState({
-        fileName: latestRelease?.download_name || releaseDownloadState.fileName,
-        version: latestRelease?.version || releaseDownloadState.version,
-        total: findReleaseAssetSize(latestRelease),
-      }));
+      // 由原下载请求统一收尾，避免取消结果较晚返回时清空已完成或新发起的下载。
+      if (!result?.canceled) return;
       showToast(result?.message || '已取消更新下载', 'info');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '取消更新下载失败', 'error');
@@ -2871,7 +2868,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   <div className={`release-download-progress is-${releaseDownloadState.status}`}>
                     <div className="release-download-progress-head">
                       <strong>
-                        {releaseDownloaded ? '安装包已准备好' : releaseDownloading ? (releaseDownloadState.percent >= 100 ? '正在校验安装包' : '正在下载安装包') : releaseDownloadState.status === 'error' ? '下载失败' : '安装包大小'}
+                        {releaseDownloaded ? '安装包已准备好' : releaseDownloading ? (releaseDownloadState.transferred ? '正在下载安装包' : '正在准备下载') : releaseDownloadState.status === 'error' ? '下载失败' : '安装包大小'}
                       </strong>
                       {!releaseDownloaded && <span>{Math.round(releaseDownloadState.percent)}%</span>}
                     </div>

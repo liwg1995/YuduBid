@@ -32,9 +32,9 @@ function parseSha256Digest(value) {
   return match ? match[1].toLowerCase() : '';
 }
 
-async function hashFile(filePath) {
+async function hashFile(filePath, signal) {
   const hash = crypto.createHash('sha256');
-  for await (const chunk of fs.createReadStream(filePath)) hash.update(chunk);
+  for await (const chunk of fs.createReadStream(filePath, { signal })) hash.update(chunk);
   return hash.digest('hex');
 }
 

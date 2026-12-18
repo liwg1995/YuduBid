@@ -18,7 +18,11 @@ class ReferenceRun extends TextRun {
 
 const number = /[0-9０-９]+(?:[ \t]*[.．\-－—–‑][ \t]*[0-9０-９]+)*/u;
 const reference = new RegExp('([图表])\\s*(' + number.source + ')', 'gu');
-const continuation = new RegExp('^\\s*(?:、|至|~|～)\\s*(' + number.source + ')', 'u');
+const continuation = new RegExp('^\\s*(、|，|,|和|及|以及|与|或|至|~|～)\\s*(' + number.source + ')', 'u');
+// “施工图7张”与“见图7、8人参加”中的数量不能因为存在同号题注而变成引用。
+const quantity = /^\s*(?:(?:,\d{3})+(?:\.\d+)?\s*(?=[张份幅套件个人元万亿])|[%％‰年月日天周张幅份套件个项页人台批处册部组次条座箱辆块类种级倍]|名(?!称)|本(?!身)|号|小时|分钟|秒钟|万?元|亿元|千克|公斤|千米|公里|平方米|立方米|米|吨|[:：]\s*\d|(?:[kmgt]i?b|[kmgt]hz|[mgk]bps|[cmun]?m|kg|kw|v|w)(?![a-z]))/iu;
+// 逗号也可引出独立句子。只有整组后续编号有明确结束位置时才把它们合并到本次引用。
+const referenceEnd = /^\s*(?:$|[，,、。；;！!？?）)】\]]|所示|所列|所述|对照|分别|可见|显示|中|为|的|及图|及表)/u;
 const captionPrefix = new RegExp('^([图表])\\s*(?:[：:、]\\s*|(' + number.source + ')[\\s:：、.．-]*)(.*)$', 'u');
 const normalize = value => String(value).normalize('NFKC').replace(/\s/g, '').replace(/[.—–‑]/gu, '-').replace(/(^|-)0+(?=\d)/g, '$1');
 
@@ -87,15 +91,21 @@ function createExpansionReferences(warn) {
       if (/(?:列表|报表|制表|图表|附表|附图|截图|地图)$/u.test(text.slice(Math.max(0, hit.index - 1), hit.index + 1))) continue;
       if (/(?:https?:\/\/|www\.)\S*$/i.test(text.slice(0, hit.index))) continue;
       let digits = first, end = hit.index + all.length;
+      let afterComma;
       while (digits) {
-        if (/^[%％年月日]/u.test(text.slice(end))) break;
+        const suffix = text.slice(end);
         const start = end - digits.length;
         const bookmark = spans.find(part => part.end > start && part.start < end && part.run.bookmark)?.run.bookmark;
+        const next = suffix.match(continuation);
+        if (!bookmark && (quantity.test(suffix) || (afterComma !== undefined && !next && !referenceEnd.test(suffix)))) {
+          if (afterComma !== undefined) matches.length = afterComma;
+          break;
+        }
         matches.push({ start, end, label, digits, bookmark });
-        const next = text.slice(end).match(continuation);
         if (!next) break;
+        if (next[1] === '，' || next[1] === ',') afterComma ??= matches.length;
         end += next[0].length;
-        digits = next[1];
+        digits = next[2];
       }
     }
     // REF 有时仅缓存数字且分成多个 run。按同一书签的连续结果合并，避免重复替换。
