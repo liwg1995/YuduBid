@@ -41,7 +41,8 @@ static class ApplyTemplateFieldsAction
                 var candidates = TemplateFieldScanner.Scan(document);
                 var normalized = NormalizeSelections(request, candidates);
                 var mainPart = document.MainDocumentPart ?? throw new InvalidOperationException("投标模版缺少正文部件");
-                var nextWordId = mainPart.Document.Descendants<Wp.SdtId>()
+                var root = mainPart.RequireDocument();
+                var nextWordId = root.Descendants<Wp.SdtId>()
                     .Select(item => item.Val?.Value ?? 0)
                     .DefaultIfEmpty(0)
                     .Max() + 1;
@@ -67,7 +68,7 @@ static class ApplyTemplateFieldsAction
                     TemplateFieldSdtWriter.Apply(application.Candidate, application.Field, application.WordId);
                 }
 
-                mainPart.Document.Save();
+                root.Save();
                 var validationErrors = new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(document).Take(10).ToList();
                 if (validationErrors.Count > 0)
                 {

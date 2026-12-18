@@ -119,7 +119,9 @@ jobs:
 
       - name: Build OpenXML helper (Windows)
         if: runner.os == 'Windows'
-        run: npm run build:blind-helper -- win-x64
+        run: |
+          npm run build:blind-helper -- win-x64
+          npm run verify:openxml-documents
 
       - name: Smoke test Electron native dependencies
         run: npm run smoke:electron-native
@@ -174,6 +176,7 @@ jobs:
           for arch in x64 arm64; do
             rm -rf vendor/openxmlhelper
             npm run build:blind-helper -- "osx-${arch}"
+            if [ "$arch" = "$(node -p process.arch)" ]; then npm run verify:openxml-documents; fi
             for attempt in 1 2 3; do
               echo "Build macOS ${arch} artifacts, attempt ${attempt}/3."
               if npx electron-builder --mac dmg --"${arch}" --publish never -c.electronDist="$ELECTRON_DIST_DIR"; then
@@ -256,6 +259,9 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag_name || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -300,17 +306,7 @@ jobs:
           test -n "$(find release-assets -maxdepth 1 -name '*.dmg' -print -quit)"
           test "$(find release-assets -maxdepth 1 -name '*-sha256.txt' | wc -l)" -eq 2
           (cd release-assets && sha256sum -c *-sha256.txt)
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            if [ "$(gh release view "$TAG_NAME" --json isDraft --jq '.isDraft')" != "true" ]; then
-              echo "Release 已公开发布，拒绝覆盖附件。"
-              exit 1
-            fi
-            gh release edit "$TAG_NAME" --title "$TAG_NAME" --notes-file release_notes.md
-          else
-            gh release create "$TAG_NAME" --draft --title "$TAG_NAME" --notes-file release_notes.md
-          fi
-          gh release upload "$TAG_NAME" release-assets/* --clobber
-          gh release edit "$TAG_NAME" --draft=false
+          node .github/scripts/publish-release.mjs release-assets/*
 
   sync-gitcode-release:
     name: Sync release to GitCode

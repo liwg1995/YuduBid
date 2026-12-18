@@ -1,3 +1,4 @@
+import { gitcodeReleaseStatus } from './publish-release.mjs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -111,12 +112,13 @@ async function fetchGithubRelease() {
 async function main() {
   const githubRelease = await fetchGithubRelease();
   if (githubRelease.tag_name !== tag) throw new Error(`GitHub Release tag does not match ${tag}`);
+  if (githubRelease.draft) throw new Error('不能同步尚未公开的 GitHub 草稿');
   const releasePath = `/releases/${encodeURIComponent(tag)}`;
   const releaseInfo = { name: githubRelease.name || tag, body: githubRelease.body };
   if (notesOnly) {
     const release = await request(releasePath, { allow404: true });
     if (!release) throw new Error(`GitCode Release ${tag} does not exist`);
-    await request(releasePath, { method: 'PATCH', body: JSON.stringify({ ...releaseInfo, release_status: release.release_status || 'latest' }) });
+    await request(releasePath, { method: 'PATCH', body: JSON.stringify({ ...releaseInfo, release_status: gitcodeReleaseStatus(githubRelease, true, release.release_status) }) });
     console.log(`GitCode Release notes synchronized: ${tag}`);
     return;
   }
@@ -194,7 +196,7 @@ async function main() {
       throw new Error(`GitCode asset is missing or has the wrong size: ${basename(file)}`);
     }
   }
-  await request(releasePath, { method: 'PATCH', body: JSON.stringify({ ...releaseInfo, release_status: 'latest' }) });
+  await request(releasePath, { method: 'PATCH', body: JSON.stringify({ ...releaseInfo, release_status: gitcodeReleaseStatus(githubRelease, checksumsOnly, release.release_status) }) });
   for (const asset of checksums) {
     const url = `https://gitcode.com/${repoPath}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(asset.name)}`;
     for (let attempt = 1; ; attempt += 1) {

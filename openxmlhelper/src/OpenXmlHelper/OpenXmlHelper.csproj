@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <WarningsAsErrors>$(WarningsAsErrors);CS8600;CS8602</WarningsAsErrors>
     <InvariantGlobalization>false</InvariantGlobalization>
     <AssemblyName>openxmlhelper</AssemblyName>
     <RootNamespace>Yibiao.OpenXmlHelper</RootNamespace>

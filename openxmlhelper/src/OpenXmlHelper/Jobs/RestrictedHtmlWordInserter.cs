@@ -129,7 +129,8 @@ static partial class RestrictedHtmlWordInserter
 
         var mainPart = wordDocument.MainDocumentPart ?? throw new InvalidOperationException("Word 缺少正文部件");
         var tag = $"{TagPrefix}{normalizedTargetId}";
-        var targets = mainPart.Document.Descendants<Wp.SdtBlock>()
+        var body = mainPart.RequireDocument().Body ?? throw new InvalidOperationException("Word 缺少正文");
+        var targets = body.Descendants<Wp.SdtBlock>()
             .Where(item => string.Equals(
                 item.SdtProperties?.GetFirstChild<Wp.Tag>()?.Val?.Value,
                 tag,
@@ -156,6 +157,7 @@ static partial class RestrictedHtmlWordInserter
         FigureAssets assets,
         bool cacheAssets = false)
     {
+        var root = mainPart.RequireDocument();
         var prepared = PrepareHtml(workspace, imageMaxWidthPercent, htmlDocument, assets, cacheAssets);
         // 每个 ol 独立计数，不能沿用前一个列表；显式 start 仍由转换器处理。
         var converter = new HtmlConverter(mainPart) { ContinueNumbering = false };
@@ -167,7 +169,7 @@ static partial class RestrictedHtmlWordInserter
         if (section is not null) content.AppendChild(section);
         InsertFigures(mainPart, content, prepared.Figures);
         System.Diagnostics.Debug.Assert(section is null || ReferenceEquals(content.LastChild, section));
-        mainPart.Document.Save();
+        root.Save();
         return content.ChildElements.Count - (section is null ? 0 : 1);
     }
 
@@ -374,7 +376,7 @@ static partial class RestrictedHtmlWordInserter
         if (figures.Count == 0) return;
         var specs = figures.ToDictionary(item => item.Token, StringComparer.Ordinal);
         var contentWidth = ResolvePageContentWidth(mainPart, content);
-        var nextDrawingId = mainPart.Document.Descendants<DW.DocProperties>()
+        var nextDrawingId = mainPart.RequireDocument().Descendants<DW.DocProperties>()
             .Select(item => item.Id?.Value ?? 0U)
             .DefaultIfEmpty(0U)
             .Max() + 1U;
@@ -475,7 +477,7 @@ static partial class RestrictedHtmlWordInserter
     /// <summary>读取正文或目标内容控件所在节的宽度，未设置页面参数时按 A4 与 2 cm 页边距处理。</summary>
     static long ResolvePageContentWidth(MainDocumentPart mainPart, OpenXmlCompositeElement target)
     {
-        var body = mainPart.Document.Body;
+        var body = mainPart.Document?.Body;
         var passedTarget = false;
         var section = target is Wp.Body
             ? target.GetFirstChild<Wp.SectionProperties>()

@@ -11,7 +11,7 @@ import type { PluginNavigationTarget } from './shared/types/plugin';
 import { canNavigateToSection } from './shared/navigationBlocker';
 import { shouldReduceMotion } from './shared/motionPreference';
 import { getStoredUiAppearance, UI_APPEARANCE_CHANGE_EVENT, type UiAppearance } from './shared/uiAppearance';
-import { compareReleaseVersions } from './shared/utils/releaseVersion';
+import { compareReleaseVersions } from './shared/utils/releaseVersion.mjs';
 import './styles/startupUpdateNotice.css';
 
 const MODERN_WELCOME_STORAGE_KEY = 'yudubid-modern-welcome-v2';

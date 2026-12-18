@@ -37,7 +37,7 @@ static class TemplateFieldScanner
         IReadOnlyList<TemplateChapterRange>? chapterRanges = null)
     {
         var part = document.MainDocumentPart ?? throw new InvalidOperationException("投标模版缺少正文部件");
-        var body = part.Document.Body ?? throw new InvalidOperationException("投标模版正文为空");
+        var body = part.Document?.Body ?? throw new InvalidOperationException("投标模版正文为空");
         var result = new TemplateFieldCandidateFile();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var order = 0;

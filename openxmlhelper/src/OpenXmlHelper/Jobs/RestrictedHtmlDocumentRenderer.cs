@@ -79,13 +79,12 @@ static class RestrictedHtmlDocumentRenderer
         if (File.Exists(outputPath)) File.Delete(outputPath);
 
         using var document = WordprocessingDocument.Create(outputPath, WordprocessingDocumentType.Document);
-        CreateSkeleton(document, format, chrome);
-        var mainPart = document.MainDocumentPart!;
+        var (mainPart, _, body) = CreateSkeleton(document, format, chrome);
         // 样张是临时派生文件；完整校验仍由正式正文插入路径负责。
         var blockCount = RestrictedHtmlWordInserter.InsertIntoContent(
             assetRoot,
             mainPart,
-            mainPart.Document.Body!,
+            body,
             format.Number(format.Section("image"), "max_width_percent", 90),
             prepared.Document,
             assets,
@@ -101,16 +100,15 @@ static class RestrictedHtmlDocumentRenderer
         var basicPage = new Dictionary<string, JsonElement>();
         foreach (var name in new[] { "paper_size", "orientation", "two_column", "margin_top_cm", "margin_bottom_cm", "margin_left_cm", "margin_right_cm" })
         {
-            if (format.Section("page").TryGetProperty(name, out var value)) basicPage[name] = value;
+            var value = format.Child(format.Section("page"), name);
+            if (value.ValueKind != JsonValueKind.Undefined) basicPage[name] = value;
         }
         var basic = new FormatReader(JsonSerializer.SerializeToElement(new { page = basicPage }));
         var ranges = ParseHtml(html).Body!.Children.ToList();
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         using var document = WordprocessingDocument.Create(outputPath, WordprocessingDocumentType.Document);
         // 默认样式保持基础值，模板字体由选中的段落直接格式承载。
-        CreateSkeleton(document, basic, ChromeAssets.Empty);
-        var mainPart = document.MainDocumentPart!;
-        var body = mainPart.Document!.Body!;
+        var (mainPart, documentRoot, body) = CreateSkeleton(document, basic, ChromeAssets.Empty);
         var result = new List<OpenXmlElement>();
         var blockCount = 0;
         var index = 0;
@@ -147,7 +145,7 @@ static class RestrictedHtmlDocumentRenderer
             body.RemoveAllChildren();
             body.Append(pageElements);
             body.AppendChild(section);
-            if (!ChapterFrameEnabled(pageFormat)) ApplyTwoColumnHeadingSections(mainPart, body, pageFormat);
+            if (!ChapterFrameEnabled(pageFormat)) ApplyTwoColumnHeadingSections(body, pageFormat);
             RemoveLeadingPageBreak(body);
             // 同一页面范围内的父标题和正文连续；仅在模板页面切换时另起一页。
             if (index < ranges.Count)
@@ -165,16 +163,14 @@ static class RestrictedHtmlDocumentRenderer
         body.Append(result);
         // 分范围转换时图片编号从各范围起算；合成后统一文档及页眉页脚的绘图编号。
         uint drawingId = 1;
-        var roots = new OpenXmlElement[] { mainPart.Document }
-            .Concat(mainPart.HeaderParts.Select(part => (OpenXmlElement)part.Header))
-            .Concat(mainPart.FooterParts.Select(part => (OpenXmlElement)part.Footer));
+        var roots = new OpenXmlPartRootElement[] { documentRoot }
+            .Concat(mainPart.HeaderParts.Select(part => part.Header).OfType<Wp.Header>())
+            .Concat(mainPart.FooterParts.Select(part => part.Footer).OfType<Wp.Footer>());
         foreach (var root in roots)
         {
             foreach (var drawing in root.Descendants<DW.DocProperties>()) drawing.Id = drawingId++;
+            root.Save();
         }
-        mainPart.Document.Save();
-        foreach (var part in mainPart.HeaderParts) part.Header.Save();
-        foreach (var part in mainPart.FooterParts) part.Footer.Save();
         return new RenderResult(blockCount, CollectParagraphRoles(document), assets.Warnings);
     }
 
@@ -250,7 +246,7 @@ static class RestrictedHtmlDocumentRenderer
     /// </summary>
     static IReadOnlyList<string> CollectParagraphRoles(WordprocessingDocument document)
     {
-        var content = document.MainDocumentPart?.Document.Body;
+        var content = document.MainDocumentPart?.Document?.Body;
         if (content is null) return [];
 
         var roles = new List<string>();
@@ -353,15 +349,18 @@ static class RestrictedHtmlDocumentRenderer
     }
 
     /// <summary>创建包含页面、样式、页眉页脚的空白文档。</summary>
-    static void CreateSkeleton(WordprocessingDocument document, FormatReader format, ChromeAssets chrome)
+    static (MainDocumentPart Part, Wp.Document Root, Wp.Body Body) CreateSkeleton(WordprocessingDocument document, FormatReader format, ChromeAssets chrome)
     {
         var mainPart = document.AddMainDocumentPart();
         AddStyles(mainPart, format);
         AddDocumentSettings(mainPart);
 
         var section = CreateSectionProperties(mainPart, format, chrome);
-        mainPart.Document = new Wp.Document(new Wp.Body(section));
-        mainPart.Document.Save();
+        var body = new Wp.Body(section);
+        var root = new Wp.Document(body);
+        mainPart.Document = root;
+        root.Save();
+        return (mainPart, root, body);
     }
 
     /// <summary>写入默认正文与六级标题样式，HTML 转换器可直接复用。</summary>
@@ -941,7 +940,8 @@ static class RestrictedHtmlDocumentRenderer
     static void ApplyFormatting(WordprocessingDocument document, FormatReader format, IReadOnlyList<TableSpec> tableSpecs, bool rangeOnly = false)
     {
         var mainPart = document.MainDocumentPart ?? throw new InvalidOperationException("Word 缺少正文部件");
-        var content = mainPart.Document.Body ?? throw new InvalidOperationException("Word 缺少正文");
+        var root = mainPart.RequireDocument();
+        var content = root.Body ?? throw new InvalidOperationException("Word 缺少正文");
         var tableCaptions = content.Elements<Wp.Paragraph>()
             .Where(paragraph => paragraph.InnerText.Contains(TableCaptionMarker, StringComparison.Ordinal))
             .ToHashSet();
@@ -955,9 +955,9 @@ static class RestrictedHtmlDocumentRenderer
         ApplyNumbering(mainPart, format, rangeOnly ? IsolateNumbering(mainPart, content) : null);
         // 页框和一级标题通栏沿用现有互斥规则；整本导出的分栏在页面范围合并后应用。
         if (ChapterFrameEnabled(format)) ApplyChapterFrames(content, format, tableCaptions);
-        else if (!rangeOnly) ApplyTwoColumnHeadingSections(mainPart, content, format);
+        else if (!rangeOnly) ApplyTwoColumnHeadingSections(content, format);
         if (!rangeOnly) RemoveLeadingPageBreak(content);
-        mainPart.Document.Save();
+        root.Save();
     }
 
     /// <summary>依据临时标记区分标题、正文、列表和图注。</summary>
@@ -1842,14 +1842,13 @@ static class RestrictedHtmlDocumentRenderer
 
     /// <summary>双栏文档用连续分节把一级标题单独置于通栏。</summary>
     static void ApplyTwoColumnHeadingSections(
-        MainDocumentPart mainPart,
         Wp.Body content,
         FormatReader format)
     {
         var page = format.Section("page");
         if (format.Text(page, "orientation", "portrait") != "landscape"
             || !format.Bool(page, "two_column", false)) return;
-        var finalSection = mainPart.Document.Body?.Elements<Wp.SectionProperties>().LastOrDefault();
+        var finalSection = content.Elements<Wp.SectionProperties>().LastOrDefault();
         if (finalSection is null) return;
 
         var headings = content.Elements<Wp.Paragraph>()

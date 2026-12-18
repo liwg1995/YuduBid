@@ -1,6 +1,7 @@
 import TextModelRoutingSettings from '../components/TextModelRoutingSettings';
 import ModelPresetSettings, { modelPresetName } from '../components/ModelPresetSettings';
 import TextModelAdvancedSettings from '../components/TextModelAdvancedSettings';
+import { compareReleaseVersions } from '../../../shared/utils/releaseVersion.mjs';
 import ModelConnectionStatus from '../../../shared/ui/ModelConnectionStatus';
 import ModelNamePicker from '../components/ModelNamePicker';
 import ModelPresetEditor from '../components/ModelPresetEditor';
@@ -492,38 +493,6 @@ function getImageModelPlaceholder(provider: ImageModelProvider) {
   if (provider === 'comfyui') return '例如 dreamshaper_8.safetensors';
   if (provider === 'custom') return '请输入 OpenAI-like 生图模型名称';
   return 'gemini-3.1-flash-image-preview';
-}
-
-function normalizeVersionText(version: string) {
-  return String(version || '').trim().replace(/^v/i, '');
-}
-
-function parseVersionText(version: string) {
-  const normalized = normalizeVersionText(version);
-  const [core = '', prerelease = ''] = normalized.split('-', 2);
-  return {
-    numbers: core.split('.').map((part) => Number.parseInt(part, 10) || 0),
-    prerelease,
-  };
-}
-
-function compareVersions(left: string, right: string) {
-  const leftVersion = parseVersionText(left);
-  const rightVersion = parseVersionText(right);
-  const length = Math.max(leftVersion.numbers.length, rightVersion.numbers.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const delta = (leftVersion.numbers[index] || 0) - (rightVersion.numbers[index] || 0);
-    if (delta !== 0) return delta;
-  }
-
-  if (leftVersion.prerelease && !rightVersion.prerelease) return -1;
-  if (!leftVersion.prerelease && rightVersion.prerelease) return 1;
-  if (leftVersion.prerelease !== rightVersion.prerelease) {
-    return leftVersion.prerelease.localeCompare(rightVersion.prerelease);
-  }
-
-  return 0;
 }
 
 function createDefaultImageModelProfiles(): ImageModelProfiles {
@@ -1153,7 +1122,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         showToast(release.syncMessage || '更新渠道尚未同步完成，请稍后刷新。', 'info');
         return;
       }
-      if (compareVersions(release.version, appVersion) > 0) {
+      if (compareReleaseVersions(release.version, appVersion) > 0) {
         if (!isDirectReleaseDownloadUrl(release.download_url)) {
           showToast(`发现新版本 ${release.version}，安装包仍在构建或上传，请稍后重新检测`, 'info');
           return;
@@ -2010,10 +1979,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       ]
     : [];
 
-  const hasNewRelease = Boolean(latestRelease?.version && compareVersions(latestRelease.version, appVersion) > 0);
+  const hasNewRelease = Boolean(latestRelease?.version && compareReleaseVersions(latestRelease.version, appVersion) > 0);
   const availableReleaseHistory = latestRelease?.version
-    ? [...new Map([...releaseHistory, latestRelease].filter((release) => release.version && compareVersions(release.version, appVersion) > 0 && compareVersions(release.version, latestRelease.version) <= 0).map((release) => [release.version, release])).values()]
-      .sort((left, right) => compareVersions(left.version, right.version))
+    ? [...new Map([...releaseHistory, latestRelease].filter((release) => release.version && compareReleaseVersions(release.version, appVersion) > 0 && compareReleaseVersions(release.version, latestRelease.version) <= 0).map((release) => [release.version, release])).values()]
+      .sort((left, right) => compareReleaseVersions(left.version, right.version))
     : [];
   const displayedRelease = availableReleaseHistory.find((release) => release.version === selectedReleaseVersion) || latestRelease;
   const latestDownloadUrl = isDirectReleaseDownloadUrl(latestRelease?.download_url) ? latestRelease?.download_url : '';

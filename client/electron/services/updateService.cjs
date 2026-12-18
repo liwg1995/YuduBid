@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { normalizeVersion } = require('../../src/shared/utils/releaseChannel.mjs');
 const { spawn } = require('node:child_process');
 const { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile } = require('../utils/updateIntegrity.cjs');
 
@@ -15,10 +16,6 @@ const updateState = {
 
 function setProgressBar(mainWindow, progress) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(progress);
-}
-
-function normalizeVersion(value) {
-  return String(value || '').trim().replace(/^v/i, '');
 }
 
 function sanitizeInstallerName(value, fallbackName) {

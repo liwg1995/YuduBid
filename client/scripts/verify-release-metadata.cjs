@@ -40,7 +40,7 @@ async function main() {
     assert.equal(count, 1);
   }
   const releases = [{tag_name:'v1.0.0'}];
-  const channels = requests => readReleaseChannels(requests, () => true, () => 0, tag => tag.slice(1));
+  const channels = requests => readReleaseChannels(requests, false);
   const rate = () => Promise.reject(Object.assign(new Error('429'), {status:429,retryAt:time+60000}));
   for (const requests of [[rate(), releases], [releases, rate()], [rate(), rate()]]) {
     const {pending} = await channels(requests);

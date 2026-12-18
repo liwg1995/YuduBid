@@ -7,6 +7,9 @@ const { registerFullBlindCheckIpc } = require('./fullBlindCheckIpc.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { normalizeVersion } = require('../../src/shared/utils/releaseChannel.mjs');
+const { compareReleaseVersions } = require('../../src/shared/utils/releaseVersion.mjs');
+const { createReleaseJsonFetcher, shouldIncludePrerelease, releaseHistory, selectSynchronizedReleases } = require('../services/releaseMetadataService.cjs');
 const { BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerAgentIpc } = require('./agentIpc.cjs');
@@ -541,10 +544,6 @@ function normalizeExternalUrl(value) {
   }
 }
 
-function normalizeVersion(value) {
-  return String(value || '').trim().replace(/^v/i, '');
-}
-
 function normalizeReleaseAsset(asset) {
   return {
     name: String(asset?.name || ''),
@@ -602,26 +601,7 @@ function pickReleaseDownloadAsset(assets = []) {
   return candidates[0];
 }
 
-const fetchReleaseJson = require('../services/releaseMetadataService.cjs').createReleaseJsonFetcher({ syncPending: releaseSyncPending });
-
-function shouldIncludePrerelease(app) {
-  return String(app?.getVersion?.() || '').includes('-') || process.env.YIBIAO_INCLUDE_PRERELEASE_UPDATE === '1';
-}
-
-function compareReleaseVersions(left, right) {
-  const parse = (value) => {
-    const [numbers, suffix = ''] = normalizeVersion(value).split('-', 2);
-    return { parts: numbers.split('.').map(Number), suffix };
-  };
-  const a = parse(left);
-  const b = parse(right);
-  for (let index = 0; index < 3; index += 1) {
-    if (a.parts[index] !== b.parts[index]) return a.parts[index] - b.parts[index];
-  }
-  if (!a.suffix && b.suffix) return 1;
-  if (a.suffix && !b.suffix) return -1;
-  return a.suffix.localeCompare(b.suffix, undefined, { numeric: true });
-}
+const fetchReleaseJson = createReleaseJsonFetcher({ syncPending: releaseSyncPending });
 
 function releaseAssets(release) {
   return (Array.isArray(release?.assets) ? release.assets : []).map(normalizeReleaseAsset);
@@ -675,32 +655,16 @@ async function verifyGitcodeReleaseChecksums(release, verifiedDigests, signal) {
 }
 
 async function fetchSynchronizedReleases(includePrerelease, signal, logger, limit = 1) {
-  const eligible = (release) => release?.tag_name && !release.draft
-    && (includePrerelease || !release.prerelease)
-    && /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(normalizeVersion(release.tag_name));
-  const { pending, payloads } = await require('../services/releaseMetadataService.cjs').readReleaseChannels([
+  return selectSynchronizedReleases([
     fetchReleaseJson(`${releasesApiUrl}?per_page=100`, signal),
     fetchReleaseJson(`${gitcodeReleasesApiUrl}?per_page=100&direction=desc`, signal, 'gitcode'),
-  ], eligible, compareReleaseVersions, normalizeVersion, logger);
-  if (pending) return { pending };
-  const [githubPayload, gitcodePayload] = payloads;
-  const gitcodeByVersion = new Map((Array.isArray(gitcodePayload) ? gitcodePayload : [])
-    .filter(eligible).map((release) => [normalizeVersion(release.tag_name), release]));
-  const githubReleases = (Array.isArray(githubPayload) ? githubPayload : [])
-    .filter(eligible).sort((left, right) => compareReleaseVersions(right.tag_name, left.tag_name));
-  const synchronized = [];
-  for (const githubRelease of githubReleases) {
-    const gitcodeRelease = gitcodeByVersion.get(normalizeVersion(githubRelease.tag_name));
-    if (!gitcodeRelease) continue;
-    const verifiedDigests = releaseIsSynchronized(githubRelease, gitcodeRelease);
-    if (verifiedDigests && await verifyGitcodeReleaseChecksums(gitcodeRelease, verifiedDigests, signal)) {
-      synchronized.push({ githubRelease, gitcodeRelease, verifiedDigests });
-      if (synchronized.length >= limit) break;
-    } else {
-      logger?.info('update-release-sync-pending', { version: normalizeVersion(githubRelease.tag_name) });
-    }
-  }
-  return { synchronized };
+  ], {
+    includePrerelease, logger, limit,
+    async verify(githubRelease, gitcodeRelease) {
+      const digests = releaseIsSynchronized(githubRelease, gitcodeRelease);
+      return digests && await verifyGitcodeReleaseChecksums(gitcodeRelease, digests, signal) ? digests : null;
+    },
+  });
 }
 
 function gitcodeReleaseInfo(release, verifiedDigests) {
@@ -1055,10 +1019,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     try {
       const url = channel === 'gitcode' ? `${gitcodeReleasesApiUrl}?per_page=100&direction=desc` : `${releasesApiUrl}?per_page=100`;
       const payload = await fetchReleaseJson(url, controller.signal, channel);
-      return (Array.isArray(payload) ? payload : [])
-        .filter((release) => release?.tag_name && !release.draft && (shouldIncludePrerelease(app) || !release.prerelease))
-        .map((release) => ({ version: normalizeVersion(release.tag_name), name: String(release.name || release.tag_name), body: String(release.body || ''), published_at: String(release.published_at || release.created_at || '') }))
-        .filter((release) => /^\d+\.\d+\.\d+/.test(release.version));
+      return releaseHistory(payload, shouldIncludePrerelease(app));
     } finally {
       clearTimeout(timer);
     }
@@ -1074,6 +1035,9 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     const checkedRelease = await fetchLatestReleaseInfo({ includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source: selectedSource });
     if (checkedRelease.syncPending) {
       return { success: false, downloaded: false, message: checkedRelease.syncMessage };
+    }
+    if (compareReleaseVersions(checkedRelease.version, app.getVersion()) <= 0) {
+      return { success: false, downloaded: false, message: '当前没有可升级的版本，请刷新更新状态。' };
     }
     const sources = selectedSource === 'auto' && checkedRelease.source === 'gitcode' ? ['gitcode', 'github'] : [checkedRelease.source];
     let lastError;

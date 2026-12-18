@@ -22,6 +22,10 @@ app
     assert.equal(typeof read('electron/services/taskMeter.cjs').createTaskMeter, 'function');
     assert.equal(typeof read('electron/services/documentOutlineTask.cjs').generateDocumentOutline, 'function');
     assert.equal(typeof read('electron/services/planExpansionReferences.cjs').createExpansionReferences, 'function');
+    const updates = read('electron/services/releaseMetadataService.cjs');
+    const { compareReleaseVersions } = read('src/shared/utils/releaseVersion.mjs');
+    assert(compareReleaseVersions('v1.2.0-rc.10', '1.2.0-rc.2') > 0);
+    assert.equal(updates.releaseHistory([{ tag_name: 'v1.2.0-rc.10' }], false).length, 0);
     const { db } = read('electron/services/sqliteDatabase.cjs').createSqliteDatabase(app);
     const store = read('electron/services/technicalPlanStore.cjs').createTechnicalPlanStore({ app, db });
     const figures = read('electron/services/bidFigure.cjs');

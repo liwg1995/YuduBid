@@ -31,6 +31,11 @@ static class WordWorkspace
 {
     public const int TextPreviewLimit = 500;
 
+    public static Wp.Document RequireDocument(this MainDocumentPart part)
+    {
+        return part.Document ?? throw new InvalidOperationException("Word 缺少正文根节点");
+    }
+
     public static string ResolveWorkspacePath(string workspace, string relativeOrAbsolute)
     {
         var value = (relativeOrAbsolute ?? "").Trim().Replace('/', Path.DirectorySeparatorChar);
@@ -82,18 +87,28 @@ static class WordWorkspace
             foreach (var path in sourcePaths)
             {
                 var document = WordprocessingDocument.Open(path, false);
-                var part = document.MainDocumentPart ?? throw new InvalidOperationException($"无法打开招标原件：{path}");
-                var body = part.Document.Body ?? throw new InvalidOperationException($"招标原件没有正文：{path}");
-                var styleOutlineLevels = ReadStyleOutlineLevels(part);
-                var blocks = new List<BlockInfo>();
-                var index = 0;
-                foreach (var child in body.ChildElements)
+                try
                 {
-                    blocks.Add(CreateBlock(child, path, ToRelativePath(workspace, path), index, styleOutlineLevels));
-                    index += 1;
-                }
+                    var part = document.MainDocumentPart ?? throw new InvalidOperationException($"无法打开招标原件：{path}");
+                    var body = part.Document?.Body ?? throw new InvalidOperationException($"招标原件没有正文：{path}");
+                    var styleOutlineLevels = ReadStyleOutlineLevels(part);
+                    var relativePath = ToRelativePath(workspace, path);
+                    var blocks = new List<BlockInfo>();
+                    var index = 0;
+                    foreach (var child in body.ChildElements)
+                    {
+                        blocks.Add(CreateBlock(child, path, relativePath, index, styleOutlineLevels));
+                        index += 1;
+                    }
 
-                map[path] = new SourceDocument(path, ToRelativePath(workspace, path), document, part, blocks);
+                    map[path] = new SourceDocument(path, relativePath, document, part, blocks);
+                }
+                catch
+                {
+                    // 解析失败时当前文档还未交给 map 管理，必须在此释放文件句柄。
+                    document.Dispose();
+                    throw;
+                }
             }
 
             return map;

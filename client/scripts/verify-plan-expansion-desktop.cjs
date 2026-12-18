@@ -8,16 +8,17 @@ const client=path.resolve(__dirname,'..');
  const shots=fs.mkdtempSync(path.join(os.tmpdir(),'标书检查界面截图-'));
  const debug=net.createServer();debug.listen(0,'127.0.0.1');await once(debug,'listening');const port=debug.address().port;await new Promise(resolve=>debug.close(resolve));
  const opened=path.join(root,'opened.json'),hook=path.join(root,'hook.cjs'),previewReads=path.join(root,'preview-reads.jsonl');
- fs.writeFileSync(hook,`if(process.versions.electron&&process.type==='browser'){const Module=require('node:module'),load=Module._load;let configured=false;Module._load=function(name,...args){const value=load.call(this,name,...args);if(name==='electron'&&!configured){configured=true;const {app,shell,ipcMain}=value;const handle=ipcMain.handle.bind(ipcMain);ipcMain.handle=(channel,listener)=>handle(channel,(event,payload,...rest)=>{if(channel==='technical-plan:figure-action'&&payload.nodeId==='fixture'&&payload.action==='history')return {versions:[]};if(channel==='technical-plan:read-plan-expansion-preview')require('node:fs').appendFileSync(${JSON.stringify(previewReads)},JSON.stringify({sectionId:payload?.sectionId})+'\\n','utf8');return listener(event,payload,...rest);});app.commandLine.appendSwitch('remote-debugging-port',${JSON.stringify(String(port))});shell.openExternal=async url=>require('node:fs').writeFileSync(${JSON.stringify(opened)},JSON.stringify({url}),'utf8');}return value;};}`,'utf8');
+ fs.writeFileSync(hook,`if(process.versions.electron&&process.type==='browser'){const Module=require('node:module'),load=Module._load;let configured=false;Module._load=function(name,...args){const value=load.call(this,name,...args);if(name==='electron'&&!configured){configured=true;const {app,shell,ipcMain}=value;app.getVersion=()=>'1.2.0+desktop-qa';const handle=ipcMain.handle.bind(ipcMain);ipcMain.handle=(channel,listener)=>handle(channel,(event,payload,...rest)=>{if(channel==='technical-plan:figure-action'&&payload.nodeId==='fixture'&&payload.action==='history')return {versions:[]};if(channel==='technical-plan:read-plan-expansion-preview')require('node:fs').appendFileSync(${JSON.stringify(previewReads)},JSON.stringify({sectionId:payload?.sectionId})+'\\n','utf8');return listener(event,payload,...rest);});app.commandLine.appendSwitch('remote-debugging-port',${JSON.stringify(String(port))});shell.openExternal=async url=>require('node:fs').writeFileSync(${JSON.stringify(opened)},JSON.stringify({url}),'utf8');}return value;};}`,'utf8');
  fs.appendFileSync(hook,`
  if (process.versions.electron && process.type === 'browser') {
+   process.env.YIBIAO_INCLUDE_PRERELEASE_UPDATE = '0';
    const request = globalThis.fetch;
    globalThis.fetch = async (url, ...args) => {
      if (String(url).startsWith('https://api.gitcode.com/api/v5/repos/oleime/YuduBid/releases')) {
        return new Response('', {status:429, headers:{'Retry-After':'60'}});
      }
      if (String(url).startsWith('https://api.github.com/repos/liwg1995/YuduBid/releases')) {
-       return Response.json([{tag_name:'v1.2.3'},{tag_name:'v2.0.0',draft:true}]);
+       return Response.json([{tag_name:'v1.2.3'},{tag_name:'v2.0.0',draft:true},{tag_name:'v3.0.0-rc.10',prerelease:false},{tag_name:'v4.0.0',prerelease:true}]);
      }
      return request(url,...args);
    };
@@ -93,7 +94,9 @@ const client=path.resolve(__dirname,'..');
   assert(limited.syncPending && limited.retryAt > Date.now() && !limited.download_url);
   assert.match(limited.syncMessage,/GitHub.*1[.]2[.]3.*GitCode.*429/);
   assert(!log.includes("Error occurred in handler for 'app:get-latest-version'"));
-  console.log('版本检查限流回退通过', limited.syncMessage);
+  const history = await evaluate("window.yibiao.getReleaseHistory('github')");
+  assert.deepEqual(history.map(item => item.version), ['1.2.3']);
+  console.log('正式版更新历史与限流回退通过', limited.syncMessage);
   await evaluate('(async()=>{const c=await window.yibiao.config.load();c.skill_settings={...c.skill_settings,skills:{...c.skill_settings?.skills,"technical-diagram":{enabled:true},"word-optimization":{enabled:true}}};c.image_model={...c.image_model,status:"available"};await window.yibiao.config.save(c);})()');
   const project=await evaluate("window.yibiao.technicalPlan.createProject({workflowKind:'existing-plan-expansion',projectName:'独立扩写设置回归'})");
   const projectId=project.project.id;

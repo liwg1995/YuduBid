@@ -1,5 +1,31 @@
 'use strict';
 
+const { normalizeVersion, isPrerelease } = require('../../src/shared/utils/releaseChannel.mjs');
+const { parseReleaseVersion, compareReleaseVersions } = require('../../src/shared/utils/releaseVersion.mjs');
+
+function shouldIncludePrerelease(app) {
+  return process.env.YIBIAO_INCLUDE_PRERELEASE_UPDATE === '1'
+    || Boolean(parseReleaseVersion(app?.getVersion?.())?.prerelease.length);
+}
+
+function eligibleReleases(payload, includePrerelease, logger) {
+  if (!Array.isArray(payload)) return [];
+  const releases = payload.filter((release) => release && !release.draft && release.release_status !== 'draft'
+    && typeof release.tag_name === 'string' && parseReleaseVersion(release.tag_name)
+    && (includePrerelease || !isPrerelease(release)));
+  if (releases.length !== payload.length) {
+    logger?.info('update-release-filtered', { includePrerelease, total: payload.length, eligible: releases.length });
+  }
+  return releases.sort((a, b) => compareReleaseVersions(b.tag_name, a.tag_name));
+}
+
+function releaseHistory(payload, includePrerelease) {
+  return eligibleReleases(payload, includePrerelease).map((release) => ({
+    version: normalizeVersion(release.tag_name), name: String(release.name || release.tag_name),
+    body: String(release.body || ''), published_at: String(release.published_at || release.created_at || ''),
+  }));
+}
+
 /** Release 元数据请求共用短时缓存和限流冷却；不缓存失败为有效版本。 */
 function createReleaseJsonFetcher({ fetchImpl = (...args) => fetch(...args), now = Date.now, syncPending } = {}) {
   const entries = new Map();
@@ -50,7 +76,7 @@ function createReleaseJsonFetcher({ fetchImpl = (...args) => fetch(...args), now
 }
 
 // 单渠道信息只用于展示，不能作为已核验的安装包返回。
-async function readReleaseChannels(requests, eligible, compare, normalize, logger) {
+async function readReleaseChannels(requests, includePrerelease, logger) {
   const results = await Promise.allSettled(requests);
   const limited = results.filter(result => result.status === 'rejected' && result.reason?.status === 429);
   if (!limited.length) {
@@ -62,8 +88,8 @@ async function readReleaseChannels(requests, eligible, compare, normalize, logge
   const channels = ['GitHub', 'GitCode'];
   const restricted = results.flatMap((result, i) => limited.includes(result) ? [channels[i]] : []).join('、');
   const index = results.findIndex(result => result.status === 'fulfilled' && Array.isArray(result.value));
-  const release = results[index]?.value.filter(eligible).sort((a, b) => compare(b.tag_name, a.tag_name))[0];
-  const version = release ? normalize(release.tag_name) : '';
+  const release = eligibleReleases(results[index]?.value, includePrerelease, logger)[0];
+  const version = release ? normalizeVersion(release.tag_name) : '';
   const reported = version ? `${channels[index]} 显示版本 ${version}。` : '';
   const retryTime = new Date(retryAt).toLocaleString('zh-CN', { hour12: false });
   logger?.warning('update-check-rate-limited', { restricted, retryAt, version });
@@ -73,4 +99,26 @@ async function readReleaseChannels(requests, eligible, compare, normalize, logge
   } };
 }
 
-module.exports = { createReleaseJsonFetcher, readReleaseChannels };
+async function selectSynchronizedReleases(requests, { includePrerelease, logger, verify, limit = 1 }) {
+  const { pending, payloads } = await readReleaseChannels(requests, includePrerelease, logger);
+  if (pending) return { pending };
+  const [githubPayload, gitcodePayload] = payloads;
+  const gitcodeByVersion = new Map(eligibleReleases(gitcodePayload, includePrerelease, logger)
+    .map((release) => [normalizeVersion(release.tag_name), release]));
+  const githubReleases = eligibleReleases(githubPayload, includePrerelease, logger);
+  const synchronized = [];
+  for (const githubRelease of githubReleases) {
+    const gitcodeRelease = gitcodeByVersion.get(normalizeVersion(githubRelease.tag_name));
+    if (!gitcodeRelease) continue;
+    const verifiedDigests = await verify(githubRelease, gitcodeRelease);
+    if (verifiedDigests) {
+      synchronized.push({ githubRelease, gitcodeRelease, verifiedDigests });
+      if (synchronized.length >= limit) break;
+    } else {
+      logger?.info('update-release-sync-pending', { version: normalizeVersion(githubRelease.tag_name) });
+    }
+  }
+  return { synchronized };
+}
+
+module.exports = { createReleaseJsonFetcher, readReleaseChannels, shouldIncludePrerelease, releaseHistory, selectSynchronizedReleases };

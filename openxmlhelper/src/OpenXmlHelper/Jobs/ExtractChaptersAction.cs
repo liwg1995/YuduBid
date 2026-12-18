@@ -69,8 +69,11 @@ static class ExtractChaptersAction
 
             var outputPath = WordWorkspace.ResolveWorkspacePath(workspace, request.Output);
             var chaptersOutputPath = Path.ChangeExtension(outputPath, ".chapters.json");
+            if (sourcePaths.Any(path => WordWorkspace.PathsEqual(path, outputPath) || WordWorkspace.PathsEqual(path, chaptersOutputPath)))
+            {
+                return JobResult.Fail("章节输出不能覆盖招标原件");
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-            if (File.Exists(chaptersOutputPath)) File.Delete(chaptersOutputPath);
 
             var session = WordWorkspace.OpenSources(workspace, sourcePaths);
             try
@@ -90,74 +93,7 @@ static class ExtractChaptersAction
                     return JobResult.Fail("多个一级目录命中了招标原文的同一位置");
                 }
 
-                var shellPath = sourcePaths[0];
-                File.Copy(shellPath, outputPath, overwrite: true);
-
-                using var dest = WordprocessingDocument.Open(outputPath, true);
-                var destPart = dest.MainDocumentPart ?? throw new InvalidOperationException("投标模版缺少正文部件");
-                var destBody = destPart.Document.Body ?? throw new InvalidOperationException("投标模版正文为空");
-                var sectPr = destBody.Elements<Wp.SectionProperties>().LastOrDefault()?.CloneNode(true);
-                destBody.RemoveAllChildren();
-                var importContexts = new Dictionary<string, CrossDocumentImportContext>(StringComparer.OrdinalIgnoreCase);
-                var chapterRanges = new List<TemplateChapterRange>();
-
-                foreach (var match in matches)
-                {
-                    var hit = match.Hit!;
-                    var source = session[hit.SourcePath];
-                    var otherStarts = matches
-                        .Where(item => WordWorkspace.PathsEqual(item.Hit!.SourcePath, hit.SourcePath))
-                        .Select(item => item.Hit!.BlockIndex)
-                        .ToHashSet();
-                    var range = ExtendRange(
-                        source.Blocks,
-                        match.Range ?? GetRange(source.Blocks, hit.BlockIndex, otherStarts),
-                        otherStarts);
-                    var startBlock = destBody.ChildElements.Count;
-                    var titleReplaced = false;
-                    foreach (var block in range)
-                    {
-                        var cloned = CloneLayoutBlock(block);
-                        if (!titleReplaced && cloned is Wp.Paragraph heading && !block.IsLayoutOnly)
-                        {
-                            ReplaceParagraphText(heading, match.Chapter.Title);
-                            titleReplaced = true;
-                        }
-
-                        if (!WordWorkspace.PathsEqual(hit.SourcePath, shellPath))
-                        {
-                            if (!importContexts.TryGetValue(hit.SourcePath, out var importContext))
-                            {
-                                importContext = new CrossDocumentImportContext(CreateStyleMap(source.Part, destPart));
-                                importContexts[hit.SourcePath] = importContext;
-                            }
-                            NormalizeStyleReferences(cloned, importContext.StyleIds);
-                            RemapNumbering(cloned, source.Part, destPart, importContext);
-                            RemapRelationships(cloned, source.Part, destPart, importContext.RelationshipIds);
-                        }
-
-                        destBody.AppendChild(cloned);
-                    }
-                    chapterRanges.Add(new TemplateChapterRange
-                    {
-                        Id = match.Chapter.Id.Length > 0 ? match.Chapter.Id : null,
-                        Title = match.Chapter.Title,
-                        StartBlock = startBlock,
-                        EndBlock = destBody.ChildElements.Count,
-                    });
-                }
-
-                if (sectPr is not null)
-                {
-                    destBody.AppendChild(sectPr);
-                }
-
-                destPart.Document.Save();
-                var chapterRangeFile = new TemplateChapterRangeFile { Chapters = chapterRanges };
-                File.WriteAllText(
-                    chaptersOutputPath,
-                    JsonSerializer.Serialize(chapterRangeFile, JsonOptions.Signal) + "\n",
-                    new UTF8Encoding(false));
+                WriteOutputs(sourcePaths[0], session, matches, outputPath, chaptersOutputPath);
                 return JobResult.Success(Name, WordWorkspace.ToRelativePath(workspace, outputPath));
             }
             finally
@@ -172,6 +108,109 @@ static class ExtractChaptersAction
         {
             return JobResult.Fail(exception.Message);
         }
+    }
+
+    // 先在同一目录完整生成正文和章节索引，避免输入损坏或文件占用时破坏原有成果。
+    static void WriteOutputs(string shellPath, Dictionary<string, SourceDocument> session, List<ChapterMatch> matches,
+        string outputPath, string chaptersOutputPath)
+    {
+        var prefix = Path.Combine(Path.GetDirectoryName(outputPath)!, $".{Guid.NewGuid():N}");
+        var tempDoc = prefix + ".docx";
+        var tempIndex = prefix + ".chapters.json";
+        var backup = prefix + ".bak";
+        try
+        {
+            File.Copy(shellPath, tempDoc);
+            var ranges = WriteChapters(tempDoc, shellPath, session, matches);
+            File.WriteAllText(tempIndex, JsonSerializer.Serialize(ranges, JsonOptions.Signal) + "\n", new UTF8Encoding(false));
+
+            var hasIndex = File.Exists(chaptersOutputPath);
+            if (hasIndex) File.Replace(tempIndex, chaptersOutputPath, backup);
+            else File.Move(tempIndex, chaptersOutputPath);
+            try
+            {
+                File.Move(tempDoc, outputPath, overwrite: true);
+            }
+            catch
+            {
+                if (hasIndex) File.Move(backup, chaptersOutputPath, overwrite: true);
+                else File.Delete(chaptersOutputPath);
+                throw;
+            }
+            File.Delete(backup);
+        }
+        finally
+        {
+            File.Delete(tempDoc);
+            File.Delete(tempIndex);
+        }
+    }
+
+    static TemplateChapterRangeFile WriteChapters(string outputPath, string shellPath,
+        Dictionary<string, SourceDocument> session, List<ChapterMatch> matches)
+    {
+        using var dest = WordprocessingDocument.Open(outputPath, true);
+        var destPart = dest.MainDocumentPart ?? throw new InvalidOperationException("投标模版缺少正文部件");
+        var destRoot = destPart.RequireDocument();
+        var destBody = destRoot.Body ?? throw new InvalidOperationException("投标模版正文为空");
+        var sectPr = destBody.Elements<Wp.SectionProperties>().LastOrDefault()?.CloneNode(true);
+        destBody.RemoveAllChildren();
+        var importContexts = new Dictionary<string, CrossDocumentImportContext>(StringComparer.OrdinalIgnoreCase);
+        var chapterRanges = new List<TemplateChapterRange>();
+
+        foreach (var match in matches)
+        {
+            var hit = match.Hit!;
+            var source = session[hit.SourcePath];
+            var otherStarts = matches
+                .Where(item => WordWorkspace.PathsEqual(item.Hit!.SourcePath, hit.SourcePath))
+                .Select(item => item.Hit!.BlockIndex)
+                .ToHashSet();
+            var range = ExtendRange(
+                source.Blocks,
+                match.Range ?? GetRange(source.Blocks, hit.BlockIndex, otherStarts),
+                otherStarts);
+            var startBlock = destBody.ChildElements.Count;
+            var titleReplaced = false;
+            foreach (var block in range)
+            {
+                var cloned = CloneLayoutBlock(block);
+                if (!titleReplaced && cloned is Wp.Paragraph heading && !block.IsLayoutOnly)
+                {
+                    ReplaceParagraphText(heading, match.Chapter.Title);
+                    titleReplaced = true;
+                }
+
+                if (!WordWorkspace.PathsEqual(hit.SourcePath, shellPath))
+                {
+                    if (!importContexts.TryGetValue(hit.SourcePath, out var importContext))
+                    {
+                        importContext = new CrossDocumentImportContext(CreateStyleMap(source.Part, destPart));
+                        importContexts[hit.SourcePath] = importContext;
+                    }
+                    NormalizeStyleReferences(cloned, importContext.StyleIds);
+                    RemapNumbering(cloned, source.Part, destPart, importContext);
+                    RemapRelationships(cloned, source.Part, destPart, importContext.RelationshipIds);
+                }
+
+                destBody.AppendChild(cloned);
+            }
+            chapterRanges.Add(new TemplateChapterRange
+            {
+                Id = match.Chapter.Id.Length > 0 ? match.Chapter.Id : null,
+                Title = match.Chapter.Title,
+                StartBlock = startBlock,
+                EndBlock = destBody.ChildElements.Count,
+            });
+        }
+
+        if (sectPr is not null)
+        {
+            destBody.AppendChild(sectPr);
+        }
+
+        destRoot.Save();
+        return new TemplateChapterRangeFile { Chapters = chapterRanges };
     }
 
     static List<ChapterMatch> ResolveChapters(string workspace, Dictionary<string, SourceDocument> session, List<ExtractChapterSpec> chapters)
