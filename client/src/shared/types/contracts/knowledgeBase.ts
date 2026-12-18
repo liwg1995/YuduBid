@@ -149,11 +149,15 @@ export interface KnowledgeImage {
 }
 
 export interface KnowledgeImageUploadResult extends KnowledgeBaseMutationResult {
+  failures?: string[];
+  retryId?: string;
   canceled?: boolean;
   images?: KnowledgeImage[];
 }
 
 export interface KnowledgeImageReference {
+  project?: string;
+  source?: string;
   database_path: string;
   node_id: string;
   title: string;

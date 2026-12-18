@@ -15,12 +15,13 @@ interface BidWordExportDialogProps {
   onConfirm: (mode: Exclude<BidWordExportMode, 'original-template'>, template?: BidExportTemplateRecord) => Promise<void>;
   onOriginal?: () => Promise<void>;
   extraOptions?: ReactNode;
+  toc?: { enabled: boolean; change: (value:boolean)=>void };
   title?: string;
   description?: string;
   kicker?: string;
 }
 
-function BidWordExportDialog({ open, onOpenChange, allowOriginal = false, originalAvailable = false, preferredMode, preferredTemplateId, disabled = false, onConfirm, onOriginal, extraOptions, title = '选择导出排版', description = '本次选择只影响当前导出的招投标文档，不影响其他业务模块。', kicker = '招投标 Word 导出' }: BidWordExportDialogProps) {
+function BidWordExportDialog({ open, onOpenChange, allowOriginal = false, originalAvailable = false, preferredMode, preferredTemplateId, disabled = false, onConfirm, onOriginal, extraOptions, toc, title = '选择导出排版', description = '本次选择只影响当前导出的招投标文档，不影响其他业务模块。', kicker = '招投标 Word 导出' }: BidWordExportDialogProps) {
   const { showToast } = useToast();
   const [mode, setMode] = useState<BidWordExportMode>('word-optimization');
   const [wordOptimizationEnabled, setWordOptimizationEnabled] = useState(false);
@@ -156,6 +157,10 @@ function BidWordExportDialog({ open, onOpenChange, allowOriginal = false, origin
             ) : null}
             <label className="bid-export-choice"><input type="radio" name="bid-export-mode" checked={mode === 'basic'} onChange={() => setMode('basic')} /><span><strong>基础格式</strong><small>不应用技能或自定义模板，保留兼容导出格式。</small></span></label>
           </fieldset>}
+          {toc && loaded && mode !== 'original-template' && <label className="bid-export-choice">
+            <input type="checkbox" disabled={unavailable} checked={toc.enabled} onChange={event=>toc.change(event.target.checked)}/>
+            <span><strong>插入 Word 自动目录</strong><small>收录前四级标题。在 Word 中更新域后核对页码。</small></span>
+          </label>}
           {extraOptions}
           </div>
           <div className="content-regenerate-actions">

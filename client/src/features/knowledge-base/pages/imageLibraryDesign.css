@@ -3,12 +3,12 @@
 :root[data-ui-appearance='modern'] .modern-image-header h2 { margin: 0 0 8px; font-size: 16px; line-height: 24px; }
 :root[data-ui-appearance='modern'] .modern-image-header p { font-size: 14px; line-height: 22px; }
 :root[data-ui-appearance='modern'] .modern-image-header > button, :root[data-ui-appearance='modern'] .modern-image-empty button { min-height: 32px; font-size: 14px; font-weight: 500; }
-:root[data-ui-appearance='modern'] .modern-image-workspace { grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
+:root[data-ui-appearance='modern'] .modern-image-workspace { grid-template-columns: clamp(236px, 23%, 310px) minmax(0, 1fr); gap: 16px; }
 :root[data-ui-appearance='modern'] .modern-image-folders-head { padding: 16px; }
 :root[data-ui-appearance='modern'] .modern-image-folders-head button { min-height: 32px; font-size: 14px; }
 :root[data-ui-appearance='modern'] .modern-image-folder-list { padding: 8px; }
 :root[data-ui-appearance='modern'] .modern-image-folder-select { padding: 8px; }
-:root[data-ui-appearance='modern'] .modern-image-folder-select strong { overflow: visible; overflow-wrap: anywhere; white-space: normal; font-size: 14px; line-height: 22px; font-weight: 500; }
+:root[data-ui-appearance='modern'] .modern-image-folder-select strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; line-height: 22px; font-weight: 500; }
 :root[data-ui-appearance='modern'] .modern-image-folder-select small, :root[data-ui-appearance='modern'] .modern-image-folder-foot, :root[data-ui-appearance='modern'] .modern-image-toolbar small { font-size: 12px; line-height: 20px; }
 :root[data-ui-appearance='modern'] .modern-image-folder > div { opacity: 1; }
 :root[data-ui-appearance='modern'] .modern-image-folder > div button { width: 28px; height: 32px; }
@@ -51,12 +51,72 @@
 .knowledge-image-preview-state { max-width: min(560px, 90vw); padding: 24px; color: #edf0fa; background: #1a2638; border: 1px solid #526176; border-radius: 8px; text-align: center; font-size: 14px; line-height: 22px; pointer-events: auto; }
 .knowledge-image-preview-state button { min-height: 32px; padding: 4px 16px; color: #edf0fa; border: 1px solid #8073c4; border-radius: 6px; background: #6554ae; font: inherit; cursor: pointer; }
 .knowledge-image-preview-name { max-width: min(80vw, 800px); overflow-wrap: anywhere; padding: 8px 16px; color: #fff; font-size: 14px; line-height: 22px; }
-.knowledge-image-picker { display: flex; flex-direction: column; overflow: hidden; }
-.knowledge-image-picker-grid { min-height: 0; max-height: none; flex: 1; padding: 4px; }
-.knowledge-image-picker-filters { flex-shrink: 0; }
+body .detail-help-card.knowledge-image-picker {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  -webkit-app-region: no-drag;
+}
+:root body .knowledge-image-picker .detail-help-head {
+  flex: none;
+  margin: 0;
+  padding: 18px 24px 16px;
+  border-bottom: 1px solid var(--yb-border);
+}
+.knowledge-image-picker .detail-help-head p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; }
+:root body .knowledge-image-picker .knowledge-image-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 18px 24px 24px;
+  overflow: hidden;
+}
+.knowledge-image-picker .knowledge-image-picker-filters {
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 16px;
+  margin: 0;
+}
+.knowledge-image-picker-filters label { display: grid; gap: 6px; min-width: 0; }
+.knowledge-image-picker-filters label > span { color: var(--yb-text-soft); font-size: 13px; line-height: 20px; }
+.knowledge-image-picker-filters label > div { position: relative; min-width: 0; }
+.knowledge-image-picker-filters svg {
+  position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none;
+  color: var(--yb-text-soft); width: 16px; height: 16px;
+}
+.knowledge-image-picker-filters select + svg { right: 10px; }
+.knowledge-image-picker-filters svg:first-child { left: 11px; }
+:root body .knowledge-image-picker .knowledge-image-picker-filters :is(select,input) {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 38px; min-height: 38px;
+  border-radius: 7px; font: inherit; font-size: 14px; text-overflow: ellipsis;
+}
+:root body .knowledge-image-picker[role="dialog"] .knowledge-image-picker-filters select {
+  padding: 6px 34px 6px 11px; appearance: none; background-image: none;
+}
+:root body .knowledge-image-picker .knowledge-image-picker-filters input { padding: 6px 10px 6px 34px; }
+.knowledge-image-picker .knowledge-image-picker-grid {
+  min-height: 0; max-height: min(50dvh, 520px); flex: 0 1 auto; padding: 4px; margin: -4px;
+  align-content: start; overscroll-behavior: contain;
+}
 .knowledge-image-picker-grid img { object-fit: contain; }
-.knowledge-image-picker-grid strong { white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 22px; }
-.knowledge-image-picker .image-library-empty { padding: 24px; font-size: 14px; line-height: 22px; }
+.knowledge-image-picker .knowledge-image-picker-grid strong {
+  white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 22px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.knowledge-image-picker .image-library-empty {
+  flex: 0 1 auto; margin: 0; padding: 24px; min-height: 0; overflow: auto; gap: 7px;
+  place-content: center; font-size: 14px; line-height: 22px; text-align: center; overflow-wrap: anywhere;
+}
+.knowledge-image-picker .image-library-empty > svg { width: 28px; height: 28px; color: var(--yb-text-soft); }
+.knowledge-image-picker .image-library-empty strong { color: var(--yb-text); }
+.knowledge-image-picker .image-library-empty p { margin: 0; }
+@media (max-width: 600px) {
+  .knowledge-image-picker .knowledge-image-picker-filters { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  :root body .knowledge-image-picker :is(.knowledge-image-picker-body, .detail-help-head) { padding: 14px 16px; }
+}
 @container (max-width: 760px) { :root[data-ui-appearance='modern'] .modern-image-workspace { grid-template-columns: 180px minmax(0, 1fr); } }
 @container (max-width: 570px) { :root[data-ui-appearance='modern'] .modern-image-workspace { display: flex; } :root[data-ui-appearance='modern'] .modern-image-main { min-height: 420px; } .knowledge-image-picker-filters { grid-template-columns: 1fr; } }
 .image-edit-dialog img { max-height: 160px; }
@@ -72,3 +132,6 @@
 :root[data-ui-appearance='modern'] .modern-image-card-info p { font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
 :root[data-ui-appearance='modern'] .modern-image-card-info > div span { max-width: 100%; overflow-wrap: anywhere; }
 :root[data-ui-appearance='modern'] .modern-image-card-actions button { flex: 1 0 auto; white-space: nowrap; padding: 4px 8px; line-height: 22px; }
+/* 图片选择器可以从章节预览中的配图管理打开。 */
+body .detail-help-modal.knowledge-picker-overlay { z-index: 126; }
+body .detail-help-card.knowledge-image-picker { z-index: 127; }

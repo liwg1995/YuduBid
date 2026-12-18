@@ -263,6 +263,40 @@ function text(value) {
   return value == null ? '' : String(value);
 }
 
+function validateRecord(ownerType, record, hasImages) {
+  const periods = {
+    certificate: ['validFrom', 'validTo', '证书有效期'],
+    employee: ['idValidFrom', 'idValidTo', '身份证有效期'],
+    project: ['startDate', 'endDate', '项目日期'],
+  };
+  const period = periods[ownerType];
+  if (period) {
+    const [from, to, label] = period;
+    const start = text(record[from]);
+    const end = text(record[to]);
+    if (start && end && start > end) throw new Error(label + '的结束日期不能早于开始日期');
+  }
+  if (!hasImages && !Object.keys(recordConfigs[ownerType].fields).some(key => text(record[key]).trim())) {
+    throw new Error('请至少填写一项资料或添加一张图片');
+  }
+}
+
+function readVerifiedImage(filePath) {
+  const { Image } = require('@napi-rs/canvas');
+  const image = new Image();
+  try {
+    const bytes = fs.readFileSync(filePath);
+    // 使用本地字节解码，避免把损坏的文件作为有效证明保存。
+    image.onerror = () => {};
+    image.src = bytes;
+    if (image.width && image.height) return bytes;
+  } catch {
+    // 统一返回不带磁盘路径的错误，保留草稿便于替换附件。
+  }
+  console.warn('[credential-library] 附件解码失败', path.extname(filePath));
+  throw new Error('无法读取图片“' + path.basename(filePath) + '”，请检查文件是否损坏或重新选择');
+}
+
 /** 生成业务记录主键。 */
 function createId(prefix) {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -401,6 +435,10 @@ function createCredentialLibraryService({ app, db }) {
     return row;
   }
 
+  function touchCompany(companyId) {
+    db.prepare('UPDATE credential_library_companies SET updated_at = ? WHERE company_id = ?').run(now(), companyId);
+  }
+
   function listCompanies() {
     return db.prepare('SELECT * FROM credential_library_companies ORDER BY created_at DESC').all().map((row) => ({
       companyId: row.company_id,
@@ -485,9 +523,7 @@ function createCredentialLibraryService({ app, db }) {
         if (!supportedImageExtensions.has(extension)) {
           throw new Error(`不支持的图片格式：${path.basename(filePath)}`);
         }
-        if (!fs.statSync(filePath).isFile()) {
-          throw new Error(`图片文件不存在：${path.basename(filePath)}`);
-        }
+        const bytes = readVerifiedImage(filePath);
 
         const imageId = createId('image');
         const storedName = `${crypto.randomUUID()}${extension}`;
@@ -497,7 +533,7 @@ function createCredentialLibraryService({ app, db }) {
           FROM credential_library_images
           WHERE company_id = ? AND owner_type = ? AND owner_id = ? AND field_key = ?
         `).get(companyId, ownerType, ownerId, fieldKey)?.next_order || 0) + copied.filter((item) => item.field_key === fieldKey).length;
-        fs.copyFileSync(filePath, path.join(imagesDir, storedName));
+        fs.writeFileSync(path.join(imagesDir, storedName), bytes);
         copied.push({
           image_id: imageId,
           company_id: companyId,
@@ -559,7 +595,10 @@ function createCredentialLibraryService({ app, db }) {
     const additions = (Array.isArray(filePaths) ? filePaths : []).map((filePath) => ({ fieldKey, filePath }));
     const copied = copyNewImages(companyId, 'profile', PROFILE_ID, additions);
     try {
-      db.transaction(() => insertCopiedImages(copied))();
+      db.transaction(() => {
+        insertCopiedImages(copied);
+        if (copied.length) touchCompany(companyId);
+      })();
     } catch (error) {
       removeStoredFiles(copied);
       throw error;
@@ -604,6 +643,7 @@ function createCredentialLibraryService({ app, db }) {
     try {
       copied.push(...copyNewImages(companyId, 'profile', PROFILE_ID, data.profileImages));
       for (const item of importedRecords) {
+        validateRecord(item.ownerType, item.record, item.images.length > 0);
         copied.push(...copyNewImages(companyId, item.ownerType, item.recordId, item.images));
       }
     } catch (error) {
@@ -624,6 +664,7 @@ function createCredentialLibraryService({ app, db }) {
         writeProfile(companyId, data.profile, timestamp);
         importedRecords.forEach((item) => insertImportedRecord(companyId, item.ownerType, item.record, item.recordId, timestamp));
         insertCopiedImages(copied);
+        touchCompany(companyId);
       })();
     } catch (error) {
       removeStoredFiles(copied);
@@ -657,7 +698,11 @@ function createCredentialLibraryService({ app, db }) {
     const removedRows = removedIds.length
       ? db.prepare(`SELECT * FROM credential_library_images WHERE company_id = ? AND owner_type = ? AND owner_id = ? AND image_id IN (${removedIds.map(() => '?').join(', ')})`).all(companyId, ownerType, recordId, ...removedIds)
       : [];
-    const copied = copyNewImages(companyId, ownerType, recordId, payload?.newImages);
+    const existing = db.prepare('SELECT COUNT(*) AS count FROM credential_library_images WHERE company_id = ? AND owner_type = ? AND owner_id = ?')
+      .get(companyId, ownerType, recordId);
+    const additions = Array.isArray(payload?.newImages) ? payload.newImages : [];
+    validateRecord(ownerType, record, existing.count > removedRows.length || additions.some(item => text(item?.fieldKey).trim() && text(item?.filePath).trim()));
+    const copied = copyNewImages(companyId, ownerType, recordId, additions);
 
     const values = {
       [config.idColumn]: recordId,
@@ -691,6 +736,7 @@ function createCredentialLibraryService({ app, db }) {
           `).run(text(update?.customName), text(update?.imageId), companyId, ownerType, recordId);
         }
         insertCopiedImages(copied);
+        touchCompany(companyId);
       })();
     } catch (error) {
       removeStoredFiles(copied);
@@ -711,7 +757,8 @@ function createCredentialLibraryService({ app, db }) {
     const imageRows = db.prepare('SELECT * FROM credential_library_images WHERE company_id = ? AND owner_type = ? AND owner_id = ?').all(companyId, ownerType, normalizedId);
     db.transaction(() => {
       db.prepare('DELETE FROM credential_library_images WHERE company_id = ? AND owner_type = ? AND owner_id = ?').run(companyId, ownerType, normalizedId);
-      db.prepare(`DELETE FROM ${config.table} WHERE ${config.idColumn} = ? AND company_id = ?`).run(normalizedId, companyId);
+      const removed = db.prepare(`DELETE FROM ${config.table} WHERE ${config.idColumn} = ? AND company_id = ?`).run(normalizedId, companyId);
+      if (removed.changes) touchCompany(companyId);
     })();
     return {
       snapshot: load(companyId),
@@ -725,7 +772,10 @@ function createCredentialLibraryService({ app, db }) {
     const row = db.prepare('SELECT * FROM credential_library_images WHERE image_id = ? AND company_id = ?').get(text(imageId), companyId);
     let fileDeleteFailures = [];
     if (row) {
-      db.prepare('DELETE FROM credential_library_images WHERE image_id = ? AND company_id = ?').run(row.image_id, companyId);
+      db.transaction(() => {
+        db.prepare('DELETE FROM credential_library_images WHERE image_id = ? AND company_id = ?').run(row.image_id, companyId);
+        touchCompany(companyId);
+      })();
       fileDeleteFailures = removeStoredFiles([row]);
     }
     return {

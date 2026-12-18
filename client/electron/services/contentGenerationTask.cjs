@@ -1,3 +1,7 @@
+const figures = require('./bidFigure.cjs');
+const { chapterWithIndicators } = require('./documentIndicators.cjs');
+const { generationOverview, checkGeneratedOverview } = require('./planOverview.cjs');
+const { overviewInstructions, overviewRequest } = require('../../src/shared/prompts/planOverviewPrompts.cjs');
 const { BIDDER_FACT_GROUP_ID, bidScope, scopedAi, readGenerationOriginalPlan, usesOriginalPlanForChapter } = require('./bidScopeWorkflow.cjs');
 const { enabledIllustrationTypes } = require('./contentImagePolicy.cjs');
 const { countReadableWords } = require('../utils/wordCount.cjs');
@@ -12,6 +16,7 @@ const { readWordLayout, inspectWordLayout, selectLayoutRepairTargets } = require
 const localImageRenderService = createLocalImageRenderService();
 
 const { AI_IMAGE_STYLES } = require('./aiImageStyles.cjs');
+const { wordTolerance } = require('../../src/shared/utils/wordTolerance.mjs');
 const { normalizeWordCount, resolveSectionWordTarget } = require('./generationWordBudget.cjs');
 const IMAGE_STYLES = new Set(Object.keys(AI_IMAGE_STYLES));
 const TECHNICAL_DIAGRAM_TYPES = new Set(['architecture', 'data-flow', 'flowchart', 'deployment', 'process', 'topology']);
@@ -659,7 +664,7 @@ function formatKnowledgeContentsForPrompt(contents) {
     .join('\n\n');
 }
 
-function buildChapterContentMessages({ generationScope, chapter, parentChapters, siblingChapters, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, originalPlanMarkdown, sectionWordTarget }) {
+function buildChapterContentMessages({ generationScope, chapter, parentChapters, siblingChapters, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, originalPlanMarkdown, sectionWordTarget, overview }) {
   const chapterId = chapter.id || 'unknown';
   const chapterTitle = chapter.title || '未命名章节';
   const chapterDescription = chapter.description || '';
@@ -667,7 +672,7 @@ function buildChapterContentMessages({ generationScope, chapter, parentChapters,
   const messages = [
     {
       role: 'system',
-      content: `你是一个专业的标书编写专家，负责按当前成册范围和章节要求编写投标文件。
+      content: overview ? overviewInstructions(overview) : `你是一个专业的标书编写专家，负责按当前成册范围和章节要求编写投标文件。
 ${hasOriginalPlan ? '当前是“已有方案扩写”模式。原方案是用户已经写好的核心草稿，必须尽量保留其中已有的事实、承诺、技术路线、实施方法、设备参数、人员安排和表达重点；同时要按本次招标文件、目录和全局事实补齐缺失响应点，优化结构和专业表达。' : ''}
 
 要求：
@@ -691,7 +696,7 @@ ${hasOriginalPlan ? '14. 不要把原方案整体照搬到每个章节；只吸�
   if (String(projectOverview || '').trim()) {
     messages.push({ role: 'user', content: `项目概述信息：\n${projectOverview}` });
   }
-  if (sectionWordTarget > 0) {
+  if (!overview && sectionWordTarget > 0) {
     messages.push({ role: 'user', content: `本节参考篇幅约 ${sectionWordTarget} 字。按评分要求和内容复杂度自然调整，优先完整响应，不重复其他章节，也不要为凑字数添加空泛段落。` });
   }
   if (hasOriginalPlan) {
@@ -757,8 +762,8 @@ ${hasOriginalPlan ? '14. 不要把原方案整体照搬到每个章节；只吸�
 章节标题: ${chapterTitle}
 章节描述: ${chapterDescription}
 
-请根据项目概述信息和上述章节层级关系，生成详细的专业内容，确保与上级章节的内容逻辑相承，同时避免与同级章节内容重复，突出本章节的独特性和技术方案优势。
-直接返回编写的正文内容，不要输出标题、Markdown 标题、解释、总结等任何其他内容`,
+${overview ? overviewRequest(chapter) : `请根据项目概述信息和上述章节层级关系，生成详细的专业内容，确保与上级章节的内容逻辑相承，同时避免与同级章节内容重复，突出本章节的独特性和技术方案优势。
+直接返回编写的正文内容，不要输出标题、Markdown 标题、解释、总结等任何其他内容`}`,
   });
 
   return messages;
@@ -1427,15 +1432,12 @@ function normalizeChildren(item) {
   return Array.isArray(item.children) ? item.children : [];
 }
 
-function collectLeafContexts(items, parents = []) {
+function collectChapterContexts(items, parents = []) {
   const results = [];
   for (const item of items || []) {
     const children = normalizeChildren(item);
-    if (!children.length) {
-      results.push({ item, parentChapters: parents, siblingChapters: items || [] });
-      continue;
-    }
-    results.push(...collectLeafContexts(children, [...parents, item]));
+    results.push({ item, parentChapters: parents, siblingChapters: items || [] });
+    if (children.length) results.push(...collectChapterContexts(children, [...parents, item]));
   }
   return results;
 }
@@ -1478,6 +1480,10 @@ function loadContentKnowledgeContentMap(knowledgeBaseService, documentIds, log) 
     return map;
   }
 
+  const names = new Map();
+  try {
+    for (const doc of knowledgeBaseService.list?.().documents || []) names.set(doc.id,doc.file_name);
+  } catch { log('未能读取知识库文档名称。'); }
   for (const documentId of documentIds) {
     try {
       const items = knowledgeBaseService.readItems(documentId);
@@ -1487,7 +1493,8 @@ function loadContentKnowledgeContentMap(knowledgeBaseService, documentIds, log) 
         if (!itemId || !content) {
           continue;
         }
-        map.set(`${documentId}::${itemId}`, { content });
+        const id = `${documentId}::${itemId}`;
+        map.set(id, { content, ref:{ id, title:item.title || '未命名条目', document:names.get(documentId) || '参考文档' } });
       }
     } catch (error) {
       log(`读取知识库正文素材失败，已跳过文档 ${documentId}：${error.message || String(error)}`);
@@ -1509,7 +1516,7 @@ function resolveKnowledgeContents(itemIds, knowledgeContentMap) {
   const contents = [];
   for (const [id, item] of knowledgeContentMap.entries()) {
     if (selected.has(id) && item?.content) {
-      contents.push(item.content);
+      contents.push(item);
     }
   }
   return contents;
@@ -1532,16 +1539,6 @@ function updateOutlineItemContent(items, targetId, content) {
     }
 
     return { ...item, children: updateOutlineItemContent(children, targetId, content) };
-  });
-}
-
-function clearOutlineContent(items) {
-  return (items || []).map((item) => {
-    const { content, children, ...rest } = item;
-    const normalizedChildren = normalizeChildren(item);
-    return normalizedChildren.length
-      ? { ...rest, children: clearOutlineContent(normalizedChildren) }
-      : rest;
   });
 }
 
@@ -1580,7 +1577,6 @@ function validateOutlineTree(rows) {
   const seenIds = new Set();
 
   for (const row of rows) {
-    const children = normalizeChildren(row.item);
     if (!row.id) {
       issues.push(`${row.path}.id 缺失`);
     } else if (seenIds.has(row.id)) {
@@ -1599,9 +1595,6 @@ function validateOutlineTree(rows) {
     }
     if (row.parent?.id && row.id && !row.id.startsWith(`${row.parent.id}.`)) {
       issues.push(`${row.path}.id 必须挂在父级 ${row.parent.id} 下`);
-    }
-    if (children.length && Object.prototype.hasOwnProperty.call(row.item || {}, 'content') && String(row.item.content || '').trim()) {
-      issues.push(`${row.path} 是非叶子节点，不能保留正文 content`);
     }
   }
 
@@ -1707,9 +1700,7 @@ function applyOutlineExpansionAdditions(outlineItems, patch) {
     if (!parent || parent.level < 1 || parent.level > 3) {
       continue;
     }
-    if (!parent.item.children?.length) {
-      invalidatedItemIds.add(parent.item.id);
-    }
+    invalidatedItemIds.add(parent.item.id);
     const nextItem = createOutlineItemFromExpansion(addition, parent.item, existingIds, invalidatedItemIds);
     parent.item.children = [...(parent.item.children || []), nextItem];
     delete parent.item.content;
@@ -1917,7 +1908,7 @@ function hasExistingIllustration(content, illustrationType) {
 
   const hasMarkdownImage = /!\[[^\]]*\]\([^)]*\)/.test(text) || /<img\b[^>]*>/i.test(text);
   const hasMermaidBlock = /```\s*mermaid[\s\S]*?```/i.test(text);
-  const hasIllustrationMarkers = /<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html)\s*-->/i.test(text);
+  const hasIllustrationMarkers = /<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html|svg)\s*-->/i.test(text);
   const marker = new RegExp(`<!--\\s*yibiao-illustration:${illustrationType}\\s*-->`, 'i');
 
   if (illustrationType === 'ai' || illustrationType === 'mermaid' || illustrationType === 'diagram' || illustrationType === 'html') {
@@ -1929,7 +1920,7 @@ function hasExistingIllustration(content, illustrationType) {
 
 function stripIllustrationsForExpansion(content) {
   return String(content || '')
-    .replace(/<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html)\s*-->/gi, '\n')
+    .replace(/<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html|svg)\s*-->/gi, '\n')
     .replace(/```\s*mermaid[\s\S]*?```/gi, '\n')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/^\s*\*?图[:：][^\n]*\*?\s*$/gm, ' ')
@@ -2266,6 +2257,7 @@ function normalizeContentGenerationRuntime(value) {
   return {
     phase: String(source.phase || ''),
     touched_item_ids: normalizeStringArray(source.touched_item_ids || source.touchedItemIds),
+    rewrite_item_ids: normalizeStringArray(source.rewrite_item_ids),
     outline_expansion_completed: Math.max(0, Math.round(Number(source.outline_expansion_completed ?? source.outlineExpansionCompleted) || 0)),
     expansion_cycle_item_ids: normalizeStringArray(source.expansion_cycle_item_ids || source.expansionCycleItemIds),
     expansion_attempted_item_ids: normalizeStringArray(source.expansion_attempted_item_ids || source.expansionAttemptedItemIds),
@@ -2346,6 +2338,20 @@ async function runItemsWithWorkerPool(items, limit, worker, shouldStop) {
   });
 }
 
+// 保留历史版本的失败前缀。配图重试和正文重试不得共用队列。
+function figureFailure(section) {
+  return section?.status === 'error' && !!section.content?.trim()
+    && /^(?:(?:AI 配图|Mermaid 配图|技术图谱|SVG 配图|HTML 配图|配图校验)失败|图片无法导出)/.test(section.error || '');
+}
+
+function canIllustrate(section) {
+  return section?.status === 'success' || (figureFailure(section) && !/^(配图校验失败|图片无法导出)/.test(section.error));
+}
+
+function needsWriting(section, content) {
+  return !String(content || '').trim() || (section?.status === 'error' && !figureFailure(section));
+}
+
 function createInitialSections(leaves, existingSections) {
   const next = { ...(existingSections || {}) };
   const leafIds = new Set(leaves.map(({ item }) => item.id));
@@ -2359,7 +2365,7 @@ function createInitialSections(leaves, existingSections) {
   for (const { item } of leaves) {
     const existing = next[item.id];
     const interrupted = existing?.status === 'running';
-    const content = interrupted ? '' : existing?.content || item.content || '';
+    const content = existing?.content || item.content || '';
     // 正文以目录内容为准；旧任务可能留下「已有正文、状态仍为 idle」的记录。
     const existingStatus = interrupted ? 'error' : existing?.status === 'idle' && content.trim() ? 'success' : existing?.status;
     next[item.id] = {
@@ -2367,6 +2373,7 @@ function createInitialSections(leaves, existingSections) {
       title: item.title || '未命名章节',
       status: existingStatus || (content.trim() ? 'success' : 'idle'),
       content,
+      knowledgeRefs: existing?.knowledgeRefs,
       error: interrupted ? INTERRUPTED_SECTION_ERROR : existing?.error,
       updated_at: existing?.updated_at,
     };
@@ -2440,7 +2447,6 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const originalPlanMarkdown = readGenerationOriginalPlan(storedPlan, workspaceStore);
 
   const projectOverview = outlineData.project_overview || storedPlan.projectOverview || '';
-  const techRequirements = storedPlan.techRequirements || '';
   if (resume && storedPlan.contentGenerationTask?.status !== 'paused') {
     throw new Error('没有可继续的已暂停正文生成任务');
   }
@@ -2455,18 +2461,18 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     throw new Error('继续扩写缺少已选择的小节范围，请重新选择小节后启动任务');
   }
   const fullRegenerate = regenerate && !targetItemId;
-  if (fullRegenerate) {
-    outlineData = { ...outlineData, outline: clearOutlineContent(outlineData.outline) };
-  }
+  // 旧稿一直是正式内容。只有取得完整的新正文后才切换对应小节。
+  const pendingRewrites = new Set(contentRuntime.rewrite_item_ids);
 
-  let leaves = collectLeafContexts(outlineData.outline);
+  let leaves = collectChapterContexts(outlineData.outline);
+  const writingChapter = chapterWithIndicators(storedPlan, workspaceStore, leaves);
   if (!leaves.length) {
     throw new Error('当前目录没有可生成正文的小节');
   }
   const regenerateRequirement = resume ? contentRuntime.regenerate_requirement : String(payload.requirement || '').trim();
-  const generationOptions = resume && expandOnly
-    ? contentRuntime.generation_options || {}
-    : payload.generationOptions || payload.generation_options || storedPlan.contentGenerationOptions || {};
+  const generationOptions = resume && (expandOnly || targetItemId)
+    ? contentRuntime.generation_options || storedPlan.contentGenerationOptions || {}
+    : payload.generationOptions || payload.generation_options || storedPlan.contentGenerationOptions || { useSvgImages: true, imageQuantity: 30 };
   const factPolicy = storedPlan.contentGenerationOptions?.missingFactPolicy || 'infer';
   const generatedFactPolicy = storedPlan.globalFactsTask?.stats?.globalFactsPolicy;
   if (generatedFactPolicy && generatedFactPolicy !== factPolicy) {
@@ -2482,9 +2488,21 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   );
   const developerModeEnabled = isDeveloperModeEnabled(aiService);
   const tableRequirement = normalizeTableRequirement(generationOptions.tableRequirement ?? generationOptions.table_requirement);
-  let maxTables = maxTablesForRequirement(tableRequirement, leaves.length);
+  // 逐节配置优先，单节重写的要求只作用于该节。主动继续扩写仍保留用户选择的范围。
+  const overviewPolicies = new Map();
+  function overviewFor(item) {
+    if (expandOnly) return;
+    if (!overviewPolicies.has(item.id)) {
+      overviewPolicies.set(item.id,generationOverview(item,generationOptions,item.id===targetItemId ? regenerateRequirement : ''));
+    }
+    return overviewPolicies.get(item.id);
+  }
+  const ordinary = ({item}) => !overviewFor(item);
+  let ordinaryCount = leaves.filter(ordinary).length;
+  let maxTables = maxTablesForRequirement(tableRequirement, ordinaryCount);
   const minimumWords = targetItemId ? 0 : normalizeWordCount(generationOptions.minimumWords ?? generationOptions.minimum_words);
   const maximumWords = targetItemId ? 0 : normalizeWordCount(generationOptions.maximumWords ?? generationOptions.maximum_words);
+  const { lower, upper } = wordTolerance(minimumWords, maximumWords);
   const wordCountRepair = generationOptions.wordCountRepair === true;
   const layoutCheck = generationOptions.layoutCheck === true;
   const configuredSectionWords = normalizeWordCount(generationOptions.sectionWords ?? generationOptions.section_words);
@@ -2494,27 +2512,35 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   if (!resume && !expandOnly && !targetItemId && storedPlan.generationSettingsSnapshot) {
     assertGenerationSettingsMatch(storedPlan.generationSettingsSnapshot, generationOptions);
   }
-  const sectionWordTarget = resolveSectionWordTarget(configuredSectionWords, maximumWords, leaves.length);
+  function ordinaryWordTarget() {
+    const reserved = leaves.reduce((sum,{item})=>sum + (overviewFor(item)?.words || 0), 0);
+    return resolveSectionWordTarget(configuredSectionWords, maximumWords ? Math.max(1,maximumWords-reserved) : 0, ordinaryCount);
+  }
+  let sectionWordTarget = ordinaryWordTarget();
   const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(storedPlan);
   const imageAvailability = aiService.getImageModelAvailability
     ? aiService.getImageModelAvailability()
     : { available: false, message: '生图模型不可用' };
+  const svgEnabled = generationOptions.useSvgImages === true;
+  const singleDirection = targetItemId ? require('../../src/shared/utils/expansionDirections.mjs').directionDetails(regenerateRequirement) : null;
+  const noFigures = generationOptions.imageQuantity === 0 || singleDirection?.noFigure === true ||
+    !leaves.some(context => (!targetItemId || context.item.id === targetItemId) && ordinary(context));
   const requestedAiImages = generationOptions.useAiImages ?? generationOptions.use_ai_images;
-  if (requestedAiImages === true && !imageAvailability.available) {
+  if (!noFigures && requestedAiImages === true && !imageAvailability.available) {
     throw new Error(`已启用 AI 配图，但${imageAvailability.message || '生图模型不可用'}。请先检查生图模型设置。`);
   }
-  const aiImagesEnabled = Boolean(generationOptions.useAiImages ?? generationOptions.use_ai_images ?? imageAvailability.available) && imageAvailability.available;
-  const mermaidImagesEnabled = Boolean(generationOptions.useMermaidImages ?? generationOptions.use_mermaid_images ?? Boolean(targetItemId));
-  const htmlImagesEnabled = Boolean(generationOptions.useHtmlImages);
-  const illustrateEverySection = Boolean(generationOptions.illustrateEverySection ?? (storedPlan.contentGenerationOptions && !Object.prototype.hasOwnProperty.call(storedPlan.contentGenerationOptions, 'illustrateEverySection')));
+  const aiImagesEnabled = !noFigures && requestedAiImages === true && imageAvailability.available;
+  const mermaidImagesEnabled = !noFigures && Boolean(generationOptions.useMermaidImages ?? generationOptions.use_mermaid_images ?? false);
+  const htmlImagesEnabled = !noFigures && Boolean(generationOptions.useHtmlImages);
+  const illustrateEverySection = !noFigures && generationOptions.illustrateEverySection === true;
   const maxHtmlImages = htmlImagesEnabled ? Math.max(0, Math.min(30, Math.round(Number(generationOptions.maxHtmlImages ?? 10) || 0))) : 0;
-  const technicalDiagramEnabled = Boolean(
+  const technicalDiagramEnabled = !noFigures && Boolean(
     technicalDiagramService?.generateDiagram
     && aiService.isSkillEnabled?.('technical-diagram')
-    && (generationOptions.useTechnicalDiagrams ?? generationOptions.use_technical_diagrams ?? true),
+    && (generationOptions.useTechnicalDiagrams ?? generationOptions.use_technical_diagrams ?? false),
   );
-  if (illustrateEverySection && !mermaidImagesEnabled && !technicalDiagramEnabled && !aiImagesEnabled) {
-    throw new Error('每小节至少配一张图需要启用 Mermaid、技术图谱或 AI 生图；HTML 图只匹配具备图型依据的小节。');
+  if (!noFigures && !svgEnabled && !htmlImagesEnabled && illustrateEverySection && !mermaidImagesEnabled && !technicalDiagramEnabled && !aiImagesEnabled) {
+    throw new Error('每小节至少配一张图需要至少启用一种配图策略。');
   }
   const enableConsistencyAudit = Boolean(generationOptions.enableConsistencyAudit ?? generationOptions.enable_consistency_audit ?? true);
   const requestedMaxImages = Number(generationOptions.maxAiImages ?? generationOptions.max_ai_images);
@@ -2527,7 +2553,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const configuredMaxMermaidImages = mermaidImagesEnabled
     ? Math.max(0, Math.min(DEFAULT_MAX_MERMAID_IMAGES, targetItemId ? 1 : leaves.length))
     : 0;
-  const imageStats = { ai: createImageStat(), mermaid: createImageStat(), diagram: createImageStat(), html: createImageStat() };
+  const imageStats = { svg:createImageStat(), ai: createImageStat(), mermaid: createImageStat(), diagram: createImageStat(), html: createImageStat() };
   const expansionCompletedItemIds = new Set();
   const expansionFailedItemIds = new Set();
   const contentStats = {
@@ -2563,7 +2589,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     regenerate_requirement: regenerateRequirement,
     expand_only: expandOnly,
     expand_target_item_ids: [...expandTargetItemIds],
-    generation_options: expandOnly ? generationOptions : undefined,
+    generation_options: expandOnly || targetItemId ? generationOptions : undefined,
   });
   const contentPlans = new Map();
   let storedContentPlans = pruneContentGenerationPlans(fullRegenerate ? {} : storedPlan.contentGenerationPlans, leaves);
@@ -2575,20 +2601,24 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   let aiImageTargets = [];
   let mermaidImageTargets = [];
   let technicalDiagramTargets = [];
-  const restoredContentCount = fullRegenerate ? 0 : leaves.filter(({ item }) => {
+  const restoredContentCount = fullRegenerate || resume ? 0 : leaves.filter(({ item }) => {
     const section = storedPlan.contentGenerationSections?.[item.id];
     return section?.status === 'idle' && String(section.content || item.content || '').trim();
   }).length;
-  let sections = createInitialSections(leaves, fullRegenerate ? {} : storedPlan.contentGenerationSections);
+  let sections = createInitialSections(leaves, storedPlan.contentGenerationSections);
   const invalidExistingImages = [];
   if (!fullRegenerate && !resume && !expandOnly) {
     for (const { item } of leaves) {
       if (targetItemId && item.id !== targetItemId) continue;
       const section = sections[item.id];
       const content = section?.content || item.content || '';
-      if (section?.status !== 'success' || !containsImageForWord(content)) continue;
+      const recheck = figureFailure(section) && /^(配图校验失败|图片无法导出)/.test(section.error);
+      if ((!recheck && section?.status !== 'success') || !containsImageForWord(content)) continue;
       const imageWarnings = await checkSectionImagesForWord(item, content);
-      if (!imageWarnings.length) continue;
+      if (!imageWarnings.length) {
+        if (recheck) sections[item.id] = { ...section, status:'success', error:undefined };
+        continue;
+      }
       sections[item.id] = { ...section, status: 'error', error: imageWarnings[0] };
       invalidExistingImages.push(`${item.id} ${item.title || '未命名章节'}：${imageWarnings[0]}`);
     }
@@ -2597,7 +2627,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   let tasksToRun = leaves.filter(({ item }) => {
     const section = sections[item.id];
     const content = section?.content || item.content || '';
-    return regenerate || section?.status === 'error' || !String(content).trim();
+    return regenerate || pendingRewrites.has(item.id) || needsWriting(section, content);
   });
   if (expandOnly) {
     tasksToRun = [];
@@ -2612,18 +2642,16 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     }
   }
 
-  const retryItemIds = new Set(tasksToRun
-    .filter(({ item }) => sections[item.id]?.status === 'error')
-    .map(({ item }) => item.id));
-
   for (const { item } of tasksToRun) {
     const existing = sections[item.id] || {};
     const content = existing.content || item.content || '';
+    if (content.trim()) pendingRewrites.add(item.id);
     sections[item.id] = {
       id: item.id,
       title: item.title || '未命名章节',
       status: 'idle',
       content,
+      knowledgeRefs: existing.knowledgeRefs,
       error: undefined,
       updated_at: now(),
     };
@@ -2633,7 +2661,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
   function refreshRunLimits(targets = tasksToRun) {
     const taskItemIds = new Set(targets.map(({ item }) => item.id));
-    maxTables = maxTablesForRequirement(tableRequirement, leaves.length);
+    maxTables = maxTablesForRequirement(tableRequirement, ordinaryCount);
     const retainedTableCount = maxTables === null ? 0 : countRetainedTablePlans(storedContentPlans, taskItemIds);
     const retainedAiImageCount = countRetainedIllustrationPlans(storedContentPlans, taskItemIds, 'ai');
     const retainedTechnicalDiagramCount = countRetainedIllustrationPlans(storedContentPlans, taskItemIds, 'diagram');
@@ -2659,7 +2687,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     logs = [`准备重新生成正文小节：${targetItemId}。`];
   }
   if (invalidExistingImages.length) {
-    logs = [...logs, `发现 ${invalidExistingImages.length} 个已有小节的图片无法写入 Word，本次自动重新生成这些小节。`, ...invalidExistingImages];
+    logs = [...logs, `发现 ${invalidExistingImages.length} 个已有小节的图片无法写入 Word，已保留原正文，请在配图管理中修复或移除缺失图片。`, ...invalidExistingImages];
   }
   if (restoredContentCount) {
     logs = [...logs, `已核对并恢复 ${restoredContentCount} 个已有正文小节的完成状态，保留原有内容。`];
@@ -2708,15 +2736,18 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
   }
 
-  knowledgeItems = loadContentKnowledgeItems(knowledgeBaseService, referenceKnowledgeDocumentIds, (message) => {
+  const availableDocumentIds = referenceKnowledgeDocumentIds.filter(id=>!payload.skipReferenceIds?.includes(id));
+  if (availableDocumentIds.length < referenceKnowledgeDocumentIds.length) logs.push('已按确认跳过本次不可用的参考文档。');
+  knowledgeItems = loadContentKnowledgeItems(knowledgeBaseService, availableDocumentIds, (message) => {
     logs = [...logs, message];
   });
   allowedKnowledgeItemIds = new Set(knowledgeItems.map((item) => item.id));
-  knowledgeContentMap = loadContentKnowledgeContentMap(knowledgeBaseService, referenceKnowledgeDocumentIds, (message) => {
+  knowledgeContentMap = loadContentKnowledgeContentMap(knowledgeBaseService, availableDocumentIds, (message) => {
     logs = [...logs, message];
   });
 
   function getLeafContentForWords(item) {
+    if (pendingRewrites.has(item.id) && ['idle','running'].includes(sections[item.id]?.status)) return '';
     return sections[item.id]?.content || item.content || '';
   }
 
@@ -2742,7 +2773,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     contentStats.generation_completed = leaves.filter(({ item }) => ['success', 'error'].includes(sections[item.id]?.status)).length;
     contentStats.current_words = countTotalContentWords();
     contentStats.minimum_words = minimumWords;
-    return { images: { total: sumImageStats(imageStats.ai, imageStats.mermaid, imageStats.diagram, imageStats.html), ai: { ...imageStats.ai }, mermaid: { ...imageStats.mermaid }, diagram: { ...imageStats.diagram }, html: { ...imageStats.html } }, content: { ...contentStats } };
+    return { images: { total: sumImageStats(imageStats.ai, imageStats.mermaid, imageStats.diagram, imageStats.html, imageStats.svg), svg:{...imageStats.svg}, ai: { ...imageStats.ai }, mermaid: { ...imageStats.mermaid }, diagram: { ...imageStats.diagram }, html: { ...imageStats.html } }, content: { ...contentStats } };
   }
 
   function syncRuntime(partial = {}) {
@@ -2751,6 +2782,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       ...partial,
       phase: partial.phase || contentStats.phase,
       touched_item_ids: Array.from(touchedItemIds),
+      rewrite_item_ids: Array.from(pendingRewrites),
       updated_at: now(),
     });
     return contentRuntime;
@@ -2839,14 +2871,14 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const hasPartialContent = Object.prototype.hasOwnProperty.call(partial || {}, 'content');
     const hasOutlineContent = contentForOutline !== undefined;
     const nextPartial = { ...(partial || {}) };
-    if (hasPartialContent) {
+    const retainOriginal = nextPartial.status === 'running' || nextPartial.status === 'error';
+    if (hasPartialContent && !retainOriginal) {
       nextPartial.content = normalizeLeafContentForSave(nextPartial.content, item);
     }
     sections = withSection(prev.contentGenerationSections || sections, item, nextPartial);
     const currentOutlineData = prev.outlineData || outlineData;
-    const outlineContent = hasOutlineContent || hasPartialContent
-      ? normalizeLeafContentForSave(contentForOutline ?? (sections[item.id].content || ''), item)
-      : (sections[item.id].content || '');
+    const raw = contentForOutline ?? sections[item.id].content ?? '';
+    const outlineContent = retainOriginal ? raw : normalizeLeafContentForSave(raw, item);
     if (hasOutlineContent || hasPartialContent) {
       sections = {
         ...sections,
@@ -2875,6 +2907,14 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     return saved;
   }
 
+  // 复用知识库与事实选择，清除模型或历史编排中不适用于概述的图表计划。
+  function scopedPlan(item, plan) {
+    const overview = overviewFor(item);
+    if (!overview) return plan;
+    return normalizeContentPlan({knowledge:plan.knowledge, facts:plan.facts,
+      table:{needed:overview.table, purpose:overview.table ? '归纳关键内容' : ''}});
+  }
+
   function illustrationTypeForSinglePlan(contentPlan) {
     return [
       contentPlan.image.needed ? 'ai' : null,
@@ -2896,7 +2936,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     for (const context of targets) {
       const currentPlan = contentPlans.get(context.item.id) || normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
-      if (currentPlan[primaryType]?.needed) continue;
+      const planKey = primaryType === 'ai' ? 'image' : primaryType;
+      if (currentPlan[planKey]?.needed) continue;
 
       const title = singleLine(context.item.title || '本章节', 48);
       const fallbackPlan = primaryType === 'diagram'
@@ -2925,15 +2966,13 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
             priority: 3,
             reason: '每个章节至少保留一种统一的基础配图形式。',
           };
-      contentPlans.set(context.item.id, { ...currentPlan, [primaryType]: fallbackPlan });
+      contentPlans.set(context.item.id, { ...currentPlan, [planKey]: fallbackPlan });
     }
   }
 
   function selectMandatoryAndOptionalTargets(plannedItems, primaryType, limit, picker) {
-    const optionalIds = picker(plannedItems, limit);
-    if (primaryType === 'none') return optionalIds;
-    const mandatoryIds = new Set(plannedItems.map(({ item }) => item.id));
-    return new Set([...mandatoryIds, ...optionalIds]);
+    if (primaryType === 'none' || primaryType === 'ai') return picker(plannedItems, limit);
+    return new Set(plannedItems.map(({item})=>item.id));
   }
 
   function applyIllustrationTargets(targets, getIllustrationType) {
@@ -2976,7 +3015,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     ]) {
       for (const context of targets) {
         const plan = contentPlans.get(context.item.id);
-        const priority = Number(plan?.[kind]?.priority) || 0;
+        const priority = Number(plan?.[kind === 'ai' ? 'image' : kind]?.priority) || 0;
         const current = candidates.get(context.item.id);
         if (!current || priority > current.priority || (priority === current.priority && kind === 'mermaid')) {
           candidates.set(context.item.id, { kind, priority });
@@ -3008,25 +3047,26 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   async function planOne(context) {
     const { item, parentChapters, siblingChapters } = context;
     let contentPlan;
+    const overview = overviewFor(item);
 
     try {
       contentPlan = await aiService.collectJsonResponse({
         messages: buildChapterContentPlanMessages({
-          chapter: item,
+          chapter: writingChapter(item),
           parentChapters,
           siblingChapters,
           projectOverview,
           bidAnalysisFactsText,
           globalFactTitlesText,
           regenerateRequirement,
-          tableRequirement,
+          tableRequirement: overview ? (overview.table ? 'heavy' : 'none') : tableRequirement,
           maxTables,
-          tableTotalSections: leaves.length,
-          imageGenerationAvailable: aiImagesEnabled && runLimits.maxAiImagesForRun > 0,
-          mermaidGenerationAvailable: mermaidImagesEnabled,
-          technicalDiagramAvailable: technicalDiagramEnabled && runLimits.maxTechnicalDiagramsForRun > 0,
-          htmlGenerationAvailable: htmlImagesEnabled,
-          illustrateEverySection,
+          tableTotalSections: ordinaryCount,
+          imageGenerationAvailable: !overview && aiImagesEnabled && runLimits.maxAiImagesForRun > 0,
+          mermaidGenerationAvailable: !overview && mermaidImagesEnabled,
+          technicalDiagramAvailable: !overview && technicalDiagramEnabled && runLimits.maxTechnicalDiagramsForRun > 0,
+          htmlGenerationAvailable: !overview && htmlImagesEnabled,
+          illustrateEverySection: !overview && illustrateEverySection,
           maxAiImages: runLimits.maxAiImagesForRun,
           maxTechnicalDiagrams: runLimits.maxTechnicalDiagramsForRun,
           totalSections: tasksToRun.length || leaves.length,
@@ -3048,6 +3088,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       contentPlan = clearContentPlanTable(contentPlan);
     }
 
+    contentPlan = scopedPlan(item, contentPlan);
     contentPlans.set(item.id, contentPlan);
     storedContentPlans = pruneContentGenerationPlans({
       ...storedContentPlans,
@@ -3067,7 +3108,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     for (const context of tasksToRun) {
       const storedContentPlan = normalizeStoredContentPlan(storedContentPlans[context.item.id]);
       if (storedContentPlan?.plan) {
-        contentPlans.set(context.item.id, storedContentPlan.plan);
+        contentPlans.set(context.item.id, scopedPlan(context.item, storedContentPlan.plan));
       } else {
         planningTargets.push(context);
       }
@@ -3082,8 +3123,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     await runItemsWithWorkerPool(planningTargets, contentConcurrency, planOne, isPauseRequested);
     pauseIfRequested('正文生成已在编排阶段暂停，可导出当前已完成内容，稍后继续。');
 
-    if (illustrateEverySection) ensurePrimaryIllustrationPlans(tasksToRun);
-    const tableCandidates = tasksToRun.filter(({ item }) => contentPlans.get(item.id)?.table.needed);
+    if (illustrateEverySection) ensurePrimaryIllustrationPlans(tasksToRun.filter(ordinary));
+    const tableCandidates = tasksToRun.filter(ctx => ordinary(ctx) && contentPlans.get(ctx.item.id)?.table.needed);
     const selectedTableIds = runLimits.maxTablesForRun === null
       ? new Set(tableCandidates.map(({ item }) => item.id))
       : pickDistributedTableTargets(tableCandidates, runLimits.maxTablesForRun);
@@ -3151,8 +3192,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     contentStats.planning_completed = 0;
     contentStats.generation_total = 1;
 
-    if (storedContentPlan) {
-      contentPlans.set(context.item.id, storedContentPlan.plan);
+    if (storedContentPlan && !overviewFor(context.item) && !generationOptions.overviewOverrides?.[context.item.chapterKey || context.item.id]?.regular) {
+      contentPlans.set(context.item.id, scopedPlan(context.item, storedContentPlan.plan));
       contentStats.planning_completed = 1;
       logs = [...logs, `复用历史编排：${context.item.id} ${context.item.title || '未命名章节'}（配图：${(storedContentPlan.illustration_types || [storedContentPlan.illustration_type]).join('、') || '无'}）。`];
       applyIllustrationTargets([context], () => storedContentPlan.illustration_types || storedContentPlan.illustration_type);
@@ -3163,7 +3204,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
       await planOne(context);
       pauseIfRequested('正文生成已在小节编排后暂停，可导出当前已完成内容，稍后继续。');
-      if (illustrateEverySection) ensurePrimaryIllustrationPlans([context]);
+      if (illustrateEverySection && ordinary(context)) ensurePrimaryIllustrationPlans([context]);
       const contentPlan = contentPlans.get(context.item.id) || normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
       const illustrationTypes = illustrationTypeForSinglePlan(contentPlan);
       applyIllustrationTargets([context], () => illustrationTypes);
@@ -3185,34 +3226,52 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const { item, parentChapters, siblingChapters } = context;
     const previousSection = sections[item.id] || {};
     const previousContent = previousSection.content || item.content || '';
-    const isSingleSectionRegeneration = Boolean(targetItemId);
-    let rawContent = regenerate || retryItemIds.has(item.id) ? '' : previousContent;
-    let content = stripRepeatedChapterTitle(normalizeGeneratedMarkdown(rawContent), item);
+
     logs = [...logs, `开始生成：${item.id} ${item.title || '未命名章节'}`];
     saveSection(item, {
       status: 'running',
-      content: isSingleSectionRegeneration ? previousContent : content,
+      content: previousContent,
       error: undefined,
-    }, isSingleSectionRegeneration ? previousContent : content, { logs });
+    }, previousContent, { logs });
 
     try {
       const contentPlan = contentPlans.get(item.id) || normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
-      const knowledgeContents = resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap);
+      const references = resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap);
+      const knowledgeContents = references.map(row=>row.content);
       const selectedFactsText = resolveSelectedFactsText(contentPlan, globalFacts);
 
+      const overview = overviewFor(item);
       const messages = buildChapterContentMessages({
-        generationScope: scope, chapter: item, parentChapters, siblingChapters, projectOverview,
-        selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, sectionWordTarget,
+        generationScope: scope, chapter: writingChapter(item), parentChapters, siblingChapters, projectOverview,
+        selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, sectionWordTarget, overview,
         originalPlanMarkdown: usesOriginalPlanForChapter(scope, item, parentChapters) ? originalPlanMarkdown : '',
       });
-      let generatedContent = '';
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      let generatedContent = '', correction = '';
+      const attempts = overview ? 2 : 3;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        let truncated = false;
         generatedContent = await aiService.chat({
-          messages: attempt === 0 ? messages : [...messages, { role: 'user', content: '上次输出包含图片链接或图表代码，无法保证图片可用。请重新生成完整正文，只输出文字、列表和表格，不要包含任何图片、图片网址或图表代码。' }],
-          temperature: 0.7,
+          reject_truncated_output: true,
+          responseMetaCallback: meta => { truncated = meta?.finishReason === 'length'; },
+          messages: correction ? [...messages, { role: 'user', content: correction }] : messages,
+          temperature: overview ? 0.3 : 0.7,
           logTitle: `正文生成-${item.id}-${item.title || '未命名章节'}${attempt ? `-重试${attempt}` : ''}`,
         });
+        if (truncated) throw Error('正文达到输出上限被截断，请缩短单节篇幅后重试。');
+        if (overview) {
+          try {
+            const checked = checkGeneratedOverview(normalizeLeafContentForSave(generatedContent,item), overview);
+            console.debug('[content-generation:overview]', {id:item.id, attempt:attempt+1, ...checked});
+            break;
+          } catch (error) {
+            if (attempt+1 === attempts) throw error;
+            correction = error.message;
+            logs = [...logs, item.id + ' ' + correction + ' 正在重试一次。'];
+            continue;
+          }
+        }
         if (!hasUnexpectedGeneratedIllustration(generatedContent)) break;
+        correction = '上次输出包含图片链接或图表代码，无法保证图片可用。请重新生成完整正文，只输出文字、列表和表格，不要包含任何图片、图片网址或图表代码。';
         logs = [...logs, `正文包含未经校验的图片或图表：${item.id}，重新生成（第 ${attempt + 1} 次）。`];
       }
       if (hasUnexpectedGeneratedIllustration(generatedContent)) {
@@ -3222,14 +3281,15 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       if (!generatedBody.trim()) {
         throw new Error('模型未返回可用的小节正文，请重试本小节');
       }
-      rawContent += generatedContent;
-
-      content = stripRepeatedChapterTitle(normalizeGeneratedMarkdown(rawContent), item);
+      // runOne 始终生成完整小节。继续扩写另走 runExpandOnly。
+      const content = generatedBody;
+      pendingRewrites.delete(item.id);
       logs = [...logs, `生成完成：${item.id} ${item.title || '未命名章节'}`];
       rememberTouchedItem(item.id);
-      saveSection(item, { status: 'success', content, error: undefined }, content, { logs });
+      saveSection(item, { status: 'success', content, error: undefined, knowledgeRefs:references.map(row=>row.ref) }, content, { logs });
     } catch (error) {
-      const message = error.message || '正文生成失败';
+      const message = error.code === 'FACTORY_OUTPUT_TRUNCATED' ? '正文达到输出上限被截断，请缩短单节篇幅后重试。' : error.message || '正文生成失败';
+      console.warn('[content-generation] 未采用失败的正文', { id:item.id, preserved:!!previousContent.trim(), code:error.code });
       logs = [...logs, `生成失败：${item.id} ${item.title || '未命名章节'}，${message}${previousContent.trim() ? '。已保留原正文。' : ''}`];
       saveSection(item, {
         status: 'error',
@@ -3255,8 +3315,12 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       delete storedContentPlans[itemId];
       contentPlans.delete(itemId);
     }
-    leaves = collectLeafContexts(outlineData.outline);
+    leaves = collectChapterContexts(outlineData.outline);
+    overviewPolicies.clear();
+    ordinaryCount = leaves.filter(ordinary).length;
+    sectionWordTarget = ordinaryWordTarget();
     sections = createInitialSections(leaves, sections);
+    for (const id of pendingRewrites) if (sections[id]?.status === 'success') sections[id].status = 'idle';
     storedContentPlans = pruneContentGenerationPlans(storedContentPlans, leaves);
     pruneRuntimeContentPlans();
     refreshRunLimits(tasksToRun);
@@ -3280,7 +3344,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   function medianLeafWords() {
-    const words = leafWordStats()
+    const words = leafWordStats().filter(ordinary)
       .map((item) => item.words)
       .filter((value) => value > 0)
       .sort((a, b) => a - b);
@@ -3292,7 +3356,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     return leaves.filter(({ item }) => {
       const section = sections[item.id];
       const content = section?.content || item.content || '';
-      return section?.status === 'error' || !String(content).trim();
+      return pendingRewrites.has(item.id) || needsWriting(section, content);
     });
   }
 
@@ -3327,15 +3391,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const averageWords = Number(leafAverageWords);
     const fallbackWords = medianLeafWords();
     const wordsPerPendingLeaf = Number.isFinite(averageWords) && averageWords > 0 ? averageWords : fallbackWords;
-    return countTotalContentWords() + pendingContentContexts().length * wordsPerPendingLeaf;
-  }
-
-  function rememberRetryTargets(targets) {
-    for (const { item } of targets || []) {
-      if (sections[item.id]?.status === 'error') {
-        retryItemIds.add(item.id);
-      }
-    }
+    return pendingContentContexts().reduce((sum,{item})=>sum + (overviewFor(item)?.words || wordsPerPendingLeaf), countTotalContentWords());
   }
 
   function updateOutlineExpansionProgress(round, stepCompleted, label, planSnapshot) {
@@ -3403,7 +3459,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     updateOutlineExpansionProgress(round, 4, '正在应用新增目录并校验完整目录结构');
     const { outline, invalidatedItemIds, addedCount } = applyOutlineExpansionAdditions(outlineData.outline || [], patch);
     syncRuntime({ outline_expansion_completed: round });
-    logs = [...logs, `第 ${round} 轮补目录已应用：新增 ${addedCount} 个目录节点，清空 ${invalidatedItemIds.size} 个旧叶子正文并返还其编排额度。`];
+    logs = [...logs, `第 ${round} 轮补目录已应用：新增 ${addedCount} 个目录节点，清空 ${invalidatedItemIds.size} 个受影响的上级正文并返还其编排额度。`];
     refreshOutlineState(outline, invalidatedItemIds);
     updateOutlineExpansionProgress(round, 5, `已新增 ${addedCount} 个目录节点，正在刷新待生成小节`);
     return addedCount;
@@ -3455,7 +3511,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       return false;
     }
 
-    const probeTargets = selectEarlyContentProbeTargets(tasksToRun);
+    const probeTargets = selectEarlyContentProbeTargets(tasksToRun.filter(ordinary));
     if (!probeTargets.length) {
       return false;
     }
@@ -3467,7 +3523,6 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     const averageWords = averageGeneratedWords(probeTargets);
     tasksToRun = pendingContentContexts();
-    rememberRetryTargets(tasksToRun);
 
     if (averageWords <= 0) {
       logs = [...logs, '最低字数预估：样本正文未成功生成，跳过前置补目录。'];
@@ -3481,14 +3536,12 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     const addedCount = await runOutlineExpansionIfNeeded(estimatedWords, averageWords);
     tasksToRun = pendingContentContexts();
-    rememberRetryTargets(tasksToRun);
     if (addedCount > 0) {
       logs = [...logs, `补目录完成，开始为 ${tasksToRun.length} 个待生成小节补充编排。`];
       updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
       await planAll();
       pauseIfRequested('正文生成已在补目录新增正文编排后暂停，可导出当前已完成内容，稍后继续。');
       tasksToRun = pendingContentContexts();
-      rememberRetryTargets(tasksToRun);
       return true;
     }
 
@@ -3508,12 +3561,12 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const currentSections = currentPlan.contentGenerationSections || sections;
     const candidateIds = candidateItemIds instanceof Set ? candidateItemIds : new Set();
     const targets = leaves.filter(({ item }) => {
-      if (!candidateIds.has(item.id)) {
+      if (!candidateIds.has(item.id) || overviewFor(item)) {
         return false;
       }
       const section = currentSections[item.id] || {};
       const content = section.content || item.content || '';
-      return section.status === 'success' && String(content || '').trim();
+      return canIllustrate(section) && String(content || '').trim();
     });
     applyIllustrationTargets(targets, ({ item }) => {
       const storedContentPlan = normalizeStoredContentPlan(storedContentPlans[item.id]);
@@ -3537,7 +3590,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   function createExpansionCycle(currentWords) {
-    const candidates = leafWordStats()
+    const candidates = leafWordStats().filter(ordinary)
       .filter(({ item, content }) => {
         const text = String(content || '');
         return sections[item.id]?.status === 'success'
@@ -3574,7 +3627,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   function selectNextExpansionContext(cycleIds, attemptedIds) {
-    const statsById = new Map(leafWordStats().map((context) => [context.item.id, context]));
+    const statsById = new Map(leafWordStats().filter(ordinary).map((context) => [context.item.id, context]));
     let changed = false;
     for (const itemId of cycleIds) {
       if (attemptedIds.has(itemId)) {
@@ -3595,6 +3648,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   async function runExpansionWorkerPool(startWords, options = {}) {
+    const threshold = expandOnly ? minimumWords : lower;
     const forceOneCycle = Boolean(options.forceOneCycle);
     let currentWords = startWords;
     const { cycleIds, attemptedIds } = getExpansionCycle(currentWords);
@@ -3606,11 +3660,11 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     await runWorkerPool({
       limit: contentConcurrency,
-      shouldStop: () => (!forceOneCycle && currentWords >= minimumWords) || isPauseRequested(),
+      shouldStop: () => (!forceOneCycle && currentWords >= threshold) || isPauseRequested(),
       getNextItem() {
-        if (!forceOneCycle && currentWords >= minimumWords) {
+        if (!forceOneCycle && currentWords >= threshold) {
           if (!minimumReachedLogged) {
-            appendDeveloperLog('扩写已达最低字数，停止调度新请求，等待已发出的请求完成。');
+            appendDeveloperLog('扩写已进入目标字数范围，停止调度新请求，等待已发出的请求完成。');
             minimumReachedLogged = true;
           }
           return null;
@@ -3643,9 +3697,9 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       onItemComplete(_context, item, activeCount) {
         currentWords = expandOnly ? countExpansionTargetWords() : countTotalContentWords();
         appendDeveloperLog(`扩写请求完成：${item.id} ${item.title || '未命名章节'}，当前 ${currentWords}/${minimumWords} 字，在飞 ${activeCount}/${contentConcurrency}。`);
-        if (currentWords >= minimumWords) {
+        if (currentWords >= threshold) {
           if (!minimumReachedLogged) {
-            appendDeveloperLog('扩写已达最低字数，停止调度新请求，等待已发出的请求完成。');
+            appendDeveloperLog('扩写已进入目标字数范围，停止调度新请求，等待已发出的请求完成。');
             minimumReachedLogged = true;
           }
         } else if (isPauseRequested()) {
@@ -3679,7 +3733,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     try {
       const messages = buildContentExpansionMessages({
         outlineData,
-        context,
+        context: { ...context, item: writingChapter(item) },
         projectOverview,
         selectedFactsText,
         currentContent: contentForPrompt,
@@ -3725,11 +3779,11 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     let currentWords = countTotalContentWords();
     logs = [...logs, `最低字数兜底检查：当前总字数 ${currentWords} 字，最低字数 ${minimumWords} 字。`];
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-    if (currentWords >= minimumWords) {
-      logs = [...logs, '当前总字数已达到最低字数要求。'];
+    if (currentWords >= lower) {
+      logs = [...logs, '当前字数已达到目标或在 10% 容差内。'];
       return;
     }
-    while (currentWords < minimumWords) {
+    while (currentWords < lower) {
       contentStats.phase = 'expanding';
       logs = [...logs, `开始正文扩写，当前 ${currentWords}/${minimumWords} 字。`];
       updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
@@ -3738,7 +3792,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       currentWords = expansionResult.currentWords;
       if (!expansionResult.launchedCount) {
         pauseIfRequested('正文生成已在扩写阶段暂停，可导出当前已完成内容，稍后继续。');
-        throw new Error('没有可扩写的成功正文小节，无法补足最低字数');
+        logs = [...logs, '没有可补写的小节，保留现有正文并继续后续检查。'];
+        return;
       }
       if (expansionResult.completesCycle) {
         const expansionCycleStartWords = Number.isFinite(contentRuntime.expansion_cycle_start_words)
@@ -3748,7 +3803,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           const message = `正文扩写已覆盖一轮可选小节，但总字数没有增长，无法继续补足最低字数（当前 ${currentWords}/${minimumWords} 字）。`;
           logs = [...logs, message];
           updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-          throw new Error(message);
+          return;
         }
         syncRuntime({
           expansion_cycle_item_ids: [],
@@ -3760,12 +3815,12 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       pauseIfRequested('正文生成已在扩写阶段暂停，可导出当前已完成内容，稍后继续。');
     }
 
-    logs = [...logs, `最低字数已达成：${currentWords}/${minimumWords} 字，准备进入后续阶段。`];
+    logs = [...logs, `已进入目标字数容差范围：${currentWords}/${minimumWords} 字，准备进入后续阶段。`];
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
   }
 
   async function ensureMaximumWords() {
-    if (countTotalContentWords() <= maximumWords) return;
+    if (countTotalContentWords() <= upper) return;
     contentStats.phase = 'expanding';
     contentStats.word_repair_mode = 'maximum';
     logs = [...logs, `全文超过上限：当前 ${countTotalContentWords()} 字，上限 ${maximumWords} 字，开始逐节精简重复表述。`];
@@ -3774,11 +3829,11 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     let attempts = 0;
     const maxAttempts = Math.min(24, Math.max(4, leaves.length * 2));
     contentStats.word_repair_total = maxAttempts;
-    while (countTotalContentWords() > maximumWords && attempts < maxAttempts) {
+    while (countTotalContentWords() > upper && attempts < maxAttempts) {
       attempts += 1;
       contentStats.word_repair_completed = attempts - 1;
       pauseIfRequested('正文已在字数精简阶段暂停，可稍后继续。');
-      const context = leafWordStats()
+      const context = leafWordStats().filter(ordinary)
         .filter(({ item, content, words }) => sections[item.id]?.status === 'success' && words >= 350 && content.trim() && !attempted.has(item.id) && !/定稿勿动|请勿修改|不要修改/.test(content))
         .sort((a, b) => b.words - a.words)[0];
       if (!context) break;
@@ -3821,7 +3876,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       contentStats.word_repair_completed = attempts;
       updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
     }
-    if (countTotalContentWords() > maximumWords) {
+    if (countTotalContentWords() > upper) {
       const message = `字数修复未达标：仍超出上限 ${countTotalContentWords() - maximumWords} 字；已保留原文实质信息，请人工复核。`;
       logs = [...logs, message];
       contentStats.word_limit_warning = message;
@@ -3870,7 +3925,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     let previousIssueCount = audit.issues.length;
     logs = [...logs, `格式自检完成：检查 ${audit.checkedPages} 页，发现 ${previousIssueCount} 处版面提示。`];
     for (let round = 1; round <= 2; round += 1) {
-      const targets = selectLayoutRepairTargets(audit, leafWordStats())
+      const targets = selectLayoutRepairTargets(audit, leafWordStats().filter(ordinary))
         .filter(({ item }) => !expandOnly || !expandTargetItemIds.size || expandTargetItemIds.has(item.id))
         .slice(0, 4);
       if (!targets.length) break;
@@ -4125,6 +4180,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         } else {
           const result = applyConsistencyRepairPatches(currentContent, response.patches);
           if (result.appliedCount > 0) {
+            const overview = overviewFor(item);
+            if (overview) checkGeneratedOverview(normalizeLeafContentForSave(result.content,item), overview);
             currentContent = result.content;
             appliedTotal += result.appliedCount;
             rememberTouchedItem(item.id);
@@ -4257,7 +4314,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const currentPlan = workspaceStore.loadTechnicalPlan() || {};
     const currentSections = currentPlan.contentGenerationSections || sections;
     const section = currentSections[item.id] || {};
-    return section.status === 'success' ? String(section.content || '') : '';
+    return canIllustrate(section) ? String(section.content || '') : '';
   }
 
   async function runAiIllustration(context) {
@@ -4414,41 +4471,64 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   async function runIllustrations() {
-    const htmlCandidates = maxHtmlImages ? leaves
+    const candidates = leaves.filter(({item})=>(!targetItemId || item.id===targetItemId) && (!expandOnly || expandTargetItemIds.has(item.id)));
+    // 逐节选的本地 SVG 独立于全篇配图比例。自动配图不触碰未指定配图的概述。
+    const summarySvg = candidates.filter(({item})=>overviewFor(item)?.figure && (touchedItemIds.has(item.id) || figureFailure(sections[item.id]))
+      && canIllustrate(sections[item.id]) && !containsImageForWord(getLeafContentForWords(item)));
+    if (noFigures && !summarySvg.length) return;
+    const scoped = noFigures ? [] : candidates.filter(ordinary);
+    const ranked = scoped.map(ctx=>{
+      const {item} = ctx;
+      const text = sections[item.id]?.content || item.content || '';
+      return {ctx, text, score:figures.score(item.title,text)};
+    });
+    const hasFigure = text => /!\[[^\]]*\]\(|```\s*mermaid|<img\b/i.test(text);
+    const free = Math.max(0,figures.slots(scoped.length,illustrateEverySection ? 100 : generationOptions.imageQuantity)
+      - ranked.filter(row=>hasFigure(row.text)).length);
+    const queue = ranked.filter(({ctx,text,score})=>canIllustrate(sections[ctx.item.id]) && !hasFigure(text)
+      && (figureFailure(sections[ctx.item.id]) || scoped.length === 1 || illustrateEverySection || generationOptions.imageQuantity == null || score || storedContentPlans[ctx.item.id]?.plan?.illustration_needed))
+      .sort((a,b)=>b.score-a.score).slice(0,free).map(row=>row.ctx);
+    const forceSvg = svgEnabled && singleDirection?.flowTable;
+    const allowed = new Set(forceSvg ? [] : queue.map(({item})=>item.id));
+    const eligible = ({item})=>allowed.has(item.id);
+    aiImageTargets = aiImageTargets.filter(eligible);
+    technicalDiagramTargets = technicalDiagramTargets.filter(eligible);
+    mermaidImageTargets = mermaidImageTargets.filter(eligible);
+    const retained = kind => leaves.reduce((sum,{item})=>sum+(getText(item).match(new RegExp('<!--\\s*yibiao-illustration:'+kind+'\\s*-->','gi')) || []).length,0);
+    const getText = item => sections[item.id]?.content || item.content || '';
+    const aiBudget = Math.max(0, Math.round(Number.isFinite(requestedMaxImages) ? requestedMaxImages : 6) - retained('ai'));
+    aiImageTargets = aiImageTargets.slice(0,aiBudget);
+    const htmlBudget = Math.max(0,maxHtmlImages-retained('html'));
+    const htmlCandidates = htmlBudget && !forceSvg ? queue
       .map(({ item }) => {
         const content = getCurrentSuccessfulContent(item);
         if (!((!targetItemId || item.id === targetItemId)
           && (!expandOnly || !expandTargetItemIds.size || expandTargetItemIds.has(item.id))
           && content && !/<!--\s*yibiao-illustration:html\s*-->/i.test(content))) return null;
         const storedContentPlan = normalizeStoredContentPlan(storedContentPlans[item.id]);
-        if (!illustrateEverySection && !storedContentPlan?.plan?.illustration_needed) return null;
+        if (!illustrateEverySection && !storedContentPlan?.plan?.illustration_needed && !svgEnabled) return null;
+        if ([...aiImageTargets,...technicalDiagramTargets,...mermaidImageTargets].some(t=>t.item.id===item.id)) return null;
         const plan = planHtmlChart(item.title, content);
         return plan ? { item, plan } : null;
       }).filter(Boolean) : [];
     const htmlTargetIds = new Set([...htmlCandidates]
       .sort((left, right) => right.plan.score - left.plan.score)
-      .slice(0, targetItemId ? 1 : maxHtmlImages)
+      .slice(0, targetItemId ? Math.min(1,htmlBudget) : htmlBudget)
       .map(({ item }) => item.id));
     const htmlTargets = htmlCandidates.filter(({ item }) => htmlTargetIds.has(item.id));
-    const htmlIds = new Set(htmlTargets.map(({ item }) => item.id));
-    const fallbackTargets = {
-      ai: aiImageTargets.filter(({ item }) => htmlIds.has(item.id)),
-      diagram: technicalDiagramTargets.filter(({ item }) => htmlIds.has(item.id)),
-      mermaid: mermaidImageTargets.filter(({ item }) => htmlIds.has(item.id)),
-    };
-    aiImageTargets = aiImageTargets.filter(({ item }) => !htmlIds.has(item.id));
-    technicalDiagramTargets = technicalDiagramTargets.filter(({ item }) => !htmlIds.has(item.id));
-    mermaidImageTargets = mermaidImageTargets.filter(({ item }) => !htmlIds.has(item.id));
+    const reserved = new Set([...aiImageTargets,...technicalDiagramTargets,...mermaidImageTargets,...htmlTargets].map(t=>t.item.id));
+    const svgTargets = [...summarySvg, ...(svgEnabled ? queue.filter(t=>!reserved.has(t.item.id)) : [])];
+    imageStats.svg.planned = svgTargets.length;
     imageStats.html.planned = htmlTargets.length;
     imageStats.ai.planned = aiImageTargets.length;
     imageStats.diagram.planned = technicalDiagramTargets.length;
     imageStats.mermaid.planned = mermaidImageTargets.length;
-    const illustrationTotal = aiImageTargets.length + technicalDiagramTargets.length + mermaidImageTargets.length + htmlTargets.length;
+    const illustrationTotal = svgTargets.length + aiImageTargets.length + technicalDiagramTargets.length + mermaidImageTargets.length + htmlTargets.length;
     contentStats.phase = 'illustrating';
     contentStats.illustration_total = illustrationTotal;
     contentStats.illustration_completed = 0;
     logs = [...logs, illustrationTotal
-      ? `开始配图：HTML 图 ${htmlTargets.length} 张，AI 生图 ${aiImageTargets.length} 张，技术图谱 ${technicalDiagramTargets.length} 张，Mermaid 图 ${mermaidImageTargets.length} 张。`
+      ? `开始配图：SVG 图 ${svgTargets.length} 张，HTML 图 ${htmlTargets.length} 张，AI 生图 ${aiImageTargets.length} 张，技术图谱 ${technicalDiagramTargets.length} 张，Mermaid 图 ${mermaidImageTargets.length} 张。`
       : '本次没有需要执行的配图。'];
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
 
@@ -4461,7 +4541,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       const chartType = plan.type;
       imageStats.html.attempted += 1;
       try {
-        const result = await generateHtmlIllustration({ app, aiService, title: item.title, content: baseContent, chartType, itemId: item.id, focusText: plan.anchor });
+        const result = await generateHtmlIllustration({ app, aiService, signal:taskControl?.signal, title: item.title, content: baseContent, chartType, itemId: item.id, focusText: plan.anchor });
         await assertGeneratedImageSaved(result, 'HTML 配图');
         const caption = result.fallback
           ? `${singleLine(item.title)}正文要点图`
@@ -4477,14 +4557,10 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         imageStats.html.failed += 1;
         contentStats.illustration_completed += 1;
         logs = [...logs, `HTML 配图失败：${item.id} ${error.message || '生成失败'}，已保留正文。`];
-        saveSection(item, { status: 'success', content: baseContent, error: undefined }, baseContent, { logs });
-        for (const [kind, targets] of Object.entries(fallbackTargets)) {
-          const original = targets.find((target) => target.item.id === item.id);
-          if (!original) continue;
-          if (kind === 'ai') aiImageTargets.push(original);
-          if (kind === 'diagram') technicalDiagramTargets.push(original);
-          if (kind === 'mermaid') mermaidImageTargets.push(original);
-          imageStats[kind].planned += 1;
+        saveSection(item, { status: 'error', content: baseContent, error: 'HTML 配图失败：' + (error.message || '生成失败') }, baseContent, { logs });
+        if (svgEnabled && !isStopRequested()) {
+          svgTargets.push({ item });
+          imageStats.svg.planned += 1;
           contentStats.illustration_total += 1;
         }
       }
@@ -4494,6 +4570,31 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     await runItemsWithWorkerPool(technicalDiagramTargets, TECHNICAL_DIAGRAM_CONCURRENCY, runTechnicalDiagramIllustration, isPauseRequested);
     await runItemsWithWorkerPool(mermaidImageTargets, MERMAID_IMAGE_CONCURRENCY, runMermaidIllustration, isPauseRequested);
 
+    // 按目录顺序选图，保留原来的评分优先级、并发和配图数量。
+    let layoutPlan;
+    if (svgTargets.length && (!generationOptions.svgMode || generationOptions.svgMode === 'auto')) {
+      const ids = new Set(svgTargets.map(({item}) => item.id));
+      layoutPlan = figures.planLayouts(candidates.filter(({item}) => ids.has(item.id))
+        .map(({item}) => ({id:item.id, title:item.title, content:getText(item)})));
+    }
+    await runItemsWithWorkerPool(svgTargets, 2, async ({item})=>{
+      const base = getCurrentSuccessfulContent(item);
+      if (!base) return;
+      imageStats.svg.attempted++;
+      try {
+        const figure = await figures.draw({app,aiService,title:item.title,content:base,layoutPlan,nodeId:item.id,kind:generationOptions.svgMode,theme:generationOptions.figureTheme,style:generationOptions.figureStyle,direction:singleDirection?.direction,participants:singleDirection?.participants,signal:taskControl?.signal});
+        if (isStopRequested()) return;
+        imageStats.svg.success++;
+        contentStats.illustration_completed++;
+        const content = figures.append(base,figure);
+        saveSection(item,{status:'success',content,error:undefined},content,{logs});
+      } catch(error) {
+        if (isStopRequested()) return;
+        imageStats.svg.failed++;
+        contentStats.illustration_completed++;
+        saveSection(item,{status:'error',content:base,error:'SVG 配图失败：'+error.message},base,{logs});
+      }
+    },isPauseRequested);
     pauseIfRequested('正文生成已在配图阶段暂停，可导出当前已完成内容，稍后继续。');
 
     logs = [...logs, '配图阶段完成。'];
@@ -4532,7 +4633,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         pauseIfRequested('正文生成已在最低字数检查后暂停，可导出当前已完成内容，稍后继续。');
       }
       if (!priorLimitFailure) await runConsistencyAuditIfEnabled();
-      if (wordCountRepair && minimumWords > 0 && countTotalContentWords() < minimumWords && !priorLimitFailure) {
+      if (wordCountRepair && minimumWords > 0 && countTotalContentWords() < lower && !priorLimitFailure) {
         logs = [...logs, `一致性修复后总字数低于最低字数，准备重新扩写补足（当前 ${countTotalContentWords()}/${minimumWords} 字）。`];
         updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
         await ensureMinimumWords();
@@ -4552,7 +4653,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       await runConsistencyAuditIfEnabled({ targetItemId });
     }
 
-    if (!expandOnly || aiImageTargets.length || technicalDiagramTargets.length || mermaidImageTargets.length || htmlImagesEnabled) {
+    if (!expandOnly || aiImageTargets.length || technicalDiagramTargets.length || mermaidImageTargets.length || htmlImagesEnabled || svgEnabled) {
       pauseIfRequested(expandOnly ? '继续扩写已在配图前暂停，可导出当前已完成内容，稍后继续。' : '正文生成已在配图前暂停，可导出当前已完成内容，稍后继续。');
       await runIllustrations();
       pauseIfRequested(expandOnly ? '继续扩写已在完成前暂停，可导出当前已完成内容，稍后继续。' : '正文生成已在完成前暂停，可导出当前已完成内容，稍后继续。');
@@ -4560,6 +4661,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     contentStats.phase = 'validating-images';
     for (const { item } of leaves) {
+      if (targetItemId && item.id !== targetItemId) continue;
       if (expandOnly && !expandTargetItemIds.has(item.id)) continue;
       const section = sections[item.id];
       if (section?.status !== 'success') continue;
@@ -4579,9 +4681,20 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const finalProgress = progressFor(leaves, sections);
     const finalStatus = taskStatusFor(leaves, sections);
     contentStats.phase = 'done';
-    if (!targetItemId && ((minimumWords > 0 && countTotalContentWords() < minimumWords) || (maximumWords > 0 && countTotalContentWords() > maximumWords))) {
-      logs = [...logs, `全文字数 ${countTotalContentWords()} 字，目标范围 ${minimumWords || '不限'}—${maximumWords || '不限'} 字；${wordCountRepair ? '自动修复后仍有差额，请核对' : '未启用字数修复，请人工核对'}。`];
+    const finalWords = countTotalContentWords();
+    if (!targetItemId && !expandOnly) {
+      delete contentStats.word_limit_warning;
+      if (finalWords < lower || (upper && finalWords > upper)) {
+        const difference = finalWords < lower ? `低于目标下限 ${minimumWords - finalWords}` : `超过目标上限 ${finalWords - maximumWords}`;
+        contentStats.word_limit_warning = `全文 ${finalWords} 字，${difference} 字，偏差超过 10%，请复核篇幅。`;
+        logs = [...logs, contentStats.word_limit_warning];
+      }
     }
+    const failedIds = leaves.filter(({ item }) => sections[item.id]?.status === 'error').map(({ item }) => item.id);
+    const finalError = [
+      pendingCount ? `${pendingCount} 个小节尚未完成` : '',
+      failedCount ? `${failedCount} 个小节失败（${failedIds.slice(0, 5).join('、')}${failedCount > 5 ? '等' : ''}），请筛选“生成失败”查看原因，配图异常可在配图管理中处理。` : '',
+    ].filter(Boolean).join('。') || undefined;
     logs = [...logs, pendingCount
       ? `仍有 ${pendingCount} 个小节未完成，任务不能标记为成功；请继续生成正文。`
       : expandOnly
@@ -4594,9 +4707,9 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       contentGenerationSections: sections,
       contentGenerationPlans: storedContentPlans,
       contentGenerationRuntime: undefined,
-      contentGenerationTask: updateTask({ status: finalStatus, progress: finalProgress, logs, stats: statsSnapshot(), error: pendingCount ? `${pendingCount} 个小节尚未完成` : undefined, pause_requested: false }),
+      contentGenerationTask: updateTask({ status: finalStatus, progress: finalProgress, logs, stats: statsSnapshot(), error: finalError, pause_requested: false }),
     });
-    updateTask({ status: finalStatus, progress: finalProgress, logs, stats: statsSnapshot(), error: pendingCount ? `${pendingCount} 个小节尚未完成` : undefined, pause_requested: false }, technicalPlan);
+    updateTask({ status: finalStatus, progress: finalProgress, logs, stats: statsSnapshot(), error: finalError, pause_requested: false }, technicalPlan);
   } catch (error) {
     if (error?.code === 'CONTENT_GENERATION_PAUSED') {
       return;

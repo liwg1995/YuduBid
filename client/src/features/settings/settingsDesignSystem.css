@@ -626,7 +626,7 @@
 .settings-routing-count { flex-shrink: 0; color: var(--yb-text-soft); font-size: 12px; }
 .settings-routing-primary { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; font-size: 12px; min-width: 0; }
 .settings-routing-primary > span { flex-shrink: 0; color: var(--yb-text-soft); }
-.settings-routing-primary strong { font-weight: 500; overflow-wrap: anywhere; }
+.settings-routing-primary strong { color: var(--yb-primary); font-weight: 600; overflow-wrap: anywhere; }
 .settings-routing-list { border: 1px solid var(--yb-border); border-radius: 8px; max-height: min(360px, 45vh); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--yb-border) transparent; scrollbar-gutter: stable; }
 .settings-routing-list:empty { display: none; }
 .settings-routing-model { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-width: 0; background: var(--yb-surface); }

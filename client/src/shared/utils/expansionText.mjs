@@ -1,0 +1,27 @@
+// 统计可读正文，忽略图源、链接地址和排版符号。保留表格中的文字。
+export function expansionText(value = '') {
+  return String(value || '').replace(/^```(?:mermaid|html)[^\n]*\n[\s\S]*?^```\s*$/gim, '')
+    .replace(/<!--\s*yibiao-illustration:\w+\s*-->/g, '')
+    .replace(/!\[[^\]]*\]\([^\n]*?\)(?:\s*\*图[：:][^*\n]*\*)?/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[原有表格\]|^\s*\|[\s:|-]+\|\s*$|^\s*#+\s+|[|`*_]/gm, '');
+}
+
+export function expansionWords(value) {
+  return expansionText(value).replace(/\s/g, '').length;
+}
+
+export function repeatedParagraphs(chapters) {
+  const seen = new Map(), warnings = new Map();
+  for (const item of chapters) {
+    for (const paragraph of expansionText(item.content).split(/\n+/)) {
+      const key = paragraph.replace(/[\s，。、；：！？]/g, '');
+      if (key.length < 40) continue;
+      const first = seen.get(key);
+      if (first && first !== item.id) {
+        warnings.set(first, item.id);
+        warnings.set(item.id, first);
+      } else seen.set(key, item.id);
+    }
+  }
+  return warnings;
+}

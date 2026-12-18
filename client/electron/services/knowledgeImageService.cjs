@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { dialog, nativeImage } = require('electron');
-const Database = require('better-sqlite3');
+const { knowledgeImageReferences, deletionWarning } = require('./knowledgeImageReferences.cjs');
 const { getKnowledgeImageLibraryDir } = require('../utils/paths.cjs');
 const { safeRemoveSync } = require('../utils/safeRemove.cjs');
 
@@ -42,36 +42,31 @@ function createKnowledgeImageService({ app, db }) {
     if (!resolved.startsWith(path.resolve(baseDir) + path.sep)) throw new Error('图片路径不合法');
     return resolved;
   };
-  const assetUrlFromRow = (row) => `yibiao-asset://knowledge-images/${encodeURIComponent(row.file_path)}`;
-  const walkDatabaseFiles = (directory, output = []) => {
-    if (!fs.existsSync(directory)) return output;
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      if (entry.name === 'archive') continue;
-      const target = path.join(directory, entry.name);
-      if (entry.isDirectory()) walkDatabaseFiles(target, output);
-      else if (entry.isFile() && entry.name === 'yibiao.sqlite') output.push(target);
+  const findReferences = rows => knowledgeImageReferences(app, db, rows);
+  let pendingUpload;
+  function importImage(folderId, sourcePath) {
+    const extension = path.extname(sourcePath).toLowerCase();
+    if (!supportedExtensions.has(extension)) throw Error('不支持的图片格式');
+    const stat = fs.statSync(sourcePath);
+    if (stat.size > maxBytes) throw new Error('超过 20MB 限制');
+    const buffer = fs.readFileSync(sourcePath);
+    const mimeType = mimeFromBuffer(buffer);
+    if (!mimeType) throw new Error('图片格式无效');
+    const id = createId('kbimg');
+    const imageDir = path.join(baseDir, id);
+    const fileName = `source${extension === '.jpeg' ? '.jpg' : extension}`;
+    fs.mkdirSync(imageDir, { recursive: true });
+    try {
+      fs.writeFileSync(path.join(imageDir, fileName), buffer);
+      const timestamp = now();
+      const sortOrder = Number(db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 value FROM knowledge_images WHERE folder_id = ?').get(folderId).value);
+      db.prepare('INSERT INTO knowledge_images (image_id, folder_id, name, description, tags_json, file_name, mime_type, size, file_path, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, folderId, path.basename(sourcePath, extension), '', '[]', path.basename(sourcePath), mimeType, stat.size, `${id}/${fileName}`, sortOrder, timestamp, timestamp);
+      return imageFromRow(requireImage(id));
+    } catch (error) {
+      safeRemoveSync(imageDir, { recursive: true });
+      throw error;
     }
-    return output;
-  };
-  const findReferences = (row) => {
-    const assetUrl = assetUrlFromRow(row);
-    const references = [];
-    for (const databasePath of walkDatabaseFiles(path.join(app.getPath('userData'), 'workspace'))) {
-      let referenceDb;
-      try {
-        referenceDb = databasePath === db.name ? db : new Database(databasePath, { readonly: true, fileMustExist: true });
-        const table = referenceDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'technical_plan_outline_nodes'").get();
-        if (!table) continue;
-        const rows = referenceDb.prepare('SELECT node_id, title FROM technical_plan_outline_nodes WHERE content LIKE ?').all(`%${assetUrl}%`);
-        rows.forEach((item) => references.push({ database_path: databasePath, node_id: item.node_id, title: item.title }));
-      } catch {
-        // 某个项目数据库不可读时跳过，不影响图片库浏览。
-      } finally {
-        if (referenceDb && referenceDb !== db) referenceDb.close();
-      }
-    }
-    return references;
-  };
+  }
   return {
     listFolders() { return db.prepare('SELECT * FROM knowledge_image_folders ORDER BY sort_order, created_at').all().map(folderFromRow); },
     createFolder(name) {
@@ -89,8 +84,8 @@ function createKnowledgeImageService({ app, db }) {
     deleteFolder(folderId, options = {}) {
       const folder = requireFolder(folderId);
       const rows = db.prepare('SELECT * FROM knowledge_images WHERE folder_id = ?').all(folderId);
-      const referenced = rows.flatMap(findReferences);
-      if (referenced.length && !options.force) return { success: false, referenced: true, reference_count: referenced.length, message: `该文件夹中有图片被 ${referenced.length} 个技术方案章节引用` };
+      const references = findReferences(rows);
+      if (references.length && options.force !== true) return deletionWarning(references);
       rows.forEach((row) => safeRemoveSync(path.dirname(resolveImagePath(row)), { recursive: true }));
       db.prepare('DELETE FROM knowledge_image_folders WHERE folder_id = ?').run(folderId);
       return { success: true, message: `已删除文件夹“${folder.name}”及 ${rows.length} 张图片` };
@@ -100,35 +95,31 @@ function createKnowledgeImageService({ app, db }) {
       const needle = String(query || '').trim().toLowerCase();
       return db.prepare('SELECT * FROM knowledge_images WHERE folder_id = ? ORDER BY sort_order, created_at DESC').all(folderId).map(imageFromRow).filter((item) => !needle || `${item.name} ${item.description} ${item.tags.join(' ')}`.toLowerCase().includes(needle));
     },
-    async upload(folderId) {
+    async upload(folderId, retryId) {
       requireFolder(folderId);
-      const selected = await dialog.showOpenDialog({ title: '选择图片素材', properties: ['openFile', 'multiSelections'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
-      if (selected.canceled) return { success: false, canceled: true, message: '已取消选择', images: [] };
-      const created = [];
-      for (const sourcePath of selected.filePaths) {
-        const extension = path.extname(sourcePath).toLowerCase();
-        if (!supportedExtensions.has(extension)) continue;
-        const stat = fs.statSync(sourcePath);
-        if (stat.size > maxBytes) throw new Error(`${path.basename(sourcePath)} 超过 20MB 限制`);
-        const buffer = fs.readFileSync(sourcePath);
-        const mimeType = mimeFromBuffer(buffer);
-        if (!mimeType) throw new Error(`${path.basename(sourcePath)} 不是受支持的图片格式`);
-        const id = createId('kbimg');
-        const imageDir = path.join(baseDir, id);
-        const fileName = `source${extension === '.jpeg' ? '.jpg' : extension}`;
-        fs.mkdirSync(imageDir, { recursive: true });
-        fs.writeFileSync(path.join(imageDir, fileName), buffer);
-        const timestamp = now();
-        const sortOrder = Number(db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 value FROM knowledge_images WHERE folder_id = ?').get(folderId).value);
+      let filePaths;
+      if (retryId) {
+        if (pendingUpload?.id !== retryId || pendingUpload.folderId !== folderId) throw Error('重试记录已失效，请重新选择失败的图片');
+        filePaths = pendingUpload.paths;
+        pendingUpload = null;
+      } else {
+        const selected = await dialog.showOpenDialog({ title: '选择图片素材', properties: ['openFile', 'multiSelections'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
+        if (selected.canceled) return { success: false, canceled: true, message: '已取消选择', images: [] };
+        filePaths = selected.filePaths;
+      }
+      requireFolder(folderId);
+      const created = [], failures = [], paths = [];
+      for (const sourcePath of new Set(filePaths)) {
         try {
-          db.prepare('INSERT INTO knowledge_images (image_id, folder_id, name, description, tags_json, file_name, mime_type, size, file_path, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, folderId, path.basename(sourcePath, extension), '', '[]', path.basename(sourcePath), mimeType, stat.size, `${id}/${fileName}`, sortOrder, timestamp, timestamp);
-          created.push(imageFromRow(requireImage(id)));
+          created.push(importImage(folderId, sourcePath));
         } catch (error) {
-          safeRemoveSync(imageDir, { recursive: true });
-          throw error;
+          paths.push(sourcePath);
+          failures.push(path.basename(sourcePath) + '（' + (error.code ? '文件读取或保存失败' : error.message) + '）');
         }
       }
-      return { success: true, message: `已上传 ${created.length} 张图片`, images: created };
+      pendingUpload = paths.length ? { folderId, paths, id: crypto.randomUUID() } : null;
+      const message = '已上传 ' + created.length + ' 张图片' + (paths.length ? '，' + paths.length + ' 张失败' : '');
+      return { success: !paths.length, message, images: created, failures, retryId: pendingUpload?.id };
     },
     update(imageId, patch = {}) {
       const image = requireImage(imageId);
@@ -161,16 +152,21 @@ function createKnowledgeImageService({ app, db }) {
     },
     findReferences(imageId) {
       const image = requireImage(imageId);
-      const references = findReferences(image);
+      const references = findReferences([image]);
       return { referenced: references.length > 0, reference_count: references.length, references };
     },
     remove(imageId, options = {}) {
-      const image = requireImage(imageId);
-      const references = findReferences(image);
-      if (references.length && !options.force) return { success: false, referenced: true, reference_count: references.length, message: `图片被 ${references.length} 个技术方案章节引用` };
-      safeRemoveSync(path.dirname(resolveImagePath(image)), { recursive: true });
-      db.prepare('DELETE FROM knowledge_images WHERE image_id = ?').run(imageId);
-      return { success: true, message: `已删除图片“${image.name}”` };
+      const ids = Array.isArray(imageId) ? [...new Set(imageId)] : [imageId];
+      if (!ids.length) throw Error('请先选择图片');
+      const rows = ids.map(requireImage);
+      const references = findReferences(rows);
+      if (references.length && options.force !== true) return deletionWarning(references);
+      const remove = db.prepare('DELETE FROM knowledge_images WHERE image_id = ?');
+      for (const image of rows) {
+        safeRemoveSync(path.dirname(resolveImagePath(image)), { recursive: true });
+        remove.run(image.image_id);
+      }
+      return { success: true, message: rows.length === 1 ? '已删除图片“' + rows[0].name + '”' : '已删除 ' + rows.length + ' 张图片' };
     },
     getDataUrl(imageId) {
       const image = requireImage(imageId);

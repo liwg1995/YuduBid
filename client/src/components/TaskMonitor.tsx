@@ -89,9 +89,10 @@ export default function TaskMonitor() {
           const showProgress = ['running', 'pausing', 'stopping', 'paused', 'error'].includes(task.status) && !task.needsConfirmation;
           const projectName = task.projectId && task.workflowKind ? projectNames[`${task.workflowKind}:${task.projectId}`] : undefined;
           return <article className="task-monitor-item" key={task.id}>
-            <div className="task-monitor-item-head"><strong>{task.label}</strong><span className={`task-monitor-state is-${task.needsConfirmation ? 'waiting' : task.status}`}>{task.needsConfirmation ? '待确认' : statusLabel(task.status)}</span></div>
+            <div className="task-monitor-item-head"><strong>{task.label}</strong><span className={`task-monitor-state is-${task.reviewNotice ? 'notice' : task.needsConfirmation ? 'waiting' : task.status}`}>{task.reviewNotice ? '未提取到要求' : task.needsConfirmation ? '待确认' : statusLabel(task.status)}</span></div>
             {task.workflowKind && <p className="task-monitor-project">{task.workflowKind === 'existing-plan-expansion' ? '已有方案扩写' : '技术方案'}{projectName ? ` · ${projectName}` : ''}</p>}
             {showProgress && <><div className="task-monitor-progress-heading"><span>{task.stage || '任务进度'}</span><strong>{task.progress === null ? '进度待更新' : `${Math.round(task.progress)}%`}</strong></div><div className={`task-monitor-progress is-${task.status}${task.progress === null && taskIsRunning(task) ? ' is-indeterminate' : ''}`} role="progressbar" aria-label={`${task.label}进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={task.progress ?? undefined}><i style={{ width: `${task.progress ?? (taskIsRunning(task) ? 35 : 0)}%` }} /></div></>}
+            {task.reviewNotice && <p className="task-monitor-guidance bid-review-notice">{task.reviewNotice}</p>}
             {task.detail && <p className="task-monitor-detail">{task.detail}</p>}
             {task.needsConfirmation && <p className="task-monitor-guidance">请返回目录生成页面，确认目录后继续。</p>}
             {task.status === 'error' && <p className="task-monitor-guidance is-error">{task.error || '任务未完成，请返回原项目查看原因并重试。'}</p>}

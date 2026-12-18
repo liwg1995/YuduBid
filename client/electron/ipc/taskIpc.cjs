@@ -45,6 +45,8 @@ function registerTaskIpc({ taskService }) {
     taskService.subscribe(event.sender);
     return taskService.startGlobalFactsGeneration(payload);
   });
+  ipcMain.handle('tasks:preview-plan-expansion', (_event, payload) => taskService.previewPlanExpansion(payload));
+  ipcMain.handle('tasks:suggest-expansion-direction', (_event, payload) => taskService.suggestExpansionDirection(payload));
   ipcMain.handle('tasks:start-content-generation', (event, payload) => {
     taskService.subscribe(event.sender);
     return taskService.startContentGeneration(payload);

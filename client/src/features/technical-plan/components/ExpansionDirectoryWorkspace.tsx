@@ -5,6 +5,8 @@ import type { PlanExpansionChapterInput, PlanExpansionChapterPosition, PlanExpan
 import ExpansionChapterTree from './ExpansionChapterTree';
 
 interface Props {
+  onManage: (action:'up'|'down'|'delete'|'merge'|'join') => void;
+  owners?: Record<string,string>;
   chapters: OutlineItem[];
   sections: PlanExpansionPreview['sections'];
   active?: OutlineItem;
@@ -18,7 +20,7 @@ const ignoreSelection = () => {};
 const positionLabels = { root: '新建一级目录', sibling: '新增同级', child: '新增子级' };
 const fieldId = 'expansion-directory-form';
 
-export default function ExpansionDirectoryWorkspace({ chapters, sections, active, onSelect, disabled, onSave }: Props) {
+export default function ExpansionDirectoryWorkspace({ owners, onManage, chapters, sections, active, onSelect, disabled, onSave }: Props) {
   const { showToast } = useToast();
   const [form, setForm] = useState<PlanExpansionChapterInput>();
   const [saving, setSaving] = useState(false);
@@ -82,12 +84,19 @@ export default function ExpansionDirectoryWorkspace({ chapters, sections, active
         {active && <>
           <header>
             <h2>{title}</h2>
-            <span>{activeSection?.synthetic ? '原稿正文' : active.expansionLevel ? '新增目录' : '原稿目录'}{level && !activeSection?.synthetic ? ` · 第 ${level} 级` : ''}</span>
+            <span>{activeSection?.synthetic ? '原稿正文' : owners?.[active.id] ? 'AI 自动目录' : active.expansionLevel ? '手动或历史新增目录' : '原稿目录'}{level && !activeSection?.synthetic ? ` · 第 ${level} 级` : ''}</span>
           </header>
           {active.expansionLevel ? <>
             <div className="expansion-directory-detail-heading">
               <h3>正文生成提示词</h3>
               <button type="button" className="secondary-action" disabled={disabled} onClick={() => setForm({ id: active.id, title: active.title, prompt: active.description })}>编辑目录</button>
+            </div>
+            <div className="expansion-inline-tools">
+              {(['up','down','join','merge','delete'] as const).map((key,index) =>
+                <button key={key} type="button" className={key==='delete'?'danger-action':'secondary-action'}
+                  disabled={disabled || (index > 1 && !!children.length)} onClick={()=>onManage(key)}>
+                  {['上移','下移','合并到上一同级','合并回父节','删除目录'][index]}
+                </button>)}
             </div>
             <p className="expansion-directory-prompt">{active.description}</p>
           </> : null}

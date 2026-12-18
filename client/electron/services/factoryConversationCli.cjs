@@ -13,7 +13,7 @@ function createFactoryConversationCli({ app, projects }) {
   const usage=require('./factoryUsage.cjs').createFactoryUsage({app});
   const children = new Set();
   const docker = createFactoryDockerRuntime();
-  app.once?.('before-quit', () => { for (const child of children) { if (child.dockerCommand) { try { execFileSync(child.dockerCommand.command, ['rm', '--force', '--volumes', child.dockerCommand.dockerName], { env: child.dockerCommand.env, timeout: 3000, stdio: 'ignore' }); } catch { /* 继续清理客户端进程 */ } } try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); } } });
+  require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { for (const child of children) { if (child.dockerCommand) { try { execFileSync(child.dockerCommand.command, ['rm', '--force', '--volumes', child.dockerCommand.dockerName], { env: child.dockerCommand.env, timeout: 3000, stdio: 'ignore' }); } catch { /* 继续清理客户端进程 */ } } try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); } } });
   const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
   async function status(executor = 'codex', { runtime = 'native', dockerImage, signal } = {}) {
     if (!['native', 'docker'].includes(runtime)) throw Error('运行环境无效。');

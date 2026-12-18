@@ -202,7 +202,7 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     finally { active.delete(id); }
   }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
-  app.once?.('before-quit', () => { for (const controller of active.values()) controller.abort(); });
+  require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { for (const controller of active.values()) controller.abort(); });
   const service = { githubConnection, forTarget, targets, prepareTargets, removeManagedConnection, get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
   return service;
 }

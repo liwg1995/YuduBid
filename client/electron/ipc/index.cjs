@@ -110,7 +110,7 @@ function createScopedApp(app, scopeName) {
   };
 }
 
-function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, existingPlanExpansionStore }) {
+function createTechnicalPlanStoreRouter({ app, aiService, fileService, technicalPlanStore, existingPlanExpansionStore, knowledgeBaseStore }) {
   const registryPath = path.join(app.getPath('userData'), 'workspace', 'technical-plan', 'projects.json');
   const storeCache = new Map();
   const legacyProjectNames = {
@@ -231,8 +231,8 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     }
     const scopeName = path.join('technical-plan-projects', workflowKind, normalizeProjectId(projectId));
     const scopedApp = createScopedApp(app, scopeName);
-    const database = createSqliteDatabase(scopedApp);
-    const store = createTechnicalPlanStore({ app: scopedApp, db: database.db, fileService });
+    const database = createSqliteDatabase(scopedApp, app);
+    const store = createTechnicalPlanStore({ app: scopedApp, db: database.db, fileService, knowledgeBaseStore });
     if (workflowKind === 'existing-plan-expansion') {
       store.switchWorkflowKind('existing-plan-expansion');
     }
@@ -380,7 +380,7 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     },
     getScoringCoverage(payload) {
       const { getCurrentCoverageReport } = require('../services/scoringCoverage.cjs');
-      return getCurrentCoverageReport(pickStore(payload).loadTechnicalPlan());
+      return getCurrentCoverageReport(pickStore(payload).loadTechnicalPlan(), payload?.exportOutline, payload?.kind==='deviation'?'deviationReview':'scoringCoverage');
     },
     getTenderSource(payload) {
       return pickStore(payload).getTenderSource();
@@ -394,6 +394,10 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     },
     readPlanExpansionRecoveryTask(payload) {
       return pickStore(payload).readPlanExpansionRecoveryTask();
+    },
+    managePlanExpansion(payload) {
+      const result = pickStore(payload).managePlanExpansion(payload);
+      return result && { ...result, state:withProjectMeta(result.state, payload) };
     },
     savePlanExpansionChapter(payload) {
       const result = pickStore(payload).savePlanExpansionChapter(payload);
@@ -510,6 +514,13 @@ function createTechnicalPlanStoreRouter({ app, fileService, technicalPlanStore, 
     },
     saveBusinessDraft(payload = {}) {
       return pickStore(payload).saveBusinessDraft(withoutWorkflowKind(payload));
+    },
+    projectSnapshots(payload) {
+      if (!payload?.projectId) throw new Error('请选择项目');
+      return pickStore(payload).projectSnapshots(payload);
+    },
+    figureAction(payload) {
+      return require('../services/bidFigure.cjs').figureAction({app,aiService,dialog,store:pickStore(payload)},payload);
     },
     saveChapterContent(payload = {}) {
       return withProjectMeta(pickStore(payload).saveChapterContent(withoutWorkflowKind(payload)), payload);
@@ -664,13 +675,15 @@ async function verifyGitcodeReleaseChecksums(release, verifiedDigests, signal) {
 }
 
 async function fetchSynchronizedReleases(includePrerelease, signal, logger, limit = 1) {
-  const [githubPayload, gitcodePayload] = await Promise.all([
-    fetchReleaseJson(`${releasesApiUrl}?per_page=100`, signal),
-    fetchReleaseJson(`${gitcodeReleasesApiUrl}?per_page=100&direction=desc`, signal, 'gitcode'),
-  ]);
   const eligible = (release) => release?.tag_name && !release.draft
     && (includePrerelease || !release.prerelease)
     && /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(normalizeVersion(release.tag_name));
+  const { pending, payloads } = await require('../services/releaseMetadataService.cjs').readReleaseChannels([
+    fetchReleaseJson(`${releasesApiUrl}?per_page=100`, signal),
+    fetchReleaseJson(`${gitcodeReleasesApiUrl}?per_page=100&direction=desc`, signal, 'gitcode'),
+  ], eligible, compareReleaseVersions, normalizeVersion, logger);
+  if (pending) return { pending };
+  const [githubPayload, gitcodePayload] = payloads;
   const gitcodeByVersion = new Map((Array.isArray(gitcodePayload) ? gitcodePayload : [])
     .filter(eligible).map((release) => [normalizeVersion(release.tag_name), release]));
   const githubReleases = (Array.isArray(githubPayload) ? githubPayload : [])
@@ -687,7 +700,7 @@ async function fetchSynchronizedReleases(includePrerelease, signal, logger, limi
       logger?.info('update-release-sync-pending', { version: normalizeVersion(githubRelease.tag_name) });
     }
   }
-  return synchronized;
+  return { synchronized };
 }
 
 function gitcodeReleaseInfo(release, verifiedDigests) {
@@ -742,7 +755,8 @@ async function fetchLatestReleaseInfo(options = {}) {
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
     logger?.info('update-check-started', { includePrerelease, source });
-    const synchronized = await fetchSynchronizedReleases(includePrerelease, controller.signal, logger);
+    const { synchronized, pending } = await fetchSynchronizedReleases(includePrerelease, controller.signal, logger);
+    if (pending) return pending;
     if (!synchronized.length) throw releaseSyncPending('暂未找到 GitHub 与 GitCode 产物均已同步的版本，请稍后再检查。');
     const latest = synchronized[0];
     const release = source === 'github'
@@ -866,6 +880,8 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'tasks:resume-outline-generation',
     'tasks:stop-outline-generation',
     'tasks:start-global-facts-generation',
+    'tasks:preview-plan-expansion',
+    'tasks:suggest-expansion-direction',
     'tasks:start-content-generation',
     'tasks:pause-content-generation',
     'tasks:stop-content-generation',
@@ -941,7 +957,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   try {
     const sqliteDatabase = createSqliteDatabase(app);
     const existingPlanExpansionApp = createScopedApp(app, 'existing-plan-expansion');
-    const existingPlanExpansionDatabase = createSqliteDatabase(existingPlanExpansionApp);
+    const existingPlanExpansionDatabase = createSqliteDatabase(existingPlanExpansionApp, app);
     const knowledgeBaseStore = createKnowledgeBaseStore({ app, db: sqliteDatabase.db });
     credentialLibraryService = createCredentialLibraryService({ app, db: sqliteDatabase.db });
     templateStore = createTemplateStore({ app, db: sqliteDatabase.db });
@@ -950,7 +966,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     registerKnowledgeBaseCapabilities(pluginManager.capabilityRegistry, knowledgeBaseService, {
       onWorkspaceChanged: (sectionId, plugin) => pluginManager.notifyWorkspaceChanged(sectionId, plugin),
     });
-    const technicalPlanStore = createTechnicalPlanStore({ app, db: sqliteDatabase.db, fileService });
+    const technicalPlanStore = createTechnicalPlanStore({ app, db: sqliteDatabase.db, fileService, knowledgeBaseStore });
     const existingPlanExpansionStore = createTechnicalPlanStore({
       app: existingPlanExpansionApp,
       db: existingPlanExpansionDatabase.db,
@@ -958,10 +974,11 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     });
     existingPlanExpansionStore.switchWorkflowKind('existing-plan-expansion');
     const technicalPlanStoreRouter = createTechnicalPlanStoreRouter({
-      app,
+      app, aiService,
       fileService,
       technicalPlanStore,
       existingPlanExpansionStore,
+      knowledgeBaseStore,
     });
     const feasibilityReportStoreRouter = createFeasibilityReportStoreRouter({ app, fileService });
     registerFeasibilityReportCapabilities(pluginManager.capabilityRegistry, feasibilityReportStoreRouter);
@@ -1065,6 +1082,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
         const release = candidate === checkedRelease.source
           ? checkedRelease
           : await fetchLatestReleaseInfo({ includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source: candidate });
+        if (release.syncPending) return { success: false, downloaded: false, message: release.syncMessage };
         if (release.version !== checkedRelease.version) {
           return { success: false, downloaded: false, message: '两个更新渠道的版本已发生变化，请刷新状态后重试。' };
         }

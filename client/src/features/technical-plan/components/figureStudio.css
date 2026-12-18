@@ -1,0 +1,356 @@
+/* 与配图和版本窗口共用对话框层级，编辑时只滚动右栏。 */
+.app-action-dialog-card.svg-table-confirm {
+  width: min(840px, 93vw);
+}
+.svg-table-confirm .app-action-dialog-description {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+.svg-style-fold {
+  min-width: 0;
+  grid-column: 1/-1;
+  color: var(--yb-text);
+  font-size: 13px;
+}
+.svg-style-fold summary {
+  cursor: pointer;
+  color: var(--yb-primary);
+  padding: 5px 0;
+}
+.svg-style-fold fieldset,
+.svg-inspector {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.svg-style-fold small,
+.svg-studio-foot small,
+.svg-status {
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.svg-status[data-error='true'] {
+  color: var(--yb-danger, #bb4848);
+}
+.svg-style-fields,
+.svg-ends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 10px;
+  min-width: 0;
+}
+.svg-style-fields {
+  margin: 12px 0;
+}
+.svg-inspector label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  color: var(--yb-text);
+  font-size: 13px;
+}
+/* 扩写参数的普通行给 select 指定横向 flex-basis。独立网格避免把它用作高度。 */
+.svg-style-fields > .svg-style-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  align-content: start;
+  gap: 6px;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  color: var(--yb-text);
+  font-size: 13px;
+  line-height: 20px;
+}
+.svg-style-fields .svg-custom-color > label {
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+}
+.svg-style-fields .svg-style-field > select {
+  flex: none;
+  height: 36px;
+  font: inherit;
+}
+.svg-style-fields > .svg-style-note,
+.svg-style-fields > .svg-look-options {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--yb-text-soft);
+}
+.svg-look-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+:root body .svg-style-fields .svg-look-options button {
+  display: flex;
+  min-width: 0;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  background: var(--yb-control-bg);
+  height: 42px;
+  border: 1px solid var(--yb-control-border);
+  padding: 4px;
+  border-radius: 7px;
+  color: var(--yb-text);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+:root body .svg-style-fields .svg-look-options button:hover { border-color: var(--yb-primary); }
+:root body .svg-style-fields .svg-look-options button[aria-pressed="true"] {
+  border-color: var(--yb-primary);
+  background: color-mix(in srgb, var(--yb-primary) 13%, var(--yb-control-bg));
+  color: var(--yb-primary);
+  font-weight: 600;
+}
+.svg-look-options button > span {
+  display: block;
+  width: 28px;
+  height: 22px;
+  background: linear-gradient(currentColor 38%, #e2ebf6 38%);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #849abc55;
+}
+.svg-look-options button[data-look="technical"] > span {
+  border-radius: 0;
+  border: 1px solid;
+  background: linear-gradient(currentColor 34%, transparent 34%),
+    repeating-linear-gradient(#98b4d9 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(90deg,#98b4d9 0 1px,#edf3fa 1px 5px);
+}
+.svg-look-options button[data-look="depth"] > span {
+  background: linear-gradient(165deg, #adc9ee -10%, currentColor 42%, #102237 110%);
+  box-shadow: inset 0 1px 1px #ffffff8c, 0 3px 0 #89a6ce, 0 5px 6px #0f264c40;
+}
+.svg-look-options button[data-look="academic"] > span {
+  border: 1px solid #737a84;
+  background: linear-gradient(white 35%, #343c46 35% 41%, white 41%);
+  border-radius: 0;
+}
+.svg-style-fold {
+  container: figure-style / inline-size;
+}
+.svg-style-fold .svg-style-fields {
+  gap: 10px 20px;
+}
+@container figure-style (min-width: 464px) {
+  .svg-look-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container figure-style (min-width: 450px) {
+  .svg-style-fields > .svg-style-field {
+    grid-template-columns: 5.25em minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+@container figure-style (min-width: 700px) {
+  .svg-style-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.svg-style-fields label select,
+.svg-inspector :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background-color: var(--yb-control-bg);
+  border: 1px solid var(--yb-control-border);
+  border-radius: 6px;
+  color: var(--yb-text);
+  padding: 7px 8px;
+  min-height: 36px;
+}
+.svg-color,
+.svg-studio-bar,
+.svg-studio-foot,
+.svg-inspector label.svg-pair {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-direction: row;
+}
+.svg-style-fields .svg-color { min-width: 0; }
+.svg-style-fields .svg-color button { flex: none; height: 36px; padding: 0 10px; }
+.svg-color input[type='color'] {
+  box-sizing: border-box;
+  height: 36px;
+  flex: 1;
+  width: 0;
+  min-width: 28px;
+  padding: 3px;
+  background: var(--yb-control-bg);
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px solid var(--yb-control-border);
+}
+.svg-color input[type='color']::-webkit-color-swatch-wrapper { padding: 1px; }
+.svg-color input[type='color']::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.svg-studio-bar,
+.svg-studio-foot {
+  flex-wrap: wrap;
+}
+.svg-studio-bar strong,
+.svg-studio-foot small {
+  margin-right: auto;
+}
+.svg-highlight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--yb-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.svg-inspector .svg-limit {
+  margin-top: -7px;
+  color: var(--yb-text-soft);
+}
+.svg-highlight input[type='checkbox'],
+.svg-inspector label input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  flex: none;
+  accent-color: var(--yb-primary);
+}
+:root body .app-dialog-card.bid-figure-dialog:has(.svg-studio) {
+  width: min(1220px, 95vw);
+  height: min(850px, calc(100dvh - 44px));
+  max-width: none;
+}
+.bid-figure-dialog > .bid-figure-tools:has(.svg-studio) {
+  flex: 1;
+  overflow: hidden;
+}
+.bid-figure-dialog > .bid-figure-tools > .svg-studio {
+  flex: 1 1 0;
+  height: 100%;
+  box-sizing: border-box;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(324px, 33%, 390px);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 18px 24px;
+}
+.svg-proof {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+:root body .app-dialog-card button.svg-proof-paper {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding: 0;
+  background: var(--yb-control-bg);
+  border: 1px solid var(--yb-border);
+  border-radius: 8px;
+  cursor: zoom-in;
+  color: var(--yb-text-soft);
+}
+.bid-figure-dialog .svg-studio .svg-proof-paper img {
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.svg-inspector {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 10px 4px 20px;
+  border-inline-start: 1px solid var(--yb-border);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.svg-original-text {
+  display: grid;
+  gap: 8px;
+  color: var(--yb-text);
+  font-size: 14px;
+  min-width: 0;
+}
+.svg-inspector .svg-original-text label {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  color: var(--yb-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.svg-inspector .svg-original-text input { height: 36px; }
+.svg-inspector > * {
+  flex: none;
+}
+.svg-studio-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+:root body .app-dialog-card .svg-studio-bar button {
+  padding-inline: 9px;
+}
+.svg-studio-foot {
+  grid-column: 1/-1;
+  border-top: 1px solid var(--yb-border);
+  padding-top: 12px;
+}
+.batch-figures .batch-figure-options:has(.svg-style-fields) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.batch-figures .svg-style-fields {
+  margin: 0;
+}
+@media (min-width: 861px) {
+  .figure-editor.has-preview .figure-editor-settings {
+    max-height: calc(42dvh + 98px);
+    overflow: auto;
+    padding-right: 6px;
+    gap: 12px;
+  }
+}
+@media (max-width: 860px) {
+  .bid-figure-dialog > .bid-figure-tools > .svg-studio {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(145px, 38%) minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .svg-inspector {
+    border-inline-start: none;
+    border-top: 1px solid var(--yb-border);
+    padding: 10px 4px;
+  }
+  .svg-proof {
+    gap: 6px;
+  }
+  .svg-studio-foot small {
+    display: none;
+  }
+  .svg-studio-foot {
+    justify-content: flex-end;
+  }
+}
+@media (max-width: 480px) {
+  .svg-style-fields,
+  .svg-ends {
+    grid-template-columns: 1fr;
+  }
+}

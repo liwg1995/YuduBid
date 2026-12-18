@@ -10,7 +10,7 @@ function createFactoryRoleAssets({app,dialog,safeStorage}){
  const reviews=require('./factoryMcpReviews.cjs').createFactoryMcpReviews({app});
  const builtinCatalog=require('../builtin-skills/catalog.json');
  const tests=new Map();
- app.once?.('before-quit',()=>{for(const controller of tests.values())controller.abort();});
+ require('./factoryShutdown.cjs').onFactoryShutdown(app,()=>{for(const controller of tests.values())controller.abort();});
  const root=path.join(app.getPath('userData'),'workspace','factory-role-assets');
  function directory(kind,id){if(!['skill','mcp'].includes(kind)||!uuid.test(id))throw Error('工具资产编号无效。');return path.join(root,kind,id);}
  function index(kind,id){return JSON.parse(fs.readFileSync(path.join(directory(kind,id),'index.json'),'utf8'));}

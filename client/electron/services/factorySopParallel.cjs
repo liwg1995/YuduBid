@@ -90,7 +90,7 @@ function createFactorySopParallel({ app, projects }) {
     const control = active.get(projectId); if (!control) throw Error('没有运行中的并行组。'); control.stopped = true;
     for (const id of control.branches) for (const run of projects.get(id).runs.filter(item => ['running', 'stopping'].includes(item.status))) projects.stop({ id, runId: run.id });
   }
-  app.once?.('before-quit', () => { for (const projectId of active.keys()) stop(projectId); });
+  require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { for (const projectId of active.keys()) stop(projectId); });
   return { run, stop };
 }
 module.exports = { createFactorySopParallel };

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { createReleaseJsonFetcher } = require('../electron/services/releaseMetadataService.cjs');
+const { createReleaseJsonFetcher, readReleaseChannels } = require('../electron/services/releaseMetadataService.cjs');
 
 async function main() {
   let time = Date.parse('2026-10-30T00:00:00Z');
@@ -39,6 +39,18 @@ async function main() {
     await assert.rejects(limited('date'), /429/);
     assert.equal(count, 1);
   }
+  const releases = [{tag_name:'v1.0.0'}];
+  const channels = requests => readReleaseChannels(requests, () => true, () => 0, tag => tag.slice(1));
+  const rate = () => Promise.reject(Object.assign(new Error('429'), {status:429,retryAt:time+60000}));
+  for (const requests of [[rate(), releases], [releases, rate()], [rate(), rate()]]) {
+    const {pending} = await channels(requests);
+    assert.equal(pending.syncPending,true);
+    assert.equal(pending.retryAt,time+60000);
+    assert.equal(pending.version,requests.includes(releases) ? '1.0.0' : '');
+    assert(!pending.download_url && !pending.assets);
+  }
+  assert.deepEqual((await channels([releases,releases])).payloads,[releases,releases]);
+  await assert.rejects(channels([releases,Promise.reject(new Error('network'))]),/network/);
   console.log('[release-metadata] concurrency, TTL, 429 cooldown/recovery, network retry, 404 and Retry-After passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

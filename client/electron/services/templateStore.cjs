@@ -121,14 +121,15 @@ function createTemplateStore({ app, db }) {
     return (name || '招投标模板').slice(0, 80);
   }
 
-  function buildPortableTemplate(templateId) {
+  function buildPortableTemplate(templateId, includeSource = false) {
     const template = get(templateId);
     if (!template) throw new Error('模板不存在或已被删除');
     const config = normalizeBidExportTemplate(template.config);
     const coverLogo = portableCoverAsset(config.cover?.logo_path);
     const stored = db.prepare('SELECT config_json FROM bid_export_templates WHERE template_id = ?').get(String(templateId));
-    const sourceManifest = stored ? JSON.parse(stored.config_json).source_manifest : null;
+    const sourceManifest = includeSource === true && stored ? JSON.parse(stored.config_json).source_manifest : null;
     const wordSource = sourceManifest?.source_path ? portableWordSource(sourceManifest.source_path) : null;
+    if (sourceManifest && !wordSource) throw Error('原始 DOCX 已不可用，请选择仅保留版式。');
     config.cover.logo_path = '';
     return {
       kind: PORTABLE_TEMPLATE_KIND,
@@ -254,11 +255,11 @@ function createTemplateStore({ app, db }) {
     };
   }
 
-  async function exportTemplate(templateId) {
-    const portable = buildPortableTemplate(templateId);
+  async function exportTemplate(templateId, includeSource = false) {
+    const portable = buildPortableTemplate(templateId, includeSource);
     const defaultPath = `${safeTemplateFileName(portable.template.name)}.yudubid-template`;
     const result = await dialog.showSaveDialog({
-      title: '导出招投标模板',
+      title: portable.assets.word_source ? '导出模板（含完整原始 DOCX）' : '导出模板版式',
       defaultPath,
       filters: [{ name: 'YuduBid 模板', extensions: ['yudubid-template'] }],
     });
@@ -356,10 +357,17 @@ function createTemplateStore({ app, db }) {
     `).get(String(templateId || '')));
   }
 
-  function duplicate(templateId) {
+  function duplicate(templateId, includeSource = true) {
     const source = get(templateId);
     if (!source) throw new Error('模板不存在或已被删除');
-    return create({ ...source.config, template_name: `${source.template_name} 副本` });
+    const name = source.template_name.slice(0, 76) + ' 副本';
+    if (!source.source_manifest || includeSource !== true) {
+      return create({ ...source.config, template_name: name });
+    }
+    // 完整副本独立托管原件，删除任一模板都不会破坏另一份。
+    const copy = buildPortableTemplate(templateId, true);
+    copy.template.name = name;
+    return importPortableTemplate(copy).template;
   }
 
   function create(config) {

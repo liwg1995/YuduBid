@@ -7,7 +7,8 @@ const CFB = require('cfb');
 const cheerio = require('cheerio');
 const iconv = require('iconv-lite');
 const { getDuplicateCheckContentDir, getGeneratedImagesDir, getImportedImagesDir } = require('../utils/paths.cjs');
-const { normalizeDocumentParseError } = require('./documentParseErrors.cjs');
+const { formatDocumentParseError, normalizeDocumentParseError } = require('./documentParseErrors.cjs');
+const { inspectSelection } = require('./duplicateCheckFiles.cjs');
 const { parseDocumentWithConfig } = require('./fileService.cjs');
 
 const metadataLabels = {
@@ -913,7 +914,7 @@ async function extractMetadata(file) {
   const stats = await fs.stat(file.file_path);
   addField(fields, 'file_name', file.file_name);
   addField(fields, 'extension', file.extension);
-  addField(fields, 'size', file.size || stats.size);
+  addField(fields, 'size', stats.size);
   addField(fields, 'created_at', stats.birthtime.toISOString());
   addField(fields, 'modified_at', stats.mtime.toISOString());
   addField(fields, 'accessed_at', stats.atime.toISOString());
@@ -928,7 +929,7 @@ async function extractMetadata(file) {
       mergeMetadataFields(fields, await extractPdfMetadata(file.file_path));
     }
   } catch (error) {
-    addField(fields, 'metadata_error', error.message || '元数据读取失败');
+    addField(fields, 'metadata_error', describeFileError(file, error));
   }
 
   addDecodedBase64Fields(fields);
@@ -1561,13 +1562,15 @@ function splitContentBlockSentences(block) {
 
   const parts = [];
   let start = 0;
+  let currentLength = 0;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    const currentLength = text.slice(start, index + 1).replace(/\s+/g, '').length;
+    if (!/\s/.test(char)) currentLength += 1;
     const strongBoundary = /[。！？!?]/.test(char);
     const clauseBoundary = /[；;]/.test(char) && currentLength >= 20;
     if (strongBoundary || clauseBoundary) {
       parts.push(text.slice(start, index + 1));
+      currentLength = 0;
       start = index + 1;
     }
   }
@@ -1595,7 +1598,7 @@ function splitContentSentences(markdown) {
       const normalized = normalizeContentSentence(sentence);
       if (!normalized) continue;
       if (!isInformativeContentSentence(normalized)) continue;
-      sentences.push({ sentence: sentence.length > 600 ? `${sentence.slice(0, 600)}...` : sentence, normalized });
+      sentences.push({ sentence, normalized });
     }
   }
   return sentences;
@@ -1722,6 +1725,36 @@ function buildDuplicateImages(globalImages) {
     .filter((item) => item.file_ids.length > 1)
     .sort((a, b) => b.file_ids.length - a.file_ids.length || Object.values(b.occurrences).reduce((sum, count) => sum + count, 0) - Object.values(a.occurrences).reduce((sum, count) => sum + count, 0))
     .map((item, index) => ({ ...item, id: `I${String(index + 1).padStart(6, '0')}` }));
+}
+
+function describeFileError(file, error) {
+  if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) return '文件不存在或已移动，请重新选择文件';
+  if (['EACCES', 'EPERM', 'EBUSY'].includes(error.code)) return '文件被占用或没有读取权限，请关闭占用程序并检查权限';
+  return formatDocumentParseError(error, file.file_path).replaceAll(file.file_path, file.file_name);
+}
+
+function fileFailure(file, error) {
+  return { file_id: stableFileId(file), file_name: file.file_name, error };
+}
+
+// 各维度独立判断可比性。任务进度到达 100% 只表示处理结束。
+function comparisonResult(dimension, totalFiles, validFiles, failures, tenderError = null) {
+  const issues = failures.map(({ file_id, file_name, error }) => ({ file_id, file_name, error }));
+  if (tenderError) issues.unshift(tenderError);
+  const comparable = validFiles >= 2;
+  const status = issues.length ? 'error' : 'success';
+  const label = comparable ? (issues.length ? '部分完成' : '已完成')
+    : totalFiles === 1 && !issues.length ? '仅单份' : '无法比对';
+  const summary = comparable ? '已比对 ' + validFiles + ' / ' + totalFiles + ' 份投标文件'
+    : totalFiles === 1 ? '请再添加一份投标文件进行跨文件比对'
+      : validFiles ? '只有一份文件含可用' + dimension + '，无法跨文件比对'
+        : '未读取到可用' + dimension + '，无法跨文件比对';
+  return {
+    status, progress: 100,
+    coverage: { comparable, validFiles, totalFiles, label, failures: issues },
+    message: tenderError ? summary + '。' + tenderError.error : summary,
+    extraction: { status, completed: totalFiles, total: totalFiles },
+  };
 }
 
 function createInitialAnalysis(signature, bidFiles) {
@@ -1884,12 +1917,14 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
         const markdown = (await parseDocumentWithConfig(app, file.file_path, config, {
           assetScope: `duplicate-check-content-${fileId}`,
           preserveImages: true,
+          retainMissingImages: true,
         })).trim();
+        if (!markdown) throw new Error('未提取到内容，请检查文件是否为空或需要文字识别');
         const contentPath = path.join(dir, `${fileId}.md`);
         await fs.writeFile(contentPath, markdown, 'utf-8');
         results.push({ file_id: fileId, file_name: file.file_name, status: 'success', content_path: contentPath, content_length: markdown.length });
       } catch (error) {
-        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', error: error.message || '正文提取失败' });
+        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', error: describeFileError(file, error) });
       }
       updateAnalysis({ contentExtraction: { status: 'running', completed: results.length, total: allFiles.length }, contentFiles: results, message: `正文内容提取 ${results.length}/${allFiles.length}` }, webContents, signature);
     }
@@ -1908,7 +1943,7 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
       try {
         results.push({ file_id: fileId, file_name: file.file_name, status: 'success', metadata: await extractMetadata(file) });
       } catch (error) {
-        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', error: error.message || '元数据提取失败', metadata: [] });
+        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', error: describeFileError(file, error), metadata: [] });
       }
       const rows = buildRows(results);
       updateAnalysis({ metadataExtraction: { status: 'running', completed: results.length, total: bidFiles.length }, files: results, rows, message: `元数据提取 ${results.length}/${bidFiles.length}` }, webContents, signature);
@@ -1923,7 +1958,7 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
   async function readContentMarkdown(contentFiles, file) {
     const fileId = stableFileId(file);
     const item = contentFiles.find((entry) => entry.file_id === fileId && entry.status === 'success' && entry.content_path);
-    if (!item) throw new Error('正文内容尚未成功提取，无法进行目录分析');
+    if (!item) throw new Error(contentFiles.find(entry => entry.file_id === fileId)?.error || '文件内容提取失败');
     return fs.readFile(item.content_path, 'utf-8');
   }
 
@@ -1931,12 +1966,13 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
     updateOutlineAnalysis({ status: 'running', progress: 5, extraction: { status: 'running', completed: 0, total: bidFiles.length }, message: '正在准备目录分析' }, webContents, signature);
     const results = [];
     let tenderSentences = [];
+    let tenderError = null;
     if (tenderFile) {
       try {
         const tenderMarkdown = await readContentMarkdown(contentFiles, tenderFile);
         tenderSentences = splitTenderSentences(tenderMarkdown);
       } catch (error) {
-        updateOutlineAnalysis({ message: `招标文件句子白名单生成失败，继续对比投标文件目录：${error.message || error}` }, webContents, signature);
+        tenderError = fileFailure(tenderFile, '招标文件读取失败，未排除共同目录，请重新选择招标文件');
       }
     }
 
@@ -1958,7 +1994,7 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
           items: extracted.items,
         });
       } catch (error) {
-        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', item_count: 0, tender_matched_count: 0, items: [], error: error.message || '目录提取失败' });
+        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', item_count: 0, tender_matched_count: 0, items: [], error: describeFileError(file, error) });
       }
       updateOutlineAnalysis({
         status: 'running',
@@ -1971,32 +2007,33 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
       }, webContents, signature);
     }
 
-    const comparison = buildOutlineComparison(results);
-    const failed = results.some((item) => item.status === 'error');
+    const usable = results.filter(file => file.status === 'success' && file.item_count);
+    const comparison = buildOutlineComparison(usable);
+    const outcome = comparisonResult('目录', bidFiles.length, usable.length, results.filter(file => file.status === 'error'), tenderError);
     updateOutlineAnalysis({
-      status: failed ? 'error' : 'success',
-      progress: 100,
-      message: failed ? '部分文件目录分析失败' : '目录分析完成',
+      ...outcome,
       signature,
-      extraction: { status: failed ? 'error' : 'success', completed: results.length, total: bidFiles.length },
       files: results,
       tenderSentenceCount: tenderSentences.length,
       tenderMatchedItemCount: results.reduce((sum, item) => sum + (item.tender_matched_count || 0), 0),
       duplicateGroups: comparison.duplicateGroups,
       pairwiseSimilarities: comparison.pairwiseSimilarities,
     }, webContents, signature);
-    return results;
+    return outcome;
   }
 
   async function runContentDuplicateAnalysis(tenderFile, bidFiles, contentFiles, signature, webContents) {
     updateContentAnalysis({ status: 'running', progress: 5, extraction: { status: 'running', completed: 0, total: bidFiles.length }, message: '正在准备正文比对' }, webContents, signature);
     let tenderSentenceSet = new Set();
+    let tenderError = null;
+    const failures = [];
+    let validFiles = 0;
     if (tenderFile) {
       try {
         const tenderMarkdown = await readContentMarkdown(contentFiles, tenderFile);
         tenderSentenceSet = new Set(splitContentSentences(tenderMarkdown).map((item) => item.normalized));
       } catch (error) {
-        updateContentAnalysis({ message: `招标文件句子白名单生成失败，继续比对投标正文：${error.message || error}` }, webContents, signature);
+        tenderError = fileFailure(tenderFile, '招标文件读取失败，未排除共同引用，请重新选择招标文件');
       }
     }
 
@@ -2010,6 +2047,8 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
       try {
         const markdown = await readContentMarkdown(contentFiles, file);
         const sentences = splitContentSentences(markdown);
+        if (!sentences.length) throw new Error('未提取到可比对的正文句子，请检查文本内容或文字识别结果');
+        validFiles += 1;
         totalSentenceCount += sentences.length;
         const local = new Map();
         for (const sentence of sentences) {
@@ -2029,7 +2068,7 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
           globalSentences.set(normalized, global);
         }
       } catch (error) {
-        updateContentAnalysis({ message: `${file.file_name} 正文比对失败：${error.message || error}` }, webContents, signature);
+        failures.push(fileFailure(file, describeFileError(file, error)));
       }
 
       updateContentAnalysis({
@@ -2043,38 +2082,41 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
       }, webContents, signature);
     }
 
-    const duplicateSentences = buildDuplicateSentences(globalSentences);
+    const outcome = comparisonResult('正文', bidFiles.length, validFiles, failures, tenderError);
     updateContentAnalysis({
-      status: 'success',
-      progress: 100,
-      message: '正文比对完成',
-      signature,
+      ...outcome, signature,
       tenderSentenceCount: tenderSentenceSet.size,
       tenderMatchedSentenceCount,
       totalSentenceCount,
-      extraction: { status: 'success', completed: bidFiles.length, total: bidFiles.length },
-      duplicateSentences,
+      duplicateSentences: buildDuplicateSentences(globalSentences),
     }, webContents, signature);
-    return { status: 'success', duplicateSentences };
+    return outcome;
   }
 
-  async function runImageDuplicateAnalysis(bidFiles, contentFiles, signature, webContents) {
+  async function runImageDuplicateAnalysis(tenderFile, bidFiles, contentFiles, signature, webContents) {
     updateImageAnalysis({ status: 'running', progress: 5, extraction: { status: 'running', completed: 0, total: bidFiles.length }, message: '正在准备图片比对' }, webContents, signature);
     const results = [];
     const globalImages = new Map();
     let totalImageCount = 0;
+    let unreadableImageCount = 0;
+    const tenderHashes = new Set();
+    let tenderError = null;
 
-    for (const file of bidFiles) {
+    for (const file of [tenderFile, ...bidFiles].filter(Boolean)) {
       const fileId = stableFileId(file);
       try {
         const markdown = await readContentMarkdown(contentFiles, file);
         const imageOccurrences = extractImageOccurrences(markdown);
-        totalImageCount += imageOccurrences.length;
+        const unavailable = [];
+        if (file !== tenderFile) totalImageCount += imageOccurrences.length;
         const local = new Map();
         for (const occurrence of imageOccurrences) {
           try {
             const buffer = await readImageTargetBuffer(app, occurrence.target);
-            if (!buffer?.length) continue;
+            if (!buffer?.length) {
+              unavailable.push(occurrence.index);
+              continue;
+            }
             const hash = crypto.createHash('sha256').update(buffer).digest('hex');
             const current = local.get(hash) || { count: 0, preview_url: occurrence.target, locations: [] };
             current.count += 1;
@@ -2085,10 +2127,17 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
             });
             local.set(hash, current);
           } catch {
-            // Ignore individual unreadable images; other images in the same file can still be compared.
+            unavailable.push(occurrence.index);
           }
         }
 
+        const error = unavailable.length ? '第 ' + unavailable.join('、') + ' 张图片无法读取' : undefined;
+        if (file === tenderFile) {
+          for (const hash of local.keys()) tenderHashes.add(hash);
+          if (error) tenderError = fileFailure(file, '招标文件' + error + '，共同图片可能未完全排除');
+          continue;
+        }
+        unreadableImageCount += unavailable.length;
         for (const [hash, item] of local.entries()) {
           const global = globalImages.get(hash) || { hash, preview_url: item.preview_url, file_ids: [], occurrences: {}, locations: {} };
           if (!global.file_ids.includes(fileId)) global.file_ids.push(fileId);
@@ -2096,9 +2145,13 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
           global.locations[fileId] = item.locations;
           globalImages.set(hash, global);
         }
-        results.push({ file_id: fileId, file_name: file.file_name, status: 'success', image_count: imageOccurrences.length, unique_image_count: local.size });
+        results.push({ file_id: fileId, file_name: file.file_name, status: error ? 'error' : 'success', image_count: imageOccurrences.length, unique_image_count: local.size, error });
       } catch (error) {
-        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', image_count: 0, unique_image_count: 0, error: error.message || '图片比对失败' });
+        if (file === tenderFile) {
+          tenderError = fileFailure(file, '招标文件读取失败，未排除共同图片，请重新选择招标文件');
+          continue;
+        }
+        results.push({ file_id: fileId, file_name: file.file_name, status: 'error', image_count: 0, unique_image_count: 0, error: describeFileError(file, error) });
       }
 
       updateImageAnalysis({
@@ -2111,19 +2164,18 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
       }, webContents, signature);
     }
 
-    const duplicateImages = buildDuplicateImages(globalImages);
-    const failed = results.some((item) => item.status === 'error');
+    const matches = buildDuplicateImages(globalImages);
+    const validFiles = results.filter(item => item.unique_image_count > 0).length;
+    const outcome = comparisonResult('图片', bidFiles.length, validFiles, results.filter(item => item.status === 'error'), tenderError);
     updateImageAnalysis({
-      status: failed ? 'error' : 'success',
-      progress: 100,
-      message: failed ? '部分文件图片比对失败' : '图片比对完成',
-      signature,
-      extraction: { status: failed ? 'error' : 'success', completed: results.length, total: bidFiles.length },
+      ...outcome, signature,
       files: results,
       totalImageCount,
-      duplicateImages,
+      unreadableImageCount,
+      duplicateImages: matches.filter(item => !tenderHashes.has(item.hash)),
+      tenderImages: matches.filter(item => tenderHashes.has(item.hash)),
     }, webContents, signature);
-    return { status: failed ? 'error' : 'success', duplicateImages };
+    return outcome;
   }
 
   async function run(signature, payload, target) {
@@ -2138,30 +2190,46 @@ function createDuplicateCheckService({ app, configStore, workspaceStore } = {}) 
       updateContentAnalysis({ status: 'running', progress: 1, message: '元数据提取完成，等待正文内容用于正文比对', extraction: { status: 'running', completed: 0, total: bidFiles.length } }, target, signature);
       updateImageAnalysis({ status: 'running', progress: 1, message: '元数据提取完成，等待正文内容用于图片比对', extraction: { status: 'running', completed: 0, total: bidFiles.length } }, target, signature);
       const contentFiles = await contentPromise;
-      const [outlineFiles, contentResult, imageResult] = await Promise.all([
+      const [outlineResult, contentResult, imageResult] = await Promise.all([
         runOutlineAnalysis(tenderFile, bidFiles, contentFiles, signature, target),
         runContentDuplicateAnalysis(tenderFile, bidFiles, contentFiles, signature, target),
-        runImageDuplicateAnalysis(bidFiles, contentFiles, signature, target),
+        runImageDuplicateAnalysis(tenderFile, bidFiles, contentFiles, signature, target),
       ]);
-      const failed = contentFiles.some((item) => item.status === 'error')
-        || metadataFiles.some((item) => item.status === 'error')
-        || outlineFiles.some((item) => item.status === 'error')
-        || contentResult.status === 'error'
-        || imageResult.status === 'error';
-      updateAnalysis({ status: failed ? 'error' : 'success', progress: 100, message: failed ? '部分文件分析失败' : '元数据分析完成' }, target, signature);
+      const metadataFailed = metadataFiles.some(item => item.status === 'error');
+      const failed = metadataFailed || [outlineResult, contentResult, imageResult].some(result => result.status === 'error');
+      updateAnalysis({
+        status: metadataFailed ? 'error' : 'success', progress: 100,
+        message: metadataFailed ? '部分文件元数据提取失败' : '元数据分析完成',
+      }, target, signature);
+      if (failed) {
+        console.warn('[duplicate-check] 部分分析未完成', {
+          metadataFailed, outline: outlineResult.coverage.failures.length,
+          content: contentResult.coverage.failures.length, image: imageResult.coverage.failures.length,
+        });
+      }
       return failed ? 'error' : 'success';
     } catch (error) {
-      updateAnalysis({ status: 'error', progress: 100, message: error.message || '元数据分析失败' }, target, signature);
+      const interrupted = { status: 'error', progress: 100, message: '分析中断，请重新查重' };
+      const current = workspaceStore.loadDuplicateCheck();
+      for (const [section, update] of [
+        [current.metadataAnalysis, updateAnalysis], [current.outlineAnalysis, updateOutlineAnalysis],
+        [current.contentAnalysis, updateContentAnalysis], [current.imageAnalysis, updateImageAnalysis],
+      ]) {
+        if (section?.status === 'pending' || section?.status === 'running') update(interrupted, target, signature);
+      }
+      console.warn('[duplicate-check] 分析中断', error.code || error.name);
       return 'error';
     }
   }
 
   return {
     async runAnalysisTask({ workspaceStore: taskWorkspaceStore, updateTask, payload }) {
+      const checked = await inspectSelection(payload);
+      payload = { ...payload, tenderFile: checked.tenderFile, bidFiles: checked.bidFiles };
       const signature = createSignature(payload);
-      const force = payload.force === true;
+      const force = payload.force === true || checked.missing.length > 0;
       const current = taskWorkspaceStore.loadDuplicateCheck() || {};
-      if (!force
+      if (!force && current.contentAnalysis?.coverage
         && current.metadataAnalysis?.signature === signature && current.metadataAnalysis?.status === 'success'
         && current.outlineAnalysis?.signature === signature && current.outlineAnalysis?.status === 'success'
         && current.contentAnalysis?.signature === signature && current.contentAnalysis?.status === 'success'

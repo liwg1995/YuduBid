@@ -1,6 +1,7 @@
 export interface LocalFileSelection {
   id: string;
   file_name: string;
+  display_name?: string;
   file_path: string;
   extension: string;
   size: number;
@@ -18,6 +19,14 @@ export type DuplicateCheckStep = 'upload' | 'analysis';
 export type DuplicateAnalysisTabId = 'metadata' | 'outline' | 'content' | 'image';
 
 export type DuplicateAnalysisStatus = 'pending' | 'running' | 'success' | 'error';
+
+interface DuplicateCoverage {
+  label: string;
+  comparable: boolean;
+  validFiles: number;
+  totalFiles: number;
+  failures: Array<{ file_id: string; file_name: string; error: string }>;
+}
 
 export interface DuplicateContentExtractionItem {
   file_id: string;
@@ -61,6 +70,7 @@ export interface DuplicateSubTaskProgress {
 }
 
 export interface DuplicateMetadataAnalysisState {
+  coverage?: DuplicateCoverage;
   status: DuplicateAnalysisStatus;
   progress: number;
   message: string;
@@ -132,6 +142,7 @@ export interface DuplicateOutlinePairwiseSimilarity {
 }
 
 export interface DuplicateOutlineAnalysisState {
+  coverage?: DuplicateCoverage;
   status: DuplicateAnalysisStatus;
   progress: number;
   message: string;
@@ -156,6 +167,7 @@ export interface DuplicateContentSentenceItem {
 }
 
 export interface DuplicateContentAnalysisState {
+  coverage?: DuplicateCoverage;
   status: DuplicateAnalysisStatus;
   progress: number;
   message: string;
@@ -192,6 +204,7 @@ export interface DuplicateImageItem {
 }
 
 export interface DuplicateImageAnalysisState {
+  coverage?: DuplicateCoverage;
   status: DuplicateAnalysisStatus;
   progress: number;
   message: string;
@@ -200,6 +213,8 @@ export interface DuplicateImageAnalysisState {
   updated_at?: string;
   extraction: DuplicateSubTaskProgress;
   totalImageCount: number;
+  unreadableImageCount?: number;
+  tenderImages?: DuplicateImageItem[];
   files: DuplicateImageFileResult[];
   duplicateImages: DuplicateImageItem[];
 }
@@ -220,6 +235,7 @@ export interface DuplicateCheckTaskState {
 }
 
 export interface DuplicateCheckWorkspaceState {
+  sourceWarning?: string;
   tenderFile: LocalFileSelection | null;
   bidFiles: LocalFileSelection[];
   step?: DuplicateCheckStep;

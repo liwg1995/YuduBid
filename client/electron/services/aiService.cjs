@@ -1,6 +1,8 @@
+const { isGatewayPage, gatewayFailure, parseModelResponse } = require('../utils/aiGatewayResponse.cjs');
 const { createTextModelRouter, consumeRoutingAttempt, bindRoutingBudget, isRoutingActive } = require('./textModelRouting.cjs');
 const responsesApi=require('./aiResponses.cjs');
 const responsesProtocols=new Set();
+const unsupportedStreamUsage = new Set();
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -27,7 +29,7 @@ const {
   fetchRemoteWithTimeout,
   readResponseBuffer,
 } = require('../utils/secureHttp.cjs');
-const { bindAiRequestActivity, notifyAiRequestStart, notifyAiResponse, notifyAiRetry } = require('../utils/aiRequestActivity.cjs');
+const { bindAiRequestActivity, wantsUsage, notifyAiUsage, notifyAiRequestStart, notifyAiResponse, notifyAiRetry } = require('../utils/aiRequestActivity.cjs');
 
 const AI_REQUEST_TIMEOUT_MS = 300000;
 const GENERATED_IMAGE_MAX_BYTES = 32 * 1024 * 1024;
@@ -361,9 +363,9 @@ function safeImageResponse(data) {
   };
 }
 
-async function downloadImage(url) {
+async function downloadImage(url, signal) {
   const safeUrl = assertRemoteHttpUrl(url, '生图服务返回了不安全的图片地址');
-  const response = await fetchRemoteWithTimeout(safeUrl, { timeoutMs: 30000 });
+  const response = await fetchRemoteWithTimeout(safeUrl, { timeoutMs: 30000, signal });
   await ensureOk(response, '图片下载失败');
   return {
     buffer: await readResponseBuffer(response, GENERATED_IMAGE_MAX_BYTES),
@@ -386,7 +388,7 @@ function saveGeneratedImage(app, image) {
 }
 
 function httpRequestFailure(response, message) {
-  const error = markAiRequestError(new Error(message), {
+  const error = isGatewayPage(message) ? gatewayFailure(response.status) : markAiRequestError(new Error(message), {
     status: response.status,
     retryable: (isRetryableHttpStatus(response.status) || isTransientProviderConnectionMessage(message)) && !isNonRecoverableQuotaError(message),
   });
@@ -395,7 +397,8 @@ function httpRequestFailure(response, message) {
     const seconds = Number(retryAfter);
     error.retryAfterMs = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Math.max(0, Date.parse(retryAfter) - Date.now()) || 0;
   }
-  if (isRoutingActive() && response.status === 429) error.aiRequestRetryable = false;
+  if (isRoutingActive() && response.status === 429 && error.retryAfterMs > 0) error.aiRequestRetryable = false;
+  if (error.code === 'AI_GATEWAY_HTML' && [401, 403].includes(response.status)) error.aiRequestRetryable = false;
   return error;
 }
 
@@ -404,14 +407,14 @@ async function ensureOk(response, fallbackMessage) {
     return;
   }
 
-  let detail = '';
-  try {
-    const body = await response.json();
-    detail = body.error?.message || body.message || '';
-  } catch {
-    detail = await response.text().catch(() => '');
+  const raw = await response.text().catch(() => '');
+  let detail = isGatewayPage(raw) ? raw : '';
+  if (!detail && raw) {
+    try {
+      const body = JSON.parse(raw);
+      detail = body.error?.message || body.message || '';
+    } catch { /* 非 JSON 错误仅使用通用提示。 */ }
   }
-
   throw httpRequestFailure(response, detail || fallbackMessage);
 }
 
@@ -764,7 +767,7 @@ async function collectJsonResponseWithConfig(app, config, request, usageStatsSto
       logTitle,
       signal: request.signal,
       abort_message: request.abort_message,
-      responseMetaCallback: (meta) => { responseMeta = meta; },
+      responseMetaCallback: (meta) => { responseMeta = meta; request.onExpansionModel?.(meta.model); },
     }, usageStatsStore);
 
     if (request.fail_on_truncated_output && responseMeta?.finishReason === 'length') {
@@ -916,7 +919,7 @@ async function readChatResponse(response, onChunk, onDelta) {
     finally { reader.releaseLock(); }
   } else { append(await response.text()); onChunk?.(); }
   if (!streaming) {
-    const data = JSON.parse(raw);
+    const data = parseModelResponse(raw, response.status);
     if (data.error) throw Error(data.error.message || String(data.error));
     const message = data.choices?.[0]?.message || {};
     onDelta?.({ content: message.content || '', reasoning: message.reasoning_content || '' });
@@ -974,7 +977,14 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
   const protocolSetting=profile.api_protocol||'auto';
   const protocolKey=crypto.createHash('sha256').update(JSON.stringify([config.base_url,config.model_name,config.api_key])).digest('hex');
   let protocol=protocolSetting==='responses'||protocolSetting==='auto'&&(/\/responses\/?$/.test(config.base_url)||responsesProtocols.has(protocolKey))?'responses':'chat';
-  const buildBody=(options={})=>{const chat=createChatRequestBody(config,preparedRequest,options);return protocol==='responses'?responsesApi.requestBody(chat):chat;};
+  const buildBody = (options = {}) => {
+    const chat = createChatRequestBody(config, preparedRequest, options);
+    if (protocol === 'responses') return responsesApi.requestBody(chat);
+    if (chat.stream && wantsUsage() && !unsupportedStreamUsage.has(protocolKey)) {
+      chat.stream_options = { include_usage: true };
+    }
+    return chat;
+  };
   let requestBody = buildBody();
   let responseData = null;
   let errorMessage = '';
@@ -1000,10 +1010,20 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
         if(!firstResponseMs)timeout.touch();
         notifyAiResponse();
+        if (requestBody.stream_options && [400, 422].includes(response.status)) {
+          const detail = await timeout.run(response.clone().text());
+          if (/stream_options|include_usage/i.test(detail) && !isGatewayPage(detail)) {
+            unsupportedStreamUsage.add(protocolKey);
+            requestBody = buildBody();
+            response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal, protocol }));
+            if (!firstResponseMs) timeout.touch();
+            notifyAiResponse();
+          }
+        }
         if(!response.ok&&protocolSetting==='auto'&&protocol==='chat'){const detail=await timeout.run(response.clone().text());if(responsesApi.suggestsResponses(response.status,detail)){console.info('[ai-protocol-fallback]',{model:config.model_name,status:response.status,protocol:'responses'});protocol='responses';requestBody=buildBody();response=await timeout.run(fetchChatCompletion(app,config,requestBody,{signal:timeout.signal,protocol}));if(!firstResponseMs)timeout.touch();notifyAiResponse();if(response.ok){if(responsesProtocols.size>=128)responsesProtocols.clear();responsesProtocols.add(protocolKey);}}}
         if (!response.ok && request.response_format) {
           const detail = await timeout.run(response.text().catch(() => ''));
-          if (isResponseFormatUnsupported(detail)) {
+          if (!isGatewayPage(detail) && isResponseFormatUnsupported(detail)) {
             requestBody = buildBody({ omitResponseFormat: true });
             if(!firstResponseMs)timeout.touch();
             response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
@@ -1019,6 +1039,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
           timeout.receivedChunk();
           notifyAiResponse();
         }, request.streamCallback));
+        notifyAiUsage(parsed.data?.usage);
         if (typeof parsed.content !== 'string' || !parsed.content.trim()) {
           console.warn('[ai-empty-output]', JSON.stringify({model:config.model_name,provider:config.text_model_provider,finishReason:parsed.finishReason||'unknown',reasoningChars:parsed.reasoningChars||0}));
           const emptyError = new Error('模型服务返回空正文，自动重试仍未取得有效内容，请稍后重试本次操作。');
@@ -1292,14 +1313,14 @@ async function generateOpenAICompatibleImage(app, config, request, provider) {
       status: 'pending',
       created_at: new Date().toISOString(),
     });
-    const response = await fetchOpenAICompatibleImageResponse(baseUrl, imageConfig.api_key, requestBody, `${meta.label}生图失败`);
+    const response = await fetchOpenAICompatibleImageResponse(baseUrl, imageConfig.api_key, requestBody, `${meta.label}生图失败`, {signal:request.signal});
     responseData = await response.json();
 
     const item = responseData.data?.[0] || {};
     const image = item.b64_json
       ? { buffer: Buffer.from(item.b64_json, 'base64'), mime_type: 'image/png' }
       : item.url
-        ? await downloadImage(item.url)
+        ? await downloadImage(item.url,request.signal)
         : null;
 
     if (!image) {
@@ -1363,7 +1384,7 @@ async function generateGoogleImage(app, config, request) {
       created_at: new Date().toISOString(),
     });
     const response = await fetch(`${baseUrl}/models/${encodeURIComponent(imageConfig.model_name)}:generateContent`, {
-      method: 'POST',
+      method: 'POST', signal:request.signal,
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': imageConfig.api_key,
@@ -1410,7 +1431,7 @@ async function generateGoogleImage(app, config, request) {
   }
 }
 
-function runOllamaImageCommand(model, prompt) {
+function runOllamaImageCommand(model, prompt, signal) {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'darwin') {
       reject(new Error('Ollama 本地生图目前仅在 macOS 获得官方支持'));
@@ -1423,7 +1444,7 @@ function runOllamaImageCommand(model, prompt) {
       '/usr/local/bin/ollama',
     ].find((candidate) => fs.existsSync(candidate)) || 'ollama';
     const child = spawn(ollamaCommand, ['run', model, prompt], {
-      cwd: outputDir,
+      cwd: outputDir, signal,
       shell: false,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -1464,7 +1485,7 @@ function runOllamaImageCommand(model, prompt) {
 async function generateOllamaImage(app, config, request) {
   const imageConfig = config.image_model || {};
   if (!imageConfig.model_name) throw new Error('请先填写 Ollama 生图模型名称');
-  const image = await runOllamaImageCommand(imageConfig.model_name, normalizeImagePrompt(request));
+  const image = await runOllamaImageCommand(imageConfig.model_name, normalizeImagePrompt(request), request.signal);
   const saved = saveGeneratedImage(app, image);
   return { success: true, title: request.title || '', ...saved };
 }
@@ -1522,11 +1543,12 @@ async function generateComfyUiImage(app, config, request) {
   if (!baseUrl) throw new Error('请先填写 ComfyUI Base URL');
   if (!imageConfig.model_name && !String(imageConfig.comfyui_workflow || '').trim()) throw new Error('请填写 checkpoint 文件名或粘贴 ComfyUI 工作流 JSON');
   const clientId = crypto.randomUUID();
+  const timedSignal = ms => request.signal ? AbortSignal.any([request.signal,AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
   const queued = await fetch(`${baseUrl}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: clientId, prompt: prepareComfyUiWorkflow(imageConfig, normalizeImagePrompt(request)) }),
-    signal: AbortSignal.timeout(30000),
+    signal: timedSignal(30000),
   });
   if (!queued.ok) throw new Error(`ComfyUI 提交任务失败（HTTP ${queued.status}）：${await queued.text()}`);
   const promptId = String((await queued.json()).prompt_id || '');
@@ -1534,7 +1556,7 @@ async function generateComfyUiImage(app, config, request) {
   const deadline = Date.now() + AI_REQUEST_TIMEOUT_MS;
   let output;
   while (Date.now() < deadline) {
-    const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, { signal: AbortSignal.timeout(15000) });
+    const response = await fetch(`${baseUrl}/history/${encodeURIComponent(promptId)}`, { signal: timedSignal(15000) });
     if (response.ok) {
       const history = await response.json();
       const job = history[promptId];
@@ -1546,7 +1568,7 @@ async function generateComfyUiImage(app, config, request) {
   }
   if (!output) throw new Error('ComfyUI 生图超时');
   const params = new URLSearchParams({ filename: output.filename, subfolder: output.subfolder || '', type: output.type || 'output' });
-  const imageResponse = await fetch(`${baseUrl}/view?${params}`, { signal: AbortSignal.timeout(30000) });
+  const imageResponse = await fetch(`${baseUrl}/view?${params}`, { signal: timedSignal(30000) });
   if (!imageResponse.ok) throw new Error(`读取 ComfyUI 图片失败（HTTP ${imageResponse.status}）`);
   const contentType = imageResponse.headers.get('content-type') || 'image/png';
   const saved = saveGeneratedImage(app, { buffer: Buffer.from(await imageResponse.arrayBuffer()), mime_type: contentType.split(';')[0] });

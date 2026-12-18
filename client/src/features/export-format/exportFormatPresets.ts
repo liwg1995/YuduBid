@@ -707,6 +707,8 @@ export function applyExportLayoutPreset(config: ExportFormatConfig, presetId: st
     table: {
       ...config.table,
       border_width: preset.table.border_width,
+      inner_border_width: preset.table.border_width,
+      cell_vertical_padding_pt: preset.table.cell_padding_pt,
       cell_padding_pt: preset.table.cell_padding_pt,
       full_width: preset.table.full_width,
       header_row: mergeLayoutTableCell(config.table.header_row, preset.table.header_row),
@@ -725,6 +727,7 @@ export function applyExportThemePreset(config: ExportFormatConfig, presetId: str
   if (!preset) return config;
   const table = {
     ...config.table,
+    header_fill: true,
     border_color: preset.table_border_color,
     header_row: {
       ...config.table.header_row,

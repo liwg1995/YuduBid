@@ -44,6 +44,37 @@ function inspectDocxStructure(buffer) {
     if (oversizedTable) add('wide-table', '至少一个表格的指定宽度超过页面可用宽度，请检查是否越过页边距。');
   }
 
+  // 只识别明确的 Word 标题与本应用的 SEQ 域，不把普通正文里的“图 1”判作题注。
+  const seq = { YDBFigure: 0, YDBTable: 0 };
+  let previous = '', outlined = 0;
+  const enabled = (xml, tag) => new RegExp('<w:' + tag + '\\b(?![^>]*w:val="(?:0|false|off)")').test(xml);
+  for (const [part] of documentXml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)) {
+    const text = [...part.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('').trim();
+    if (/<w:outlineLvl\b/.test(part)) {
+      outlined++;
+      if (!enabled(part,'keepNext')) add('orphan-heading', '标题可能单独留在页尾：' + text.slice(0,45));
+    }
+    const field = part.match(/<w:fldSimple\b[^>]*w:instr="SEQ (YDBFigure|YDBTable)\b[^>]*>([\s\S]*?)<\/w:fldSimple>/);
+    if (field) {
+      const type = field[1];
+      const number = Number(field[2].match(/<w:t\b[^>]*>(\d+)<\/w:t>/)?.[1]);
+      if (++seq[type] !== number) add('caption-sequence', '图表编号不连续，请更新域：' + text.slice(0,45));
+      if (type==='YDBFigure' && (!previous.includes('<w:drawing>') || !enabled(previous,'keepNext'))) {
+        add('detached-figure', '图片与图题可能分居两页：' + text.slice(0,45));
+      }
+      if (type==='YDBTable' && !enabled(part,'keepNext')) add('detached-table', '表题可能与表格分离：' + text.slice(0,45));
+    }
+    previous = part;
+  }
+  if (/\bTOC\s+[^<]*\\o\b/.test(documentXml) && !outlined && !/<w:pStyle\b[^>]*w:val="Heading\d"/i.test(documentXml)) add('empty-toc','目录没有可识别的正文大纲标题。');
+  for (const [table] of documentXml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/g)) {
+    const rows = table.match(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g) || [];
+    if (rows.length<8) continue;
+    const label = rows[0].match(/<w:t\b[^>]*>([^<]+)/)?.[1]?.slice(0,30) || '未命名表格';
+    if (!enabled(rows[0],'tblHeader')) add('table-header','长表格未设置跨页重复表头：' + label);
+    if (!rows.some(row=>enabled(row,'cantSplit'))) add('table-split','长表格的普通行可能跨页断开：' + label);
+  }
+
   const relationshipsXml = zip.getEntry('word/_rels/document.xml.rels')?.getData().toString('utf8') || '';
   const imageRefs = new Set([...documentXml.matchAll(/\br:embed="([^"]+)"/g)].map((match) => match[1]));
   for (const id of imageRefs) {

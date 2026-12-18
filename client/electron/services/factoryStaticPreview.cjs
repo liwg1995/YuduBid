@@ -75,6 +75,6 @@ function createFactoryStaticPreview({app,openExternal=url=>require('electron').s
  }
  async function open(id){if(opening.has(id))return opening.get(id);const pending=launch(id);opening.set(id,pending);try{return await pending;}finally{opening.delete(id);}}
  function close(){closed=true;clearInterval(gc);for(const session of sessions.values()){clearTimeout(session.timer);session.server.close();session.server.closeAllConnections();}sessions.clear();}
- app.once?.('before-quit',close);return {capture,open,url:id=>launch(id,true),close,remove,state,cleanup};
+ require('./factoryShutdown.cjs').onFactoryShutdown(app,close);return {capture,open,url:id=>launch(id,true),close,remove,state,cleanup};
 }
 module.exports={createFactoryStaticPreview,validatePreview,findStaticPreviewEntries,buildEntries};

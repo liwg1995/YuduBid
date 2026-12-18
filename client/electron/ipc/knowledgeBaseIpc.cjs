@@ -18,7 +18,7 @@ function registerKnowledgeBaseIpc({ knowledgeBaseService, knowledgeImageService 
   ipcMain.handle('knowledge-image:rename-folder', (_event, folderId, name) => knowledgeImageService.renameFolder(folderId, name));
   ipcMain.handle('knowledge-image:delete-folder', (_event, folderId, options) => knowledgeImageService.deleteFolder(folderId, options));
   ipcMain.handle('knowledge-image:list', (_event, folderId, query) => knowledgeImageService.list(folderId, query));
-  ipcMain.handle('knowledge-image:upload', (_event, folderId) => knowledgeImageService.upload(folderId));
+  ipcMain.handle('knowledge-image:upload', (_event, folderId, retryId) => knowledgeImageService.upload(folderId, retryId));
   ipcMain.handle('knowledge-image:update', (_event, imageId, patch) => knowledgeImageService.update(imageId, patch));
   ipcMain.handle('knowledge-image:move', (_event, imageIds, folderId) => knowledgeImageService.move(imageIds, folderId));
   ipcMain.handle('knowledge-image:add-tags', (_event, imageIds, tags) => knowledgeImageService.addTags(imageIds, tags));

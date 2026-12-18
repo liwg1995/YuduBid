@@ -2,8 +2,8 @@ import { memo, useMemo } from 'react';
 import ExpandChapterPicker from './ExpandChapterPicker';
 import type { OutlineItem } from '../../../shared/types/outline';
 import type { PlanExpansionPreview } from '../../../shared/types/contracts/technicalPlan';
-interface Props { chapters:OutlineItem[]; sections:PlanExpansionPreview['sections']; activeId?:string; workingIds?:ReadonlySet<string>; selected:string[]; disabled:boolean; selecting:boolean; showPreview?:boolean; onActive:(id:string)=>void; onSelect:(ids:string[])=>void; }
-export default memo(function ExpansionChapterTree({ chapters, sections, activeId, workingIds, selected, disabled, selecting, showPreview, onActive, onSelect }: Props) {
+interface Props { branchControl?:(id:string)=>React.ReactNode; onMatches?:(ids?:string[])=>void; chapters:OutlineItem[]; sections:PlanExpansionPreview['sections']; activeId?:string; workingIds?:ReadonlySet<string>; selected:string[]; disabled:boolean; selecting:boolean; showPreview?:boolean; onActive:(id:string)=>void; onSelect:(ids:string[])=>void; }
+export default memo(function ExpansionChapterTree({ branchControl, onMatches, chapters, sections, activeId, workingIds, selected, disabled, selecting, showPreview, onActive, onSelect }: Props) {
   const roots = useMemo(() => {
     const metadata = new Map(sections.map(item => [item.id, item]));
     const tree: OutlineItem[] = [];
@@ -23,6 +23,6 @@ export default memo(function ExpansionChapterTree({ chapters, sections, activeId
   const generatedIds = useMemo(() => new Set(chapters.map(item => item.id)), [chapters]);
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   return <ExpandChapterPicker items={roots} generatedIds={generatedIds} selectedIds={selectedIds} disabled={disabled}
-    includeBranches compact showIds={false} showPreview={showPreview} selecting={selecting} activeId={activeId} workingIds={workingIds}
+    onMatches={onMatches} branchControl={branchControl} includeBranches compact showIds={false} showPreview={showPreview} selecting={selecting} activeId={activeId} workingIds={workingIds}
     onChange={ids => onSelect([...ids])} onPreview={onActive} onOpenContent={()=>{}} virtualize={chapters.length > 100} />;
 });

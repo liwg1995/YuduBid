@@ -661,6 +661,20 @@ function editingPreset<Model>(draft: ModelPresetDraft<Model>): ModelPreset<Model
   return draft.entries.find((entry) => entry.id === draft.editingId)!;
 }
 
+function findDuplicatePreset<Model extends { base_url?: string; api_key: string }>(
+  current: ModelPreset<Model>, previous: ModelPresets<Model>,
+) {
+  const normalizeAddress = (address?: string) => address?.trim().replace(/\/+$/, '');
+  const address = normalizeAddress(current.config.base_url);
+  if (!address) return;
+  const key = current.config.api_key.trim();
+  const matches = (entry: ModelPreset<Model>) =>
+    normalizeAddress(entry.config.base_url) === address && entry.config.api_key.trim() === key;
+  // 历史重复方案仍可单独修改名称、参数等非连接信息。
+  if (previous.entries.some((entry) => entry.id === current.id && matches(entry))) return;
+  return previous.entries.find((entry) => entry.id !== current.id && matches(entry));
+}
+
 function updatePreset<Model>(draft: ModelPresetDraft<Model>, id: string, update: (entry: ModelPreset<Model>) => ModelPreset<Model>): ModelPresetDraft<Model> {
   return { ...draft, entries: draft.entries.map((entry) => entry.id === id ? update(entry) : entry) };
 }
@@ -917,6 +931,12 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const [appVersion, setAppVersion] = useState('');
   const [updateSource, setUpdateSource] = useState<UpdateSource>(getStoredUpdateSource);
   const [checkingLatestRelease, setCheckingLatestRelease] = useState(false);
+  const [updateCooldown, setUpdateCooldown] = useState<LatestReleaseInfo | null>(null);
+  useEffect(() => {
+    if (!updateCooldown?.retryAt) return;
+    const timer = window.setTimeout(() => setUpdateCooldown(null), Math.max(0, updateCooldown.retryAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [updateCooldown]);
   const [latestRelease, setLatestRelease] = useState<LatestReleaseInfo | null>(null);
   const [releaseDialogOpen, setReleaseDialogOpen] = useState(false);
   const [releaseHistory, setReleaseHistory] = useState<ReleaseHistoryItem[]>([]);
@@ -1093,13 +1113,19 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   };
 
   const checkLatestRelease = async () => {
-    if (checkingLatestRelease) {
+    if (checkingLatestRelease || updateCooldown) {
       return;
     }
 
     try {
       setCheckingLatestRelease(true);
       const release = await window.yibiao?.getLatestVersion(updateSource);
+      if (release?.retryAt && release.syncPending) {
+        setUpdateCooldown(release);
+        setReleaseDialogOpen(false);
+        showToast(release.syncMessage || '更新服务暂时受限，请稍后重试。', 'info');
+        return;
+      }
       if (!release?.version) {
         showToast('未获取到最新版本号', 'error');
         return;
@@ -1375,6 +1401,15 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
 
   const saveModelEditor = async () => {
     if (!modelEditor) return false;
+    const duplicate = modelEditor.kind === 'textPresets'
+      ? findDuplicatePreset(textPreset, modelEditor.previous)
+      : findDuplicatePreset(imagePreset, modelEditor.previous);
+    if (duplicate) {
+      const message = `已创建方案「${modelPresetName(duplicate)}」，服务地址和 API Key 相同，请勿重复添加。`;
+      setConfigSaveError(message);
+      showToast(message, 'error');
+      return false;
+    }
     const saved = await saveModelCatalog(modelEditor.kind === 'textPresets'
       ? { textPresets: state.textPresets }
       : { imagePresets: state.imagePresets }, '模型方案已保存');
@@ -2782,15 +2817,15 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               <button
                 type="button"
                 className="about-version-check"
-                disabled={checkingLatestRelease}
+                disabled={checkingLatestRelease || !!updateCooldown}
                 onClick={() => { void checkLatestRelease(); }}
               >
-                {checkingLatestRelease ? '检测中...' : '检测版本'}
+                {checkingLatestRelease ? '检测中...' : updateCooldown ? '稍后重试' : '检测版本'}
               </button>
               <span>当前版本</span>
               <strong>
                 {appVersion || '...'}
-                {hasNewRelease && (
+                {!updateCooldown && hasNewRelease && (
                   <button
                     type="button"
                     className="version-new-badge"
@@ -2801,7 +2836,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   </button>
                 )}
               </strong>
-              {latestRelease?.version && (
+              {updateCooldown && <small role="status">{updateCooldown.syncMessage}</small>}
+              {!updateCooldown && latestRelease?.version && (
                 <small className={`about-version-state ${hasNewRelease ? 'has-update' : 'is-latest'}`}>
                   {latestRelease.syncPending ? (latestRelease.syncMessage || '更新渠道正在同步') : `${hasNewRelease ? `最新版本为：${latestRelease.version}` : '已是最新版'} · 来源：${latestRelease.source === 'gitcode' ? 'GitCode' : 'GitHub'}`}
                 </small>
@@ -2857,7 +2893,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 {latestRelease && !latestDownloadUrl && (
                   <div className="release-detail-download-name release-detail-build-state">
                     <span>{latestRelease.syncPending ? latestRelease.syncMessage : '当前系统安装包正在构建或上传，请稍后刷新状态。'}</span>
-                    <button type="button" onClick={() => { void checkLatestRelease(); }} disabled={checkingLatestRelease}>
+                    <button type="button" onClick={() => { void checkLatestRelease(); }} disabled={checkingLatestRelease || !!updateCooldown}>
                       {checkingLatestRelease ? '刷新中...' : '刷新状态'}
                     </button>
                   </div>
@@ -2897,7 +2933,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   <button
                     type="button"
                     className="secondary-action"
-                    disabled={checkingLatestRelease || releaseDownloading || releaseInstalling}
+                    disabled={checkingLatestRelease || !!updateCooldown || releaseDownloading || releaseInstalling}
                     title="重新检测当前系统安装包是否已构建完成"
                     onClick={() => { void checkLatestRelease(); }}
                   >

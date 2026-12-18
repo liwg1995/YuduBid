@@ -8,5 +8,17 @@ const {createConversationAttachments}=require('../electron/services/factoryConve
  await assert.rejects(service.importFile({name:'../bad.txt',base64:'YQ=='}));await assert.rejects(service.importFile({name:'bad.exe',base64:Buffer.from([77,90,0,1]).toString('base64')}));await assert.rejects(service.importFile({name:'bad.txt',base64:'invalid=='}));await assert.rejects(service.importFile({name:'empty.txt',base64:''}));
  const link=path.join(root,'linked-project');fs.mkdirSync(link);fs.symlinkSync(work,path.join(link,'.factory-inputs'),'dir');assert.throws(()=>service.materialize(link,[ref]));
  const Module=require('node:module'),original=Module._load;const selected=path.join(root,'粘贴需求.txt');fs.writeFileSync(selected,'NATIVE_CLIPBOARD_MARKER','utf8');Module._load=function(id,...args){if(id==='electron')return {clipboard:{availableFormats:()=>['public.file-url'],readBuffer:()=>Buffer.from(require('node:url').pathToFileURL(selected).href)}};return original.call(this,id,...args);};try{const next=await service.clipboardImport();assert.equal(next.references.length,1);assert(next.references[0].data.content.includes('NATIVE_CLIPBOARD_MARKER'));}finally{Module._load=original;}
+ const href=require('node:url').pathToFileURL(selected).href;
+ const samples=[
+   ['text/uri-list',Buffer.from(href)],
+   ['electron application/osclipboard;format="public.file-url"',Buffer.from(href)],
+   ['electron application/osclipboard;format="FileNameW"',Buffer.from(selected+'\0','utf16le')],
+ ];
+ for(const [type,data] of samples){
+   const item={types:['text/plain',type],async getType(requested){assert.equal(requested,type);return new Blob([data]);}};
+   Module._load=function(id,...args){if(id==='electron')return {clipboard:{read:async()=>[item,item]}};return original.call(this,id,...args);};
+   try{const next=await service.clipboardImport();assert.equal(next.references.length,1);assert(next.references[0].data.content.includes('NATIVE_CLIPBOARD_MARKER'));}
+   finally{Module._load=original;}
+ }
  console.log('附件服务通过：中文文本、长文全文保存、受限节选、完整性检查、路径与类型校验、链接阻断、原生剪贴板文件导入。');
 }finally{fs.rmSync(root,{recursive:true,force:true});}})().catch(error=>{console.error(error);process.exitCode=1;});

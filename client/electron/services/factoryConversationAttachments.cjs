@@ -60,10 +60,31 @@ function createConversationAttachments({app,model,parseDocument,readConfig}){
  }
 
  async function clipboardImport(input={}){
-  const {clipboard}=require('electron'),formats=clipboard.availableFormats(),paths=[];
-  for(const format of ['text/uri-list','public.file-url'])if(formats.includes(format)){const text=clipboard.readBuffer(format).toString('utf8').replace(/\0/g,'');for(const line of text.split(/[\r\n]+/))if(line.startsWith('file://'))try{paths.push(fileURLToPath(line));}catch{}}
-  if(formats.includes('FileNameW'))paths.push(clipboard.readBuffer('FileNameW').toString('utf16le').replace(/\0.*$/s,''));
-  if(formats.includes('NSFilenamesPboardType')){const text=clipboard.readBuffer('NSFilenamesPboardType').toString('utf8');for(const item of text.matchAll(/<string>(.*?)<\/string>/gs))paths.push(item[1].replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>'));}
+  const {clipboard}=require('electron'), paths=[];
+  const collect=(format,buffer)=>{
+   if(format==='FileNameW') paths.push(buffer.toString('utf16le').replace(/\0.*$/s,''));
+   else if(format==='NSFilenamesPboardType'){
+    const text=buffer.toString('utf8');
+    for(const item of text.matchAll(/<string>(.*?)<\/string>/gs)) paths.push(item[1].replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>'));
+   }else{
+    const text=buffer.toString('utf8').replace(/\0/g,'');
+    for(const line of text.split(/[\r\n]+/)) if(line.startsWith('file://')) try{paths.push(fileURLToPath(line));}catch{}
+   }
+  };
+  // Electron 44 将文件格式包装在 ClipboardItem 中。只读取明确支持的文件格式。
+  const allowed=new Set(['text/uri-list','public.file-url','FileNameW','NSFilenamesPboardType']);
+  if(typeof clipboard.availableFormats==='function'){
+   for(const format of clipboard.availableFormats()) if(allowed.has(format)) collect(format,clipboard.readBuffer(format));
+  }else{
+   for(const item of await clipboard.read()){
+    for(const type of item.types){
+     const format=type.match(/^electron application\/osclipboard;\s*format="([^"]+)"$/)?.[1] || type;
+     if(!allowed.has(format)) continue;
+     const blob=await item.getType(type);
+     collect(format,Buffer.from(await blob.arrayBuffer()));
+    }
+   }
+  }
   const references=[],errors=[];for(const file of [...new Set(paths)].slice(0,10))try{const stat=fs.statSync(file);if(!stat.isFile()||stat.size>maxBytes)throw Error('请选择20MB以内的普通文件。');references.push(await importFile({name:path.basename(file),base64:fs.readFileSync(file).toString('base64'),modelResourceId:input.modelResourceId}));}catch(error){errors.push(path.basename(file)+'：'+error.message);}return {references,errors};
  }
  return {importFile,capture,materialize,clipboardImport,archiveList,archiveRead};

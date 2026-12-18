@@ -12,8 +12,20 @@ export type MissingFactPolicy = 'infer' | 'placeholder' | 'generic';
 export type ContentAiImageStyle = 'auto' | 'engineering_diagram' | 'realistic_photo' | 'product_shot' | 'architectural_render' | '3d_render' | 'isometric_illustration' | 'cutaway_illustration' | 'exploded_view' | 'line_drawing' | 'flat_illustration';
 
 export interface ContentGenerationOptions {
+  parentMode?: 'auto' | 'leaves' | 'all';
+  parentOverrides?: Record<string, 'write' | 'skip'>;
+  overviewIds?: string[];
+  overviewOverrides?: Record<string, {regular?:boolean; words?:number; figure?:boolean; table?:boolean}>;
+  rebuildAutoSubchapters?: boolean;
   bidGenerationScope?: 'technical' | 'complete' | 'business';
   bidderCompanyId?: string;
+  useSvgImages?: boolean;
+  imageQuantity?: number;
+  maxFiguresPerSection?: number;
+  figureIndex?: boolean;
+  svgMode?: import('../../utils/softwareFigures.mjs').SoftwareKind|'branch'|'exchange'|'integration'|'zones'|'hierarchy'|'matrix'|'roadmap'|'disaster'|'bars'|'trend'|'share'|'mesh'|'cluster'|'exploded'|'sequence'|'swimlane'|'rack'|'fishbone'|'funnel'|'wbs'|'mindmap'|'modules'|'pyramid'|'ring'|'cards'|'auto'|'info'|'diagram'|'iso'|'architecture'|'network'|'flow'|'gantt'|'org'|'timeline'|'cycle'|'dataflow';
+  figureTheme?: import('../figure').FigureTheme;
+  figureStyle?: import('../figure').FigureStyle;
   useAiImages: boolean;
   aiImageStyle?: ContentAiImageStyle;
   maxAiImages: number;
@@ -24,6 +36,10 @@ export interface ContentGenerationOptions {
   useTechnicalDiagrams: boolean;
   tableRequirement: ContentTableRequirement;
   minimumWords: number;
+  allocation?: 'smart' | 'equal' | 'manual';
+  planFirst?: boolean;
+  autoSubchapters?: boolean;
+  subchapterCount?: number;
   maximumWords?: number;
   sectionWords?: number;
   wordCountRepair?: boolean;
@@ -61,7 +77,19 @@ export interface BackgroundTaskState {
   pause_requested?: boolean;
   stop_requested?: boolean;
   stats?: {
-    outlineQuestion?: { editable?: boolean; allowRevise?: boolean; id: string; message: string; items?: { id: string; title: string; description?: string }[] };
+    meter?: {tokens:number;input:number;output:number;unknown:number;reported:number;elapsedMs:number;remainingMs?:number};
+    lastFactFailure?: string;
+    bidReview?: { mode: BidAnalysisMode; scope: string; items: BidAnalysisTasks };
+    outlineQuestion?: {
+      editable?: boolean;
+      allowRevise?: boolean;
+      documentStage?: 'preview' | 'review';
+      unmatched?: string[];
+      indicators?: {id:string;title:string;standard:string}[];
+      id: string;
+      message: string;
+      items?: { id: string; title: string; description?: string; source_requirement_title?: string; indicatorIds?: string[] }[];
+    };
     globalFactsPolicy?: MissingFactPolicy;
     content?: {
       phase: 'planning' | 'generating' | 'outline-expanding' | 'expanding' | 'auditing' | 'illustrating' | 'layout-checking' | 'validating-images' | 'done';
@@ -98,6 +126,7 @@ export interface BackgroundTaskState {
     images?: Partial<ContentImageStats> & {
       total?: ContentImageStats;
       ai?: ContentImageStats;
+      svg?: ContentImageStats;
       mermaid?: ContentImageStats;
       html?: ContentImageStats;
       diagram?: ContentImageStats;
@@ -123,6 +152,7 @@ export interface GlobalFactGroupState {
 }
 
 export interface ContentGenerationSectionState {
+  knowledgeRefs?: { id: string; title: string; document: string }[];
   id: string;
   title: string;
   status: ContentGenerationSectionStatus;
@@ -171,7 +201,61 @@ export interface ContentGenerationPlanState {
 
 export type ContentGenerationPlans = Record<string, ContentGenerationPlanState>;
 
+export interface ExpansionDraft {
+  existingMode?: 'auto'|'append'|'skip'|'replace';
+  selected: string[];
+  settings: ContentGenerationOptions;
+  requirement: string;
+  sectionOptions: Record<string, {words:number; direction:string}>;
+}
+export interface ExpansionPlanRow {
+  id: string;
+  title: string;
+  mode: string;
+  summary: boolean;
+  rebuild?: {titles:string[]; count:number};
+  replaceBody?: boolean;
+  ordinary?: {retained:number; replaceBody?:boolean; mode:string; removedFigures:number};
+  proseReady: boolean;
+  removedFigures?: number;
+  retained: number;
+  words: number;
+  direction: string;
+  figure: 'none' | 'auto' | 'flow' | 'svg';
+  figureAtLimit?: boolean;
+  svgMode?: ContentGenerationOptions['svgMode'];
+  table: ContentTableRequirement;
+}
+export interface UnavailableReferences {
+  unavailableReferences: { id:string; name:string; reason:string }[];
+}
+export interface ExpansionConfirmation {
+  signature: string;
+  rows: ExpansionPlanRow[];
+  fixedWords: number;
+  skippedWords: number;
+}
+export type ExpansionAction = {action:'figure';id:string;content:string;expected:string} | { action:'draft'; draft:ExpansionDraft } | {
+  action:'delete'|'merge'|'join'|'up'|'down'|'restore'|'accept'|'dismissFigures'; id:string; key?:string; includeChildren?:boolean;
+};
+interface ExpansionReference { document:string; title:string; start:number; end:number }
+export interface ExpansionVersion {
+  references?: ExpansionReference[];
+  summarySourceWords?: number;
+  summaryOnly?: boolean;
+  sourceReplaced?: boolean;
+  key:string; date:string; content:string; children:OutlineData['outline']; model?:string; direction?:string;
+}
 export interface ContentGenerationRuntimeState {
+  expansionTaskId?: string;
+  retryFiguresOnly?: boolean;
+  draft?: ExpansionDraft;
+  review?: { figureFailures?: Record<string,string[]>; owners:Record<string,string>; versions: Record<string, ExpansionVersion[]>; records:Record<string,{model?:string;direction?:string;summarySourceWords?:number;summaryOnly?:boolean;sourceReplaced?:boolean;references?:ExpansionReference[]}> };
+  rebuildScopes?: Record<string,{ids:string[];count:number}>;
+  section_phases?: Record<string,{ childIds?:string[]; warning?:string }>;
+  summaryIds?: string[];
+  replaceExisting?: boolean;
+  rewriteScope?: 'current'|'tree'|'keep';
   phase?: string;
   touched_item_ids?: string[];
   outline_expansion_completed?: number;
@@ -184,6 +268,7 @@ export interface ContentGenerationRuntimeState {
   expand_target_item_ids?: string[];
   completed_item_ids?: string[];
   requirement?: string;
+  rewriteDirection?: string;
   sectionOptions?: Record<string, { words: number; direction: string }>;
   generation_options?: ContentGenerationOptions;
   format_preserving?: boolean;
@@ -246,6 +331,7 @@ export interface TechnicalPlanState {
 }
 
 export interface TechnicalVolumeConfig {
+  needsReview?: boolean;
   nodeIds: string[];
   updatedAt?: string;
 }
@@ -275,10 +361,10 @@ export interface TechnicalPlanProjectPayload {
 }
 
 export type PlanExpansionPreviewBlock =
-  | { type: 'paragraph'; parts: Array<{ type: 'text'; text: string; bold?: boolean; italic?: boolean } | { type: 'image'; src: string; alt: string }> }
+  | { type: 'paragraph'; sourceProse?: boolean; parts: Array<{ type: 'text'; text: string; bold?: boolean; italic?: boolean } | { type: 'image'; src: string; alt: string; imageKey?: string }> }
   | { type: 'table'; rows: Array<{ cells: Array<{ colSpan: number; rowSpan: number; blocks: PlanExpansionPreviewBlock[] }> }> };
 export interface PlanExpansionPreview {
-  sections: Array<{ id: string; title: string; level: number; synthetic?: boolean }>;
+  sections: Array<{ id: string; title: string; level: number; synthetic?: boolean; autoNumbered?:boolean }>;
   sectionId?: string;
   blocks?: PlanExpansionPreviewBlock[];
 }

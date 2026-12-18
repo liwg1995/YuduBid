@@ -243,7 +243,7 @@ if (gotSingleInstanceLock) {
     registerIpcHandlers({ app, mainWindow, appLogger, downloadReleaseInstaller, cancelReleaseInstallerDownload, installDownloadedRelease, getDownloadedReleasePath });
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!isQuitting && (!mainWindow || mainWindow.isDestroyed())) {
         mainWindow = createMainWindow();
       }
     });

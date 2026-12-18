@@ -6,7 +6,7 @@ function deleteTechnicalProject({ app, workflowKind, projectId, registry, store,
   const state = store.loadTechnicalPlan();
   const tasks = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask, ...Object.values(state.bidAnalysisTasks || {}), ...Object.values(state.contentGenerationSections || {})];
   if (tasks.some(task => ['running', 'pausing', 'stopping'].includes(task?.status))) throw new Error('此项目有任务正在运行，请先暂停或停止任务后再删除');
-  if (projectId === 'default') store.clearTechnicalPlan();
+  if (projectId === 'default') { store.clearTechnicalPlan({ deleting:true }); store.deleteSnapshots?.(); }
   else {
     close();
     fs.rmSync(path.join(app.getPath('userData'), 'technical-plan-projects', workflowKind, projectId), { recursive: true, force: true });

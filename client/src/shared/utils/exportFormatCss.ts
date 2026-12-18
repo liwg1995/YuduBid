@@ -190,7 +190,9 @@ export function buildExportFormatCssVars(config: ExportFormatConfig): Record<str
   // ── 表格 ──
   const table = config.table;
   if (table) {
-    vars['--ef-table-border-width'] = `${table.border_width ?? 1}px`;
+    vars['--ef-table-border-width'] = `${table.border_width ?? 1}pt`;
+    vars['--ef-table-inner-width'] = `${table.inner_border_width ?? table.border_width}pt`;
+    vars['--ef-table-vertical-padding'] = `${table.cell_vertical_padding_pt ?? table.cell_padding_pt}pt`;
     vars['--ef-table-border-color'] = table.border_color || '#dcdff6';
     vars['--ef-table-cell-padding'] = `${table.cell_padding_pt ?? 6}pt`;
     vars['--ef-table-width'] = table.full_width ? '100%' : 'auto';
@@ -201,7 +203,7 @@ export function buildExportFormatCssVars(config: ExportFormatConfig): Record<str
     vars['--ef-table-caption-style'] = table.caption_italic ? 'italic' : 'normal';
     const tableAreas = [
       ['header', table.header_row],
-      ['first-column', table.first_column],
+      ['first-column', table.first_column_enabled === false ? table.body_cell : table.first_column],
       ['body-cell', table.body_cell],
     ] as const;
     tableAreas.forEach(([key, cell]) => {
@@ -210,7 +212,7 @@ export function buildExportFormatCssVars(config: ExportFormatConfig): Record<str
       vars[`--ef-table-${key}-size`] = `${chineseSizeToPt(cell.size)}pt`;
       vars[`--ef-table-${key}-align`] = alignmentToCss(cell.alignment);
       vars[`--ef-table-${key}-color`] = cell.text_color || '#243048';
-      vars[`--ef-table-${key}-background`] = cell.background_color || '#ffffff';
+      vars[`--ef-table-${key}-background`] = key === 'header' && table.header_fill === false ? 'transparent' : cell.background_color || '#ffffff';
     });
   }
 

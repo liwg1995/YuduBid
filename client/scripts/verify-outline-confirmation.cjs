@@ -3,7 +3,7 @@ const { runOutlineGenerationTask } = require('../electron/services/outlineGenera
 const { getBidAnalysisTasks } = require('../electron/services/bidAnalysisTask.cjs');
 
 async function verify(mode, noScore = false, revise = false) {
-  let state = { projectOverview: '项目概述', techRequirements: noScore ? '没有提及' : '技术要求：系统部署与实施', bidAnalysisTasks: Object.fromEntries(getBidAnalysisTasks('key').map(task => [task.id, { status: 'success', content: task.id === 'techRequirements' && noScore ? '没有提及' : '已提取内容' }])) };
+  let state = { projectOverview: '项目概述', techRequirements: noScore ? '没有提及' : '技术要求：系统部署与实施 20 分', bidAnalysisTasks: Object.fromEntries(getBidAnalysisTasks('key').map(task => [task.id, { status: 'success', content: task.id === 'techRequirements' ? (noScore ? '没有提及' : '系统部署与实施 20 分') : '已提取内容' }])) };
   let rootQuestions = 0;
   let childCalls = 0;
   let reviewCalls = 0;

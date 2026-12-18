@@ -28,6 +28,7 @@ interface Props {
   onStartRename: (project: TechnicalPlanProject) => void;
   onCancelRename: () => void;
   onRename: (project: TechnicalPlanProject) => void;
+  onSnapshots: (project: TechnicalPlanProject) => void;
   onDelete: (project: TechnicalPlanProject) => void;
   onEnter: (project: TechnicalPlanProject) => void;
 }
@@ -47,7 +48,7 @@ export default function ModernTechnicalProjects(props: Props) {
           { title: '项目名称', dataIndex: 'name', sorter: (a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }), render: (_, project) => editingProjectId === technicalProjectKey(project) ? <form className="technical-project-rename" onSubmit={event => { event.preventDefault(); onRename(project); }}><input autoFocus value={editingProjectName} disabled={busy} onFocus={event => event.currentTarget.select()} onChange={event => onEditingProjectNameChange(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && !busy) onCancelRename(); }} aria-label="编辑项目名称" /><button type="submit" className="primary-action" disabled={busy || !editingProjectName.trim()}>{action === 'rename' ? '保存中…' : '保存'}</button><button type="button" className="secondary-action" disabled={busy} onClick={onCancelRename}>取消</button></form> : <div className="yb-project-list-name"><button type="button" disabled={unavailable || Boolean(editingProjectId)} onClick={() => onEnter(project)}>{project.name}</button><small>{project.workflowKind === 'existing-plan-expansion' && '方案扩写 · '}{project.id === 'default' ? '历史项目' : '独立项目'}{project.isActive ? ' · 当前项目' : ''}</small></div> },
           { title: '创建时间', dataIndex: 'created_at', width: 180, sorter: (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at), render: formatProjectListTime },
           { title: '最近更新', dataIndex: 'updated_at', width: 180, defaultSortOrder: 'descend', sorter: (a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at), render: formatProjectListTime },
-          { title: '操作', width: 180, fixed: 'right', render: (_, project) => <ProjectListActions name={project.name} disabled={unavailable || Boolean(editingProjectId)} onEnter={() => onEnter(project)} items={[{ key: 'rename', label: '重命名', onClick: () => onStartRename(project) }, ...(project.id !== 'default' || project.workflowKind === 'existing-plan-expansion' ? [{ key: 'delete', label: '删除项目', danger: true, onClick: () => onDelete(project) }] : [])]} /> },
+          { title: '操作', width: 180, fixed: 'right', render: (_, project) => <ProjectListActions name={project.name} disabled={unavailable || Boolean(editingProjectId)} onEnter={() => onEnter(project)} items={[{ key: 'snapshots', label: '项目快照', onClick: () => props.onSnapshots(project) }, { key: 'rename', label: '重命名', onClick: () => onStartRename(project) }, ...(project.id !== 'default' || project.workflowKind === 'existing-plan-expansion' ? [{ key: 'delete', label: '删除项目', danger: true, onClick: () => onDelete(project) }] : [])]} /> },
         ]} />}
 
       </section>

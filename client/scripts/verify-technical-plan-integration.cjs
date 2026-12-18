@@ -69,6 +69,11 @@ async function main() {
 
     assert.equal(normalizeWordCount('1200.6'), 1201);
     assert.equal(resolveSectionWordTarget(0, 12000, 8), 1500);
+    assert.equal(resolveSectionWordTarget(0, 20000, 209), 95);
+    assert.equal(resolveSectionWordTarget(1200, 20000, 209), 95);
+    const { wordTolerance } = require('../src/shared/utils/wordTolerance.mjs');
+    assert.deepEqual(wordTolerance(20000, 20000), {lower:18000, upper:22000});
+    assert.deepEqual(wordTolerance(0, 0), {lower:0, upper:0});
     assert.match(wordBudgetGuidance({ minimumWords: 8000, maximumWords: 12000, sectionWords: 1500 }), /12000/);
 
     const filePath = path.join(directory, '页眉页脚空白页-验收.docx');

@@ -4,7 +4,7 @@ const AdmZip = require('adm-zip');
 const cheerio = require('cheerio');
 const MARKER = 'format-preserving-docx-v1:';
 const escapeXml = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-function inspectOriginalDocx(filePath) {
+function inspectOriginalDocx(filePath, { indexCaptions = false } = {}) {
   if (!/\.docx$/i.test(filePath || '') || !fs.existsSync(filePath)) throw new Error('方案扩写须导入 DOCX 原稿，才能保留 Word 格式。PDF、Markdown 和旧版 DOC 请先转换为 DOCX。');
   const buffer = fs.readFileSync(filePath);
   const hash = crypto.createHash('sha256').update(buffer).digest('hex');
@@ -15,17 +15,7 @@ function inspectOriginalDocx(filePath) {
   const $ = cheerio.load(xml, { xmlMode: true, withStartIndices: true, withEndIndices: true });
   const body = $('w\\:body').first();
   if (!body.length) throw new Error('原方案 DOCX 正文结构无法定位');
-  const styles = cheerio.load(zip.readAsText('word/styles.xml') || '<w:styles/>', { xmlMode: true });
-  const styleLevel = (id, seen = new Set()) => {
-    if (!id || seen.has(id)) return undefined;
-    seen.add(id);
-    const style = styles('w\\:style').toArray().find(node => styles(node).attr('w:styleId') === id);
-    if (!style) return /^(?:Heading|标题)[1-9]$/i.test(id) ? Number(id.match(/\d$/)[0]) : undefined;
-    const level = styles(style).find('w\\:outlineLvl').attr('w:val');
-    const name = styles(style).find('w\\:name').attr('w:val') || id;
-    const known = /^(?:Heading|标题)\s*([1-9])$/i.exec(name) || /^(?:Heading|标题)([1-9])$/i.exec(id);
-    return level !== undefined && Number(level) < 9 ? Number(level) + 1 : known ? Number(known[1]) : styleLevel(styles(style).find('w\\:basedOn').attr('w:val'), seen);
-  };
+  const { headingLevel } = require('./wordParagraphStyles.cjs').wordParagraphStyles(zip.readAsText('word/styles.xml'));
   const text = node => $(node).find('w\\:t').toArray().map(child => $(child).text()).join('');
   const elements = body.children().toArray();
   if (elements.some(node => node.name === 'w:altChunk')) throw new Error('原稿包含嵌入式正文，暂不能可靠定位扩写位置，请先在 Word 中转换为普通正文。');
@@ -36,7 +26,7 @@ function inspectOriginalDocx(filePath) {
     const properties = $(node).children('w\\:pPr');
     const direct = properties.find('w\\:outlineLvl').attr('w:val');
     const styleId = properties.find('w\\:pStyle').attr('w:val');
-    const level = direct !== undefined && Number(direct) < 9 ? Number(direct) + 1 : styleLevel(styleId);
+    const level = headingLevel(styleId, direct);
     return level && text(node).trim() ? [{ index, title: text(node).trim(), level, styleId }] : [];
   });
   const starts = boundaries.length ? [...(boundaries[0].index > 0 ? [{ index: 0, title: '原方案开头', level: 1, opening: true }] : []), ...boundaries] : [{ index: 0, title: '正文', level: 1, opening: true }];
@@ -51,7 +41,8 @@ function inspectOriginalDocx(filePath) {
   const sections = starts.map((start, index) => {
     const end = starts[index + 1]?.index ?? elements.length;
     const range = elements.slice(start.index + (start.opening ? 0 : 1), end);
-    const plain = range.map(node => node.name === 'w:tbl' ? `[原有表格]\n${text(node)}` : text(node)).filter(Boolean).join('\n\n');
+    const paragraphs = range.map(node => node.name === 'w:tbl' ? `[原有表格]\n${text(node)}` : text(node));
+    const plain = paragraphs.filter(Boolean).join('\n\n');
     const paragraph = range.find(node => bodyParagraph(node, elements.indexOf(node))) || defaultBody;
     const properties = paragraph ? $(paragraph).children('w\\:pPr').first() : null;
     const run = paragraph ? $(paragraph).find('w\\:r').toArray().find(node => $(node).find('w\\:t').length) : null;
@@ -66,10 +57,42 @@ function inspectOriginalDocx(filePath) {
     // Keep section properties at the end of their original section.
     const sectionBreak = range.find(node => node.name === 'w:p' && $(node).children('w\\:pPr').find('w\\:sectPr').length);
     const insertion = sectionBreak?.startIndex ?? following?.startIndex ?? (last ? last.endIndex + 1 : elements[start.index]?.endIndex + 1);
-    return { id: `docx_${hash.slice(0, 16)}_${start.index}`, title: start.title, level: start.level, styleId: start.styleId, description: plain, content: '', previewStart: range[0]?.startIndex, previewEnd: range.at(-1)?.endIndex + 1, headingXml: start.opening ? '' : raw(elements[start.index]), insertion, pPr, rPr: rPr?.length ? raw(rPr[0]) : '' };
+    // 旧版概述只替换普通正文，保留题注、书签、域、图片、表格和分节等结构。
+    const prose = [];
+    if (!start.opening) range.forEach((node, position) => {
+      if (node.name !== 'w:p' || !bodyParagraph(node, start.index + 1 + position)) return;
+      if ($(node).children().toArray().some(part => part.name !== 'w:pPr' &&
+        (part.name !== 'w:r' || $(part).children().toArray().some(run => !['w:t','w:rPr','w:tab'].includes(run.name))))) return;
+      prose.push({position, offset:node.startIndex, end:node.endIndex + 1});
+    });
+    const ordinary = new Set(prose.map(row=>row.position));
+    // 只在确认整节概述后使用。范围到下一标题为止，不能跨入下级标题，也不能移除分节设置。
+    const bodyRanges = range.flatMap(node => {
+      if (!['w:p','w:tbl','w:sdt','w:customXml'].includes(node.name)) return [];
+      if (!/<w:(?:sectPr|bookmarkStart|bookmarkEnd)\b/.test(raw(node)))
+        return [{offset:node.startIndex, end:node.endIndex+1, xml:''}];
+      const props = $(node).children('w\\:pPr').first();
+      const section = props.find('w\\:sectPr').length ? raw(props[0]) : '';
+      const marks = $(node).find('w\\:bookmarkStart,w\\:bookmarkEnd').toArray().map(raw).join('');
+      return [{offset:node.startIndex, end:node.endIndex+1, xml:section || marks ? '<w:p>'+section+marks+'</w:p>' : ''}];
+    });
+    const retainedText = paragraphs.filter((value,i)=>value && !ordinary.has(i)).join('\n\n');
+    return { prose, bodyRanges, retainedText, id: `docx_${hash.slice(0, 16)}_${start.index}`, title: start.title, level: start.level, styleId: start.styleId, description: plain, content: '', previewStart: range[0]?.startIndex, previewEnd: range.at(-1)?.endIndex + 1, headingXml: start.opening ? '' : raw(elements[start.index]), insertion, pPr, rPr: rPr?.length ? raw(rPr[0]) : '' };
   });
   if (!sections.length || sections.some(section => !Number.isInteger(section.insertion))) throw new Error('无法可靠定位原方案章节，请检查 Word 标题和正文结构。');
-  return { hash, marker: MARKER + hash, zip, xml, sections };
+  const source = { hash, marker: MARKER + hash, zip, xml, sections };
+  if (indexCaptions) {
+    // 按原稿顺序计算自动编号，整节替换或删图不能改变后续原题注的旧编号。
+    const { captionKind } = require('./planExpansionPreview.cjs').createHeadingNumbering(source);
+    source.captions = new Map();
+    for (const node of elements) {
+      if (node.name !== 'w:p') continue;
+      const info = {};
+      const kind = captionKind($(node), info);
+      if (kind) source.captions.set(node.startIndex, { ...info, captionKind: kind });
+    }
+  }
+  return source;
 }
 function prepareExpansion(workspaceStore, options = {}) {
   const state = workspaceStore.loadTechnicalPlan();
@@ -163,20 +186,43 @@ function expansionHeadingXml(source, level, title, anchor, fallbackTitle = title
   let resolved;
   for (const section of candidates) { resolved = resolve(section, level); if (resolved) break; }
   const numberProperties = resolved ? `<w:numPr><w:ilvl w:val="${resolved.ilvl}"/><w:numId w:val="${escapeXml(resolved.numId)}"/></w:numPr>` : '';
-  const styleId = peers.find(section => section.styleId)?.styleId;
+  // 新增标题沿用原稿样式和多级编号，单独清零直接格式、样式及列表可能带来的缩进。
+  const peer = localPeers[0] || peers[0];
+  const $ = cheerio.load(peer?.headingXml || '<p/>', { xmlMode: true });
+  const pPr = $('w\\:p').first().children('w\\:pPr');
+  const styleId = peer?.styleId || peers.find(section => section.styleId)?.styleId;
+  const direct = name => pPr.children('w\\:' + name).first().toString();
+  const indent = '<w:ind w:left="0" w:firstLine="0" w:firstLineChars="0" w:leftChars="0" w:right="0" w:rightChars="0"/>';
+  const layout = direct('spacing') + indent + '<w:jc w:val="left"/>';
+  if (process.env.YIBIAO_PROFILE_EXPANSION === '1') {
+    console.debug('[方案扩写] 新增标题格式', { level, styleId, originalIndent: direct('ind'), indent, numId: resolved?.numId });
+  }
   const properties = styleId ? `<w:pStyle w:val="${escapeXml(styleId)}"/>` : '';
   // Join the source list so Word/WPS renumbers this heading and following peers together.
-  const headingText = numberProperties ? title : fallbackTitle;
-  return `<w:p><w:pPr>${properties}<w:keepNext/>${numberProperties || '<w:numPr><w:numId w:val="0"/></w:numPr>'}<w:outlineLvl w:val="${level - 1}"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(headingText)}</w:t></w:r></w:p>`;
+  const headingText = (numberProperties ? title : fallbackTitle).trim();
+  return `<w:p><w:pPr>${properties}<w:keepNext/>${numberProperties || '<w:numPr><w:numId w:val="0"/></w:numPr>'}${layout}<w:outlineLvl w:val="${level - 1}"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(headingText)}</w:t></w:r></w:p>`;
+}
+
+function expansionInsertion(item, anchor, xml) {
+  // 新增章节借用前一原稿章节的插入点，不能替换该原稿章节。
+  if (isNewExpansionChapter(item)) return [{offset:anchor.insertion, xml}];
+  if ((item.summaryOnly || item.sourceReplaced) && item.content?.trim()) return [...anchor.bodyRanges, {offset:anchor.insertion,xml}];
+  const removal = item.summarySourceWords && item.content?.trim()
+    ? anchor.prose.map(({offset,end}) => ({offset,end,xml:''})) : [];
+  return [...removal, {offset:anchor.insertion, xml}];
 }
 
 function insertExpansionXml(original, inserts) {
   // Several new headings and their prose can share the preceding original section's anchor.
-  let xml = original;
-  for (const { offset, xml: fragment } of inserts.slice().reverse()) {
-    xml = xml.slice(0, offset) + fragment + xml.slice(offset);
+  const parts = [];
+  let cursor = 0;
+  for (const { offset, end = offset, xml } of inserts.slice().sort((a,b)=>a.offset-b.offset || Number(!!a.end)-Number(!!b.end))) {
+    if (offset < cursor) throw Error('原稿段落范围重叠，请重新检查目录。');
+    parts.push(original.slice(cursor,offset),xml);
+    cursor = end;
   }
-  return xml;
+  parts.push(original.slice(cursor));
+  return parts.join('');
 }
 
 function buildPreservedDocx(filePath, outlineData) {
@@ -188,7 +234,7 @@ function buildPreservedDocx(filePath, outlineData) {
     const paragraphs = content ? validateAdditions({ paragraphs: content.split(/\n\s*\n/).filter(Boolean) }, 10000) : [];
     const heading = added ? expansionHeadingXml(source, level, item.title, anchor, numberedTitle) : '';
     const body = paragraphs.map(text => `<w:p>${anchor.pPr}<w:r>${anchor.rPr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`).join('');
-    return [{ offset: anchor.insertion, xml: heading + body }];
+    return expansionInsertion(item, anchor, heading + body);
   });
   if (!inserts.length) return fs.readFileSync(filePath);
   const xml = insertExpansionXml(source.xml, inserts);
@@ -196,4 +242,4 @@ function buildPreservedDocx(filePath, outlineData) {
   return source.zip.toBuffer();
 }
 module.exports = { MARKER, inspectOriginalDocx, prepareExpansion, validateAdditions, buildPreservedDocx,
-  isNewExpansionChapter, planExpansionLayout, saveExpansionChapter, expansionHeadingXml, insertExpansionXml };
+  isNewExpansionChapter, planExpansionLayout, saveExpansionChapter, expansionHeadingXml, insertExpansionXml, expansionInsertion };

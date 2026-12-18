@@ -320,7 +320,7 @@ async function collectJson(aiService, options) {
   return aiService.collectJsonResponse ? aiService.collectJsonResponse(options) : aiService.requestJson(options);
 }
 
-async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseService, credentialLibraryService, updateTask }) {
+async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseService, credentialLibraryService, updateTask, payload }) {
   let logs = ['开始生成全局事实变量。'];
   let currentProgress = 5;
   function log(message, progress = currentProgress) {
@@ -346,12 +346,11 @@ async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseServ
   const originalPlanMarkdown = scope === 'technical' ? readGenerationOriginalPlan(storedPlan, workspaceStore) : '';
 
   let technicalPlan = workspaceStore.updateTechnicalPlan({
-    ...(expansion ? {} : { globalFacts: [], contentGenerationTask: undefined, contentGenerationSections: {}, contentGenerationPlans: {}, contentGenerationRuntime: undefined }),
     globalFactsTask: updateTask({ status: 'running', progress: 5, logs }),
   });
   updateTask({ status: 'running', progress: 5, logs }, technicalPlan);
 
-  const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(storedPlan);
+  const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(storedPlan).filter(id=>!payload?.skipReferenceIds?.includes(id));
   log(expansion ? '正在读取技术要求、原方案和参考知识库。' : '正在读取招标文件、Step03 解析结果、目录和参考知识库。', 10);
   const knowledgeItems = loadKnowledgeItems(knowledgeBaseService, referenceKnowledgeDocumentIds, log);
 
@@ -392,8 +391,7 @@ async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseServ
     progressCallback: (message) => log(message, 45),
   });
   let groups = firstRound.groups;
-  technicalPlan = workspaceStore.updateTechnicalPlan({ globalFacts: groups });
-  updateTask({ status: 'running', progress: 62, logs }, technicalPlan);
+  // 两轮完成后一起提交，第一轮结果不能使旧正文失效。
 
   log('第二轮：正在根据第一轮大项补充遗漏的全局事实变量。', 68);
   const secondRound = await collectJson(aiService, {

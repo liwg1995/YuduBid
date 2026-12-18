@@ -5,6 +5,8 @@ const path = require('node:path');
 const AdmZip = require('adm-zip');
 const { isSelfRefutingLogicFinding } = require('./logicFindingPolicy.cjs');
 
+const { labelBidFiles, checkResultSources } = require('./duplicateCheckFiles.cjs');
+
 const excelCellLimit = 32767;
 
 function cleanText(value) {
@@ -143,15 +145,41 @@ function duplicateSheets(state) {
   const outline = state?.outlineAnalysis || {};
   const content = state?.contentAnalysis || {};
   const image = state?.imageAnalysis || {};
-  const fileNames = new Map([...(state?.tenderFiles || [state?.tenderFile].filter(Boolean)), ...(state?.bidFiles || [])].map((file) => [file.id, file.file_name || file.fileName || file.id]));
-  const names = (ids) => (ids || []).map((id) => fileNames.get(id) || id).join('；');
+  const fileNames = new Map(labelBidFiles(state?.bidFiles || []).map((file, index) => [
+    file.id, columnName(index) + ' · ' + (file.display_name || file.file_name || file.id),
+  ]));
+  if (state?.tenderFile) fileNames.set(state.tenderFile.id, '招标文件 · ' + state.tenderFile.file_name);
+  const names = ids => (ids || []).map(id => fileNames.get(id) || id).join('；');
+  const summary = (label, section, count) => {
+    const { coverage } = section;
+    const details = (coverage?.failures || section.files?.filter(file => file.status === 'error') || [])
+      .map(file => (fileNames.get(file.file_id) || file.file_name) + ' ' + file.error);
+    const hasCount = coverage ? coverage.comparable : section.status === 'success';
+    return [label, coverage?.label || statusText(section), hasCount ? count : '—', section.message, details.join('\n')];
+  };
+  const overview = [
+    ['分析维度', '状态', '结果数量', '比对范围', '未完成原因'],
+    summary('元数据', metadata, metadata.rows?.length || 0),
+    summary('目录', outline, outline.duplicateGroups?.length || 0),
+    summary('正文', content, content.duplicateSentences?.length || 0),
+    summary('图片', image, image.duplicateImages?.length || 0),
+    ['投标图片', '发现', image.totalImageCount || 0, '读取成功 ' + ((image.totalImageCount || 0) - (image.unreadableImageCount || 0)) + ' 张，失败 ' + (image.unreadableImageCount || 0) + ' 张'],
+    ['招标共有图片', '已排除', image.tenderImages?.length || 0],
+    ...Array.from(fileNames.values(), name => ['文件对照', name]),
+  ];
+  // Excel 单元格有长度限制，超长原句分行保留完整内容。
+  const sentences = (content.duplicateSentences || []).flatMap((item, index) => {
+    const chunks = String(item.sentence || item.normalized || '').match(/[\s\S]{1,16000}/gu) || [''];
+    return chunks.map((chunk, part) => [index + 1, chunk, names(item.file_ids), (part + 1) + ' / ' + chunks.length]);
+  });
   return [
-    { name: '查重概览', widths: [20, 18, 14], rows: [['分析维度', '状态', '结果数量'], ['元数据', statusText(metadata), metadata.rows?.length || 0], ['目录', statusText(outline), outline.duplicateGroups?.length || 0], ['正文', statusText(content), content.duplicateSentences?.length || 0], ['图片', statusText(image), image.duplicateImages?.length || 0]] },
+    { name: '查重概览', widths: [20, 38, 14, 64, 80], rows: overview },
     { name: '元数据', widths: [28, 42, 42], rows: [['元数据项', '重复文件', '同日文件'], ...(metadata.rows || []).map((item) => [item.label, names(item.duplicate_file_ids), names(item.same_day_file_ids)])] },
     { name: '目录重复', widths: [8, 12, 42, 14, 48], rows: [['序号', '类型', '标题', '相似度', '涉及文件'], ...(outline.duplicateGroups || []).map((item, index) => [index + 1, item.type === 'duplicate' ? '重复' : '相似', item.title, item.score, names(item.file_ids)])] },
     { name: '文件相似度', widths: [36, 36, 16, 14], rows: [['文件 A', '文件 B', '综合相似度', '风险'], ...(outline.pairwiseSimilarities || []).map((item) => [fileNames.get(item.file_a_id) || item.file_a_id, fileNames.get(item.file_b_id) || item.file_b_id, item.score, ({ high: '高', medium: '中', low: '低', none: '无' })[item.risk] || '无'])] },
-    { name: '重复句子', widths: [8, 72, 48], rows: [['序号', '重复句子', '涉及文件'], ...(content.duplicateSentences || []).map((item, index) => [index + 1, item.sentence, names(item.file_ids)])] },
-    { name: '重复图片', widths: [8, 48, 48], rows: [['序号', '图片 Hash', '涉及文件'], ...(image.duplicateImages || []).map((item, index) => [index + 1, item.hash, names(item.file_ids)])] },
+    { name: '重复句子', widths: [8, 72, 48, 12], rows: [['序号', '重复句子', '涉及文件', '分段'], ...sentences] },
+    { name: '重复图片', widths: [8, 70, 48], rows: [['序号', '图片 Hash', '涉及文件'], ...(image.duplicateImages || []).map((item, index) => [index + 1, item.hash, names(item.file_ids)])] },
+    { name: '招标共有图片', widths: [8, 70, 48], rows: [['序号', '已排除图片 Hash', '涉及文件'], ...(image.tenderImages || []).map((item, index) => [index + 1, item.hash, names(item.file_ids)])] },
   ];
 }
 
@@ -170,7 +198,12 @@ function createCheckResultExportService({ app, dialog, rejectionCheckStore, dupl
   }
   return {
     exportRejectionExcel: () => save('废标检查', rejectionSheets(rejectionCheckStore.loadRejectionCheck())),
-    exportDuplicateExcel: () => save('标书查重', duplicateSheets(duplicateCheckStore.loadDuplicateCheck())),
+    async exportDuplicateExcel() {
+      const state = await checkResultSources(duplicateCheckStore.loadDuplicateCheck());
+      if (state.sourceWarning) return { success: false, message: state.sourceWarning };
+      if (state.analysisTask?.status === 'running') return { success: false, message: '查重尚未结束，请稍后再导出' };
+      return save('标书查重', duplicateSheets(state));
+    },
   };
 }
 

@@ -51,7 +51,7 @@ let requestCount = 0;
 const aiService = {
   async collectJsonResponse(options) {
     requestCount += 1;
-    if (options.progressLabel === '完整目录') {
+    if (options.progressLabel === '一级目录') {
       modelStarted.resolve();
       return Promise.race([
         activeGate.promise.then(() => outline),
@@ -61,6 +61,10 @@ const aiService = {
         options.validator(normalized);
         return normalized;
       });
+    }
+    if (options.progressLabel?.includes('子目录')) {
+      const parent=outline.outline.find(row=>options.progressLabel.includes(row.title));
+      return {children:parent.children};
     }
     if (options.progressLabel?.includes('审核')) return { passed: true, suggestions: [] };
     throw new Error(`意外的目录请求：${options.progressLabel}`);
@@ -79,6 +83,9 @@ const target = { workflowKind: 'technical-plan', projectId: 'default', mode: 'fr
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(requestCount, callsWhilePaused, '暂停期间不能继续审核');
   assert.equal(taskService.resumeOutlineGeneration(target).status, 'running');
+  await waitUntil(() => plan.outlineGenerationTask?.stats?.outlineQuestion, '确认一级目录');
+  const waiting=plan.outlineGenerationTask;
+  taskService.answerOutlineQuestion({taskId:waiting.task_id,questionId:waiting.stats.outlineQuestion.id,answer:{selectedIds:['1','2']}});
   await waitUntil(() => plan.outlineGenerationTask?.status === 'success', '目录继续完成');
   assert.equal(plan.outlineData.outline.length, 2);
 

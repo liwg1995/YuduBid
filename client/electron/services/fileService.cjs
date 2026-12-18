@@ -447,15 +447,17 @@ async function resolveImageToAssetUrl(source, assets, context = {}) {
 }
 
 async function rewriteMarkdownImages(markdown, assets, context = {}) {
+  // 查重保留失效引用的图序，不回显原始地址，也不尝试二次访问。
+  const missingImage = assets?.retainMissingImages ? 'yibiao-asset://unavailable/image' : '';
   let result = await replaceMatchesAsync(String(markdown || ''), markdownImagePattern, async (match) => {
-    const nextUrl = await resolveImageToAssetUrl(match.groups?.target || '', assets, context);
+    const nextUrl = await resolveImageToAssetUrl(match.groups?.target || '', assets, context) || missingImage;
     const alt = match.groups?.alt || '';
     const title = match.groups?.title || '';
     return nextUrl ? `![${alt}](${nextUrl}${title})` : '';
   });
 
   result = await replaceMatchesAsync(result, htmlImageSrcPattern, async (match) => {
-    const nextUrl = await resolveImageToAssetUrl(match.groups?.src || '', assets, context);
+    const nextUrl = await resolveImageToAssetUrl(match.groups?.src || '', assets, context) || missingImage;
     return nextUrl ? `${match[1]}${nextUrl}${match[3]}` : '';
   });
   return result;
@@ -485,6 +487,7 @@ async function parseDocumentWithConfig(app, filePath, config, options = {}) {
   const provider = parser.provider;
   const preserveImages = options.preserveImages === true;
   const assets = preserveImages ? createAssetContext(app, options.assetScope || 'documents') : null;
+  if (assets && options.retainMissingImages) assets.retainMissingImages = true;
   const parseOptions = { preserveImages, assets, imageResolver: createImageResolver(assets) };
   let markdown = '';
   try {

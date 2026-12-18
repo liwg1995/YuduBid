@@ -1,3 +1,4 @@
+const { contentChapters } = require('../../src/shared/utils/planChapters.mjs');
 const { MARKER, prepareExpansion, inspectOriginalDocx, isNewExpansionChapter, saveExpansionChapter } = require('./planExpansion.cjs');
 const { normalizeSectionPurpose } = require('./bidScopeWorkflow.cjs');
 const { assertOutlineEditable } = require('./outlineEditPolicy.cjs');
@@ -114,16 +115,13 @@ function isValidOutlineMode(value) {
   return value === 'free' || value === 'aligned' || value === 'response-file';
 }
 
-function collectLeafItems(items) {
-  return (items || []).flatMap((item) => item?.children?.length ? collectLeafItems(item.children) : [item]);
-}
-
 function flattenOutlineItems(items, parentNodeId = null, level = 1, rows = []) {
   (items || []).forEach((item, index) => {
     const nodeId = String(item?.id || '').trim();
     if (!nodeId) return;
     rows.push({
       node_id: nodeId,
+      chapter_key: item.chapterKey || null,
       parent_node_id: parentNodeId,
       sort_order: index,
       level: isNewExpansionChapter(item) ? item.expansionLevel : level,
@@ -155,7 +153,8 @@ function clearOutlineDataContent(outlineData) {
   return { ...outlineData, outline: clearOutlineItemContent(outlineData.outline) };
 }
 
-function createTechnicalPlanStore({ app, db, fileService }) {
+function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) {
+  const snapshots = require('./bidSnapshots.cjs').createBidSnapshots(app, db);
   const tenderMarkdownPath = getTechnicalPlanTenderMarkdownPath(app);
   const originalPlanMarkdownPath = getTechnicalPlanOriginalPlanMarkdownPath(app);
   const originalPlanSourceDir = getTechnicalPlanOriginalPlanSourceDir(app);
@@ -219,6 +218,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     if ((meta.selected_bid_section_id || '') === nextId) return loadTechnicalPlan();
     const activeTask = db.prepare("SELECT type FROM technical_plan_tasks WHERE status IN ('running', 'pausing', 'stopping') LIMIT 1").get();
     if (activeTask) throw new Error('后台任务运行中，请先等待任务完成或暂停后再切换标段');
+    snapshots.automatic('切换标段前');
     db.transaction(() => {
       clearDownstreamFromTender({ preserveBidSections: true });
       updateMeta({ selected_bid_section_id: nextId || null });
@@ -233,6 +233,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     }
     const normalized = normalizeBidSections(sections, markdown);
     if (normalized.length < 2) throw new Error('未识别到至少两个有原文范围的标段');
+    snapshots.automatic('重新识别标段前');
     db.transaction(() => {
       clearDownstreamFromTender();
       updateMeta({ bid_sections_json: JSON.stringify(normalized) });
@@ -254,11 +255,22 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       .map((row) => row.document_id);
   }
 
+  function loadReferenceNames() {
+    return Object.fromEntries(db.prepare('SELECT document_id,file_name FROM technical_plan_reference_docs WHERE file_name IS NOT NULL')
+      .all().map(row => [row.document_id, row.file_name]));
+  }
+
   function replaceReferenceDocumentIds(documentIds) {
+    const previousNames = loadReferenceNames();
     db.prepare('DELETE FROM technical_plan_reference_docs').run();
-    const insert = db.prepare('INSERT INTO technical_plan_reference_docs (document_id, sort_order) VALUES (@document_id, @sort_order)');
+    const insert = db.prepare('INSERT INTO technical_plan_reference_docs (document_id, sort_order, file_name) VALUES (?, ?, ?)');
     [...new Set((Array.isArray(documentIds) ? documentIds : []).map((id) => String(id || '').trim()).filter(Boolean))]
-      .forEach((documentId, index) => insert.run({ document_id: documentId, sort_order: index }));
+      .forEach((documentId, index) => {
+        let name = previousNames[documentId];
+        try { name = knowledgeBaseStore?.getDocument(documentId)?.file_name || name; }
+        catch { /* 文档被移除后仍显示选择时的文件名。 */ }
+        insert.run(documentId, index, name || null);
+      });
   }
 
   function taskFromRow(row) {
@@ -415,6 +427,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     for (const row of rows) {
       map.set(row.node_id, {
         id: row.node_id,
+        ...(meta.workflow_kind === 'technical-plan' && { chapterKey: row.chapter_key }),
         title: row.title,
         description: row.description || '',
         ...(isNewExpansionChapter({ id: row.node_id }) ? { expansionLevel: row.level } : {}),
@@ -456,6 +469,41 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     };
   }
 
+  // 章节号只是展示顺序。结构变化时先按原标识保存历史，再一次性重建编号和外键。
+  function replaceOutline(outlineData, manual = false) {
+    const old = db.prepare('SELECT node_id,chapter_key FROM technical_plan_outline_nodes').all();
+    const oldKeys = new Map(old.map(row => [row.node_id, row.chapter_key]));
+    const valid = new Set(oldKeys.values());
+    const mapped = new Map();
+    const roots = new Set();
+    const visit = (items, root) => (items || []).map(({ chapterKey, ...item }) => {
+      const keep = manual && chapterKey && valid.has(chapterKey);
+      if (keep) {
+        if (mapped.has(chapterKey)) throw Error('目录中存在重复章节，请刷新后重试。');
+        mapped.set(chapterKey, item.id);
+        if (root) roots.add(item.id);
+      }
+      return { ...item, chapterKey: keep ? chapterKey : undefined, children: visit(item.children, false) };
+    });
+    const outline = visit(outlineData?.outline, true);
+    const volume = safeJsonParse(ensureMetaRow().technical_volume_json, null);
+    if (Array.isArray(volume?.nodeIds)) {
+      const nodeIds = volume.nodeIds.map(id => mapped.get(oldKeys.get(id))).filter(id => roots.has(id));
+      const review = volume.needsReview || nodeIds.length !== volume.nodeIds.length;
+      updateMeta({ technical_volume_json: JSON.stringify({ ...volume, nodeIds, needsReview: review }) });
+    }
+    // 清空时触发最近五版归档。整份重新生成的目录没有旧章归属，仅通过项目快照恢复。
+    if (manual) clearGlobalFactsAndContentState();
+    const versions = manual ? db.prepare('SELECT * FROM technical_plan_chapter_versions').all() : [];
+    db.prepare('DELETE FROM technical_plan_outline_nodes').run();
+    saveOutlineData({ ...outlineData, outline });
+    const insert = db.prepare('INSERT INTO technical_plan_chapter_versions(version_id,node_id,content,saved_at) VALUES (?,?,?,?)');
+    for (const row of versions) {
+      const id = mapped.get(oldKeys.get(row.node_id));
+      if (id) insert.run(row.version_id, id, row.content, row.saved_at);
+    }
+  }
+
   function saveOutlineData(outlineData) {
     if (!outlineData?.outline?.length) {
       db.prepare('DELETE FROM technical_plan_outline_nodes').run();
@@ -467,10 +515,10 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const nextIds = new Set(rows.map((row) => row.node_id));
     const upsert = db.prepare(`
       INSERT INTO technical_plan_outline_nodes (
-        node_id, parent_node_id, sort_order, level, title, description, section_purpose, source_requirement_id,
+        node_id, chapter_key, parent_node_id, sort_order, level, title, description, section_purpose, source_requirement_id,
         source_requirement_title, knowledge_item_ids_json, content, created_at, updated_at
       ) VALUES (
-        @node_id, @parent_node_id, @sort_order, @level, @title, @description, @section_purpose, @source_requirement_id,
+        @node_id, @chapter_key, @parent_node_id, @sort_order, @level, @title, @description, @section_purpose, @source_requirement_id,
         @source_requirement_title, @knowledge_item_ids_json, @content, @created_at, @updated_at
       ) ON CONFLICT(node_id) DO UPDATE SET
         parent_node_id = excluded.parent_node_id,
@@ -504,7 +552,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
 
   function loadContentSections(outlineData) {
     const rows = db.prepare(`
-      SELECT s.node_id, s.status, s.error, s.updated_at, n.title, n.content
+      SELECT s.node_id, s.status, s.error, s.updated_at, s.knowledge_refs_json, n.title, n.content
       FROM technical_plan_content_sections s
       JOIN technical_plan_outline_nodes n ON n.node_id = s.node_id
     `).all();
@@ -514,13 +562,14 @@ function createTechnicalPlanStore({ app, db, fileService }) {
         title: row.title || '未命名章节',
         status: normalizeStatus(row.status, ['idle', 'running', 'success', 'error'], 'idle'),
         content: row.content || '',
+        ...(row.knowledge_refs_json && { knowledgeRefs: safeJsonParse(row.knowledge_refs_json, []) }),
         error: row.error || undefined,
         updated_at: row.updated_at || undefined,
       };
       return acc;
     }, {});
 
-    for (const item of collectLeafItems(outlineData?.outline || [])) {
+    for (const item of contentChapters(outlineData?.outline || [])) {
       if (!sections[item.id] && item.content?.trim()) {
         sections[item.id] = {
           id: item.id,
@@ -543,9 +592,10 @@ function createTechnicalPlanStore({ app, db, fileService }) {
 
     const nextIds = new Set(entries.map(([nodeId]) => nodeId));
     const upsert = db.prepare(`
-      INSERT INTO technical_plan_content_sections (node_id, status, error, updated_at)
-      VALUES (@node_id, @status, @error, @updated_at)
+      INSERT INTO technical_plan_content_sections (node_id, status, error, updated_at, knowledge_refs_json)
+      VALUES (@node_id, @status, @error, @updated_at, @knowledge_refs_json)
       ON CONFLICT(node_id) DO UPDATE SET
+        knowledge_refs_json = excluded.knowledge_refs_json,
         status = excluded.status,
         error = excluded.error,
         updated_at = excluded.updated_at
@@ -556,6 +606,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       upsert.run({
         node_id: nodeId,
         status: normalizeStatus(section?.status, ['idle', 'running', 'success', 'error'], 'idle'),
+        knowledge_refs_json: jsonOrNull(section?.knowledgeRefs),
         error: section?.error ? String(section.error) : null,
         updated_at: section?.updated_at || timestamp,
       });
@@ -694,6 +745,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       content_generation_options_json: null,
       generation_settings_snapshot_json: null,
       content_generation_runtime_json: null,
+      technical_volume_json: null,
       selected_bid_section_id: null,
       bid_sections_json: preserveBidSections ? undefined : null,
     });
@@ -764,8 +816,10 @@ function createTechnicalPlanStore({ app, db, fileService }) {
 
     if (hasOwn(partial, 'outlineData')) {
       if (partial.outlineData === null) {
-        db.prepare('DELETE FROM technical_plan_outline_nodes').run();
-        updateMeta({ outline_project_name: null, outline_project_overview: null });
+        saveOutlineData(null);
+        updateMeta({ technical_volume_json: null });
+      } else if (meta.workflow_kind === 'technical-plan' && hasOwn(partial, 'globalFacts')) {
+        replaceOutline(partial.outlineData);
       } else {
         saveOutlineData(partial.outlineData);
       }
@@ -780,6 +834,13 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const bidAnalysisMode = isValidBidMode(meta.bid_analysis_mode) ? meta.bid_analysis_mode : 'key';
     const bidAnalysisTasks = loadBidItems();
     const outlineData = loadOutlineData(meta);
+    const contentGenerationRuntime = safeJsonParse(meta.content_generation_runtime_json, undefined);
+    const records = contentGenerationRuntime?.review?.records;
+    if (records) for (const item of outlineData?.outline || []) {
+      if (item.content && records[item.id]?.summarySourceWords) item.summarySourceWords = records[item.id].summarySourceWords;
+      if (item.content && records[item.id]?.summaryOnly) item.summaryOnly = true;
+      if (item.content && records[item.id]?.sourceReplaced) item.sourceReplaced = true;
+    }
     const tasks = loadTasks();
     const tenderFile = meta.tender_markdown_path ? {
       fileName: meta.tender_file_name || '技术方案招标文件',
@@ -808,6 +869,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const technicalVolume = {
       nodeIds: [...new Set(configuredIds.map(String))].filter((id) => availableRootIds.includes(id)),
       updatedAt: configuredVolume?.updatedAt,
+      ...(configuredVolume?.needsReview && { needsReview: true }),
     };
 
     return {
@@ -831,11 +893,12 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       bidAnalysisProgress: calculateBidProgress(bidAnalysisMode, bidAnalysisTasks),
       outlineMode: isValidOutlineMode(meta.outline_mode) ? meta.outline_mode : 'aligned',
       referenceKnowledgeDocumentIds: loadReferenceDocumentIds(),
+      referenceKnowledgeNames: loadReferenceNames(),
       ...tasks,
       globalFacts: loadGlobalFacts(),
       contentGenerationOptions: safeJsonParse(meta.content_generation_options_json, undefined),
       generationSettingsSnapshot: safeJsonParse(meta.generation_settings_snapshot_json, undefined),
-      contentGenerationRuntime: safeJsonParse(meta.content_generation_runtime_json, undefined),
+      contentGenerationRuntime,
       contentGenerationSections: loadContentSections(outlineData),
       contentGenerationPlans: loadContentPlans(),
       outlineData,
@@ -920,12 +983,19 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const nextIds = Array.isArray(referenceKnowledgeDocumentIds) ? [...referenceKnowledgeDocumentIds].sort() : [];
     const currentIds = Array.isArray(current.referenceKnowledgeDocumentIds) ? [...current.referenceKnowledgeDocumentIds].sort() : [];
     const changed = outlineMode !== current.outlineMode || JSON.stringify(nextIds) !== JSON.stringify(currentIds);
+    if (changed && current.outlineData && current.workflowKind !== 'existing-plan-expansion') snapshots.automatic('调整目录配置前');
     const transaction = db.transaction(() => {
       applyPartial({ outlineMode, referenceKnowledgeDocumentIds });
+      // 旧版已完成任务可能带有整份知识库条目。重新保存参考资料时清掉旧缓存，保留草稿和历史。
+      const runtime = current.contentGenerationRuntime;
+      if (current.workflowKind === 'existing-plan-expansion' && runtime?.context &&
+          ['success','stopped'].includes(current.contentGenerationTask?.status)) {
+        applyPartial({ contentGenerationRuntime: { ...runtime, context: undefined } });
+      }
       if (changed && current.outlineData && current.workflowKind !== 'existing-plan-expansion') {
         db.prepare('DELETE FROM technical_plan_outline_nodes').run();
         db.prepare("DELETE FROM technical_plan_tasks WHERE type = 'outline-generation'").run();
-        updateMeta({ outline_project_name: null, outline_project_overview: null });
+        updateMeta({ outline_project_name: null, outline_project_overview: null, technical_volume_json: null });
         clearGlobalFactsAndContentState();
       }
     });
@@ -937,9 +1007,9 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const transaction = db.transaction(() => {
       const current = loadTechnicalPlan();
       assertOutlineEditable(current);
+      if (current.outlineData) snapshots.automatic('修改目录前');
       const options = current.contentGenerationOptions || {};
-      saveOutlineData(clearOutlineDataContent(outlineData));
-      clearGlobalFactsAndContentState();
+      replaceOutline(clearOutlineDataContent(outlineData), true);
       updateMeta({ generation_settings_snapshot_json: JSON.stringify({
         bidGenerationScope: options.bidGenerationScope || 'technical',
         minimumWords: Math.max(0, Math.round(Number(options.minimumWords) || 0)),
@@ -959,10 +1029,12 @@ function createTechnicalPlanStore({ app, db, fileService }) {
   }
 
   function saveGlobalFacts(globalFacts) {
-    const contentStatus = loadTechnicalPlan().contentGenerationTask?.status;
+    const current = loadTechnicalPlan();
+    const contentStatus = current.contentGenerationTask?.status;
     if (['running', 'pausing', 'stopping'].includes(contentStatus)) {
       throw new Error('正文正在生成，请先暂停任务，再修改全局事实。修改后需重新编排并生成正文。');
     }
+    if (current.workflowKind !== 'existing-plan-expansion' && current.outlineData) snapshots.automatic('修改全局事实前');
     const transaction = db.transaction(() => {
       replaceGlobalFacts(globalFacts);
       if (ensureMetaRow().workflow_kind !== 'existing-plan-expansion') clearContentGenerationState();
@@ -990,8 +1062,8 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     }
     const current = loadTechnicalPlan();
     const contentSettings = (options) => {
-      const { wordExportMode: _wordExportMode, wordExportTemplateId: _wordExportTemplateId, layoutCheck: _layoutCheck, ...generationSettings } = options || {};
-      return generationSettings;
+      // 执行并发、字数和配图偏好只影响后续任务，绝不能抹掉已审核的正文。
+      return { scope: options?.bidGenerationScope || 'technical', bidder:options?.bidderCompanyId || '', policy:options?.missingFactPolicy || 'infer' };
     };
     const contentSettingsChanged = Boolean(current.contentGenerationOptions)
       && JSON.stringify(contentSettings(current.contentGenerationOptions)) !== JSON.stringify(contentSettings(contentGenerationOptions));
@@ -1008,13 +1080,14 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       throw new Error('正文正在生成，请先暂停任务，再修改生成设置。修改后需重新编排并生成正文。');
     }
     const transaction = db.transaction(() => {
+      if (scopeChanged || bidderChanged || policyChanged) snapshots.automatic('更改生成依据前');
       if (contentSettingsChanged || policyChanged || (factsPolicyStale && current.contentGenerationTask?.status === 'paused')) clearContentGenerationState();
       if (bidderChanged && !scopeChanged) clearGlobalFactsAndContentState();
       if (scopeChanged) {
         saveOutlineData(null); clearGlobalFactsAndContentState();
         db.prepare("DELETE FROM technical_plan_bid_items WHERE item_id = 'responseFileRequirements'").run();
         db.prepare("DELETE FROM technical_plan_tasks WHERE type = 'outline-generation'").run();
-        updateMeta({ generation_settings_snapshot_json: null });
+        updateMeta({ generation_settings_snapshot_json: null, technical_volume_json: null });
       }
       applyPartial({
         contentGenerationOptions,
@@ -1044,29 +1117,36 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     })();
   }
 
-  function saveChapterContent({ nodeId, content, fillEmptyChapters }) {
+  function saveChapterContent({ nodeId, content, fillEmptyChapters, expectedContent, expectedChapterKey, discardFigureFailure }) {
     const transaction = db.transaction(() => {
       const timestamp = now();
       const batch = fillEmptyChapters !== undefined;
       if (batch && (!Array.isArray(fillEmptyChapters) || !fillEmptyChapters.length)) {
         throw new Error('请选择需要回填的小节');
       }
-      const readNode = db.prepare('SELECT content FROM technical_plan_outline_nodes WHERE node_id = ?');
+      const readNode = db.prepare(`SELECT n.content,n.chapter_key,s.error FROM technical_plan_outline_nodes n
+        LEFT JOIN technical_plan_content_sections s ON s.node_id=n.node_id WHERE n.node_id = ?`);
       const hasChildren = db.prepare('SELECT 1 FROM technical_plan_outline_nodes WHERE parent_node_id = ? LIMIT 1');
       const updates = batch ? fillEmptyChapters : [{ nodeId, content }];
       for (const { nodeId, content } of updates) {
         const node = readNode.get(nodeId);
         if (!node) throw new Error('当前目录中未找到该章节');
+        if (!batch && expectedChapterKey && node.chapter_key !== expectedChapterKey) throw Error('章节已变更，请刷新后重试。');
+        if (!batch && expectedContent !== undefined && (node.content || '') !== expectedContent) throw new Error('正文已变化，请重新打开后操作。');
         if (batch && (node.content?.trim() || hasChildren.get(nodeId) || !String(content || '').trim())) {
           throw new Error('目录或正文已变化，请重新预览批量回填');
         }
         const nextContent = String(content || '');
         db.prepare('UPDATE technical_plan_outline_nodes SET content = ?, updated_at = ? WHERE node_id = ?').run(nextContent, timestamp, nodeId);
+        const images = value => (value || '').match(/!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|`{3}\s*mermaid/g)?.join('\n') || '';
+        const keepFailure = !discardFigureFailure && nextContent.trim() && /^(AI 配图|Mermaid 配图|技术图谱|SVG 配图|HTML 配图|配图校验)失败|^图片无法导出/.test(node.error)
+          && images(nextContent) === images(node.content);
         db.prepare(`
           INSERT INTO technical_plan_content_sections (node_id, status, error, updated_at)
-          VALUES (?, ?, NULL, ?)
-          ON CONFLICT(node_id) DO UPDATE SET status = excluded.status, error = NULL, updated_at = excluded.updated_at
-        `).run(nodeId, nextContent.trim() ? 'success' : 'idle', timestamp);
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(node_id) DO UPDATE SET status = excluded.status, error = excluded.error, updated_at = excluded.updated_at,
+            knowledge_refs_json = CASE WHEN excluded.status = 'idle' THEN NULL ELSE knowledge_refs_json END
+        `).run(nodeId, keepFailure ? 'error' : nextContent.trim() ? 'success' : 'idle', keepFailure ? node.error : null, timestamp);
       }
     });
     transaction();
@@ -1125,6 +1205,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     }
 
     const markdown = String(result.file_content || '').trim();
+    snapshots.automatic('更换招标文件前');
     const targetDir = path.dirname(tenderMarkdownPath);
     const tempPath = path.join(targetDir, `tender-${Date.now()}.tmp.md`);
     fs.mkdirSync(targetDir, { recursive: true });
@@ -1166,6 +1247,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       throw new Error('可导入的招标文件内容为空');
     }
 
+    snapshots.automatic('更换招标文件前');
     const targetDir = path.dirname(tenderMarkdownPath);
     const tempPath = path.join(targetDir, `tender-${Date.now()}.tmp.md`);
     fs.mkdirSync(targetDir, { recursive: true });
@@ -1211,20 +1293,23 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     const state = loadTechnicalPlan();
     assertOriginalPlanEditable(state);
     const { id, outlineData } = saveExpansionChapter(state, options);
-    return { id, state: updateTechnicalPlan({ outlineData }) };
+    const runtime = state.contentGenerationRuntime;
+    if (options.id && runtime?.review?.owners) delete runtime.review.owners[id];
+    return { id, state: updateTechnicalPlan({ outlineData, contentGenerationRuntime:runtime }) };
   }
 
   function invalidateOriginalPlanResults() {
     saveOutlineData(null);
     clearGlobalFactsAndContentState();
     db.prepare("DELETE FROM technical_plan_tasks WHERE type = 'outline-generation'").run();
-    db.prepare("DELETE FROM technical_plan_bid_items WHERE item_id IN ('originalPlanMapping', 'scoringCoverage')").run();
+    db.prepare("DELETE FROM technical_plan_bid_items WHERE item_id IN ('originalPlanMapping', 'scoringCoverage', 'deviationReview')").run();
     updateMeta({ generation_settings_snapshot_json: null, technical_volume_json: null });
   }
 
   function removeOriginalPlan() {
     assertOriginalPlanEditable();
     if (!ensureMetaRow().original_plan_markdown_path) return loadTechnicalPlan();
+    snapshots.automatic('移除原方案前');
     db.transaction(() => {
       invalidateOriginalPlanResults();
       updateMeta({
@@ -1264,6 +1349,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     if (!markdown) throw new Error('原方案正文为空');
     const sourceExt = String(result.file_ext || path.extname(result.file_path || result.file_name || '') || '').toLowerCase();
     if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') inspectOriginalDocx(result.file_path);
+    snapshots.automatic('更换原方案前');
     const targetDir = path.dirname(originalPlanMarkdownPath);
     const tempPath = path.join(targetDir, `original-plan-${Date.now()}.tmp.md`);
     const sourceRelativePath = sourceExt
@@ -1312,6 +1398,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
       throw new Error('可导入的原方案正文为空');
     }
 
+    snapshots.automatic('更换原方案前');
     const targetDir = path.dirname(originalPlanMarkdownPath);
     const tempPath = path.join(targetDir, `original-plan-${Date.now()}.tmp.md`);
     fs.mkdirSync(targetDir, { recursive: true });
@@ -1351,7 +1438,8 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     }
   }
 
-  function clearTechnicalPlan() {
+  function clearTechnicalPlan({ deleting = false } = {}) {
+    if (!deleting) snapshots.automatic('重置项目前');
     fs.rmSync(path.join(path.dirname(tenderMarkdownPath), 'tender-source'), { recursive: true, force: true });
     safeRemoveSync(path.join(path.dirname(getPreparedBusinessWordPath(app)), 'business-session.zip'), { message: '无法清理商务工作草稿，请重试' });
     safeRemoveSync(getPreparedBusinessWordPath(app), { message: '无法清理旧商务部分，请关闭相关文档后重试' });
@@ -1375,6 +1463,9 @@ function createTechnicalPlanStore({ app, db, fileService }) {
   }
 
   return {
+    projectSnapshots: (payload) => { ensureMetaRow(); return snapshots.manage(payload); },
+    autoSnapshot: snapshots.automatic,
+    deleteSnapshots: snapshots.clear,
     loadTechnicalPlan,
     updateTechnicalPlan,
     clearTechnicalPlan,
@@ -1384,6 +1475,18 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     importTenderMarkdown,
     readPlanExpansionPreview,
     savePlanExpansionChapter,
+    managePlanExpansion(input) {
+      const state = loadTechnicalPlan();
+      if (state.workflowKind !== 'existing-plan-expansion' || !state.outlineData || input.marker !== state.outlineData.project_overview) throw new Error('原稿已变更，请重新打开项目。');
+      if (input.action === 'draft') {
+        if (['running','pausing','stopping'].includes(state.contentGenerationTask?.status)) return;
+        updateTechnicalPlanTransaction({ contentGenerationRuntime:{ ...state.contentGenerationRuntime, draft:input.draft } });
+        return;
+      }
+      assertOriginalPlanEditable(state);
+      const { activeId, patch } = require('./planExpansionReview.cjs').manageExpansion(state,input);
+      return { id:activeId, state:updateTechnicalPlan(patch) };
+    },
     readPlanExpansionRecoveryTask,
     preparePlanExpansion: (options) => prepareExpansion({ loadTechnicalPlan, updateTechnicalPlan }, options),
     importOriginalPlanDocument,
@@ -1402,6 +1505,7 @@ function createTechnicalPlanStore({ app, db, fileService }) {
     saveGlobalFacts,
     saveContentGenerationOptions,
     saveBusinessDraft,
+    chapterVersions: nodeId => db.prepare('SELECT version_id,content,saved_at FROM technical_plan_chapter_versions WHERE node_id=? ORDER BY version_id DESC LIMIT 5').all(nodeId),
     saveChapterContent,
   };
 }

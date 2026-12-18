@@ -1230,3 +1230,19 @@ CREATE INDEX idx_blind_check_fix_groups_order
     ON blind_check_fix_groups(sort_order);
 
 CREATE INDEX idx_blind_task_logs ON blind_check_task_logs(task_domain, task_type, id);
+
+CREATE TABLE IF NOT EXISTS technical_plan_chapter_versions (
+  version_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id TEXT NOT NULL REFERENCES technical_plan_outline_nodes(node_id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  saved_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chapter_versions ON technical_plan_chapter_versions(node_id, version_id);
+CREATE TRIGGER IF NOT EXISTS snapshot_chapter_before_update BEFORE UPDATE OF content ON technical_plan_outline_nodes
+WHEN OLD.content <> NEW.content AND length(trim(OLD.content)) > 0 AND
+  (SELECT workflow_kind FROM technical_plan_meta WHERE id=1) = 'technical-plan'
+BEGIN
+  INSERT INTO technical_plan_chapter_versions(node_id,content,saved_at) VALUES(OLD.node_id,OLD.content,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  DELETE FROM technical_plan_chapter_versions WHERE node_id=OLD.node_id AND version_id NOT IN
+    (SELECT version_id FROM technical_plan_chapter_versions WHERE node_id=OLD.node_id ORDER BY version_id DESC LIMIT 5);
+END;

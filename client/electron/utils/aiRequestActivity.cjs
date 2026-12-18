@@ -24,6 +24,8 @@ module.exports = {
   runWithAiRequestActivity,
   bindAiRequestActivity,
   notifyAiRequestStart: () => notifyActivity('onRequestStart'),
+  wantsUsage: () => typeof activityStorage.getStore()?.onUsage === 'function',
+  notifyAiUsage: usage => notifyActivity('onUsage', usage),
   notifyAiResponse: () => notifyActivity('onResponse'),
   notifyAiRetry: (error, attempt, maxAttempts) => notifyActivity('onRetry', error, attempt, maxAttempts),
 };

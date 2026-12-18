@@ -40,7 +40,7 @@ export default function TextModelRoutingSettings({ value, models, activeId, prov
       </div>
       {!backups.length && models.length > 1 && <p className="settings-routing-empty">勾选后，默认模型失败时才会自动切换。</p>}
       <p className="settings-routing-disclosure-note">请求资料会发送至选中的备用服务，请仅选择你认可的模型。</p>
-      <details className="settings-routing-rules"><summary>切换规则</summary><p>默认模型优先，最多尝试 3 个模型、合计 5 次请求，不修改默认设置。能力不足的模型会跳过；短暂故障冷却 1 分钟，鉴权或额度异常冷却 10 分钟，限流遵循服务端等待时间。明确指定模型的任务与连接检测不参与切换；停止任务也会停止重试。</p></details>
+      <details className="settings-routing-rules"><summary>切换规则</summary><p>默认模型优先，最多尝试 3 个模型、合计 5 次请求，不修改默认设置。能力不足的模型会跳过；默认模型短暂故障先重试，仍失败仅为当前请求切换。1 分钟内连续两次请求失败后冷却 1 分钟，鉴权或额度异常冷却 10 分钟，限流遵循服务端等待时间。冷却结束后用一次实际请求验证默认模型，成功后自动回切，持续故障则重新冷却。明确指定模型的任务与连接检测不参与切换；停止任务也会停止重试。</p></details>
     </div>}
   </div>;
 }

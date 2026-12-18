@@ -30,7 +30,7 @@ function registerExportIpc({ exportService, getCredentialLibraryService, getTend
       const businessBuffer = payload.businessProjectKey && await businessTemplates.getPrepared(payload.businessProjectKey);
       if (payload.businessProjectKey && !businessBuffer) throw new Error('请回到生成设置，先准备当前项目的商务部分');
       const scoringCoverageReport = Array.isArray(payload.scoringResponse) && payload.scoringResponse.length
-        ? getScoringCoverage?.({ workflowKind: payload.workflowKind, projectId: payload.projectId }) : undefined;
+        ? getScoringCoverage?.({ workflowKind: payload.workflowKind, projectId: payload.projectId, exportOutline: payload.outline }) : undefined;
       return await exportService.exportWord({ ...payload, scoringCoverageReport }, sendProgress, businessBuffer || undefined);
     } catch (error) {
       sendProgress({

@@ -679,7 +679,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     child.factoryRun.status = 'stopping'; run.status = 'stopping'; save(project); stopProcess(child);
     if (!child.controller && process.platform !== 'win32') { const timer = setTimeout(() => { if (active.has(runId)) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* 已退出 */ } } }, 3000); timer.unref(); }
   }
-  app.once?.('before-quit', () => { for (const child of active.values()) stopProcess(child); });
+  require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { for (const child of active.values()) stopProcess(child); });
   async function waitRun(id, runId) {
     const child = active.get(runId);
     if (child?.promise) { await child.promise; return read(id).runs.find((run) => run.id === runId); }

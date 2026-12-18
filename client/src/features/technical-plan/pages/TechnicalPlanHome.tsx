@@ -1,3 +1,7 @@
+import { contentChapters } from '../../../shared/utils/planChapters.mjs';
+import { launchGeneration, type LaunchGeneration } from '../services/generationLaunch';
+import { useFigureCheck } from '../components/useFigureCheck';
+import { repeatedParagraphs } from '../../../shared/utils/expansionText.mjs';
 import ExpansionSettings from '../components/ExpansionSettings';
 import PlanExpansionPage from './PlanExpansionPage';
 import { buildScoringResponse } from '../services/scoringResponse';
@@ -12,6 +16,7 @@ import GlobalFactsPage from './GlobalFactsPage';
 import ContentEditPage from './ContentEditPage';
 import ExpandChapterPicker from '../components/ExpandChapterPicker';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
+import BidSnapshotDialog from '../components/BidSnapshotDialog';
 import ModernTechnicalProjects from '../components/ModernTechnicalProjects';
 import ModernTechnicalWorkflow, { type WorkflowAction, type WorkflowStepStatus } from '../components/ModernTechnicalWorkflow';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
@@ -20,7 +25,7 @@ import './modernExpand.css';
 import BidWordExportDialog from '../../export-format/components/BidWordExportDialog';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import { getBidAnalysisTasks } from '../services/bidAnalysisWorkflow';
-import { AgentFloatingPanel, FloatingToolbar, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, isLibreOfficeRequiredMessage, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { AppSwitch, AgentFloatingPanel, FloatingToolbar, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, isLibreOfficeRequiredMessage, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import { countReadableWords } from '../../../shared/utils/wordCount';
 import { technicalProjectKey } from '../../../shared/types/contracts/technicalPlan';
 import type { BackgroundTaskState, BidAnalysisTasks, ContentGenerationOptions, ContentTableRequirement, GlobalFactGroupState, TechnicalPlanProject, TechnicalPlanProjectList, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind } from '../types';
@@ -79,9 +84,7 @@ const resetState = {
   outlineData: null,
 };
 
-function collectLeafItems(items: OutlineItem[]): OutlineItem[] {
-  return items.flatMap((item) => item.children?.length ? collectLeafItems(item.children) : [item]);
-}
+
 
 function findOutlineItem(items: OutlineItem[], itemId: string): OutlineItem | null {
   for (const item of items) {
@@ -105,7 +108,7 @@ function countMermaidDiagrams(content: string) {
 }
 
 function countOutlineMermaidDiagrams(items: OutlineItem[]) {
-  return collectLeafItems(items).reduce((sum, item) => sum + countMermaidDiagrams(item.content || ''), 0);
+  return contentChapters(items).reduce((sum, item) => sum + countMermaidDiagrams(item.content || ''), 0);
 }
 
 function getLeafContent(item: OutlineItem, sections: TechnicalPlanState['contentGenerationSections']) {
@@ -242,7 +245,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     if (state.step === 'generation-settings' && generationSettingsSaveRef.current) {
       return generationSettingsSaveRef.current();
     }
-    if (getStoredUiAppearance() !== 'modern') return true;
+    if (state.step !== 'global-facts' && getStoredUiAppearance() !== 'modern') return true;
     return confirm({
       title: '当前内容尚未保存',
       description: '离开后，本次尚未保存的修改会丢失。',
@@ -250,7 +253,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     });
   }, [confirm, state.step]);
   useEffect(() => {
-    if (!draftDirty || (state.step !== 'generation-settings' && getStoredUiAppearance() !== 'modern')) return undefined;
+    if (!draftDirty || (state.step !== 'generation-settings' && state.step !== 'global-facts' && getStoredUiAppearance() !== 'modern')) return undefined;
     return registerNavigationBlocker(() => confirmDiscardDraft());
   }, [draftDirty, state.step, confirmDiscardDraft]);
 
@@ -273,6 +276,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const [expandConcurrency, setExpandConcurrency] = useState(3);
   const [expandConsistencyAudit, setExpandConsistencyAudit] = useState(true);
   const [expandTableRequirement, setExpandTableRequirement] = useState<ContentTableRequirement>('none');
+  const [expandFigures,setExpandFigures] = useState<Partial<ContentGenerationOptions>>({});
   const [expandUseMermaidImages, setExpandUseMermaidImages] = useState(false);
   const [expandUseHtmlImages, setExpandUseHtmlImages] = useState(false);
   const [expandMaxHtmlImages, setExpandMaxHtmlImages] = useState(10);
@@ -289,7 +293,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const agentContinuousLaunchingRef = useRef(false);
   const agentContinuousPersistenceReadyRef = useRef(false);
   const activeIndex = steps.indexOf(state.step);
-  const bidAnalysisReady = areRequiredBidAnalysisTasksReady(state.bidAnalysisTasks) && ((state.contentGenerationOptions?.bidGenerationScope || 'technical') === 'technical' || state.bidAnalysisTasks.responseFileRequirements?.status === 'success');
+  const pendingBidReview = workflowKind === 'technical-plan' && !!state.bidAnalysisTask?.stats?.bidReview && state.bidAnalysisTask.status !== 'stopped';
+  const bidAnalysisReady = !pendingBidReview && areRequiredBidAnalysisTasksReady(state.bidAnalysisTasks) && ((state.contentGenerationOptions?.bidGenerationScope || 'technical') === 'technical' || state.bidAnalysisTasks.responseFileRequirements?.status === 'success');
   const generationSettingsStale = Boolean(state.generationSettingsSnapshot && (
     state.generationSettingsSnapshot.minimumWords !== (state.contentGenerationOptions?.minimumWords || 0)
     || (state.generationSettingsSnapshot.maximumWords || 0) !== (state.contentGenerationOptions?.maximumWords || 0)
@@ -303,10 +308,12 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const contentTaskStatus = state.contentGenerationTask?.status;
   const isContentGenerating = contentTaskStatus === 'running' || contentTaskStatus === 'pausing';
   const isContentPaused = contentTaskStatus === 'paused';
+  const [includeToc, setIncludeToc] = useState(false);
+  const figureCheck = useFigureCheck({workflowKind,projectId}, state.outlineData?.outline || [], isContentGenerating || isContentPaused, (item,content)=>saveChapterContent(item,content));
   const isExporting = exportProgress.running;
   const hasOriginalPlan = Boolean(state.originalPlanFile);
   const [originalPlanBusy, setOriginalPlanBusy] = useState(false);
-  const outlineLeaves = useMemo(() => state.outlineData?.outline ? collectLeafItems(state.outlineData.outline) : [], [state.outlineData]);
+  const outlineLeaves = useMemo(() => state.outlineData?.outline ? contentChapters(state.outlineData.outline) : [], [state.outlineData]);
   const generatedLeaves = useMemo(
     () => outlineLeaves.filter((item) => getLeafContent(item, state.contentGenerationSections).trim()),
     [outlineLeaves, state.contentGenerationSections],
@@ -323,7 +330,6 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const previewExpandItem = state.outlineData?.outline && previewExpandItemId ? findOutlineItem(state.outlineData.outline, previewExpandItemId) : null;
   const previewExpandContent = previewExpandItem
     ? getLeafContent(previewExpandItem, state.contentGenerationSections)
-      .replace(/<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html)\s*-->/gi, '')
     : '';
   const expandTaskStatus = state.contentGenerationTask?.status || 'idle';
   const expandContentStats = state.contentGenerationTask?.stats?.content;
@@ -388,6 +394,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     || (state.step === 'global-facts' && !globalFactsReady);
   const nextTooltip = state.step === 'document-analysis' && !state.tenderFile
     ? '上传完招标文件后才能进入下一步'
+      : state.step === 'bid-analysis' && pendingBidReview ? '请先应用新解析或保留原稿'
       : state.step === 'bid-analysis' && !bidAnalysisReady
       ? '招标文件解析完成后才能进入目录生成'
       : state.step === 'outline-generation' && (!state.outlineData || generationSettingsStale)
@@ -452,6 +459,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     setExpandConcurrency(Math.max(1, Math.round(Number(savedOptions?.contentConcurrency || 3))));
     setExpandConsistencyAudit(savedOptions?.enableConsistencyAudit ?? true);
     setExpandTableRequirement(savedOptions?.tableRequirement || 'none');
+    setExpandFigures({illustrateEverySection:savedOptions?.illustrateEverySection,maxFiguresPerSection:savedOptions?.maxFiguresPerSection,figureIndex:savedOptions?.figureIndex,useSvgImages:savedOptions?.useSvgImages ?? true, imageQuantity:savedOptions?.imageQuantity ?? (savedOptions ? 100 : 30),svgMode:savedOptions?.svgMode,figureTheme:savedOptions?.figureTheme,figureStyle:savedOptions?.figureStyle});
     setExpandUseMermaidImages(Boolean(savedOptions?.useMermaidImages ?? false));
     setExpandUseHtmlImages(Boolean(savedOptions?.useHtmlImages ?? false));
     setExpandMaxHtmlImages(Math.max(0, Math.min(30, Math.round(Number(savedOptions?.maxHtmlImages ?? 10) || 0))));
@@ -475,7 +483,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         }
         if (!technicalDiagramAvailable) {
           setExpandUseTechnicalDiagrams(false);
-        } else if (state.contentGenerationOptions?.useTechnicalDiagrams !== false) {
+        } else if (state.contentGenerationOptions?.useTechnicalDiagrams === true) {
           setExpandUseTechnicalDiagrams(true);
         }
       })
@@ -498,7 +506,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       }
       const selectedItem = contentEditSelectedItemId ? findOutlineItem(state.outlineData?.outline || [], contentEditSelectedItemId) : null;
       const selectedLeafIds = selectedItem
-        ? collectLeafItems([selectedItem]).map((item) => item.id).filter((itemId) => generatedLeafIdSet.has(itemId))
+        ? contentChapters([selectedItem]).map((item) => item.id).filter((itemId) => generatedLeafIdSet.has(itemId))
         : [];
       return new Set(selectedLeafIds.length ? selectedLeafIds : generatedLeaves.slice(0, 1).map((item) => item.id));
     });
@@ -519,13 +527,25 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         .finally(() => { stepPromptPendingRef.current = false; });
       return;
     }
-    if (draftDirtyRef.current && (state.step === 'generation-settings' || getStoredUiAppearance() === 'modern')) {
+    if (draftDirtyRef.current && (state.step === 'generation-settings' || state.step === 'global-facts' || getStoredUiAppearance() === 'modern')) {
       stepPromptPendingRef.current = true;
       void confirmDiscardDraft().then((accepted) => { if (accepted) applyStep(step); }).finally(() => { stepPromptPendingRef.current = false; });
       return;
     }
     applyStep(step);
   };
+  const [openKnowledge, setOpenKnowledge] = useState(false);
+  useEffect(() => { if (state.step === 'generation-settings') setOpenKnowledge(false); }, [state.step]);
+  const startPlanTask: LaunchGeneration = (method, input) => launchGeneration(method, input, async description => {
+    const accepted = await confirm({ title:'部分参考资料不可用', description, confirmLabel:'跳过并继续', cancelLabel:'重新选择' });
+    if (!accepted) {
+      setOpenKnowledge(true);
+      setAgentContinuousStatus(current=>current==='running' ? 'blocked' : current);
+      switchStep('generation-settings');
+    }
+    return accepted;
+  });
+
   const returnToProjects = async () => {
     if (onBackToProjects && await confirmDiscardDraft()) onBackToProjects();
   };
@@ -598,16 +618,16 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         switchStep('bid-analysis');
       } else if (action === 'outline-generation') {
         if (!state.contentGenerationOptions) { switchStep('generation-settings'); showToast('请先保存本次生成设置', 'info'); return; }
-        await window.yibiao?.tasks.startOutlineGeneration({
+        if (!await startPlanTask('startOutlineGeneration',{
           workflowKind,
           projectId,
           mode: state.outlineMode,
           responseFileRequirements: state.responseFileRequirements,
           reference_knowledge_document_ids: state.referenceKnowledgeDocumentIds,
-        });
+        })) return;
         switchStep('outline-generation');
       } else if (action === 'global-facts') {
-        await window.yibiao?.tasks.startGlobalFactsGeneration({ workflowKind, projectId });
+        if (!await startPlanTask('startGlobalFactsGeneration',{ workflowKind, projectId })) return;
         switchStep('global-facts');
       }
       setAgentRun(null);
@@ -662,6 +682,11 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
 
     let nextAction: 'bid-analysis' | 'outline-generation' | 'global-facts' | 'content-generation' | 'completed';
+    if (pendingBidReview) {
+      setAgentContinuousStatus('blocked');
+      setAgentContinuousMessage('请先应用新解析或保留原稿。');
+      return;
+    }
     if (!bidAnalysisReady) nextAction = 'bid-analysis';
     else if (!state.outlineData?.outline?.length) nextAction = 'outline-generation';
     else if (!globalFactsReady) nextAction = 'global-facts';
@@ -696,16 +721,16 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           await window.yibiao?.tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, task_ids: taskIds, force_rerun: false });
           switchStep('bid-analysis');
         } else if (nextAction === 'outline-generation') {
-          await window.yibiao?.tasks.startOutlineGeneration({
+          if (!await startPlanTask('startOutlineGeneration',{
             workflowKind,
             projectId,
             mode: state.outlineMode,
             responseFileRequirements: state.responseFileRequirements,
             reference_knowledge_document_ids: state.referenceKnowledgeDocumentIds,
-          });
+          })) return;
           switchStep('outline-generation');
         } else if (nextAction === 'global-facts') {
-          await window.yibiao?.tasks.startGlobalFactsGeneration({ workflowKind, projectId });
+          if (!await startPlanTask('startGlobalFactsGeneration',{ workflowKind, projectId })) return;
           switchStep('global-facts');
         } else {
           const config = await window.yibiao?.config.load();
@@ -717,10 +742,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             useAiImages: imageAvailable && Boolean(savedOptions?.useAiImages),
             aiImageStyle: savedOptions?.aiImageStyle ?? 'auto',
             maxAiImages: Math.max(0, Math.min(savedOptions?.maxAiImages ?? 0, outlineLeaves.length)),
-            useMermaidImages: savedOptions?.useMermaidImages ?? true,
+            useMermaidImages: savedOptions?.useMermaidImages ?? false, useSvgImages:savedOptions?.useSvgImages ?? true, imageQuantity:savedOptions?.imageQuantity ?? (savedOptions ? 100 : 30),
             useHtmlImages: savedOptions?.useHtmlImages ?? false,
             maxHtmlImages: savedOptions?.maxHtmlImages ?? 10,
-            useTechnicalDiagrams: diagramAvailable && (savedOptions?.useTechnicalDiagrams ?? true),
+            useTechnicalDiagrams: diagramAvailable && (savedOptions?.useTechnicalDiagrams ?? false),
             tableRequirement: savedOptions?.tableRequirement ?? 'heavy',
             minimumWords: Math.max(0, savedOptions?.minimumWords ?? 0),
             maximumWords: Math.max(0, savedOptions?.maximumWords ?? 0),
@@ -730,7 +755,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             enableOriginalPlanCoverageAudit: hasOriginalPlan && scope === 'technical' && Boolean(savedOptions?.enableOriginalPlanCoverageAudit),
             missingFactPolicy: savedOptions?.missingFactPolicy,
           };
-          await window.yibiao?.tasks.startContentGeneration({ workflowKind, projectId, generationOptions });
+          if (!await startPlanTask('startContentGeneration',{ workflowKind, projectId, generationOptions })) return;
           switchStep('content-edit');
         }
       } catch (error) {
@@ -765,7 +790,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       return;
     }
     if (isContentPaused) {
-      showToast('正文生成已暂停，请先继续或重置当前任务', 'info');
+      showToast('正文生成已暂停，请先继续或结束当前任务', 'info');
       return;
     }
 
@@ -775,7 +800,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       useAiImages: expandUseAiImages && expandImageModelAvailable,
       aiImageStyle: state.contentGenerationOptions?.aiImageStyle ?? 'auto',
       maxAiImages: expandUseAiImages ? Math.max(0, Math.min(Math.round(Number(expandMaxAiImages) || 0), selectedExpandLeaves.length)) : 0,
-      useMermaidImages: expandUseMermaidImages,
+      ...expandFigures,useMermaidImages: expandUseMermaidImages,
       useHtmlImages: expandUseHtmlImages,
       maxHtmlImages: expandUseHtmlImages ? Math.max(0, Math.min(Math.round(Number(expandMaxHtmlImages) || 0), selectedExpandLeaves.length)) : 0,
       useTechnicalDiagrams: expandUseTechnicalDiagrams && expandTechnicalDiagramAvailable,
@@ -791,13 +816,13 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     expandStartingRef.current = true;
     setExpandStarting(true);
     try {
-      await window.yibiao?.tasks.startContentGeneration({
+      if (!await startPlanTask('startContentGeneration',{
         workflowKind,
         projectId,
         expandOnly: true,
         targetItemIds: selectedExpandLeaves.map((item) => item.id),
         generationOptions: savedOptions,
-      });
+      })) return;
       showToast('继续扩写任务已在后台启动', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '启动继续扩写失败', 'error');
@@ -808,10 +833,11 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   };
 
   const stopExpand = async () => {
-    if (!expandRunning) return;
+    if (!expandRunning && !expandPaused) return;
+    if (expandPaused && !await confirm({title:'结束扩写任务？',description:'已完成的正文将保留，本次断点将移除。',confirmLabel:'结束并保留正文'})) return;
     try {
-      await window.yibiao?.tasks.stopContentGeneration({ workflowKind, projectId });
-      showToast('正在停止扩写，当前 AI 请求完成后会停止调度新任务', 'info');
+      await window.yibiao?.tasks.stopContentGeneration({ workflowKind, projectId, taskId:state.contentGenerationTask?.task_id });
+      showToast(expandPaused ? '已结束扩写并保留正文。' : '正在停止扩写，当前 AI 请求完成后会停止调度新任务', 'info');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '停止扩写失败', 'error');
     }
@@ -830,7 +856,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const resumeExpand = async () => {
     if (!expandPaused) return;
     try {
-      await window.yibiao?.tasks.startContentGeneration({ workflowKind, projectId, resume: true });
+      if (!await startPlanTask('startContentGeneration',{ workflowKind, projectId, resume: true })) return;
       showToast('已继续扩写任务', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '继续扩写失败', 'error');
@@ -874,6 +900,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           return {
             ...prev,
             bidAnalysisTask: trimTaskLogs(technicalPlan.bidAnalysisTask) || latestTask,
+            technicalVolume: outlineDataReset ? technicalPlan.technicalVolume : prev.technicalVolume,
+            generationSettingsSnapshot: outlineDataReset ? undefined : prev.generationSettingsSnapshot,
             bidAnalysisTasks: {
               ...prev.bidAnalysisTasks,
               ...(technicalPlan.bidAnalysisTasks || {}),
@@ -911,6 +939,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
               ? technicalPlan.referenceKnowledgeDocumentIds
               : prev.referenceKnowledgeDocumentIds,
             outlineData: nextOutlineData,
+            technicalVolume: technicalPlan.technicalVolume ?? prev.technicalVolume,
             generationSettingsSnapshot: hasOwnField(technicalPlan, 'generationSettingsSnapshot')
               ? technicalPlan.generationSettingsSnapshot
               : prev.generationSettingsSnapshot,
@@ -924,16 +953,11 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         }
 
         if (taskType === 'global-facts-generation') {
-          const hasGlobalFacts = hasOwnField(technicalPlan, 'globalFacts');
-          const globalFactsChanged = hasGlobalFacts && technicalPlan.globalFacts !== prev.globalFacts;
+          // 进度事件也包含旧事实副本，只有 Main 成功提交后才切换正文。
           return {
             ...prev,
+            ...technicalPlan,
             globalFactsTask: trimTaskLogs(technicalPlan.globalFactsTask) || latestTask,
-            globalFacts: hasGlobalFacts ? (technicalPlan.globalFacts || []) : prev.globalFacts,
-            contentGenerationTask: globalFactsChanged ? undefined : prev.contentGenerationTask,
-            contentGenerationSections: globalFactsChanged ? {} : prev.contentGenerationSections,
-            contentGenerationPlans: globalFactsChanged ? {} : prev.contentGenerationPlans,
-            contentGenerationRuntime: globalFactsChanged ? undefined : prev.contentGenerationRuntime,
           };
         }
 
@@ -962,6 +986,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             contentGenerationPlans: hasOwnField(technicalPlan, 'contentGenerationPlans') ? (technicalPlan.contentGenerationPlans || {}) : prev.contentGenerationPlans,
             contentGenerationRuntime: hasOwnField(technicalPlan, 'contentGenerationRuntime') ? technicalPlan.contentGenerationRuntime : prev.contentGenerationRuntime,
             outlineData: nextOutlineData,
+            technicalVolume: technicalPlan.technicalVolume ?? prev.technicalVolume,
           };
         }
 
@@ -1081,6 +1106,21 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       showToast('技术卷尚未选择章节', 'info');
       return;
     }
+    const leaves = contentChapters(exportOutline);
+    const repeated = repeatedParagraphs(leaves);
+    if (!await figureCheck.check(leaves.map(item => item.id))) return;
+    const issues = [
+      { label: '正文为空', rows: leaves.filter(item => !item.content?.trim()) },
+      { label: '正文输出被截断，请重试', rows: leaves.filter(item => state.contentGenerationSections[item.id]?.error?.includes('截断')) },
+      { label: '生成异常', rows: leaves.filter(item => state.contentGenerationSections[item.id]?.status === 'error' && !state.contentGenerationSections[item.id]?.error?.includes('截断')) },
+      { label: '存在跨节重复段落', rows: leaves.filter(item => repeated.has(item.id)) },
+    ].filter(issue => issue.rows.length);
+    if (issues.length && !await confirm({
+      title: '导出前检查',
+      description: issues.map(({ label, rows }) => `${label}（${rows.length} 节）${rows.slice(0, 3).map(row => row.title).join('、')}${rows.length > 3 ? '等' : ''}`).join('。') + '。仍要继续导出吗？',
+      confirmLabel: '继续导出',
+      cancelLabel: '返回检查',
+    })) return;
     const requestId = `export-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const mermaidCount = countOutlineMermaidDiagrams(exportOutline);
     let unsubscribe: (() => void) | undefined;
@@ -1117,6 +1157,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         requestId,
         documentScope: 'bid',
         exportMode: mode,
+        includeToc: !outlineOverride && !includeScoringResponse && includeToc,
+        figureIndex: state.contentGenerationOptions?.figureIndex,
         exportFormat: template?.config,
         templateId: template?.templateId,
         workflowKind,
@@ -1172,6 +1214,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       return;
     }
 
+    if (!await figureCheck.check()) return;
     const requestId = `export-original-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let unsubscribe: (() => void) | undefined;
 
@@ -1244,39 +1287,19 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
   };
 
-  const saveChapterContent = async (item: OutlineItem, content: string) => {
+  const saveChapterContent = async (item: OutlineItem, content: string, discardFigureFailure = false) => {
     if (!state.outlineData?.outline?.length) {
       throw new Error('当前没有可保存的目录');
     }
 
-    const updatedOutlineData = {
-      ...state.outlineData,
-      outline: updateOutlineItemContent(state.outlineData.outline, item.id, content),
-    };
-    const updatedSections = {
-      ...state.contentGenerationSections,
-      [item.id]: {
-        id: item.id,
-        title: item.title || '未命名章节',
-        status: content.trim() ? 'success' as const : 'idle' as const,
-        content,
-        updated_at: new Date().toISOString(),
-      },
-    };
-
-    setState((prev) => ({
-      ...prev,
-      outlineData: updatedOutlineData,
-      contentGenerationSections: updatedSections,
-    }));
-    const saved = await window.yibiao?.technicalPlan.saveChapterContent({ workflowKind, projectId, nodeId: item.id, content });
+    const saved = await window.yibiao?.technicalPlan.saveChapterContent({ workflowKind, projectId, nodeId: item.id, content, expectedContent:item.content || '', expectedChapterKey:item.chapterKey, discardFigureFailure });
     if (saved) setState((prev) => ({ ...prev, ...saved }));
   };
 
   const resetTechnicalPlan = async () => {
     const confirmed = await confirm({
       title: '重置技术方案',
-      description: '重置会先停止本项目正在进行或已暂停的招标文件解析，然后清空招标文件、解析结果、目录和正文进度。此操作无法撤销。',
+      description: '重置会先停止本项目正在进行或已暂停的招标文件解析，然后清空招标文件、解析结果、目录和正文进度。重置前会自动保存，可在项目列表的「项目快照」中恢复。',
       confirmLabel: '确认重置',
       danger: true,
     });
@@ -1315,7 +1338,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   };
 
   const toggleExpandSelection = (item: OutlineItem) => {
-    const itemLeafIds = collectLeafItems([item])
+    const itemLeafIds = contentChapters([item])
       .map((leaf) => leaf.id)
       .filter((itemId) => generatedLeafIdSet.has(itemId));
     if (!itemLeafIds.length) {
@@ -1338,14 +1361,13 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   };
 
   const renderExpandTree = (items: OutlineItem[], level = 0): ReactNode => items.map((item) => {
-    const leafItems = collectLeafItems([item]);
+    const leafItems = contentChapters([item]);
     const selectableLeafIds = leafItems.map((leaf) => leaf.id).filter((itemId) => generatedLeafIdSet.has(itemId));
     const selectedCount = selectableLeafIds.filter((itemId) => expandSelectedItemIds.has(itemId)).length;
     const isSelected = selectableLeafIds.length > 0 && selectedCount === selectableLeafIds.length;
     const isPartial = selectedCount > 0 && selectedCount < selectableLeafIds.length;
     const itemWords = leafItems.reduce((sum, leaf) => sum + countReadableWords(getLeafContent(leaf, state.contentGenerationSections)), 0);
-    const isLeaf = !item.children?.length;
-    const canPreview = isLeaf && Boolean(getLeafContent(item, state.contentGenerationSections).trim());
+    const canPreview = Boolean(getLeafContent(item, state.contentGenerationSections).trim());
 
     return (
       <div className="content-outline-node" key={item.id} style={{ '--content-level': level } as CSSProperties}>
@@ -1387,7 +1409,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     if (task?.stats?.outlineQuestion && task.status === 'running') return 'waiting';
     if (task && ['running', 'pausing', 'stopping'].includes(task.status)) return 'running';
     if (task?.status === 'paused') return 'paused';
-    const leaves = collectLeafItems(state.outlineData?.outline || []);
+    const leaves = contentChapters(state.outlineData?.outline || []);
     const complete = step === 'document-analysis' ? Boolean(state.tenderFile || state.originalPlanFile)
       : step === 'generation-settings' ? Boolean(state.generationSettingsSnapshot)
       : step === 'outline-generation' ? Boolean(state.outlineData?.outline?.length)
@@ -1398,12 +1420,13 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   }
 
   const generatedContentCount = state.outlineData?.outline
-    ? collectLeafItems(state.outlineData.outline).filter((item) => item.content?.trim()).length
+    ? contentChapters(state.outlineData.outline).filter((item) => item.content?.trim()).length
     : 0;
 
   const openTechnicalVolume = () => {
     const rootIds = (state.outlineData?.outline || []).map((item) => item.id);
     const savedIds = state.technicalVolume?.nodeIds;
+    if (state.technicalVolume?.needsReview) showToast('目录已变化，原编排有章节无法匹配，请重新核对并保存技术卷。', 'info');
     setTechnicalVolumeDraftIds(Array.isArray(savedIds) ? savedIds.filter((id) => rootIds.includes(id)) : rootIds);
     setTechnicalVolumeOpen(true);
   };
@@ -1649,6 +1672,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
 
       {state.step === 'generation-settings' && (
         <GenerationSettingsPage
+          openKnowledge={openKnowledge}
           options={state.contentGenerationOptions}
           projectName={projectName || state.projectName}
           onBackToProjects={onBackToProjects ? () => void returnToProjects() : undefined}
@@ -1668,6 +1692,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             if ((options.bidGenerationScope ?? 'technical') !== scope && state.outlineData && !await confirm({ title: '更改生成范围', description: '切换范围会清空现有目录、全局事实及正文，需要按新范围重新生成。', danger: true })) return false;
             const bidderChanged = (options.bidderCompanyId || '') !== (state.contentGenerationOptions?.bidderCompanyId || '');
             if (bidderChanged && (state.globalFacts.length || generatedLeaves.length) && !await confirm({ title: '更换投标企业', description: '更换后需要重新生成全局事实和正文，原有目录保留。', danger: true })) return false;
+            const policyChanged = (options.missingFactPolicy || 'infer') !== (state.contentGenerationOptions?.missingFactPolicy || 'infer');
+            if (policyChanged && generatedContentCount && !await confirm({ title: '更改资料缺失处理方式',
+              description: `将清空已有正文的 ${generatedContentCount} 个小节及生成进度，需重新解析全局事实。可从项目列表的“项目快照”恢复。`,
+              confirmLabel: '确认更改', danger: true })) return false;
             await saveContentGenerationOptions(options);
             if (knowledgeChanged) {
               const saved = await window.yibiao?.technicalPlan.saveOutlineConfig({ workflowKind, projectId, outlineMode: state.outlineMode, referenceKnowledgeDocumentIds });
@@ -1705,6 +1733,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
       {state.step === 'outline-generation' && (
         <OutlineEditPage
+          startPlanTask={startPlanTask}
           generationScope={scope}
           projectId={projectId}
           workflowKind={workflowKind}
@@ -1733,6 +1762,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
       {state.step === 'global-facts' && (
         <GlobalFactsPage
+          startPlanTask={startPlanTask}
           projectId={projectId}
           workflowKind={workflowKind}
           outlineData={state.outlineData}
@@ -1740,12 +1770,14 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           task={state.globalFactsTask}
           missingFactPolicy={state.contentGenerationOptions?.missingFactPolicy}
           policyStale={globalFactsPolicyStale}
+          generatedCount={generatedContentCount}
           onGlobalFactsSaved={saveGlobalFacts}
           onDraftDirtyChange={reportDraftDirty}
         />
       )}
       {state.step === 'content-edit' && (
         <ContentEditPage
+          startPlanTask={startPlanTask}
           hasOriginalPlan={hasOriginalPlan && scope === 'technical'}
           projectId={projectId}
           workflowKind={workflowKind}
@@ -1771,10 +1803,13 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             await tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, task_ids: ['originalPlanMapping'] });
           }}
           scoringCoverage={state.bidAnalysisTasks.scoringCoverage}
-          onCheckScoringCoverage={async () => {
+          reviewProgress={state.bidAnalysisTask?.logs?.at(-1)}
+          reviewPercent={state.bidAnalysisTask?.progress}
+          deviationReview={state.bidAnalysisTasks.deviationReview}
+          onCheckScoringCoverage={async (kind) => {
             const tasks = window.yibiao?.tasks;
-            if (!tasks) throw new Error('请在桌面客户端中检查评分覆盖');
-            await tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, task_ids: ['scoringCoverage'] });
+            if (!tasks) throw new Error('请在桌面客户端中运行检查');
+            await tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, task_ids: [kind === 'deviation' ? 'deviationReview' : 'scoringCoverage'] });
           }}
           onExportScoringResponse={() => exportWord('basic', undefined, undefined, true)}
           onContentSaved={saveChapterContent}
@@ -1786,7 +1821,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             <div><h2>扩写改写</h2><p>{hasOriginalPlan ? '保留原方案事实与表达重点，为关键小节补充论证深度。' : '保留章节结构，为关键小节补充步骤、风险与交付内容。'}</p></div>
             <div className="modern-expand-controls">
               {expandRunning && !expandStopping && <><button type="button" onClick={pauseExpand}>暂停</button><button type="button" className="is-danger" onClick={stopExpand}>停止</button></>}
-              {expandPaused && <button type="button" className="is-primary" onClick={resumeExpand}>继续扩写</button>}
+              {expandPaused && <><button type="button" onClick={stopExpand}>结束任务</button><button type="button" className="is-primary" onClick={resumeExpand}>继续扩写</button></>}
               {!expandRunning && !expandPaused && <button type="button" className="is-primary" onClick={startExpandOnly} disabled={expandStarting || expandStopping || !selectedExpandLeaves.length || !globalFactsReady}>{expandStarting ? '正在启动…' : expandStopping ? '停止中…' : '开始扩写'}</button>}
               {expandStopping && <button type="button" disabled>停止中...</button>}
             </div>
@@ -1808,7 +1843,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             <section className="modern-expand-settings">
               <div className="modern-expand-panel-head"><div><h3>扩写参数</h3><p>按目标控制篇幅，按内容需要添加图示。</p></div></div>
               <div className="modern-expand-setting-scroll">
-                <ExpansionSettings options={{minimumWords:expandTargetWords,tableRequirement:expandTableRequirement,contentConcurrency:expandConcurrency,useMermaidImages:expandUseMermaidImages,useHtmlImages:expandUseHtmlImages,maxHtmlImages:expandMaxHtmlImages,useTechnicalDiagrams:expandUseTechnicalDiagrams,useAiImages:expandUseAiImages,maxAiImages:expandMaxAiImages,enableConsistencyAudit:expandConsistencyAudit}} disabled={expandStarting || isContentGenerating || isContentPaused} selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable} imageModelAvailable={expandImageModelAvailable} onChange={options=>{setExpandTargetWords(options.minimumWords||0);setExpandTableRequirement(options.tableRequirement||'moderate');setExpandConcurrency(options.contentConcurrency||3);setExpandUseMermaidImages(Boolean(options.useMermaidImages));setExpandUseHtmlImages(Boolean(options.useHtmlImages));setExpandMaxHtmlImages(options.maxHtmlImages||0);setExpandUseTechnicalDiagrams(Boolean(options.useTechnicalDiagrams));setExpandUseAiImages(Boolean(options.useAiImages));setExpandMaxAiImages(options.maxAiImages||0);setExpandConsistencyAudit(Boolean(options.enableConsistencyAudit));}}/>
+                <ExpansionSettings options={{...expandFigures,minimumWords:expandTargetWords,tableRequirement:expandTableRequirement,contentConcurrency:expandConcurrency,useMermaidImages:expandUseMermaidImages,useHtmlImages:expandUseHtmlImages,maxHtmlImages:expandMaxHtmlImages,useTechnicalDiagrams:expandUseTechnicalDiagrams,useAiImages:expandUseAiImages,maxAiImages:expandMaxAiImages,enableConsistencyAudit:expandConsistencyAudit}} disabled={expandStarting || isContentGenerating || isContentPaused} selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable} imageModelAvailable={expandImageModelAvailable} onChange={options=>{setExpandFigures({illustrateEverySection:options.illustrateEverySection,maxFiguresPerSection:options.maxFiguresPerSection,figureIndex:options.figureIndex,useSvgImages:options.useSvgImages,imageQuantity:options.imageQuantity,svgMode:options.svgMode,figureTheme:options.figureTheme,figureStyle:options.figureStyle});setExpandTargetWords(options.minimumWords||0);setExpandTableRequirement(options.tableRequirement||'moderate');setExpandConcurrency(options.contentConcurrency||3);setExpandUseMermaidImages(Boolean(options.useMermaidImages));setExpandUseHtmlImages(Boolean(options.useHtmlImages));setExpandMaxHtmlImages(options.maxHtmlImages||0);setExpandUseTechnicalDiagrams(Boolean(options.useTechnicalDiagrams));setExpandUseAiImages(Boolean(options.useAiImages));setExpandMaxAiImages(options.maxAiImages||0);setExpandConsistencyAudit(Boolean(options.enableConsistencyAudit));}}/>
               </div>
             </section>
           </div>
@@ -1843,7 +1878,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       <button type="button" className="secondary-action is-danger" onClick={stopExpand}>停止</button>
                     </>
                   )}
-                  {expandPaused && <button type="button" className="primary-action" onClick={resumeExpand}>继续</button>}
+                  {expandPaused && <><button type="button" className="secondary-action" onClick={stopExpand}>结束任务</button><button type="button" className="primary-action" onClick={resumeExpand}>继续</button></>}
                   {!expandRunning && !expandPaused && (
                     <button type="button" className="primary-action" onClick={startExpandOnly} disabled={!selectedExpandLeaves.length}>
                       {expandStopping ? '停止中...' : '开始继续扩写'}
@@ -1937,12 +1972,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       <strong>生成 Mermaid 图</strong>
                       <small>扩写完成后，为适合流程、结构、关系表达的小节补充 Mermaid 图。</small>
                     </span>
-                    <input
-                      type="checkbox"
-                      className="content-expand-checkbox"
+                    <AppSwitch
                       checked={expandUseMermaidImages}
                       disabled={isContentGenerating || isContentPaused}
-                      onChange={(event) => setExpandUseMermaidImages(event.target.checked)}
+                      onCheckedChange={setExpandUseMermaidImages}
                       aria-label="是否在扩写后生成 Mermaid 图"
                     />
                   </label>
@@ -1951,12 +1984,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       <strong>生成 HTML 配图</strong>
                       <small>扩写完成后，在所选小节中择优生成甘特图、WBS、拓扑图或组织架构图。</small>
                     </span>
-                    <input
-                      type="checkbox"
-                      className="content-expand-checkbox"
+                    <AppSwitch
                       checked={expandUseHtmlImages}
                       disabled={isContentGenerating || isContentPaused}
-                      onChange={(event) => setExpandUseHtmlImages(event.target.checked)}
+                      onCheckedChange={setExpandUseHtmlImages}
                       aria-label="是否在扩写后生成 HTML 配图"
                     />
                   </label>
@@ -1969,12 +2000,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       <strong>生成技术图谱</strong>
                       <small>{expandTechnicalDiagramAvailable ? '扩写完成后，为适合架构、拓扑、数据流和复杂流程的小节补充技术图谱。' : '请先到 设置 > 技能管理 启用 technical-diagram。'}</small>
                     </span>
-                    <input
-                      type="checkbox"
-                      className="content-expand-checkbox"
+                    <AppSwitch
                       checked={expandUseTechnicalDiagrams && expandTechnicalDiagramAvailable}
                       disabled={isContentGenerating || isContentPaused || !expandTechnicalDiagramAvailable}
-                      onChange={(event) => setExpandUseTechnicalDiagrams(event.target.checked)}
+                      onCheckedChange={setExpandUseTechnicalDiagrams}
                       aria-label="是否在扩写后生成技术图谱"
                     />
                   </label>
@@ -1983,12 +2012,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       <strong>使用 AI 生图</strong>
                       <small>{expandImageModelAvailable ? '扩写完成后择优生成少量图示。' : '生图模型不可用，请先到设置页配置。'}</small>
                     </span>
-                    <input
-                      type="checkbox"
-                      className="content-expand-checkbox"
+                    <AppSwitch
                       checked={expandUseAiImages && expandImageModelAvailable}
                       disabled={isContentGenerating || isContentPaused || !expandImageModelAvailable}
-                      onChange={(event) => setExpandUseAiImages(event.target.checked)}
+                      onCheckedChange={setExpandUseAiImages}
                       aria-label="是否在扩写后使用 AI 生图"
                     />
                   </label>
@@ -2011,12 +2038,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       <strong>扩写后一致性审计</strong>
                       <small>检查新增内容是否与全局事实冲突。</small>
                     </span>
-                    <input
-                      type="checkbox"
-                      className="content-expand-checkbox"
+                    <AppSwitch
                       checked={expandConsistencyAudit}
                       disabled={isContentGenerating || isContentPaused}
-                      onChange={(event) => setExpandConsistencyAudit(event.target.checked)}
+                      onCheckedChange={setExpandConsistencyAudit}
                       aria-label="是否启用扩写后一致性审计"
                     />
                   </label>
@@ -2060,7 +2085,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         </Dialog.Portal>
       </Dialog.Root>
 
-      <BidWordExportDialog
+      {figureCheck.dialog}
+      <BidWordExportDialog toc={{enabled:includeToc,change:setIncludeToc}}
         open={exportChoiceOpen}
         onOpenChange={setExportChoiceOpen}
         allowOriginal={hasOriginalPlan && scope === 'technical'}
@@ -2180,7 +2206,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             </header>
             <div className="technical-volume-layout">
               <section className="technical-volume-list">
-                <div className="technical-volume-list-head"><div><strong>一级章节</strong><small>勾选并调整顺序</small></div><span>已选 {technicalVolumeDraftIds.length}/{state.outlineData?.outline?.length || 0}</span></div>
+                <div className="technical-volume-list-head"><div><strong>一级章节</strong><small>{state.technicalVolume?.needsReview ? '目录已变化，请重新核对选章' : '勾选并调整顺序'}</small></div><span>已选 {technicalVolumeDraftIds.length}/{state.outlineData?.outline?.length || 0}</span></div>
                 {[...(state.outlineData?.outline || [])].sort((left, right) => {
                   const leftIndex = technicalVolumeDraftIds.indexOf(left.id);
                   const rightIndex = technicalVolumeDraftIds.indexOf(right.id);
@@ -2191,7 +2217,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                 }).map((item) => {
                   const selectedIndex = technicalVolumeDraftIds.indexOf(item.id);
                   return <div className={`technical-volume-row${selectedIndex >= 0 ? ' is-selected' : ''}`} key={item.id}>
-                    <label><input type="checkbox" checked={selectedIndex >= 0} onChange={() => toggleTechnicalVolumeNode(item.id)} /><span className="technical-volume-order">{selectedIndex >= 0 ? selectedIndex + 1 : '—'}</span><span className="technical-volume-row-copy"><strong title={item.title}>{item.title}</strong><small>{collectLeafItems([item]).length} 个正文小节</small></span></label>
+                    <label><input type="checkbox" checked={selectedIndex >= 0} onChange={() => toggleTechnicalVolumeNode(item.id)} /><span className="technical-volume-order">{selectedIndex >= 0 ? selectedIndex + 1 : '—'}</span><span className="technical-volume-row-copy"><strong title={item.title}>{item.title}</strong><small>{contentChapters([item]).length} 个正文小节</small></span></label>
                     {selectedIndex >= 0 && <div className="technical-volume-move-actions"><button type="button" disabled={selectedIndex === 0} onClick={() => moveTechnicalVolumeNode(item.id, -1)}>↑<span>上移</span></button><button type="button" disabled={selectedIndex === technicalVolumeDraftIds.length - 1} onClick={() => moveTechnicalVolumeNode(item.id, 1)}>↓<span>下移</span></button></div>}
                   </div>;
                 })}
@@ -2215,6 +2241,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
   const projectActionRef = useRef(false);
   const [projectsError, setProjectsError] = useState('');
   const [projectList, setProjectList] = useState<TechnicalPlanProjectList | null>(null);
+  const [snapshotProject, setSnapshotProject] = useState<TechnicalPlanProject | null>(null);
   const [activeProject, setActiveProject] = useState<TechnicalPlanProject | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -2347,7 +2374,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
     try {
       const accepted = await confirm({
         title: '删除项目？',
-        description: `删除“${project.name}”将同时移除该项目的招标文件、解析结果、目录和正文，此操作无法撤销。`,
+        description: `删除“${project.name}”将同时移除该项目的招标文件、解析结果、目录、正文和项目快照，此操作无法撤销。`,
         confirmLabel: '删除项目',
         danger: true,
       });
@@ -2381,8 +2408,9 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
     );
   }
 
+  const snapshots = snapshotProject && <BidSnapshotDialog project={snapshotProject} close={() => setSnapshotProject(null)} onRestore={() => void loadProjects()} />;
   if (getStoredUiAppearance() === 'modern') {
-    return <ModernTechnicalProjects workflowTitle={workflowTitle} projects={projects} filteredProjects={filteredProjects}
+    return <>{snapshots}<ModernTechnicalProjects onSnapshots={setSnapshotProject} workflowTitle={workflowTitle} projects={projects} filteredProjects={filteredProjects}
       loading={loadingProjects} error={projectsError} onRetry={() => void loadProjects()} busy={Boolean(projectAction)} action={projectAction} keyword={projectKeyword} onKeywordChange={setProjectKeyword}
       createOpen={createDialogOpen} onCreateOpenChange={setCreateDialogOpen}
       newProjectName={newProjectName} onNewProjectNameChange={setNewProjectName} onCreate={() => void createProject()}
@@ -2390,11 +2418,12 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
       onEditingProjectNameChange={setEditingProjectName} onStartRename={startRenameProject}
       onCancelRename={() => setEditingProjectId('')} onRename={(project) => void renameProject(project)}
       onDelete={(project) => void deleteProject(project)}
-      onEnter={(project) => void enterProject(project)} />;
+      onEnter={(project) => void enterProject(project)} /></>;
   }
 
   return (
     <div className="page-stack technical-project-page">
+      {snapshots}
       <section className="technical-project-hero">
         <div>
           <span className="section-kicker">{workflowTitle}</span>
@@ -2468,6 +2497,7 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
                   重命名
                 </button>
               )}
+              <button type="button" className="secondary-action" disabled={Boolean(projectAction)} onClick={() => setSnapshotProject(project)}>项目快照</button>
               {(project.id !== 'default' || project.workflowKind === 'existing-plan-expansion') && (
                 <button type="button" className="secondary-action danger-action" onClick={() => deleteProject(project)}>
                   删除

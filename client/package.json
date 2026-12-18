@@ -73,12 +73,19 @@
     "verify:agent-foundation": "node scripts/verify-agent-foundation.cjs",
     "verify:window-lifecycle": "node scripts/verify-main-window-lifecycle.cjs",
     "verify:app-logger": "node scripts/verify-app-logger.cjs",
-    "verify:offline": "npm run verify:ipc-contract && npm run verify:update-integrity && npm run verify:secure-http && npm run verify:config-secrets && npm run verify:plugin-compatibility && npm run verify:task-recovery && npm run verify:thesis-tutor && npm run verify:project-management && npm run verify:model-capabilities && npm run verify:agent-foundation && npm run verify:mermaid-packaging && npm run verify:renderer-packaging && npm run verify:asset-packaging && npm run verify:document-security && npm run verify:code-generation && npm run verify:patent-generation && npm run verify:software-copyright",
+    "verify:offline": "npm run verify:ipc-contract && npm run verify:update-integrity && npm run verify:secure-http && npm run verify:config-secrets && npm run verify:plugin-compatibility && npm run verify:task-recovery && npm run verify:thesis-tutor && npm run verify:project-management && npm run verify:model-capabilities && npm run verify:agent-foundation && npm run verify:mermaid-packaging && npm run verify:renderer-packaging && npm run verify:asset-packaging && npm run verify:document-security && npm run verify:code-generation && npm run verify:patent-generation && npm run verify:software-copyright && npm run verify:bid-release",
     "verify:config-secrets": "node scripts/verify-config-secrets.cjs",
     "verify:secure-http": "node scripts/verify-secure-http.cjs",
     "verify:update-integrity": "node scripts/verify-update-integrity.cjs",
     "verify:plugin-compatibility": "node scripts/verify-plugin-compatibility.cjs",
     "verify:document-security": "node scripts/verify-document-security.cjs",
+    "verify:svg-layouts": "electron scripts/verify-svg-layouts.cjs",
+    "verify:svg-studio": "electron scripts/verify-svg-studio.cjs",
+    "verify:bid-deviation": "electron scripts/verify-bid-deviation.cjs",
+    "verify:task-meter": "node scripts/verify-task-meter.cjs",
+    "verify:scoring-coverage": "electron scripts/verify-scoring-coverage.cjs",
+    "verify:bid-layout": "electron scripts/verify-bid-layout.cjs",
+    "verify:bid-figures": "electron scripts/verify-bid-figures.cjs",
     "verify:mermaid-export": "electron scripts/verify-mermaid-export.cjs",
     "verify:bid-template-export": "electron scripts/verify-bid-template-export.cjs",
     "verify:presales-export": "electron scripts/verify-presales-export-electron.cjs",
@@ -122,7 +129,9 @@
     "verify:typo-store": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/verify-typo-store.cjs",
     "verify:rejection-verdict": "node scripts/verify-rejection-verdict-recovery.cjs",
     "verify:text-model-routing": "node scripts/verify-text-model-routing.cjs",
-    "verify:plan-expansion": "node scripts/verify-plan-expansion.cjs"
+    "verify:plan-expansion": "node scripts/verify-plan-expansion.cjs",
+    "verify:expansion-confirmation": "node scripts/verify-expansion-confirmation.cjs",
+    "verify:bid-release": "node scripts/verify-expansion-source-export.cjs && node scripts/verify-document-outline.cjs && node scripts/verify-factory-attachments.cjs"
   },
   "build": {
     "appId": "me.olei.bidkit",
@@ -149,10 +158,23 @@
       "package.json",
       "src/shared/utils/mermaidSource.mjs",
       "src/shared/utils/expansionChapterLabels.mjs",
+      "src/shared/utils/planChapters.mjs",
+      "src/shared/utils/expansionDirections.mjs",
+      "src/shared/utils/expansionText.mjs",
+      "src/shared/utils/figureDocument.mjs",
+      "src/shared/utils/softwareFigures.mjs",
+      "src/shared/utils/templateTable.mjs",
+      "src/shared/utils/wordTolerance.mjs",
       "src/shared/utils/typoGrouping.mjs",
       "src/shared/utils/rejectionRisk.mjs",
       "src/shared/prompts/rejectionTypoPrompts.cjs",
-      "src/shared/prompts/planExpansionPrompts.cjs"
+      "src/shared/prompts/bidFigure.cjs",
+      "src/shared/prompts/scoringCoverage.cjs",
+      "src/shared/prompts/bidDeviation.cjs",
+      "src/shared/utils/scoringRules.mjs",
+      "src/shared/prompts/documentOutline.cjs",
+      "src/shared/prompts/planExpansionPrompts.cjs",
+      "src/shared/prompts/planOverviewPrompts.cjs"
     ],
     "extraResources": [
       {
@@ -213,6 +235,7 @@
     "artifactName": "YuDuBid-${version}-${os}-${arch}.${ext}"
   },
   "dependencies": {
+    "@antv/infographic": "^0.2.20",
     "@docx-editor.dev/core": "2.15.0",
     "@docx-editor.dev/react": "2.15.0",
     "@napi-rs/canvas": "^1.0.5",
@@ -221,10 +244,11 @@
     "adm-zip": "^0.6.1",
     "ajv": "^8.20.0",
     "antd": "^6.6.7",
-    "better-sqlite3": "^12.10.0",
+    "better-sqlite3": "^13.2.0",
     "cfb": "^1.2.2",
     "chardet": "^2.1.1",
     "cheerio": "^1.2.0",
+    "dagre": "0.8.5",
     "docx": "^9.6.1",
     "highlight.js": "^11.12.0",
     "iconv-lite": "^0.7.2",
@@ -237,7 +261,7 @@
     "pptxgenjs": "^4.0.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "smol-toml": "^1.9.1",
     "turndown": "^7.2.4",
     "turndown-plugin-gfm": "^1.0.2",
@@ -257,21 +281,27 @@
     "@vitejs/plugin-react": "^5.0.0",
     "concurrently": "^9.2.1",
     "cross-env": "^10.0.0",
-    "electron": "^41.5.0",
-    "electron-builder": "^26.8.1",
+    "electron": "^44.13.2",
+    "electron-builder": "^26.18.0",
     "mermaid": "^11.14.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-markdown": "^10.1.0",
     "rehype-raw": "^7.0.0",
     "typescript": "^5.9.2",
-    "vite": "^7.1.7",
+    "vite": "^7.3.8",
     "wait-on": "^8.0.4"
   },
   "overrides": {
     "@xmldom/xmldom": "^0.8.15",
     "js-yaml": "^4.3.2",
     "fast-uri": "^3.1.6",
-    "joi": "^18.2.5"
+    "joi": "^18.3.2",
+    "css-what": "^8.1.0",
+    "tar": "^8.1.9",
+    "node-gyp": "^13.2.0",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    }
   }
 }

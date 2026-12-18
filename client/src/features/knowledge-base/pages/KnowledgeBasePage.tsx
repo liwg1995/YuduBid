@@ -1,3 +1,4 @@
+import KnowledgeFolderIcon from '../components/KnowledgeFolderIcon';
 import { captureListRemovalFocus, restoreListRemovalFocus, type ListRemovalFocus } from '../../../shared/ui/listRemovalFocus';
 import KnowledgeDocumentList from '../components/KnowledgeDocumentList';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
@@ -542,6 +543,7 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
       if (!folder) return;
       setIndex((prev) => ({ ...prev, folders: [...prev.folders, folder] }));
       setActiveFolderId(folder.id);
+      requestAnimationFrame(()=>document.querySelector('.modern-knowledge-folder.is-active')?.scrollIntoView({block:'nearest'}));
       setNewFolderName('');
       setShowCreateFolder(false);
       showToast('文件夹已创建', 'success');
@@ -904,9 +906,9 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
       <div ref={knowledgeListRef} className="modern-knowledge-page" hidden={Boolean(viewer)}>
         <header className="modern-knowledge-header"><div><h2>文档资料</h2><p>按文件夹组织历史文档，查看知识提取进度与结果。</p></div><div><strong>{index.documents.length}</strong><small>个文档</small><button type="button" data-knowledge-upload onClick={uploadDocuments} disabled={loading || migrationRunning || !activeFolder}>{migrationRunning ? '迁移中…' : loading ? '处理中…' : '上传文档'}</button></div></header>
         <div className="modern-knowledge-workspace">
-          <aside className="modern-knowledge-folders"><div className="modern-knowledge-panel-head"><div><strong>文件夹</strong></div><button type="button" onClick={() => setShowCreateFolder((value) => !value)} disabled={migrationRunning || listLoading || Boolean(listError)}>＋ 新建</button></div>
-            {showCreateFolder && <form className="modern-knowledge-create" onSubmit={(event) => { event.preventDefault(); void createFolder(); }}><input autoFocus value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} placeholder="文件夹名称" aria-label="文件夹名称" disabled={migrationRunning || creatingFolder} /><div><button type="submit" disabled={creatingFolder || migrationRunning}>{creatingFolder ? '创建中…' : '创建'}</button><button type="button" onClick={() => { setNewFolderName(''); setShowCreateFolder(false); }}>取消</button></div></form>}
-            <div className="modern-knowledge-folder-list">{listLoading ? <p>正在读取文件夹…</p> : listError ? <p>文件夹读取失败，请在右侧重试。</p> : index.folders.length ? index.folders.map((folder) => { const count = documentsByFolder.get(folder.id)?.length || 0; return <div key={folder.id} className={`modern-knowledge-folder${folder.id === activeFolder?.id ? ' is-active' : ''}`}><button type="button" onClick={() => startTransition(() => setActiveFolderId(folder.id))} aria-current={folder.id === activeFolder?.id ? 'true' : undefined} disabled={migrationRunning}><span aria-hidden="true">▧</span><strong>{folder.name}</strong><small>{count}</small></button><div><button type="button" title="重命名" aria-label={`重命名 ${folder.name}`} onClick={() => void renameFolder(folder.id, folder.name)} disabled={migrationRunning}>✎</button><button type="button" title="删除" aria-label={`删除 ${folder.name}`} onClick={() => void deleteFolder(folder.id, folder.name)} disabled={migrationRunning}>×</button></div></div>; }) : <p>还没有文件夹。创建后即可上传资料。</p>}</div>
+          <aside className="modern-knowledge-folders"><div className="modern-knowledge-panel-head"><div><strong>文件夹</strong></div><button type="button" aria-expanded={showCreateFolder} onClick={() => setShowCreateFolder((value) => !value)} disabled={migrationRunning || creatingFolder || listLoading || Boolean(listError)}><span aria-hidden="true">＋</span> {showCreateFolder?'收起':'新建'}</button></div>
+            {showCreateFolder && <form className="modern-knowledge-create" onKeyDown={event=>{if(event.key==='Escape' && !creatingFolder)setShowCreateFolder(false);}} onSubmit={(event) => { event.preventDefault(); void createFolder(); }}><input autoFocus value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} placeholder="文件夹名称" aria-label="文件夹名称" disabled={migrationRunning || creatingFolder} /><div><button type="submit" disabled={creatingFolder || migrationRunning}>{creatingFolder ? '创建中…' : '创建'}</button><button type="button" onClick={() => { setNewFolderName(''); setShowCreateFolder(false); }}>取消</button></div></form>}
+            <div className="modern-knowledge-folder-list">{listLoading ? <p>正在读取文件夹…</p> : listError ? <p>文件夹读取失败，请在右侧重试。</p> : index.folders.length ? index.folders.map((folder) => { const count = documentsByFolder.get(folder.id)?.length || 0; return <div key={folder.id} className={`modern-knowledge-folder${folder.id === activeFolder?.id ? ' is-active' : ''}`}><button type="button" onClick={() => startTransition(() => setActiveFolderId(folder.id))} aria-current={folder.id === activeFolder?.id ? 'true' : undefined} disabled={migrationRunning}><KnowledgeFolderIcon /><strong title={folder.name}>{folder.name}</strong><small>{count}</small></button><div><button type="button" title="重命名" aria-label={`重命名 ${folder.name}`} onClick={() => void renameFolder(folder.id, folder.name)} disabled={migrationRunning}>✎</button><button type="button" title="删除" aria-label={`删除 ${folder.name}`} onClick={() => void deleteFolder(folder.id, folder.name)} disabled={migrationRunning}>×</button></div></div>; }) : <p>还没有文件夹。创建后即可上传资料。</p>}</div>
             <div className="modern-knowledge-folder-foot">{index.folders.length} 个文件夹 · 保存在本地</div>
           </aside>
           <main className="modern-knowledge-documents"><div className="modern-knowledge-document-head"><div><span>当前文件夹</span><h3>{activeFolder?.name || '请选择文件夹'}</h3></div><strong>{documents.length} 个文档</strong></div>
@@ -984,7 +986,7 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
                   <article key={folder.id} className={`knowledge-folder-card ${folder.id === activeFolder?.id ? 'is-active' : ''}`}>
                     <button type="button" className="knowledge-folder-main" onClick={() => startTransition(() => setActiveFolderId(folder.id))} aria-current={folder.id === activeFolder?.id ? 'true' : undefined} disabled={migrationRunning}>
                       <span aria-hidden="true">F</span>
-                      <strong>{folder.name}</strong>
+                      <strong title={folder.name}>{folder.name}</strong>
                       <small>{count} 个文档</small>
                     </button>
                     <div className="knowledge-folder-actions">

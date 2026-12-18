@@ -1,9 +1,11 @@
+import { knowledgeFolders } from '../services/knowledgeFolders';
+import FigureSettings from '../components/FigureSettings';
 import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import type { CredentialCompany } from '../../../shared/types/contracts/credentialLibrary';
 import EnterpriseSearchInput from '../../../shared/ui/EnterpriseSearchInput';
 import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
 import { AppSwitch, MarkdownRenderer, useToast } from '../../../shared/ui';
 import type { KnowledgeBaseIndex } from '../../knowledge-base/types';
@@ -52,6 +54,7 @@ interface GenerationSettingsPageProps {
   onChangeOriginalPlan: (remove: boolean) => Promise<void>;
   selectedBidSectionTitle?: string;
   referenceKnowledgeDocumentIds: string[];
+  openKnowledge?: boolean;
   stale: boolean;
   generationRunning?: boolean;
   onOpenDocuments: () => void;
@@ -64,17 +67,17 @@ interface GenerationSettingsPageProps {
 
 const defaults: ContentGenerationOptions = {
   useAiImages: false, aiImageStyle: 'auto', maxAiImages: 6,
-  useMermaidImages: true, illustrateEverySection: false, useHtmlImages: true, maxHtmlImages: 10, useTechnicalDiagrams: false,
+  useMermaidImages: false, useSvgImages: true, figureIndex: false, imageQuantity: 30, illustrateEverySection: false, useHtmlImages: false, maxHtmlImages: 10, useTechnicalDiagrams: false,
   tableRequirement: 'heavy', minimumWords: 0, maximumWords: 0, sectionWords: 0, wordCountRepair: false, layoutCheck: false, contentConcurrency: 5,
   enableConsistencyAudit: true, enableOriginalPlanCoverageAudit: false,
   missingFactPolicy: 'infer',
 };
 
-export default function GenerationSettingsPage({ options, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
+export default function GenerationSettingsPage({ openKnowledge, options, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<SettingsTab>('content');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(openKnowledge ? 'knowledge' : 'content');
   const pageRef = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<ContentGenerationOptions>({ ...defaults, ...options, illustrateEverySection: options?.illustrateEverySection ?? Boolean(options) });
+  const [draft, setDraft] = useState<ContentGenerationOptions>({ ...defaults, ...options, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false });
   const tabs = settingsTabs.filter((tab) => tab.id !== 'original' || draft.bidGenerationScope !== 'business');
   useEffect(() => {
     if (draft.bidGenerationScope === 'business' && activeTab === 'original') setActiveTab('content');
@@ -98,16 +101,20 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
   const modern = getStoredUiAppearance() === 'modern';
   const savePromiseRef = useRef<Promise<boolean> | null>(null);
   const savedSignatureRef = useRef('');
+  const latest = useRef<{ signature: string; persist: () => Promise<boolean> } | null>(null);
   const draftSignature = JSON.stringify({ draft, draftKnowledgeIds });
-  const changed = JSON.stringify({ ...defaults, ...options, illustrateEverySection: options?.illustrateEverySection ?? Boolean(options) }) !== JSON.stringify(draft)
+  const changed = JSON.stringify({ ...defaults, ...options, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false }) !== JSON.stringify(draft)
     || JSON.stringify(referenceKnowledgeDocumentIds) !== JSON.stringify(draftKnowledgeIds);
 
   useEffect(() => () => { onDraftDirtyChange?.(false); }, [onDraftDirtyChange]);
   useEffect(() => {
-    setDraft({ ...defaults, ...options, illustrateEverySection: options?.illustrateEverySection ?? Boolean(options) });
+    if (savePromiseRef.current) return;
+    setDraft({ ...defaults, ...options, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false });
     setWordCountInputs(wordCountInputsFromOptions(options));
   }, [options]);
-  useEffect(() => setDraftKnowledgeIds(referenceKnowledgeDocumentIds), [referenceKnowledgeDocumentIds]);
+  useEffect(() => {
+    if (!savePromiseRef.current) setDraftKnowledgeIds(referenceKnowledgeDocumentIds);
+  }, [referenceKnowledgeDocumentIds]);
   useEffect(() => { pageRef.current?.scrollTo({ top: 0 }); }, [activeTab]);
   useEffect(() => {
     let active = true;
@@ -144,14 +151,22 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
   const save = async (force = false) => {
     if (savePromiseRef.current) return savePromiseRef.current;
     if (!force && !stale && ((options && !changed) || draftSignature === savedSignatureRef.current)) return true;
-    const pending = persistDraft();
+    // 父组件回传第一份配置时，保留保存期间发生的编辑，并串行写入最新一份。
+    const flush = async () => {
+      let current = { signature: draftSignature, persist: persistDraft };
+      while (true) {
+        if (!await current.persist()) return false;
+        savedSignatureRef.current = current.signature;
+        if (!latest.current || latest.current.signature === current.signature) return true;
+        current = latest.current;
+      }
+    };
+    const pending = flush();
     savePromiseRef.current = pending;
-    try {
-      const saved = await pending;
-      if (saved) savedSignatureRef.current = draftSignature;
-      return saved;
+    try { return await pending; }
+    finally {
+      savePromiseRef.current = null;
     }
-    finally { savePromiseRef.current = null; }
   };
 
   const persistDraft = async () => {
@@ -180,7 +195,13 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
     setBusy(true);
     setSaveError('');
     try {
-      const saved = await onSave({ ...draft, wordExportMode, wordExportTemplateId }, draftKnowledgeIds);
+      const saved = await onSave({
+        ...draft, wordExportMode, wordExportTemplateId,
+        ...(!exportSettingsLoading && !exportSettingsError && {
+          useAiImages: imageModelStatus === 'available' && draft.useAiImages,
+          useTechnicalDiagrams: technicalDiagramAvailable && draft.useTechnicalDiagrams,
+        }),
+      }, draftKnowledgeIds);
 
       if (!saved) setSaveError('设置未保存，请检查提示后重试。');
       return saved;
@@ -201,6 +222,10 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
     }
     finally { setBusy(false); }
   };
+
+  useLayoutEffect(() => {
+    latest.current = { signature: draftSignature, persist: persistDraft };
+  });
 
   useEffect(() => {
     onRegisterAutoSave?.(async () => {
@@ -227,13 +252,13 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
   const selectedWordExportTemplateMissing = selectedWordExportMode === 'custom-template' && Boolean(draft.wordExportTemplateId) && !exportTemplates.some((template) => template.templateId === draft.wordExportTemplateId);
   const selectedWordExportTemplateId = selectedWordExportTemplateMissing ? '' : draft.wordExportTemplateId || exportTemplates[0]?.templateId || '';
 
+  const invalidIds = knowledgeIndex ? draftKnowledgeIds.filter(id=>!availableDocuments.some(doc=>doc.id===id && doc.item_count>0)) : [];
+  const invalidNotice = invalidIds.length ? <div className="generation-settings-section-head" role="status">
+    <span>{invalidIds.length} 份参考资料已失效或没有可用条目</span>
+    <button type="button" className="secondary-action" onClick={()=>setDraftKnowledgeIds(ids=>ids.filter(id=>!invalidIds.includes(id)))}>移除失效资料</button>
+  </div> : null;
   const selectedKnowledgeDocuments = availableDocuments.filter((document) => draftKnowledgeIds.includes(document.id));
-  const visibleKnowledgeFolders = (knowledgeIndex?.folders || []).map((folder) => ({
-    folder,
-    documents: availableDocuments.filter((document) => document.folder_id === folder.id && (
-      !keyword || folder.name.toLocaleLowerCase().includes(keyword) || document.file_name.toLocaleLowerCase().includes(keyword)
-    )),
-  })).filter((group) => group.documents.length);
+  const visibleKnowledgeFolders = knowledgeFolders(knowledgeIndex?.folders || [],availableDocuments,keyword);
   const estimatedWords = draft.minimumWords && draft.maximumWords
     ? (draft.minimumWords + draft.maximumWords) / 2
     : draft.minimumWords || draft.maximumWords || 0;
@@ -377,26 +402,23 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
           </div>}
           {activeTab === 'original' && originalPlanSettings}
           {activeTab === 'knowledge' && <div className="modern-generation-stack">
+            {invalidNotice}
             <div className="modern-generation-summary"><div><span>可用文档</span><strong>{availableDocuments.length}</strong></div><div><span>本次已选</span><strong>{draftKnowledgeIds.length}</strong></div></div>
             {knowledgeLoading ? <p className="modern-generation-empty">正在读取知识库...</p> : !availableDocuments.length ? <p className="modern-generation-empty">暂无处理完成的文档，请先到知识库导入并处理。</p> : <>
               <EnterpriseUiProvider><div className="modern-generation-search"><span>搜索知识库</span><EnterpriseSearchInput aria-label="搜索知识库文档" value={knowledgeSearch} allowClear onChange={event => setKnowledgeSearch(event.target.value)} placeholder="搜索文件夹或文档" /></div></EnterpriseUiProvider>
-              <div className="modern-generation-knowledge-grid"><div className="modern-generation-library"><h3>知识库文档</h3>{visibleKnowledgeFolders.length ? visibleKnowledgeFolders.map(({ folder, documents }) => { const expanded = Boolean(keyword) || expandedKnowledgeFolders.includes(folder.id); const ids = documents.map((document) => document.id); return <section key={folder.id} className="modern-generation-folder"><header><button type="button" onClick={() => toggleFolder(folder.id)} aria-expanded={expanded}>{expanded ? '▾' : '▸'} {folder.name}</button><span>{documents.length} 个</span><button type="button" onClick={() => selectFolder(ids)}>全选</button><button type="button" onClick={() => clearFolder(ids)}>取消</button></header>{expanded && <div>{documents.map((document) => <label key={document.id}><input type="checkbox" checked={draftKnowledgeIds.includes(document.id)} onChange={() => toggleKnowledgeDocument(document.id)} /><span title={document.file_name}>{document.file_name}</span><small>{document.item_count || 0} 条</small></label>)}</div>}</section>; }) : <p className="modern-generation-empty">没有匹配的知识库文档</p>}</div>
+              <div className="modern-generation-knowledge-grid"><div className="modern-generation-library"><h3>知识库文档</h3>{visibleKnowledgeFolders.length ? visibleKnowledgeFolders.map(({ folder, documents }) => { const expanded = Boolean(keyword) || expandedKnowledgeFolders.includes(folder.id); const ids = documents.map((document) => document.id); return <section key={folder.id} className="modern-generation-folder"><header><button type="button" onClick={() => toggleFolder(folder.id)} aria-expanded={expanded}>{expanded ? '▾' : '▸'} {folder.name}</button><span>已选 {ids.filter(id=>draftKnowledgeIds.includes(id)).length} / {documents.length}</span><button type="button" onClick={() => selectFolder(ids)}>全选</button><button type="button" onClick={() => clearFolder(ids)}>取消</button></header>{expanded && <div>{documents.map((document) => <label key={document.id}><input type="checkbox" checked={draftKnowledgeIds.includes(document.id)} onChange={() => toggleKnowledgeDocument(document.id)} /><span title={document.file_name}>{document.file_name}</span><small>{document.item_count || 0} 条</small></label>)}</div>}</section>; }) : <p className="modern-generation-empty">没有匹配的知识库文档</p>}</div>
                 <aside className="modern-generation-selected"><header><h3>本次已选</h3><button type="button" onClick={() => setDraftKnowledgeIds([])} disabled={!draftKnowledgeIds.length}>清空</button></header>{selectedKnowledgeDocuments.length ? selectedKnowledgeDocuments.map((document) => <div key={document.id}><span title={document.file_name}>{document.file_name}</span><button type="button" onClick={() => toggleKnowledgeDocument(document.id)}>移除</button></div>) : <p>未选择知识库文档</p>}</aside></div>
             </>}
           </div>}
           {activeTab === 'length' && <div className="modern-generation-stack">
-            <div className="modern-generation-length"><section><span>篇幅目标</span><div>{(['minimumWords', 'maximumWords', 'sectionWords'] as const).map((key) => <label key={key}>{key === 'minimumWords' ? '最少字数（万）' : key === 'maximumWords' ? '最多字数（万）' : '每小节建议字数（万）'}<input type="number" min="0" step="0.01" aria-invalid={Boolean(lengthError) && key !== 'sectionWords'} aria-describedby={lengthError && key !== 'sectionWords' ? 'modern-length-error' : 'modern-length-help'} value={wordCountInputs[key]} onChange={(event) => setWordCount(key, event.target.value)} onBlur={() => normalizeWordCount(key)} /></label>)}</div><small id="modern-length-help">填写 2 代表 20000 字；填写 0 表示不控制。</small>{lengthError && <p id="modern-length-error" className="modern-generation-field-error" role="alert">{lengthError}</p>}</section><aside><span>预估页数</span><strong>{lengthError ? '—' : estimatedPages ?? '—'}</strong><small>按每页约 650 字估算</small></aside></div>
+            <div className="modern-generation-length"><section><span>篇幅目标</span><div>{(['minimumWords', 'maximumWords', 'sectionWords'] as const).map((key) => <label key={key}>{key === 'minimumWords' ? '最少字数（万）' : key === 'maximumWords' ? '最多字数（万）' : '每小节建议字数（万）'}<input type="number" min="0" step="0.01" aria-invalid={Boolean(lengthError) && key !== 'sectionWords'} aria-describedby={lengthError && key !== 'sectionWords' ? 'modern-length-error' : 'modern-length-help'} value={wordCountInputs[key]} onChange={(event) => setWordCount(key, event.target.value)} onBlur={() => normalizeWordCount(key)} /></label>)}</div><small id="modern-length-help">填写 2 代表 20000 字，填写 0 表示不控制。上级目录和概述类章节默认约 500 字，不配图表，可在正文生成配置中逐节调整。</small>{lengthError && <p id="modern-length-error" className="modern-generation-field-error" role="alert">{lengthError}</p>}</section><aside><span>预估页数</span><strong>{lengthError ? '—' : estimatedPages ?? '—'}</strong><small>按每页约 650 字估算</small></aside></div>
             <div className="modern-generation-field"><div><strong>表格需求</strong><small>正文编排时安排表格的倾向。</small></div><select aria-label="表格需求" value={draft.tableRequirement} onChange={(event) => setDraft((current) => ({ ...current, tableRequirement: event.target.value as ContentTableRequirement }))}><option value="none">不要</option><option value="light">少量</option><option value="moderate">适中</option><option value="heavy">大量</option></select></div>
-            <div className="modern-generation-field"><div><strong>字数不达标修复</strong><small>正文完成后按全文字数范围扩写或精简。</small></div><AppSwitch checked={Boolean(draft.wordCountRepair)} disabled={generationRunning} onCheckedChange={(checked) => setDraft((current) => ({ ...current, wordCountRepair: checked }))} aria-label="字数不达标修复" /></div>
+            <div className="modern-generation-field"><div><strong>字数不达标修复</strong><small>全文低于下限或超过上限 10% 以内不调整。偏差更大时，开启后尝试补写或精简，关闭时只提示。</small></div><AppSwitch checked={Boolean(draft.wordCountRepair)} disabled={generationRunning} onCheckedChange={(checked) => setDraft((current) => ({ ...current, wordCountRepair: checked }))} aria-label="字数不达标修复" /></div>
           </div>}
           {activeTab === 'illustration' && <div className="modern-generation-stack">
-            <div className="modern-generation-field"><div><strong>每小节至少配一张图</strong><small>关闭后由模型判断；开启时需启用 Mermaid、技术图谱或 AI 生图。</small></div><AppSwitch checked={Boolean(draft.illustrateEverySection)} onCheckedChange={(checked) => setDraft((current) => ({ ...current, illustrateEverySection: checked }))} aria-label="每小节至少配一张图" /></div>
-            <div className="modern-generation-field"><div><strong>使用 AI 生图</strong><small>{imageModelStatus === 'available' ? '已配置可用生图模型。' : '请先在设置中配置并测试生图模型。'}</small></div><AppSwitch checked={draft.useAiImages} disabled={imageModelStatus !== 'available'} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useAiImages: checked }))} aria-label="使用 AI 生图" /></div>
-            <div className="modern-generation-field"><div><strong>生成 Mermaid 图</strong><small>适合简单流程、层级和关系图。</small></div><AppSwitch checked={draft.useMermaidImages} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useMermaidImages: checked }))} aria-label="生成 Mermaid 图" /></div>
-            <div className="modern-generation-field"><div><strong>生成 HTML 图</strong><small>根据小节内容匹配甘特、WBS、拓扑等图型。</small></div><AppSwitch checked={Boolean(draft.useHtmlImages)} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useHtmlImages: checked }))} aria-label="生成 HTML 图" /></div>
-            {draft.useHtmlImages && <div className="modern-generation-field"><div><strong>HTML 配图上限</strong><small>没有足够事实的小节不会凑数。</small></div><BufferedNumberInput type="number" min="0" max="30" step="1" aria-label="HTML 配图上限" value={draft.maxHtmlImages ?? 10} onChange={(event) => setDraft((current) => ({ ...current, maxHtmlImages: Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0))) }))} /></div>}
-            <div className="modern-generation-field"><div><strong>生成技术图谱</strong><small>{technicalDiagramAvailable ? '用于架构、拓扑、数据流和复杂流程。' : '请先在技能管理中启用 technical-diagram。'}</small></div><AppSwitch checked={draft.useTechnicalDiagrams} disabled={!technicalDiagramAvailable} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useTechnicalDiagrams: checked }))} aria-label="生成技术图谱" /></div>
-            <section className="modern-generation-block"><h3>AI 配图参数</h3><div className="modern-generation-field"><div><strong>AI 配图上限</strong><small>本次生成最多使用的 AI 图片张数。</small></div><BufferedNumberInput type="number" min="0" step="1" aria-label="AI 配图上限" value={draft.maxAiImages} disabled={!draft.useAiImages || imageModelStatus !== 'available'} onChange={(event) => setDraft((current) => ({ ...current, maxAiImages: Math.max(0, Math.round(Number(event.target.value) || 0)) }))} /></div><div className="modern-generation-field"><div><strong>AI 配图风格</strong><small>自动模式由生成流程选择。</small></div><select aria-label="AI 配图风格" value={draft.aiImageStyle || 'auto'} disabled={!draft.useAiImages || imageModelStatus !== 'available'} onChange={(event) => setDraft((current) => ({ ...current, aiImageStyle: event.target.value as ContentGenerationOptions['aiImageStyle'] }))}><option value="auto">自动</option><option value="engineering_diagram">工程示意图</option><option value="realistic_photo">真实照片</option><option value="product_shot">产品展示图</option><option value="architectural_render">建筑场地效果图</option><option value="3d_render">三维模型</option><option value="isometric_illustration">轴测插画</option><option value="cutaway_illustration">剖视插画</option><option value="exploded_view">爆炸分解图</option><option value="line_drawing">技术线稿</option><option value="flat_illustration">扁平插画</option></select></div></section>
+            <FigureSettings layout="modern" value={draft} disabled={generationRunning}
+              imageModelAvailable={imageModelStatus === 'available'} technicalDiagramAvailable={technicalDiagramAvailable}
+              change={patch => setDraft(current => ({ ...current, ...patch }))} />
           </div>}
           {activeTab === 'writing' && <div className="modern-generation-stack"><section className="modern-generation-block"><h3>资料缺失时怎么写</h3><p>正文会沿用此处选择的事实处理方式。</p><div className="modern-generation-policy" role="radiogroup" aria-label="资料缺失时的事实处理">{([{ value: 'infer', title: '合理推断', description: '根据已有材料与项目上下文推断。' }, { value: 'generic', title: '笼统承诺', description: '不写缺少依据的具体人员、时间或参数。' }, { value: 'placeholder', title: '标记待填写', description: '以【待填写】标出缺失事实，供人工补齐。' }] as const).map((option) => <label key={option.value} className={(draft.missingFactPolicy || 'infer') === option.value ? 'is-selected' : ''}><input type="radio" name="modern-missing-fact-policy" value={option.value} checked={(draft.missingFactPolicy || 'infer') === option.value} onChange={() => setDraft((current) => ({ ...current, missingFactPolicy: option.value }))} /><strong>{option.title}</strong><span>{option.description}</span></label>)}</div></section>
             <details className="modern-generation-advanced"><summary>高级设置<span>一致性审计 · 并发控制</span></summary>
@@ -462,6 +484,7 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
 
         {activeTab === 'original' && originalPlanSettings}
           {activeTab === 'knowledge' && <section className="generation-settings-section generation-settings-knowledge">
+          {invalidNotice}
           <div className="generation-settings-section-head"><strong>参考知识库</strong><span>已选择 {draftKnowledgeIds.length} 个文档</span></div>
           {knowledgeLoading ? <div className="outline-knowledge-empty">正在读取知识库...</div> : !availableDocuments.length ? <div className="outline-knowledge-empty">暂无已处理完成的文档，请先到知识库导入并处理。</div> : <>
             <div className="generation-settings-search-row">
@@ -510,7 +533,7 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
                 <label><span>最多字数（万）</span><input type="number" min="0" step="0.01" value={wordCountInputs.maximumWords} onChange={(event) => setWordCount('maximumWords', event.target.value)} onBlur={() => normalizeWordCount('maximumWords')} /></label>
                 <label><span>每小节建议字数（万）</span><input type="number" min="0" step="0.01" value={wordCountInputs.sectionWords} onChange={(event) => setWordCount('sectionWords', event.target.value)} onBlur={() => normalizeWordCount('sectionWords')} /></label>
               </div>
-              <small>填 2 代表 20000 字，填 0.15 代表 1500 字；实际篇幅受目录和模型输出影响。</small>
+              <small>填 2 代表 20000 字，填 0.15 代表 1500 字。上级目录和概述类章节默认约 500 字，不配图表，可在正文生成配置中逐节调整。</small>
             </div>
             <div className="generation-settings-page-estimate"><span>预估页数</span><strong>{estimatedPages ?? '--'}{estimatedPages && <small> 页</small>}</strong><small>按每页约 650 字估算</small></div>
           </div>
@@ -518,22 +541,14 @@ export default function GenerationSettingsPage({ options, projectName, onBackToP
             <span><strong>表格需求</strong><small>设置正文编排时安排表格的数量倾向。</small></span>
             <select aria-label="表格需求" value={draft.tableRequirement} onChange={(event) => setDraft((current) => ({ ...current, tableRequirement: event.target.value as ContentTableRequirement }))}><option value="none">不要</option><option value="light">少量</option><option value="moderate">适中</option><option value="heavy">大量</option></select>
           </div>
-          <div className="generation-settings-row"><span><strong>字数不达标修复</strong><small>开启后，正文完成时按全文字数范围扩写或精简；关闭时只统计并提示差额。</small></span><AppSwitch checked={Boolean(draft.wordCountRepair)} disabled={generationRunning} onCheckedChange={(checked) => setDraft((current) => ({ ...current, wordCountRepair: checked }))} aria-label="字数不达标修复" /></div>
+          <div className="generation-settings-row"><span><strong>字数不达标修复</strong><small>全文低于下限或超过上限 10% 以内不调整。偏差更大时，开启后尝试补写或精简，关闭时只提示。</small></span><AppSwitch checked={Boolean(draft.wordCountRepair)} disabled={generationRunning} onCheckedChange={(checked) => setDraft((current) => ({ ...current, wordCountRepair: checked }))} aria-label="字数不达标修复" /></div>
           {stale && <p className="generation-settings-inline-note">篇幅目标修改后会在失焦或离开本页时自动保存。</p>}
         </section>}
 
         {activeTab === 'illustration' && <section className="generation-settings-section generation-settings-illustration">
-          <div className="generation-settings-row"><span><strong>每小节至少配一张图</strong><small>关闭后由模型判断；开启时需启用 Mermaid、技术图谱或 AI 生图。</small></span><AppSwitch checked={Boolean(draft.illustrateEverySection)} onCheckedChange={(checked) => setDraft((current) => ({ ...current, illustrateEverySection: checked }))} aria-label="每小节至少配一张图" /></div>
-          <div className="generation-settings-row"><span><strong>使用 AI 生图</strong><small>{imageModelStatus === 'available' ? '已配置可用生图模型。' : '请先在设置中配置并测试生图模型。'}</small></span><AppSwitch checked={draft.useAiImages} disabled={imageModelStatus !== 'available'} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useAiImages: checked }))} aria-label="使用 AI 生图" /></div>
-          <div className="generation-settings-row"><span><strong>生成 Mermaid 图</strong><small>适合简单流程、层级和关系图；预览与 Word 图片转换在本地完成。</small></span><AppSwitch checked={draft.useMermaidImages} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useMermaidImages: checked }))} aria-label="生成 Mermaid 图" /></div>
-          <div className="generation-settings-row"><span><strong>生成 HTML 图</strong><small>小节正文同时具备图型所需的两组线索时，匹配甘特、WBS、拓扑、组织、矩阵等图型；优先选择匹配度高的小节，插在相关段落后。</small></span><AppSwitch checked={Boolean(draft.useHtmlImages)} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useHtmlImages: checked }))} aria-label="生成 HTML 图" /></div>
-          {draft.useHtmlImages && <div className="generation-settings-row"><span><strong>HTML 配图上限</strong><small>每次生成最多使用的 HTML 图片张数；没有足够事实的小节不会凑数。</small></span><BufferedNumberInput type="number" min="0" max="30" step="1" aria-label="HTML 配图上限" value={draft.maxHtmlImages ?? 10} onChange={(event) => setDraft((current) => ({ ...current, maxHtmlImages: Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0))) }))} /></div>}
-          <div className="generation-settings-row"><span><strong>生成技术图谱</strong><small>{technicalDiagramAvailable ? '适合架构、拓扑、数据流和复杂流程。' : '请先在设置 > 技能管理中启用 technical-diagram。'}</small></span><AppSwitch checked={draft.useTechnicalDiagrams} disabled={!technicalDiagramAvailable} onCheckedChange={(checked) => setDraft((current) => ({ ...current, useTechnicalDiagrams: checked }))} aria-label="生成技术图谱" /></div>
-          <div className="generation-settings-subsection">
-            <div className="generation-settings-section-head"><strong>本项目配图参数</strong><span>控制 AI 生图数量与表现形式。</span></div>
-            <div className="generation-settings-row"><span><strong>AI 配图上限</strong><small>本次生成最多使用的 AI 图片张数。</small></span><BufferedNumberInput type="number" min="0" step="1" aria-label="AI 配图上限" value={draft.maxAiImages} disabled={!draft.useAiImages || imageModelStatus !== 'available'} onChange={(event) => setDraft((current) => ({ ...current, maxAiImages: Math.max(0, Math.round(Number(event.target.value) || 0)) }))} /></div>
-            <div className="generation-settings-row"><span><strong>AI 配图风格</strong><small>自动模式由生成流程选择。</small></span><select aria-label="AI 配图风格" value={draft.aiImageStyle || 'auto'} disabled={!draft.useAiImages || imageModelStatus !== 'available'} onChange={(event) => setDraft((current) => ({ ...current, aiImageStyle: event.target.value as ContentGenerationOptions['aiImageStyle'] }))}><option value="auto">自动</option><option value="engineering_diagram">工程示意图</option><option value="realistic_photo">真实照片</option><option value="product_shot">产品展示图</option><option value="architectural_render">建筑场地效果图</option><option value="3d_render">三维模型</option><option value="isometric_illustration">轴测插画</option><option value="cutaway_illustration">剖视插画</option><option value="exploded_view">爆炸分解图</option><option value="line_drawing">技术线稿</option><option value="flat_illustration">扁平插画</option></select></div>
-          </div>
+            <FigureSettings layout="classic" value={draft} disabled={generationRunning}
+              imageModelAvailable={imageModelStatus === 'available'} technicalDiagramAvailable={technicalDiagramAvailable}
+              change={patch => setDraft(current => ({ ...current, ...patch }))} />
         </section>}
 
         {activeTab === 'writing' && <section className="generation-settings-section generation-settings-writing">

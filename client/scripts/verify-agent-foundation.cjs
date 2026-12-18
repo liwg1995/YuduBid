@@ -683,8 +683,12 @@ async function verify() {
   assert.doesNotMatch(presalesPageSource, /\.agent\.(?:approve|reject|executeApprovedToolCall)/, '售前工作台不得绕过原业务方法执行 Agent 写 Tool');
   assert.match(technicalPlanPageSource, /\.agent\.runShadow/, '技术方案工作台必须通过 Agent 获取结构化建议');
   assert.match(technicalPlanPageSource, /tasks\.startBidAnalysis/, '招投标 Agent 必须复用原文件解析任务');
-  assert.match(technicalPlanPageSource, /tasks\.startOutlineGeneration/, '招投标 Agent 必须复用原目录生成任务');
-  assert.match(technicalPlanPageSource, /tasks\.startGlobalFactsGeneration/, '招投标 Agent 必须复用原全局事实任务');
+  const generationLaunchSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'technical-plan', 'services', 'generationLaunch.ts'), 'utf-8');
+  assert.match(technicalPlanPageSource, /const startPlanTask\b[^;]*?\blaunchGeneration\(/, '招投标 Agent 必须复用统一生成入口');
+  assert.match(generationLaunchSource, /const\s+api\s*=\s*window\.yibiao\?\.tasks\b/, '统一生成入口必须通过现有任务 API 分发');
+  assert.match(generationLaunchSource, /api\[method\]\(\{\s*\.\.\.payload,\s*checkReferences:\s*true,/, '发起任务时必须保留参考资料检查');
+  assert.match(technicalPlanPageSource, /action\s*===\s*'outline-generation'\s*\)\s*\{(?:(?!else if)[\s\S])*?await\s+startPlanTask\(\s*'startOutlineGeneration',/, '招投标 Agent 必须复用原目录生成任务');
+  assert.match(technicalPlanPageSource, /action\s*===\s*'global-facts'\s*\)\s*\{(?:(?!else if)[\s\S])*?await\s+startPlanTask\(\s*'startGlobalFactsGeneration',/, '招投标 Agent 必须复用原全局事实任务');
   assert.match(technicalPlanPageSource, /确认执行 Agent 建议/, '招投标 Agent 启动后台任务前必须确认');
   assert.doesNotMatch(technicalPlanPageSource, /\.agent\.(?:approve|reject|executeApprovedToolCall)/, '技术方案工作台不得调用实验性 Agent 写入口');
   assert.match(officialDocumentPageSource, /\.agent\.runShadow/, '公文页面必须通过 Agent 获取结构化建议');

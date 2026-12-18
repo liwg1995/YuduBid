@@ -1,3 +1,4 @@
+import { tableDefaults } from '../utils/templateTable.mjs';
 /**
  * 导出格式配置类型、编号格式选项和字号/字体映射表
  */
@@ -96,7 +97,20 @@ export interface TableCellStyleConfig {
   background_color: string;
 }
 
+export type TableLength = { value: number; unit: 'cm' | 'mm' | 'pt' | 'in' | '%' };
 export interface TableStyleConfig {
+  inner_border_width: number;
+  cell_vertical_padding_pt: number;
+  allow_row_split: boolean;
+  repeat_header: boolean;
+  table_width: TableLength;
+  row_height: TableLength;
+  row_rule: 'atLeast' | 'exact';
+  cell_width: TableLength;
+  column_widths: TableLength[];
+  alignment: string;
+  vertical_alignment: 'top' | 'center' | 'bottom';
+  header_fill: boolean;
   border_width: number;
   border_color: string;
   cell_padding_pt: number;
@@ -108,6 +122,7 @@ export interface TableStyleConfig {
   caption_bold: boolean;
   caption_italic: boolean;
   header_row: TableCellStyleConfig;
+  first_column_enabled: boolean;
   first_column: TableCellStyleConfig;
   body_cell: TableCellStyleConfig;
 }
@@ -442,42 +457,6 @@ const DEFAULT_BODY_TEXT: BodyTextStyleConfig = {
   list_indent_chars: 2,
 };
 
-const DEFAULT_TABLE_CELL: TableCellStyleConfig = {
-  font: '宋体',
-  size: '小四',
-  alignment: '左对齐',
-  text_color: '#243048',
-  background_color: '#ffffff',
-};
-
-const DEFAULT_TABLE_STYLE: TableStyleConfig = {
-  border_width: 1,
-  border_color: '#000000',
-  cell_padding_pt: 6,
-  full_width: true,
-  caption_enabled: true,
-  caption_font: '宋体',
-  caption_size: '小五',
-  caption_alignment: '居中对齐',
-  caption_bold: false,
-  caption_italic: false,
-  header_row: {
-    font: '黑体',
-    size: '小四',
-    alignment: '居中对齐',
-    text_color: '#243048',
-    background_color: '#eef5ff',
-  },
-  first_column: {
-    font: '宋体',
-    size: '小四',
-    alignment: '左对齐',
-    text_color: '#243048',
-    background_color: '#ffffff',
-  },
-  body_cell: { ...DEFAULT_TABLE_CELL },
-};
-
 const DEFAULT_IMAGE_STYLE: ImageStyleConfig = {
   max_width_percent: 90,
   alignment: '居中对齐',
@@ -525,21 +504,7 @@ export const DEFAULT_EXPORT_FORMAT: ExportFormatConfig = {
     numbering_template: '',
   })),
   body_text: { ...DEFAULT_BODY_TEXT },
-  table: {
-    border_width: DEFAULT_TABLE_STYLE.border_width,
-    border_color: DEFAULT_TABLE_STYLE.border_color,
-    cell_padding_pt: DEFAULT_TABLE_STYLE.cell_padding_pt,
-    full_width: DEFAULT_TABLE_STYLE.full_width,
-    caption_enabled: DEFAULT_TABLE_STYLE.caption_enabled,
-    caption_font: DEFAULT_TABLE_STYLE.caption_font,
-    caption_size: DEFAULT_TABLE_STYLE.caption_size,
-    caption_alignment: DEFAULT_TABLE_STYLE.caption_alignment,
-    caption_bold: DEFAULT_TABLE_STYLE.caption_bold,
-    caption_italic: DEFAULT_TABLE_STYLE.caption_italic,
-    header_row: { ...DEFAULT_TABLE_STYLE.header_row },
-    first_column: { ...DEFAULT_TABLE_STYLE.first_column },
-    body_cell: { ...DEFAULT_TABLE_STYLE.body_cell },
-  },
+  table: structuredClone(tableDefaults),
   image: { ...DEFAULT_IMAGE_STYLE },
 };
 

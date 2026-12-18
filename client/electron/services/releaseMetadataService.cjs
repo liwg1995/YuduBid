@@ -49,4 +49,28 @@ function createReleaseJsonFetcher({ fetchImpl = (...args) => fetch(...args), now
   };
 }
 
-module.exports = { createReleaseJsonFetcher };
+// 单渠道信息只用于展示，不能作为已核验的安装包返回。
+async function readReleaseChannels(requests, eligible, compare, normalize, logger) {
+  const results = await Promise.allSettled(requests);
+  const limited = results.filter(result => result.status === 'rejected' && result.reason?.status === 429);
+  if (!limited.length) {
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return { payloads: results.map(result => result.value) };
+  }
+  const retryAt = Math.max(...limited.map(result => result.reason.retryAt));
+  const channels = ['GitHub', 'GitCode'];
+  const restricted = results.flatMap((result, i) => limited.includes(result) ? [channels[i]] : []).join('、');
+  const index = results.findIndex(result => result.status === 'fulfilled' && Array.isArray(result.value));
+  const release = results[index]?.value.filter(eligible).sort((a, b) => compare(b.tag_name, a.tag_name))[0];
+  const version = release ? normalize(release.tag_name) : '';
+  const reported = version ? `${channels[index]} 显示版本 ${version}。` : '';
+  const retryTime = new Date(retryAt).toLocaleString('zh-CN', { hour12: false });
+  logger?.warning('update-check-rate-limited', { restricted, retryAt, version });
+  return { pending: {
+    version, name: '', body: '', html_url: '', syncPending: true, retryAt,
+    syncMessage: `${reported}${restricted} 请求受限（429），暂未完成双渠道校验。请在 ${retryTime} 后重试。`,
+  } };
+}
+
+module.exports = { createReleaseJsonFetcher, readReleaseChannels };

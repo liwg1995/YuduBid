@@ -1,3 +1,5 @@
+import { contentArea, restoreTableDefaults, tableGeometry } from '../../../shared/utils/templateTable.mjs';
+import type { TableLength } from '../../../shared/types/exportFormat';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -294,6 +296,24 @@ function MeasurementInput({ label, value, unit, onChange }: MeasurementInputProp
   );
 }
 
+function TableMeasure({ label, length, onChange }: {
+  label: string;
+  length: TableLength;
+  onChange: (value: TableLength) => void;
+}) {
+  return (
+    <div className="export-measurement-control">
+      <BufferedNumberInput type="number" min={0} step={0.1} value={length.value} aria-label={label}
+        onChange={event => onChange({ ...length, value: Math.max(0, Number(event.target.value)) })} />
+      <select aria-label={label + '单位'} value={length.unit}
+        onChange={event => onChange({ ...length, unit: event.target.value as TableLength['unit'] })}>
+        <option value="cm">厘米</option><option value="pt">磅</option><option value="in">英寸</option>
+        <option value="mm">毫米</option><option value="%">百分比</option>
+      </select>
+    </div>
+  );
+}
+
 interface LineSpacingControlProps {
   value: number;
   mode: LineSpacingMode;
@@ -382,21 +402,7 @@ function createDefaultExportFormat(): ExportFormatConfig {
     heading_border: { ...DEFAULT_EXPORT_FORMAT.heading_border, level_cell_colors: [...DEFAULT_EXPORT_FORMAT.heading_border.level_cell_colors] },
     headings: DEFAULT_EXPORT_FORMAT.headings.map((heading) => ({ ...heading })),
     body_text: { ...DEFAULT_EXPORT_FORMAT.body_text },
-    table: {
-      border_width: DEFAULT_EXPORT_FORMAT.table.border_width,
-      border_color: DEFAULT_EXPORT_FORMAT.table.border_color,
-      cell_padding_pt: DEFAULT_EXPORT_FORMAT.table.cell_padding_pt,
-      full_width: DEFAULT_EXPORT_FORMAT.table.full_width,
-      caption_enabled: DEFAULT_EXPORT_FORMAT.table.caption_enabled,
-      caption_font: DEFAULT_EXPORT_FORMAT.table.caption_font,
-      caption_size: DEFAULT_EXPORT_FORMAT.table.caption_size,
-      caption_alignment: DEFAULT_EXPORT_FORMAT.table.caption_alignment,
-      caption_bold: DEFAULT_EXPORT_FORMAT.table.caption_bold,
-      caption_italic: DEFAULT_EXPORT_FORMAT.table.caption_italic,
-      header_row: { ...DEFAULT_EXPORT_FORMAT.table.header_row },
-      first_column: { ...DEFAULT_EXPORT_FORMAT.table.first_column },
-      body_cell: { ...DEFAULT_EXPORT_FORMAT.table.body_cell },
-    },
+    table: structuredClone(DEFAULT_EXPORT_FORMAT.table),
     image: { ...DEFAULT_EXPORT_FORMAT.image },
   };
 }
@@ -425,6 +431,8 @@ export function withExportFormatDefaults(source: ExportFormatConfig): ExportForm
     table: {
       ...defaults.table,
       ...source.table,
+      first_column_enabled: source.table?.first_column_enabled ?? (!!source.table?.first_column &&
+        Object.entries(source.table.first_column).some(([key,value]) => value !== source.table.body_cell?.[key as keyof TableCellStyleConfig])),
       header_row: { ...defaults.table.header_row, ...source.table?.header_row },
       first_column: { ...defaults.table.first_column, ...source.table?.first_column },
       body_cell: { ...defaults.table.body_cell, ...source.table?.body_cell },
@@ -1294,7 +1302,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
           </label>
           <label>
             <span>背景色</span>
-            <input type="color" value={cell.background_color} onChange={(event) => updateTableCell(cellKey, { background_color: event.target.value })} />
+            <input type="color" disabled={cellKey === 'header_row' && !config.table.header_fill} value={cell.background_color} onChange={(event) => updateTableCell(cellKey, { background_color: event.target.value })} />
           </label>
         </div>
       </div>
@@ -1303,23 +1311,98 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
 
   const renderTableSettings = () => (
     <>
+      <div className="settings-row">
+        <div className="settings-row-copy">
+          <strong>表格默认格式</strong>
+          <span>仅还原表格及表题格式，保留其他模板设置。</span>
+        </div>
+        <button type="button" className="secondary-action" disabled={saving} onClick={() => {
+          setConfig(restoreTableDefaults);
+          showToast('已还原表格默认设置，保存后生效', 'success');
+        }}>还原默认设置</button>
+      </div>
       <div className="settings-list">
         <label className="settings-row">
-          <div className="settings-row-copy"><strong>线框宽度</strong></div>
+          <div className="settings-row-copy"><strong>外框宽度（磅）</strong><span>设为 0 时隐藏外框。</span></div>
           <BufferedNumberInput type="number" min={0} max={10} step={0.5} value={config.table.border_width} onChange={(event) => updateTable({ border_width: Number(event.target.value) })} />
+        </label>
+        <label className="settings-row">
+          <div className="settings-row-copy"><strong>内部网格宽度（磅）</strong><span>设为 0 时隐藏内部网格。</span></div>
+          <BufferedNumberInput type="number" min={0} max={10} step={0.25} value={config.table.inner_border_width} onChange={event => updateTable({ inner_border_width: Number(event.target.value) })} />
         </label>
         <label className="settings-row">
           <div className="settings-row-copy"><strong>线框颜色</strong></div>
           <input type="color" value={config.table.border_color} onChange={(event) => updateTable({ border_color: event.target.value })} />
         </label>
         <label className="settings-row">
-          <div className="settings-row-copy"><strong>单元格内边距</strong></div>
-          <BufferedNumberInput type="number" min={0} max={50} step={1} value={config.table.cell_padding_pt} onChange={(event) => updateTable({ cell_padding_pt: Number(event.target.value) })} />
+          <div className="settings-row-copy"><strong>单元格左右内边距（磅）</strong></div>
+          <BufferedNumberInput type="number" min={0} max={50} step={0.1} value={config.table.cell_padding_pt} onChange={(event) => updateTable({ cell_padding_pt: Number(event.target.value) })} />
+        </label>
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>单元格上下内边距（磅）</strong></div>
+          <BufferedNumberInput aria-label="单元格上下内边距（磅）" type="number" min={0} max={50} step={0.1} value={config.table.cell_vertical_padding_pt} onChange={event => updateTable({ cell_vertical_padding_pt: Number(event.target.value) })} />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>表头底色</strong><span>关闭后首行无填充，保留已选颜色。</span></div>
+          <AppSwitch aria-label="表头底色" checked={config.table.header_fill} onCheckedChange={header_fill => updateTable({ header_fill })} />
+        </div>
+        <label className="settings-row">
+          <div className="settings-row-copy"><strong>表格对齐</strong></div>
+          <select value={config.table.alignment} onChange={event => updateTable({ alignment: event.target.value })}>
+            {['左对齐','居中对齐','右对齐'].map(item => <option key={item}>{item}</option>)}
+          </select>
         </label>
         <label className="settings-row">
-          <div className="settings-row-copy"><strong>表格铺满页面</strong></div>
-          <AppSwitch checked={config.table.full_width} onCheckedChange={(checked) => updateTable({ full_width: checked })} />
+          <div className="settings-row-copy"><strong>单元格垂直对齐</strong></div>
+          <select value={config.table.vertical_alignment} onChange={event => updateTable({ vertical_alignment: event.target.value as TableStyleConfig['vertical_alignment'] })}>
+            <option value="top">靠上</option><option value="center">居中</option><option value="bottom">靠下</option>
+          </select>
         </label>
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>行高</strong><span>0 为自动，最高为正文区高度，百分比按此换算。固定值过小会截断文字。</span></div>
+          <div className="export-line-spacing-control">
+            <select aria-label="行高规则" value={config.table.row_rule} onChange={event => updateTable({ row_rule: event.target.value as TableStyleConfig['row_rule'] })}>
+              <option value="atLeast">最小值</option><option value="exact">固定值</option>
+            </select>
+            <TableMeasure label="行高" length={config.table.row_height} onChange={row_height => updateTable({ row_height })} />
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>允许跨页断行</strong></div>
+          <AppSwitch aria-label="允许跨页断行" checked={config.table.allow_row_split} onCheckedChange={allow_row_split => updateTable({ allow_row_split })} />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>跨页重复表头</strong><span>在每页顶部重复首行。</span></div>
+          <AppSwitch aria-label="跨页重复表头" checked={config.table.repeat_header} onCheckedChange={repeat_header => updateTable({ repeat_header })} />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>表格铺满正文区</strong><span>双栏时使用单栏宽度。关闭可自定义表宽。</span></div>
+          <AppSwitch aria-label="表格铺满正文区" checked={config.table.full_width} onCheckedChange={full_width => updateTable({ full_width })} />
+        </div>
+        {!config.table.full_width && <div className="settings-row">
+          <div className="settings-row-copy"><strong>表格宽度</strong><span>0 为自动，最大为正文区宽度。</span></div>
+          <TableMeasure label="表格宽度" length={config.table.table_width} onChange={table_width => updateTable({ table_width })} />
+        </div>}
+        {!config.table.full_width && !config.table.table_width.value && <div className="settings-row">
+          <div className="settings-row-copy"><strong>默认单元格宽度</strong><span>自动表宽时用于未指定列。0 为自动，百分比相对正文区。</span></div>
+          <TableMeasure label="默认单元格宽度" length={config.table.cell_width} onChange={cell_width => updateTable({ cell_width })} />
+        </div>}
+        <div className="settings-row">
+          <div className="settings-row-copy"><strong>逐列设置宽度</strong>
+            <span>百分比按表宽计算，自动表宽时按正文区计算。未指定的列使用默认宽度或平分余量。超出可用宽度时按比例调整。</span>
+          </div>
+          <div className="export-column-actions">
+            <button className="secondary-action" type="button" onClick={() => updateTable({ column_widths: [...config.table.column_widths, { value: 0, unit: '%' }] })}>添加列宽</button>
+            {!!config.table.column_widths.length && <button className="secondary-action" type="button" onClick={() => updateTable({ column_widths: config.table.column_widths.slice(0,-1) })}>移除末项</button>}
+          </div>
+        </div>
+        {config.table.column_widths.map((length, index) => (
+          <div className="settings-row" key={index}>
+            <div className="settings-row-copy"><strong>第 {index + 1} 列</strong></div>
+            <TableMeasure label={`第 ${index + 1} 列宽度`} length={length}
+              onChange={next => updateTable({ column_widths: config.table.column_widths.map((item,i) => i === index ? next : item) })} />
+          </div>
+        ))}
       </div>
       <div className="export-template-subsection">
         <div className="export-template-subsection-head">
@@ -1361,9 +1444,17 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
           ) : null}
         </div>
       </div>
-      {renderTableCellSettings('首行', 'header_row')}
-      {renderTableCellSettings('首列', 'first_column')}
-      {renderTableCellSettings('其余单元格', 'body_cell')}
+      {renderTableCellSettings('表头（首行）', 'header_row')}
+      {renderTableCellSettings('表格正文', 'body_cell')}
+      <label className="settings-row">
+        <div className="settings-row-copy">
+          <strong>单独设置首列样式</strong>
+          <small>关闭时首列沿用表格正文样式，表头保持不变。</small>
+        </div>
+        <AppSwitch aria-label="单独设置首列样式" checked={config.table.first_column_enabled}
+          onCheckedChange={checked => updateTable({ first_column_enabled: checked })} />
+      </label>
+      {config.table.first_column_enabled && renderTableCellSettings('首列（不含表头）', 'first_column')}
     </>
   );
 
@@ -1769,10 +1860,20 @@ export function TemplatePreview({ config, previewStyle, showGuide = false }: { c
   };
 
   const previewBlocks = useMemo<PreviewBlock[]>(() => {
+    const area = contentArea(config.page, PAPER_DIMENSIONS[config.page.paper_size as PaperSize] || PAPER_DIMENSIONS.a4);
+    const grid = tableGeometry(config.table, area, 3);
     const serviceTable = (
       <figure className="export-template-table-figure">
         {config.table.caption_enabled ? <figcaption>表 1 项目实施阶段</figcaption> : null}
-        <table>
+        <table style={{
+          width: grid.width ? `${100 * grid.width / area.width}%` : 'auto',
+          tableLayout: grid.width ? 'fixed' : 'auto',
+          marginLeft: config.table.alignment === '左对齐' ? 0 : 'auto',
+          marginRight: config.table.alignment === '右对齐' ? 0 : 'auto',
+          '--ef-row-height': grid.row ? `${grid.row / 20}pt` : 'auto',
+          '--ef-cell-align': config.table.vertical_alignment === 'center' ? 'middle' : config.table.vertical_alignment,
+        } as CSSProperties}>
+          {!!grid.width && <colgroup>{grid.columns.map((width,i) => <col key={i} style={{ width: `${100 * width / grid.width}%` }} />)}</colgroup>}
           <thead>
             <tr>
               <th>阶段</th>

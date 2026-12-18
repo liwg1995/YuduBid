@@ -28,6 +28,7 @@ function consumeRoutingAttempt() {
 }
 function failureReason(error) {
   const message = String(error?.message || '');
+  if (error?.code === 'AI_GATEWAY_HTML') return `服务返回网页（HTTP ${error.status}）`;
   if (error?.code === 'AI_EMPTY_OUTPUT') return '连续空正文';
   if (/余额|额度|quota|credit|balance|billing/i.test(message)) return '额度或余额不足';
   if ([401, 403].includes(Number(error?.status || error?.statusCode))) return '鉴权或权限异常';
@@ -53,52 +54,108 @@ function compatible(primary, candidate, request) {
   if ((chars > 12000 || Number(source.context_length_limit) > 0) && !(Number(target.context_length_limit) >= Math.max(Number(source.context_length_limit) || 0, Math.ceil(chars / 2) + (Number(source.output_token_limit) || 1024)))) return false;
   return true;
 }
-function createTextModelRouter() {
+function createTextModelRouter(clock = Date.now) {
+  const probing = new Map();
   const cooling = new Map();
+  const transientFailures = new Map();
   return async function route(config, request, operation) {
     const setting = normalizeRouting(config.text_model_routing);
     if (!setting.enabled || !setting.backup_ids.length || request.disable_model_fallback) return operation(config, request);
     const entries = config.text_model_presets?.entries || [];
     const candidates = [{ config, name: config.model_name || '默认模型' }];
+    let incompatible = 0, skippedCooling = 0;
     for (const id of setting.backup_ids) {
       const preset = entries.find(entry => entry.id === id);
       if (!preset?.config) continue;
       const { provider, ...profile } = preset.config;
       if (!profile.base_url || !profile.model_name || (provider !== 'ollama' && !profile.api_key)) continue;
       const next = { ...config, ...profile, text_model_provider: provider, text_model_profiles: { ...config.text_model_profiles, [provider]: profile } };
-      if (candidates.some(item => modelKey(item.config) === modelKey(next)) || !compatible(config, next, request)) continue;
+      if (candidates.some(item => modelKey(item.config) === modelKey(next))) continue;
+      if (!compatible(config, next, request)) { incompatible++; continue; }
       candidates.push({ config: next, name: preset.name || profile.model_name });
     }
     const budget = { used: 0, modelUsed: 0, signal: request.signal };
-    let lastError, attempted = 0;
+    let lastError, attempted = 0, lastReason;
     for (const candidate of candidates) {
       if (attempted >= 3 || budget.used >= 5 || request.signal?.aborted) break;
       const key = modelKey(candidate.config);
-      if ((cooling.get(key) || 0) > Date.now()) continue;
+      // 冷却到期后只让一个真实请求试用默认模型，避免并发任务同时重试。
+      const isPrimary = candidate === candidates[0];
+      if (isPrimary && probing.has(key) && !candidates.slice(1).some(item => {
+        const other = modelKey(item.config);
+        return !probing.has(other) && (cooling.get(other) || 0) <= clock();
+      })) {
+        // 没有兼容的备用模型时等待探测结束，取消请求无需等到探测返回。
+        const pending = probing.get(key);
+        await new Promise((resolve, reject) => {
+          const cancel = () => reject(Object.assign(new Error('AI 请求已取消'), { name: 'AbortError' }));
+          request.signal?.addEventListener('abort', cancel, { once: true });
+          pending.then(() => {
+            request.signal?.removeEventListener('abort', cancel);
+            resolve();
+          });
+        });
+      }
+      if ((cooling.get(key) || 0) > clock() || probing.has(key)) {
+        if (probing.has(key)) lastReason = '默认模型正在恢复验证';
+        skippedCooling++;
+        continue;
+      }
+      const probe = isPrimary && cooling.has(key);
       attempted += 1;
       budget.modelUsed = 0;
-      let streamed = false;
+      let streamed = false, finishProbe;
       const routedRequest = { ...request, max_request_attempts: Math.min(request.max_request_attempts || 2, 2), max_retries: 0,
         ...(request.streamCallback && { streamCallback: value => { if (typeof value === 'string' ? value.length : value?.content?.length) streamed = true; return request.streamCallback(value); } }) };
-      if (attempted > 1 || candidate !== candidates[0]) await request.progressCallback?.(`已自动切换至 ${candidate.name}，继续当前请求；默认模型设置保持不变。`);
+      if (attempted > 1 || candidate !== candidates[0]) await request.progressCallback?.(`${lastReason || "默认模型冷却中"}，已自动切换至 ${candidate.name}，仅重试当前请求。`);
       try {
+        if (probe) {
+          probing.set(key, new Promise(resolve => { finishProbe = resolve; }));
+          await request.progressCallback?.('默认模型冷却结束，使用当前请求验证恢复情况。');
+        }
         const result = await budgets.run(budget, () => operation(candidate.config, routedRequest));
         cooling.delete(key);
+        transientFailures.delete(key);
+        if (probe) {
+          console.debug('[text-model-routing]', { recovered: true });
+          Promise.resolve().then(() => request.progressCallback?.('默认模型已恢复，后续请求优先使用默认模型。')).catch(() => {});
+        }
         return result;
       } catch (error) {
         lastError = error;
         if (!streamed && error?.code === 'MODEL_ROUTING_BUDGET') break;
         if (streamed || !canSwitch(error, request)) throw error;
         const reason = failureReason(error);
-        const cooldown = /鉴权|额度/.test(reason) ? 10 * 60_000 : 60_000;
-        if (cooling.size > 100) cooling.clear();
-        cooling.set(key, Date.now() + Math.max(cooldown, Math.min(24 * 60 * 60_000, Number(error.retryAfterMs) || 0)));
-        await request.progressCallback?.(`${candidate.name}：${reason}，暂时避开该模型，正在选择已允许的备用模型。`);
+        lastReason = reason;
+        const status = Number(error.status || error.statusCode);
+        const hardFailure = [401, 403].includes(status) || /鉴权|额度/.test(reason);
+        const retryAfter = Math.min(24 * 60 * 60_000, Number(error.retryAfterMs) || 0);
+        const requestSpecific = status === 413 || /能力不匹配/.test(reason) || error.code === 'MODEL_ROUTING_NEXT';
+        const now = clock();
+        // 单次请求耗尽重试后只切换该请求，避免短时抖动使整批章节绕过默认模型。
+        const repeated = (transientFailures.get(key) || 0) > now;
+        const cool = hardFailure || retryAfter > 0 || (!requestSpecific && (!isPrimary || probe || repeated));
+        if (cool) {
+          if (cooling.size > 100) cooling.clear();
+          cooling.set(key, now + Math.max(hardFailure ? 600_000 : 60_000, retryAfter));
+          transientFailures.delete(key);
+        } else if (!requestSpecific) {
+          if (transientFailures.size > 100) transientFailures.clear();
+          transientFailures.set(key, now + 60_000);
+        }
+        console.debug('[text-model-routing]', { attempt: attempted, requests: budget.used, status: status || undefined, reason, cool, incompatible, skippedCooling });
+        await request.progressCallback?.(`${candidate.name}：${reason}。${cool ? '该模型暂时冷却。' : '仅本次请求尝试备用模型。'}`);
+      } finally {
+        if (finishProbe) { probing.delete(key); finishProbe(); }
       }
     }
     if (request.signal?.aborted) { const error = new Error('AI 请求已取消'); error.name = 'AbortError'; throw error; }
     if (lastError) {
-      const error = new Error(`自动切换未取得有效结果（已尝试 ${attempted} 个模型、${budget.used} 次请求）：${lastError.message}`);
+      const skipped = [
+        incompatible ? `${incompatible} 个备用模型的上下文、输出或图片能力不足或未配置` : '',
+        skippedCooling ? `${skippedCooling} 个模型冷却中` : '',
+      ].filter(Boolean).join('，');
+      const error = new Error(`模型请求失败（已尝试 ${attempted} 个模型、${budget.used} 次请求）：${lastError.message}${skipped ? '（' + skipped + '）' : ''}`);
       error.code = 'MODEL_ROUTING_EXHAUSTED'; error.aiRequestRetryable = false;
       throw error;
     }

@@ -85,17 +85,18 @@ function verifyArtifact(inputPath) {
     'electron/services/softwareCopyrightCodePipeline.cjs',
     'electron/services/softwareCopyrightDraftHistory.cjs',
     'electron/utils/safeImageDimensions.cjs',
-    'vendor/safe-image-size/index.cjs',
+    'node_modules/image-size/index.cjs',
   ];
   const missingEntries = requiredEntries.filter((entry) => !entries.has(entry));
   assert(!missingEntries.length, `app.asar 缺少核心文件：${missingEntries.join('、')}`);
 
+  // 打包器将本地 file: 依赖放到实际加载路径，核对内容避免误带上游版本。
+  const safeImageSize = fs.readFileSync(path.join(clientDir, 'vendor/safe-image-size/index.cjs'));
+  assert(asar.extractFile(archivePath, 'node_modules/image-size/index.cjs').equals(safeImageSize), '产物未使用本地禁用版 image-size');
+
   const packagedPackage = JSON.parse(asar.extractFile(archivePath, 'package.json').toString('utf-8'));
   assert(packagedPackage.version === packageJson.version, `产物版本 ${packagedPackage.version} 与源码版本 ${packageJson.version} 不一致`);
   assert(packagedPackage.main === packageJson.main, '产物主进程入口与源码配置不一致');
-
-  const nativeModule = findFirst(unpackedDir, (target, entry) => entry.isFile() && entry.name === 'better_sqlite3.node');
-  assert(nativeModule, '产物缺少 better-sqlite3 原生模块');
 
   let executablePath;
   let architecture = 'unknown';
@@ -140,6 +141,14 @@ function verifyArtifact(inputPath) {
       distributables.push({ type: 'blockmap', path: blockMapPath, size: fs.statSync(blockMapPath).size, sha256: sha256(blockMapPath) });
     }
   }
+
+  const targetOS = artifact.platform === 'mac' ? 'darwin' : 'win32';
+  const sqliteDir = path.join(unpackedDir, 'node_modules', 'better-sqlite3');
+  const nativeModule = [
+    path.join(sqliteDir, 'prebuilds', targetOS + '-' + architecture + '.node'),
+    path.join(sqliteDir, 'build', 'Release', 'better_sqlite3.node'),
+  ].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
+  assert(nativeModule, '产物缺少与目标平台匹配的 better-sqlite3 原生模块');
 
   return {
     success: true,

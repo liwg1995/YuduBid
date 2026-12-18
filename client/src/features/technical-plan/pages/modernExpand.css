@@ -115,7 +115,7 @@
 .expand-chapter-tree .ant-tree { background: transparent; font-size: 14px; }
 .expand-chapter-tree .ant-tree-treenode { align-items: flex-start; padding-bottom: 4px; }
 .expand-chapter-tree .ant-tree-node-content-wrapper { flex: 1; min-width: 0; padding: 4px 8px; }
-.expand-chapter-tree .ant-tree-checkbox, .expand-chapter-tree .ant-tree-switcher { margin-top: 4px; }
+.expand-chapter-tree .ant-tree-treenode > :is(.ant-tree-checkbox, .ant-tree-switcher) { align-self: center; margin-block: 0; }
 .expand-chapter-tree .ant-tree-title { display: block; }
 .expand-chapter-label { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; line-height: 22px; }
 .expand-chapter-number { flex: 0 0 auto; color: var(--yb-text-soft); font-size: 12px; font-variant-numeric: tabular-nums; }

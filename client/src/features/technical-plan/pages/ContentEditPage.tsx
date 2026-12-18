@@ -1,3 +1,12 @@
+import { contentChapters, isOverviewChapter } from '../../../shared/utils/planChapters.mjs';
+import OverviewSettings from '../components/OverviewSettings';
+import { wordTolerance } from '../../../shared/utils/wordTolerance.mjs';
+import { ReviewActivity, ReviewResult } from '../components/ReviewStatus';
+import useChapterScroll from '../hooks/useChapterScroll';
+import TaskMeter from '../components/TaskMeter';
+import BatchFigures from '../components/BatchFigures';
+import FigureTools from '../components/FigureTools';
+import FigureSettings from '../components/FigureSettings';
 import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import { buildScoringResponse } from '../services/scoringResponse';
 import { findOriginalPlanSection, getOriginalPlanSections, mappingFingerprint } from '../services/originalPlanSections';
@@ -9,10 +18,9 @@ import WordPreviewDialog from '../components/WordPreviewDialog';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import * as Switch from '@radix-ui/react-switch';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Components } from 'react-markdown';
-import { DetailHelpLink, MarkdownEditor, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
+import { AppSwitch, DetailHelpLink, MarkdownEditor, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
 import type { ClientConfig, ImageModelStatus, OutlineData, OutlineItem } from '../../../shared/types';
 import { countReadableWords } from '../../../shared/utils/wordCount';
 import type { BackgroundTaskState, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentImageStats, ContentTableRequirement, TechnicalPlanWorkflowKind } from '../types';
@@ -24,6 +32,7 @@ import './modernContentEdit.css';
 const ContentWordPreview = lazy(() => import('../components/ContentWordPreview'));
 
 interface ContentEditPageProps {
+  startPlanTask: import('../services/generationLaunch').LaunchGeneration;
   hasOriginalPlan?: boolean;
   projectId?: string;
   workflowKind?: TechnicalPlanWorkflowKind;
@@ -32,7 +41,10 @@ interface ContentEditPageProps {
   originalPlanMapping?: { status: string; content: string; error?: string };
   onSuggestOriginalMapping: () => Promise<void>;
   scoringCoverage?: { status: string; content: string; error?: string };
-  onCheckScoringCoverage: () => Promise<void>;
+  reviewProgress?: string;
+  reviewPercent?: number;
+  deviationReview?: { status: string; content: string; error?: string };
+  onCheckScoringCoverage: (kind: 'scoring'|'deviation') => Promise<void>;
   onExportScoringResponse: () => Promise<void>;
   onFillEmptyChapters: (chapters: Array<{ nodeId: string; content: string }>) => Promise<void>;
   outlineData: OutlineData | null;
@@ -42,14 +54,13 @@ interface ContentEditPageProps {
   onDraftDirtyChange?: (dirty: boolean) => void;
   onSelectedItemChange?: (itemId: string) => void;
   onContentGenerationOptionsChange: (options: ContentGenerationOptions) => Promise<void> | void;
-  onContentSaved: (item: OutlineItem, content: string) => Promise<void> | void;
+  onContentSaved: (item: OutlineItem, content: string, discardFigureFailure?:boolean) => Promise<void> | void;
 }
 
 type TreeStatus = ContentGenerationSectionStatus | 'partial' | 'planning';
 
 interface OutlineNodeMeta {
   status: TreeStatus;
-  leafCount: number;
   words: number;
 }
 
@@ -115,11 +126,7 @@ function ContentWritingWaiting({ phase, progress }: { phase: 'planning' | 'runni
   );
 }
 
-const imageModelStatusLabels: Record<ImageModelStatus, string> = {
-  untested: '未测试',
-  available: '可用',
-  unavailable: '不可用',
-};
+
 
 const tableRequirementOptions: Array<{ value: ContentTableRequirement; label: string; description: string }> = [
   { value: 'none', label: '不要', description: '不编排表格' },
@@ -132,11 +139,11 @@ const defaultContentGenerationOptions: ContentGenerationOptions = {
   useAiImages: false,
   aiImageStyle: 'auto',
   maxAiImages: 6,
-  useMermaidImages: true,
+  useMermaidImages: false, useSvgImages:true, imageQuantity:30,
   illustrateEverySection: false,
-  useHtmlImages: true,
+  useHtmlImages: false,
   maxHtmlImages: 10,
-  useTechnicalDiagrams: true,
+  useTechnicalDiagrams: false,
   tableRequirement: 'heavy',
   minimumWords: 0,
   maximumWords: 0,
@@ -152,17 +159,15 @@ function isContentTableRequirement(value: unknown): value is ContentTableRequire
   return tableRequirementOptions.some((option) => option.value === value);
 }
 
-function buildDefaultGenerationOptions(imageModelAvailable: boolean, leafCount: number, technicalDiagramAvailable = false): ContentGenerationOptions {
+function buildDefaultGenerationOptions(leafCount: number): ContentGenerationOptions {
   return {
     ...defaultContentGenerationOptions,
-    useAiImages: imageModelAvailable,
-    useTechnicalDiagrams: technicalDiagramAvailable,
     maxAiImages: Math.min(defaultContentGenerationOptions.maxAiImages, Math.max(1, leafCount)),
   };
 }
 
 function normalizeGenerationOptions(options: ContentGenerationOptions | undefined, imageModelAvailable: boolean, leafCount: number, isExpansionWorkflow = false, technicalDiagramAvailable = false): ContentGenerationOptions {
-  const fallback = buildDefaultGenerationOptions(imageModelAvailable, leafCount, technicalDiagramAvailable);
+  const fallback = buildDefaultGenerationOptions(leafCount);
   const maxAiImagesLimit = Math.max(1, leafCount);
   const requestedMaxAiImages = Number(options?.maxAiImages ?? fallback.maxAiImages);
   const requestedMinimumWords = Number(options?.minimumWords ?? fallback.minimumWords);
@@ -177,14 +182,17 @@ function normalizeGenerationOptions(options: ContentGenerationOptions | undefine
     useAiImages: Boolean(options?.useAiImages ?? fallback.useAiImages) && imageModelAvailable,
     aiImageStyle: options?.aiImageStyle ?? 'auto',
     maxAiImages: Math.max(0, Math.min(Number.isFinite(requestedMaxAiImages) ? Math.round(requestedMaxAiImages) : fallback.maxAiImages, maxAiImagesLimit)),
+    useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30),
+    figureIndex:options?.figureIndex,svgMode:options?.svgMode,figureTheme:options?.figureTheme,figureStyle:options?.figureStyle,
     useMermaidImages: Boolean(options?.useMermaidImages ?? fallback.useMermaidImages),
-    illustrateEverySection: Boolean(options?.illustrateEverySection ?? (options ? true : fallback.illustrateEverySection)),
+    illustrateEverySection: Boolean(options?.illustrateEverySection ?? false),
     useHtmlImages: Boolean(options?.useHtmlImages ?? fallback.useHtmlImages),
     maxHtmlImages: Math.max(0, Math.min(30, Math.round(Number(options?.maxHtmlImages ?? fallback.maxHtmlImages) || 0))),
     useTechnicalDiagrams: Boolean(options?.useTechnicalDiagrams ?? fallback.useTechnicalDiagrams) && technicalDiagramAvailable,
     tableRequirement: isContentTableRequirement(tableRequirement) ? tableRequirement : fallback.tableRequirement,
     minimumWords: Math.max(0, Number.isFinite(requestedMinimumWords) ? Math.round(requestedMinimumWords) : fallback.minimumWords),
     maximumWords: Math.max(0, Number.isFinite(requestedMaximumWords) ? Math.round(requestedMaximumWords) : fallback.maximumWords ?? 0),
+    overviewOverrides: options?.overviewOverrides,
     sectionWords: Math.max(0, Number.isFinite(requestedSectionWords) ? Math.round(requestedSectionWords) : fallback.sectionWords ?? 0),
     wordCountRepair: Boolean(options?.wordCountRepair ?? fallback.wordCountRepair),
     layoutCheck: Boolean(options?.layoutCheck ?? fallback.layoutCheck),
@@ -245,60 +253,13 @@ function displayOutlineTitle(item: OutlineItem | null | undefined) {
   return String(item?.title || item?.id || '未命名小节').trim() || '未命名小节';
 }
 
-function getTreeStatus(item: OutlineItem, sections: ContentGenerationSections): TreeStatus {
-  if (!item.children?.length) {
-    return getLeafStatus(item, sections);
-  }
-
-  const childStatuses = item.children.map((child) => getTreeStatus(child, sections));
-  if (childStatuses.some((status) => status === 'running')) {
-    return 'running';
-  }
-  if (childStatuses.every((status) => status === 'success')) {
-    return 'success';
-  }
-  if (childStatuses.some((status) => status === 'error')) {
-    return 'error';
-  }
-  if (childStatuses.some((status) => status === 'success' || status === 'partial')) {
-    return 'partial';
-  }
-
-  return 'idle';
-}
-
-function getParentStatus(childStatuses: TreeStatus[]): TreeStatus {
-  if (childStatuses.some((status) => status === 'running')) return 'running';
-  if (childStatuses.every((status) => status === 'success')) return 'success';
-  if (childStatuses.some((status) => status === 'error')) return 'error';
-  if (childStatuses.some((status) => status === 'success' || status === 'partial')) return 'partial';
-  if (childStatuses.some((status) => status === 'planning')) return 'planning';
-  return 'idle';
-}
-
 function buildOutlineMeta(items: OutlineItem[], sections: ContentGenerationSections, planning: boolean) {
   const meta = new Map<string, OutlineNodeMeta>();
-
-  function visit(item: OutlineItem): OutlineNodeMeta {
-    if (!item.children?.length) {
-      const baseStatus = getLeafStatus(item, sections);
-      const status: TreeStatus = planning && baseStatus === 'idle' ? 'planning' : baseStatus;
-      const nodeMeta: OutlineNodeMeta = { status, leafCount: 1, words: countWords(getLeafContent(item, sections)) };
-      meta.set(item.id, nodeMeta);
-      return nodeMeta;
-    }
-
-    const children = item.children.map(visit);
-    const nodeMeta = {
-      status: getParentStatus(children.map((child) => child.status)),
-      leafCount: children.reduce((sum, child) => sum + child.leafCount, 0),
-      words: children.reduce((sum, child) => sum + child.words, 0),
-    };
-    meta.set(item.id, nodeMeta);
-    return nodeMeta;
+  for (const item of items) {
+    const baseStatus = getLeafStatus(item, sections);
+    const status = planning && baseStatus === 'idle' ? 'planning' : baseStatus;
+    meta.set(item.id, { status, words:countWords(getLeafContent(item, sections)) });
   }
-
-  items.forEach(visit);
   return meta;
 }
 
@@ -335,6 +296,7 @@ const MarkdownContent = memo(function MarkdownContent({ content, onPreviewImage 
 });
 
 function ContentEditPage({
+  startPlanTask,
   hasOriginalPlan,
   projectId,
   workflowKind = 'technical-plan',
@@ -342,7 +304,10 @@ function ContentEditPage({
   techRequirements,
   originalPlanMapping,
   onSuggestOriginalMapping,
-  scoringCoverage,
+  reviewProgress,
+  reviewPercent,
+  scoringCoverage: scoringTask,
+  deviationReview,
   onCheckScoringCoverage,
   onExportScoringResponse,
   onFillEmptyChapters,
@@ -358,6 +323,8 @@ function ContentEditPage({
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const isExpansionWorkflow = Boolean(hasOriginalPlan);
+  const chapters = useMemo(() => contentChapters(outlineData?.outline), [outlineData]);
+  const overviews = useMemo(() => chapters.filter(isOverviewChapter), [chapters]);
   const leaves = useMemo(() => outlineData?.outline ? collectLeafItems(outlineData.outline) : [], [outlineData]);
   const [selectedItemId, setSelectedItemId] = useState('');
   const [focused, setFocused] = useState(false);
@@ -383,6 +350,7 @@ function ContentEditPage({
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const imageInsertRef = useRef<((markdown: string) => void) | null>(null);
   const [confirmRegenerateItem, setConfirmRegenerateItem] = useState<OutlineItem | null>(null);
+  const [singleOverrides, setSingleOverrides] = useState<ContentGenerationOptions['overviewOverrides']>();
   const [requirementItem, setRequirementItem] = useState<OutlineItem | null>(null);
   const [regenerateRequirement, setRegenerateRequirement] = useState('');
   const [statsCollapsed, setStatsCollapsed] = useState(false);
@@ -395,10 +363,9 @@ function ContentEditPage({
   const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
   const [wordPreview, setWordPreview] = useState<{ sectionId: string; title: string; content: string; projectName: string } | null>(null);
   const [pausePending, setPausePending] = useState(false);
-  const firstLeafId = leaves[0]?.id || '';
+  const firstChapterId = chapters[0]?.id || '';
   const selectedItem = outlineData?.outline && selectedItemId ? findItem(outlineData.outline, selectedItemId) : null;
-  const selectedIsLeaf = Boolean(selectedItem && !selectedItem.children?.length);
-  const selectedContent = selectedItem && selectedIsLeaf ? getLeafContent(selectedItem, sections) : '';
+  const selectedContent = selectedItem ? getLeafContent(selectedItem, sections) : '';
   const running = task?.status === 'running';
   const pausing = task?.status === 'pausing' || pausePending;
   const paused = task?.status === 'paused';
@@ -414,18 +381,19 @@ function ContentEditPage({
   const auditing = phaseVisible && contentStats?.phase === 'auditing';
   const illustrating = phaseVisible && contentStats?.phase === 'illustrating';
   const layoutChecking = phaseVisible && contentStats?.phase === 'layout-checking';
-  const outlineMeta = useMemo(() => outlineData?.outline ? buildOutlineMeta(outlineData.outline, sections, planning) : new Map<string, OutlineNodeMeta>(), [outlineData, planning, sections]);
-  const contentSummary = useMemo(() => leaves.reduce((summary, item) => {
+  const outlineMeta = useMemo(() => buildOutlineMeta(chapters, sections, planning), [chapters, planning, sections]);
+  const statusForItem = useCallback((id: string) => outlineMeta.get(id)?.status || 'idle', [outlineMeta]);
+  const contentSummary = useMemo(() => chapters.reduce((summary, item) => {
     const status = getLeafStatus(item, sections);
     return {
       completedCount: summary.completedCount + (status === 'success' ? 1 : 0),
       failedCount: summary.failedCount + (status === 'error' ? 1 : 0),
       totalWords: summary.totalWords + (outlineMeta.get(item.id)?.words || 0),
     };
-  }, { completedCount: 0, failedCount: 0, totalWords: 0 }), [leaves, outlineMeta, sections]);
+  }, { completedCount: 0, failedCount: 0, totalWords: 0 }), [chapters, outlineMeta, sections]);
   const { completedCount, failedCount, totalWords } = contentSummary;
-  const progress = leaves.length ? Math.round((completedCount / leaves.length) * 100) : 0;
-  const planningTotal = contentStats?.planning_total || leaves.length;
+  const progress = chapters.length ? Math.round((completedCount / chapters.length) * 100) : 0;
+  const planningTotal = contentStats?.planning_total || chapters.length;
   const planningCompleted = contentStats?.planning_completed || 0;
   const planningProgress = planningTotal ? Math.round((planningCompleted / planningTotal) * 100) : 0;
   const outlineExpansionTotal = contentStats?.outline_expansion_total || 3;
@@ -440,9 +408,9 @@ function ContentEditPage({
   const outlineExpansionProgress = outlineExpansionStepTotal ? Math.round((outlineExpansionStepCompleted / outlineExpansionStepTotal) * 100) : 0;
   const minimumWords = contentStats?.minimum_words ?? contentGenerationOptions?.minimumWords ?? 0;
   const currentWords = contentStats?.current_words ?? totalWords;
-  const minimumWordsUnmet = minimumWords > 0 && currentWords < minimumWords;
-  const canRetryMinimumWords = taskFailed && contentGenerationOptions?.wordCountRepair === true && minimumWordsUnmet && completedCount === leaves.length;
-  const canFinishGeneration = taskFailed && completedCount === leaves.length && leaves.length > 0 && !canRetryMinimumWords;
+  const minimumWordsUnmet = minimumWords > 0 && currentWords < wordTolerance(minimumWords).lower;
+  const canRetryMinimumWords = taskFailed && contentGenerationOptions?.wordCountRepair === true && minimumWordsUnmet && completedCount === chapters.length;
+  const canFinishGeneration = taskFailed && completedCount === chapters.length && chapters.length > 0 && !canRetryMinimumWords;
   const latestTaskLog = task?.logs?.[task.logs.length - 1] || '';
   const taskErrorMessage = task?.error || latestTaskLog || '正文生成任务失败';
   const wordExpansionProgress = minimumWords ? Math.min(100, Math.round((currentWords / minimumWords) * 100)) : 0;
@@ -476,11 +444,11 @@ function ContentEditPage({
           ? auditFixTotal ? `${auditFixCompleted}/${auditFixTotal}` : `${auditGroupCompleted}/${auditGroupTotal}`
           : illustrating
             ? `${illustrationCompleted}/${illustrationTotal}`
-            : `${completedCount}/${leaves.length}`;
+            : `${completedCount}/${chapters.length}`;
   const progressPhaseLabel = planning ? '正文编排' : outlineExpanding ? '正文补目录' : expanding ? '字数修复' : auditing ? '全文一致性审计' : illustrating ? '正文配图' : layoutChecking ? '格式自检' : '正文生成';
   const progressTrackClass = `content-generation-progress-track${planning ? ' is-planning' : ''}${outlineExpanding ? ' is-outline-expanding' : ''}${auditing ? ' is-auditing' : ''}${illustrating ? ' is-illustrating' : ''}${taskInFlight && (planning || outlineExpanding || expanding || auditing || illustrating || layoutChecking) ? ' is-active' : ''}`;
   const progressDescription = taskFailed
-    ? contentGenerationOptions?.wordCountRepair === true && minimumWordsUnmet
+    ? canRetryMinimumWords
       ? `正文扩写失败：当前 ${currentWords}/${minimumWords} 字。${taskErrorMessage}`
       : taskErrorMessage
     : contentStats?.word_limit_warning && !taskInFlight && !paused
@@ -514,8 +482,9 @@ function ContentEditPage({
                   : completedCount
                     ? `已生成 ${completedCount} 个小节，共 ${totalWords} 字。`
                     : '点击生成正文后，目录会实时显示每个小节状态。';
+  const readingScroll = useChapterScroll(selectedContent && !editingItemId ? JSON.stringify([projectId, selectedItemId]) : '');
   const selectedStatus = selectedItem ? outlineMeta.get(selectedItem.id)?.status || 'idle' : 'idle';
-  const selectedWaitingInQueue = taskInFlight && selectedIsLeaf && selectedStatus === 'idle' && !selectedContent.trim();
+  const selectedWaitingInQueue = taskInFlight && selectedItem && selectedStatus === 'idle' && !selectedContent.trim();
   const generationButtonLabel = pausing
     ? '正在暂停中...'
     : running
@@ -526,22 +495,23 @@ function ContentEditPage({
           ? '继续补足字数'
           : canFinishGeneration
             ? '继续配图和收尾'
-            : completedCount === leaves.length && leaves.length
+            : completedCount === chapters.length && chapters.length
               ? '重新生成正文'
               : completedCount > 0
                 ? '继续生成正文'
                 : '生成正文';
-  const editing = Boolean(selectedItem && selectedIsLeaf && editingItemId === selectedItem.id);
+  const editing = Boolean(selectedItem && editingItemId === selectedItem.id);
   const contentDirty = editing && draftContent !== selectedContent;
   useEffect(() => { onDraftDirtyChange?.(contentDirty); }, [contentDirty, onDraftDirtyChange]);
   useEffect(() => () => onDraftDirtyChange?.(false), [onDraftDirtyChange]);
   const imageStats = task?.stats?.images;
   const aiImageStats = normalizeImageStats(imageStats?.ai);
+  const svgImageStats = normalizeImageStats(imageStats?.svg);
   const mermaidImageStats = normalizeImageStats(imageStats?.mermaid);
   const htmlImageStats = normalizeImageStats(imageStats?.html);
   const technicalDiagramStats = normalizeImageStats(imageStats?.diagram);
   const imageModelAvailable = imageModelStatus === 'available';
-  const technicalDiagramStatusLabel = technicalDiagramAvailable ? '已启用' : '未启用';
+
 
   const handlePreviewImage = useCallback((src: string, alt: string) => setPreviewImage({ src, alt }), []);
   const selectItem = useCallback((itemId: string) => {
@@ -556,9 +526,9 @@ function ContentEditPage({
     }
 
     if (!selectedItemId || !findItem(outlineData.outline, selectedItemId)) {
-      selectItem(firstLeafId || outlineData.outline[0].id);
+      selectItem(firstChapterId || outlineData.outline[0].id);
     }
-  }, [firstLeafId, outlineData, selectItem, selectedItemId]);
+  }, [firstChapterId, outlineData, selectItem, selectedItemId]);
 
   useEffect(() => {
     window.yibiao?.config.load()
@@ -602,26 +572,35 @@ function ContentEditPage({
       const nextTechnicalDiagramAvailable = Boolean(config?.skill_settings?.skills?.['technical-diagram']?.enabled);
       setImageModelStatus(nextStatus);
       setTechnicalDiagramAvailable(nextTechnicalDiagramAvailable);
-      setDraftGenerationOptions(normalizeGenerationOptions(contentGenerationOptions, available, leaves.length, isExpansionWorkflow, nextTechnicalDiagramAvailable));
+      setDraftGenerationOptions(normalizeGenerationOptions(contentGenerationOptions, available, chapters.length, isExpansionWorkflow, nextTechnicalDiagramAvailable));
       setGenerationDialogOpen(true);
     } catch (error) {
       showToast(error instanceof Error ? error.message : '读取生成配置失败', 'error');
     }
   };
 
+  function checkOverviewWords(items: OutlineItem[], overrides:ContentGenerationOptions['overviewOverrides']) {
+    for (const item of items) {
+      const rule = overrides?.[item.chapterKey || item.id];
+      if (!rule?.regular && rule?.words != null && (!Number.isInteger(rule.words) || rule.words<1 || rule.words>5000))
+        throw Error('请将「'+item.title+'」的概述字数设为 1–5000 的整数，或留空使用默认值。');
+    }
+  }
+
   const saveDraftGenerationOptions = async (showSuccess: boolean, imageAvailable = imageModelAvailable, diagramAvailable = technicalDiagramAvailable) => {
-    const normalizedDraftOptions = normalizeGenerationOptions(draftGenerationOptions, imageAvailable, leaves.length, isExpansionWorkflow, diagramAvailable);
+    if (!paused) checkOverviewWords(overviews, draftGenerationOptions.overviewOverrides);
+    const normalizedDraftOptions = normalizeGenerationOptions(draftGenerationOptions, imageAvailable, chapters.length, isExpansionWorkflow, diagramAvailable);
     if (normalizedDraftOptions.maximumWords && normalizedDraftOptions.minimumWords > normalizedDraftOptions.maximumWords) {
       throw new Error('全文参考上限不能低于最低字数');
     }
     const currentOptions = contentGenerationOptions
       ? { ...defaultContentGenerationOptions, ...contentGenerationOptions }
-      : normalizeGenerationOptions(undefined, imageAvailable, leaves.length, isExpansionWorkflow, diagramAvailable);
+      : normalizeGenerationOptions(undefined, imageAvailable, chapters.length, isExpansionWorkflow, diagramAvailable);
     const nextOptions = paused
       ? { ...currentOptions, contentConcurrency: normalizedDraftOptions.contentConcurrency }
       : normalizedDraftOptions;
     await onContentGenerationOptionsChange(nextOptions);
-    setDraftGenerationOptions(normalizeGenerationOptions(nextOptions, imageAvailable, leaves.length, isExpansionWorkflow, diagramAvailable));
+    setDraftGenerationOptions(normalizeGenerationOptions(nextOptions, imageAvailable, chapters.length, isExpansionWorkflow, diagramAvailable));
 
     if (showSuccess) {
       setGenerationDialogOpen(false);
@@ -639,12 +618,12 @@ function ContentEditPage({
     }
   };
 
-  const shouldAskMinimumWordsChoice = (options: ContentGenerationOptions) => leaves.length > 0
-    && completedCount === leaves.length
+  const shouldAskMinimumWordsChoice = (options: ContentGenerationOptions) => chapters.length > 0
+    && completedCount === chapters.length
     && !canRetryMinimumWords
     && options.wordCountRepair === true
     && options.minimumWords > 0
-    && totalWords < options.minimumWords;
+    && totalWords < wordTolerance(options.minimumWords).lower;
 
   const pauseGeneration = async () => {
     if (!running) {
@@ -667,12 +646,23 @@ function ContentEditPage({
     }
 
     try {
-      await window.yibiao?.tasks.startContentGeneration({ workflowKind, projectId, resume: true });
+      if (!await startPlanTask('startContentGeneration',{ workflowKind, projectId, resume: true })) return;
       showToast('已继续正文生成任务', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '继续正文生成失败', 'error');
     }
   };
+
+  const endPausedGeneration = async () => {
+    if (!paused || !await confirm({ title: '结束已暂停的任务？',
+      description:'保留已完成的正文和配图，结束后可以启动新任务。本次断点将移除。',
+      confirmLabel:'结束并保留正文' })) return;
+    try {
+      await window.yibiao!.tasks.stopContentGeneration({ workflowKind, projectId, taskId:task?.task_id });
+      showToast('任务已结束，已完成的正文已保留。','success');
+    } catch (error) { showToast(error instanceof Error ? error.message : '结束任务失败','error'); }
+  };
+  const endButton = paused && <button type="button" className="secondary-action" disabled={editing} onClick={endPausedGeneration}>结束任务</button>;
 
   const handleGenerationButtonClick = async () => {
     if (running) {
@@ -683,8 +673,8 @@ function ContentEditPage({
       await resumeGeneration();
       return;
     }
-    if (completedCount === leaves.length && leaves.length && !canRetryMinimumWords && !canFinishGeneration) {
-      const confirmed = await confirm({ title: '重新生成正文', description: '将清空已生成的全文正文、章节状态和任务进度，并按已保存的生成设置从头生成。是否继续？', danger: true });
+    if (completedCount === chapters.length && chapters.length && !canRetryMinimumWords && !canFinishGeneration) {
+      const confirmed = await confirm({ title: '重新生成正文', description: '将按已保存的设置逐节重写，生成成功后替换该节正文。失败或未完成的小节保留原文。是否继续？', danger: true });
       if (!confirmed) return;
     }
     await startGeneration(true);
@@ -716,7 +706,7 @@ function ContentEditPage({
       setDraftContent('');
     }
 
-    await window.yibiao?.tasks.startContentGeneration({
+    if (!await startPlanTask('startContentGeneration',{
       workflowKind,
       projectId,
       regenerate,
@@ -726,7 +716,7 @@ function ContentEditPage({
         useTechnicalDiagrams: nextTechnicalDiagramAvailable && savedGenerationOptions.useTechnicalDiagrams,
         enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
       },
-    });
+    })) return;
     setGenerationDialogOpen(false);
     setPendingMinimumWordsChoice(null);
     showToast(contentGenerationAction === 'retry_minimum_words' ? '正文补足字数任务已在后台启动' : regenerate ? '正文重新生成任务已在后台启动' : '正文生成任务已在后台启动', 'success');
@@ -750,7 +740,7 @@ function ContentEditPage({
       setImageModelStatus(nextImageModelStatus);
       setTechnicalDiagramAvailable(nextTechnicalDiagramAvailable);
       const savedGenerationOptions = useSavedSettings
-        ? normalizeGenerationOptions(contentGenerationOptions, nextImageModelAvailable, leaves.length, isExpansionWorkflow, nextTechnicalDiagramAvailable)
+        ? normalizeGenerationOptions(contentGenerationOptions, nextImageModelAvailable, chapters.length, isExpansionWorkflow, nextTechnicalDiagramAvailable)
         : await saveDraftGenerationOptions(false, nextImageModelAvailable, nextTechnicalDiagramAvailable);
       if (shouldAskMinimumWordsChoice(savedGenerationOptions)) {
         setPendingMinimumWordsChoice({
@@ -765,7 +755,7 @@ function ContentEditPage({
         return;
       }
 
-      const regenerate = leaves.length > 0 && completedCount === leaves.length && !canRetryMinimumWords && !canFinishGeneration;
+      const regenerate = chapters.length > 0 && completedCount === chapters.length && !canRetryMinimumWords && !canFinishGeneration;
       const contentGenerationAction: ContentGenerationAction = canRetryMinimumWords
         ? 'retry_minimum_words'
         : canFinishGeneration
@@ -819,20 +809,27 @@ function ContentEditPage({
     }
   };
 
+  function openChapterSettings(item: OutlineItem) {
+    setSingleOverrides(contentGenerationOptions?.overviewOverrides);
+    setRequirementItem(item);
+    setRegenerateRequirement('');
+  }
+
   const startSectionRegeneration = async () => {
     if (!outlineData?.outline?.length || !requirementItem) {
       return;
     }
 
     try {
+      checkOverviewWords([requirementItem], singleOverrides);
       const config = await window.yibiao?.config.load();
       const nextImageModelStatus = config?.image_model?.status || 'untested';
       const nextImageModelAvailable = nextImageModelStatus === 'available';
       const nextTechnicalDiagramAvailable = Boolean(config?.skill_settings?.skills?.['technical-diagram']?.enabled);
-      const savedGenerationOptions = normalizeGenerationOptions(contentGenerationOptions, nextImageModelAvailable, leaves.length, isExpansionWorkflow, nextTechnicalDiagramAvailable);
+      const savedGenerationOptions = normalizeGenerationOptions(contentGenerationOptions, nextImageModelAvailable, chapters.length, isExpansionWorkflow, nextTechnicalDiagramAvailable);
       setImageModelStatus(nextImageModelStatus);
       setTechnicalDiagramAvailable(nextTechnicalDiagramAvailable);
-      await window.yibiao?.tasks.startContentGeneration({
+      if (!await startPlanTask('startContentGeneration',{
         workflowKind,
         projectId,
         regenerate: true,
@@ -840,11 +837,12 @@ function ContentEditPage({
         requirement: regenerateRequirement,
         generationOptions: {
           ...savedGenerationOptions,
+          overviewOverrides: singleOverrides,
           useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
           useTechnicalDiagrams: nextTechnicalDiagramAvailable && savedGenerationOptions.useTechnicalDiagrams,
           enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
         },
-      });
+      })) return;
       selectItem(requirementItem.id);
       setRequirementItem(null);
       setRegenerateRequirement('');
@@ -855,8 +853,8 @@ function ContentEditPage({
   };
 
   const startEditingContent = () => {
-    if (!selectedItem || !selectedIsLeaf) {
-      showToast('请选择一个叶子小节后再编辑正文', 'info');
+    if (!selectedItem) {
+      showToast('请选择一个章节后再编辑正文', 'info');
       return;
     }
 
@@ -870,7 +868,7 @@ function ContentEditPage({
     [isExpansionWorkflow, originalPlanMarkdown],
   );
 
-  const suggestedOriginalSection = selectedItem
+  const suggestedOriginalSection = editing && selectedItem
     ? findOriginalPlanSection(originalSections, selectedItem.title)
     : -1;
 
@@ -904,7 +902,7 @@ function ContentEditPage({
   };
 
   const saveEditingContent = async () => {
-    if (!selectedItem || !selectedIsLeaf || !outlineData?.outline?.length) {
+    if (!selectedItem || !outlineData?.outline?.length) {
       return;
     }
 
@@ -923,8 +921,6 @@ function ContentEditPage({
   const renderTree = (items: OutlineItem[], level = 0): ReactNode => items.map((item) => {
     const meta = outlineMeta.get(item.id);
     const status = meta?.status || 'idle';
-    const isLeaf = !item.children?.length;
-    const leafCount = meta?.leafCount || 0;
     const words = meta?.words || 0;
 
     return (
@@ -937,9 +933,9 @@ function ContentEditPage({
           <span className="content-outline-dot" aria-hidden="true" />
           <span className="content-outline-text">
             <strong title={item.id}>{displayOutlineTitle(item)}</strong>
-            <small>{isLeaf ? `${statusLabels[status]} · ${words} 字` : `${statusLabels[status]} · ${leafCount} 个小节 · ${words} 字`}</small>
+            <small>{statusLabels[status]} · {words} 字</small>
           </span>
-          {isLeaf && (status === 'success' || status === 'error') ? (
+          {(status === 'success' || status === 'error' || isOverviewChapter(item)) ? (
             <Popover.Root
               open={confirmRegenerateItem?.id === item.id}
               onOpenChange={(open) => setConfirmRegenerateItem(open ? item : null)}
@@ -962,8 +958,7 @@ function ContentEditPage({
                       className="primary-action"
                       disabled={taskBlocksGeneration}
                       onClick={() => {
-                        setRequirementItem(item);
-                        setRegenerateRequirement('');
+                        openChapterSettings(item);
                         setConfirmRegenerateItem(null);
                       }}
                     >是</button>
@@ -982,31 +977,35 @@ function ContentEditPage({
     );
   });
 
-  const [reviewDialog, setReviewDialog] = useState<'restore' | 'scoring' | null>(null);
-  const [coverageReport, setCoverageReport] = useState<{ status: string; content: string; outline: OutlineData | null; requirements: string; raw: string } | null>(null);
+  const [reviewDialog, setReviewDialog] = useState<'restore' | 'scoring' | 'deviation' | null>(null);
+  const deviation = reviewDialog === 'deviation';
+  const scoringCoverage = deviation ? deviationReview : scoringTask;
+  type Coverage = Awaited<ReturnType<NonNullable<typeof window.yibiao>['export']['getScoringCoverageReport']>>;
+  const [coverageReport, setCoverageReport] = useState<Coverage & { outline: OutlineData | null; requirements: string; raw: string } | null>(null);
   const [coverageReportError, setCoverageReportError] = useState('');
   useEffect(() => {
     let active = true;
     setCoverageReportError('');
-    if (scoringCoverage?.status !== 'success') { setCoverageReport(null); return; }
-    void window.yibiao?.export.getScoringCoverageReport({ workflowKind, projectId }).then((report) => {
+    if (!scoringCoverage?.content || scoringCoverage.status === 'running' || (!deviation && reviewDialog !== 'scoring')) { setCoverageReport(null); return; }
+    void window.yibiao?.export.getScoringCoverageReport({ workflowKind, projectId, kind: deviation?'deviation':'scoring' }).then((report) => {
       if (active) setCoverageReport({ ...report, outline: outlineData, requirements: techRequirements, raw: scoringCoverage.content });
-    }).catch(() => { if (active) setCoverageReportError('无法核对评分报告版本，请重新打开清单后重试'); });
+    }).catch(() => { if (active) setCoverageReportError('无法核对报告版本，请重新打开清单后重试'); });
     return () => { active = false; };
   }, [scoringCoverage?.status, scoringCoverage?.content, outlineData, techRequirements, workflowKind, projectId, reviewDialog]);
   const [restoring, setRestoring] = useState(false);
   const [restoreSources, setRestoreSources] = useState<Record<string, number[]>>({});
   const [restoreEdits, setRestoreEdits] = useState<Record<string, string>>({});
+  const restoringChapters = reviewDialog === 'restore';
   const mappingSuggestions = useMemo(() => {
-    if (originalPlanMapping?.status !== 'success') return null;
+    if (!restoringChapters || originalPlanMapping?.status !== 'success') return null;
     try {
       const result = JSON.parse(originalPlanMapping.content) as { fingerprint: string; suggestions: Array<{ nodeId: string; index: number; quote: string; reason: string }> };
       if (result.fingerprint !== mappingFingerprint(originalPlanMarkdown, leaves) || !Array.isArray(result.suggestions)) return null;
       return result.suggestions.filter((entry) => originalSections[entry.index]?.content.includes(entry.quote));
     } catch { return null; }
-  }, [originalPlanMapping, originalPlanMarkdown, leaves, originalSections]);
+  }, [restoringChapters, originalPlanMapping, originalPlanMarkdown, leaves, originalSections]);
   const restoreRows = useMemo(() => {
-    if (!originalSections.length) return [];
+    if (!restoringChapters || !originalSections.length) return [];
     const matches = leaves.map((item) => ({ item, index: findOriginalPlanSection(originalSections, item.title) }));
     const usage = new Map<number, number>();
     for (const { index } of matches) usage.set(index, (usage.get(index) ?? 0) + 1);
@@ -1015,7 +1014,7 @@ function ContentEditPage({
       indices: restoreSources[item.id] ?? (index >= 0 && usage.get(index) === 1 ? [index] : []),
       filled: Boolean(item.content?.trim()),
     }));
-  }, [leaves, originalSections, restoreSources]);
+  }, [restoringChapters, leaves, originalSections, restoreSources]);
   function restoreContent(id: string, indices: number[]) {
     return restoreEdits[id] ?? indices.map((index) => originalSections[index])
       .filter(Boolean).map((section) => indices.length > 1 ? `### ${section.title}\n\n${section.content}` : section.content).join('\n\n');
@@ -1028,12 +1027,37 @@ function ContentEditPage({
     setRestoreSources((current) => ({ ...current, [id]: indices }));
     setRestoreEdits((current) => { const next = { ...current }; delete next[id]; return next; });
   }
-  const scoringRows = useMemo(() => buildScoringResponse(techRequirements, outlineData?.outline ?? []), [techRequirements, outlineData]);
+  const scoringRows = useMemo(() => reviewDialog === 'scoring' ? buildScoringResponse(techRequirements, outlineData?.outline ?? []) : [], [reviewDialog, techRequirements, outlineData]);
+  const report = coverageReport && coverageReport.outline === outlineData && coverageReport.requirements === techRequirements && coverageReport.raw === scoringCoverage?.content ? coverageReport : null;
   const restoreDisabled = taskInFlight || paused || editing || restoring;
+  const currentSection = sections[selectedItemId];
+  const refs = currentSection?.knowledgeRefs;
+  const canDropFigure = /^(AI 配图|Mermaid 配图|技术图谱|SVG 配图|HTML 配图)失败/.test(currentSection?.error || '');
+  const dismissFigureFailure = async () => {
+    if (!selectedItem || !canDropFigure || !await confirm({
+      title:'放弃本节失败的配图？', description:'保留当前正文，清除本次配图失败记录。', confirmLabel:'放弃配图',
+    })) return;
+    try {
+      await onContentSaved(selectedItem, selectedContent, true);
+      showToast('已保留正文并清除配图失败记录。','success');
+    } catch(error) { showToast(error instanceof Error ? error.message : '保存失败','error'); }
+  };
+  const sectionNotice = selectedItem && currentSection?.error && selectedContent && !editing && (
+    <div className="chapter-generation-notice" role="status">
+      <span>{currentSection.error}</span>
+      {canDropFigure && <button type="button" className="secondary-action" disabled={restoreDisabled} onClick={dismissFigureFailure}>放弃本次配图</button>}
+    </div>
+  );
+  const sourceList = refs && <div className="chapter-reference-list">
+    <strong>上次生成参考资料</strong>
+    {refs.length ? <ul>{refs.map(ref=><li key={ref.id}>{ref.document} · {ref.title}</li>)}</ul> : <span>未使用知识库条目</span>}
+  </div>;
   const reviewActions = (
     <>
-      {restoreRows.length > 0 && <button type="button" className="secondary-action" disabled={restoreDisabled}
+      <BatchFigures defaults={contentGenerationOptions} items={chapters} projectId={projectId} workflowKind={workflowKind} disabled={restoreDisabled} save={onContentSaved} />
+      {originalSections.length > 0 && leaves.length > 0 && <button type="button" className="secondary-action" disabled={restoreDisabled}
         onClick={() => { setRestoreSources({}); setRestoreEdits({}); setReviewDialog('restore'); }}>批量回填预览</button>}
+      <button type="button" className="secondary-action" onClick={() => setReviewDialog('deviation')}>招标要求偏离检查</button>
       {techRequirements.trim() && <button type="button" className="secondary-action"
         onClick={() => setReviewDialog('scoring')}>评分应答清单</button>}
     </>
@@ -1060,10 +1084,10 @@ function ContentEditPage({
           <Dialog.Overlay className="content-regenerate-modal" />
           <Dialog.Content className="content-generation-config-card">
             <div className="content-regenerate-card-head">
-              <Dialog.Title>{reviewDialog === 'restore' ? '批量回填预览' : '评分应答清单'}</Dialog.Title>
+              <Dialog.Title>{reviewDialog === 'restore' ? '批量回填预览' : deviation ? '招标要求偏离检查' : '评分应答清单'}</Dialog.Title>
               <Dialog.Description>{reviewDialog === 'restore'
                 ? '默认匹配唯一同名章节。改名章节可手动选择来源；合并可选多个来源，拆分可重复选择来源并裁剪内容。仅回填空白小节。'
-                : '按评分项名称查找候选章节。请逐项核对正文和评分规则。'}</Dialog.Description>
+                : deviation ? '对照招标原文和已保存的正文，检查工期、质保期与技术参数。模型可能漏提要求，结果须人工复核。' : '同名章节仅供定位。运行检查后，可逐项查看评分原文、响应缺口和正文证据。'}</Dialog.Description>
             </div>
             <div className="content-review-list">
               {reviewDialog === 'restore' && <section>
@@ -1076,19 +1100,32 @@ function ContentEditPage({
                 {originalPlanMapping?.status === 'success' && !mappingSuggestions && <p>原方案或目标目录已变化，请重新获取建议。</p>}
                 {mappingSuggestions?.length === 0 && <p>未找到可核对的来源建议，请手动指定。</p>}
               </section>}
-              {reviewDialog === 'scoring' && <section>
-                <button type="button" className="secondary-action" disabled={taskInFlight || editing || scoringCoverage?.status === 'running'}
-                  onClick={() => void onCheckScoringCoverage().catch((error) => showToast(error instanceof Error ? error.message : '启动检查失败', 'error'))}>
-                  {scoringCoverage?.status === 'running' ? '正在检查正文证据…' : '检查正文语义覆盖'}
-                </button>
-                <p>检查已保存正文，按评分含义查找证据。修改正文后请重新检查。</p>
-                {scoringCoverage?.error && <p role="alert">{scoringCoverage.error}</p>}
-                {coverageReportError && <p role="alert">{coverageReportError}</p>}
-                {scoringCoverage?.status === 'success' && coverageReport?.outline === outlineData && coverageReport.requirements === techRequirements && coverageReport.raw === scoringCoverage.content && (
-                  coverageReport.status === 'current'
-                    ? <MarkdownRenderer allowRawHtml={false}>{coverageReport.content}</MarkdownRenderer>
-                    : <p role="status">正文、目录或评分要求已变化，历史报告已停用，请重新检查。</p>
+              {(deviation || reviewDialog === 'scoring') && <section>
+                {scoringCoverage?.status === 'running' ? (
+                  <ReviewActivity message={reviewProgress || (deviation ? '正在检查招标要求…' : '正在检查评分覆盖…')} percent={reviewPercent} />
+                ) : (
+                  <button type="button" className="secondary-action" disabled={taskInFlight || paused || editing || (!deviation && !scoringRows.length)}
+                    onClick={() => void onCheckScoringCoverage(deviation?'deviation':'scoring').catch((error) => showToast(error instanceof Error ? error.message : '启动检查失败', 'error'))}>
+                    {report?.status === 'partial' ? '继续检查未完成项' : deviation ? '检查招标要求偏离' : '检查正文语义覆盖'}
+                  </button>
                 )}
+                <p>检查会调用文本模型，结果供人工复核。修改正文或招标要求后请重新检查。</p>
+                {!deviation && !scoringRows.length && <p role="alert">未识别到结构化评分项，请在招标文件解析中重新提取技术评分要求。</p>}
+                {paused && <p>请先继续或结束已暂停的正文任务，再运行检查。</p>}
+                {scoringCoverage?.error && <div className="bid-review-notice" role="alert">{scoringCoverage.error}</div>}
+                {coverageReportError && <div className="bid-review-notice" role="alert">{coverageReportError}</div>}
+                {report?.status === 'stale' && <p role="status">历史报告已失效，请重新检查。</p>}
+                {report?.status === 'partial' && <p role="status">仅检查了 {report.rows?.length || 0} / {report.total ?? scoringRows.length} 项，未完成报告不会导出。</p>}
+                {deviation && report?.status === 'current' && report.total === 0 && (
+                  <div className="bid-review-notice" role="status">
+                    <strong>未提取到可核对的要求，尚未比对正文</strong>
+                    <div>请检查所选标段和招标原文中是否包含工期、质保期或技术参数。此结果不能说明方案没有偏离。</div>
+                  </div>
+                )}
+                {!!report?.rows?.length && <div className="bid-review-summary" role="status">
+                  {['疑似遗漏', deviation ? '疑似偏离' : '响应不足', '待核验', '已找到响应'].map(label =>
+                    <ReviewResult key={label} label={label} count={report.rows!.filter(row => row.label === label).length} />)}
+                </div>}
               </section>}
               {reviewDialog === 'restore' ? (
                 <ul>{restoreRows.map(({ item, indices, filled }) => <li key={item.id}>
@@ -1124,14 +1161,36 @@ function ContentEditPage({
                     </DeferredDetails>}
                   </>}
                 </li>)}</ul>
+              ) : deviation ? (
+                <ul>{report?.rows?.map((row,index)=><li key={index}>
+                  <div className="bid-review-heading"><strong>{index+1}. {row.title}</strong><ReviewResult label={row.label} /></div>
+                  <blockquote>招标原文：{row.source}</blockquote>
+                  {row.notes.map((note,i)=><p key={i}>{note}</p>)}
+                  {row.evidence.map((entry,i)=><div key={i}>
+                    <button type="button" className="secondary-action" onClick={()=>{setReviewDialog(null); void requestSelectItem(entry.id);}}>
+                      证据 {i+1} · {entry.title}
+                    </button>
+                    <blockquote>{entry.quote}</blockquote>
+                  </div>)}
+                </li>)}</ul>
               ) : scoringRows.length ? (
-                <ul>{scoringRows.map(({ title, details, candidates }, index) => <li key={index}>
-                  <strong>{title}</strong>
+                <ul>{scoringRows.map(({ title, details, candidates }, index) => {
+                  const row = report?.rows?.[index];
+                  return <li key={index}>
+                  <div className="bid-review-heading"><strong>{index+1}. {title}</strong><ReviewResult label={row?.label || '未检查'} /></div>
+                  {row?.source && <blockquote>评分原文：{row.source}</blockquote>}
+                  {row?.notes.map((note,i)=><p key={i}>{note}</p>)}
+                  {row?.evidence.map((entry,i)=><div key={i}>
+                    <button type="button" className="secondary-action" onClick={()=>{setReviewDialog(null); void requestSelectItem(entry.id);}}>
+                      证据 {i+1} · {entry.title}
+                    </button>
+                    <blockquote>{entry.quote}</blockquote>
+                  </div>)}
                   <MarkdownRenderer allowRawHtml={false}>{details}</MarkdownRenderer>
-                  {candidates.length ? <p>候选章节：{candidates.map(displayOutlineTitle).join('、')}</p> : <p>未找到同名候选章节，待人工核对覆盖情况。</p>}
+                  {candidates.length ? <p>按标题匹配的候选章节</p> : !row?.evidence.length && <p>没有匹配的章节标题。</p>}
                   {candidates.map((chapter) => <button key={chapter.id} type="button" className="secondary-action"
                     onClick={() => { setReviewDialog(null); void requestSelectItem(chapter.id); }}>{displayOutlineTitle(chapter)}</button>)}
-                </li>)}</ul>
+                </li>;})}</ul>
               ) : <MarkdownRenderer allowRawHtml={false}>{techRequirements}</MarkdownRenderer>}
             </div>
             <div className="content-regenerate-actions">
@@ -1165,12 +1224,15 @@ function ContentEditPage({
                   ? '任务已暂停，仅可修改正文生成并发速度，继续后生效。'
                   : canRetryMinimumWords
                     ? '将保留已生成正文，继续扩写未达标的最低字数。'
-                    : completedCount === leaves.length && leaves.length
-                      ? '重新生成会先清空全文正文、章节状态和任务进度，再从头生成。'
+                    : completedCount === chapters.length && chapters.length
+                      ? '重新生成将逐节替换正文，失败时保留该节原文。'
                       : '配置正文生成方式；最低字数为 0 时按模型默认长度生成。'}
               </Dialog.Description>
             </div>
             <div className="content-generation-config-list">
+              <OverviewSettings items={overviews} initialId={selectedItemId} disabled={generationStrategyLocked}
+                value={draftGenerationOptions.overviewOverrides}
+                onChange={overviewOverrides=>setDraftGenerationOptions(prev=>({...prev,overviewOverrides}))}/>
               <label className="content-generation-config-row">
                 <span>
                   <strong>表格需求</strong>
@@ -1187,7 +1249,7 @@ function ContentEditPage({
               <label className="content-generation-config-row">
                 <span>
                   <strong>最低字数</strong>
-                  <small>低于最低字数时会自动补充目录或扩写正文。</small>
+                  <small>启用字数修复后，低于目标下限超过 10% 时补写。</small>
                 </span>
                 <BufferedNumberInput
                   type="number"
@@ -1206,7 +1268,7 @@ function ContentEditPage({
                 <BufferedNumberInput type="number" min="0" step="1000" value={draftGenerationOptions.maximumWords || 0} disabled={generationStrategyLocked} onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, maximumWords: Math.max(0, Math.round(Number(event.target.value) || 0)) }))} />
               </label>
               <label className="content-generation-config-row">
-                <span><strong>每节参考字数</strong><small>0 表示按全文目标和目录数量分配。</small></span>
+                <span><strong>每节参考字数</strong><small>适用于普通章节。填 0 按全文目标和目录数量分配。</small></span>
                 <BufferedNumberInput type="number" min="0" step="100" value={draftGenerationOptions.sectionWords || 0} disabled={generationStrategyLocked} onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, sectionWords: Math.max(0, Math.round(Number(event.target.value) || 0)) }))} />
               </label>
               <label className="content-generation-config-row">
@@ -1214,15 +1276,12 @@ function ContentEditPage({
                   <strong>全文一致性审计</strong>
                   <small>正文扩写完成后，先检查并修复与全局事实冲突的内容，再进入配图。</small>
                 </span>
-                <Switch.Root
-                  className="content-generation-switch"
+                <AppSwitch
                   checked={draftGenerationOptions.enableConsistencyAudit}
                   disabled={generationStrategyLocked}
                   onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, enableConsistencyAudit: checked }))}
                   aria-label="是否启用全文一致性审计"
-                >
-                  <Switch.Thumb className="content-generation-switch-thumb" />
-                </Switch.Root>
+                />
               </label>
               <div className="content-generation-config-row">
                 <span>
@@ -1247,99 +1306,9 @@ function ContentEditPage({
                   }))}
                 />
               </div>
-              <label className="content-generation-config-row">
-                <span><strong>每小节至少配一张图</strong><small>关闭后由模型判断；开启时需启用 Mermaid、技术图谱或 AI 生图。</small></span>
-                <Switch.Root className="content-generation-switch" checked={Boolean(draftGenerationOptions.illustrateEverySection)} disabled={generationStrategyLocked} onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, illustrateEverySection: checked }))} aria-label="每小节至少配一张图"><Switch.Thumb className="content-generation-switch-thumb" /></Switch.Root>
-              </label>
-              <label className="content-generation-config-row">
-                <span>
-                  <strong>使用 AI 生图</strong>
-                  <small>当前生图模型状态：{imageModelStatusLabels[imageModelStatus]}{!imageModelAvailable ? '，请到设置页面配置生图模型' : ''}</small>
-                </span>
-                <div className="content-generation-config-control">
-                  <em className={`content-image-status is-${imageModelStatus}`}>{imageModelStatusLabels[imageModelStatus]}</em>
-                  <Switch.Root
-                    className="content-generation-switch"
-                    checked={draftGenerationOptions.useAiImages && imageModelAvailable}
-                    disabled={generationStrategyLocked || !imageModelAvailable}
-                    onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useAiImages: checked }))}
-                    aria-label="是否使用 AI 生图"
-                  >
-                    <Switch.Thumb className="content-generation-switch-thumb" />
-                  </Switch.Root>
-                </div>
-              </label>
-              <label className="content-generation-config-row">
-                <span>
-                  <strong>全文图片最大数量</strong>
-                  <small>AI 生图会在整体决策后择优分布，不再按先后顺序抢占名额。</small>
-                </span>
-                <BufferedNumberInput
-                  type="number"
-                  min="0"
-                  max={Math.max(1, leaves.length)}
-                  value={draftGenerationOptions.maxAiImages}
-                  disabled={generationStrategyLocked || !draftGenerationOptions.useAiImages || !imageModelAvailable}
-                  onChange={(event) => setDraftGenerationOptions((prev) => ({
-                    ...prev,
-                    maxAiImages: Math.max(0, Math.min(Number(event.target.value) || 0, Math.max(1, leaves.length))),
-                  }))}
-                />
-              </label>
-              <label className="content-generation-config-row">
-                <span><strong>AI 配图风格</strong><small>自动选择会按小节内容匹配画面；指定风格会应用于本轮所有 AI 配图。</small></span>
-                <select value={draftGenerationOptions.aiImageStyle || 'auto'} disabled={generationStrategyLocked || !draftGenerationOptions.useAiImages || !imageModelAvailable} onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, aiImageStyle: event.target.value as ContentGenerationOptions['aiImageStyle'] }))}>
-                  <option value="auto">自动选择</option>
-                  <option value="engineering_diagram">工程示意图</option>
-                  <option value="realistic_photo">写实摄影</option>
-                  <option value="product_shot">设备特写</option>
-                  <option value="architectural_render">建筑场地效果图</option>
-                  <option value="3d_render">三维模型</option>
-                  <option value="isometric_illustration">轴测插画</option>
-                  <option value="cutaway_illustration">剖视插画</option>
-                  <option value="exploded_view">爆炸分解图</option>
-                  <option value="line_drawing">技术线稿</option>
-                  <option value="flat_illustration">扁平插画</option>
-                </select>
-              </label>
-              <label className="content-generation-config-row">
-                <span><strong>生成 HTML 配图</strong><small>应用于本次全文配图；适合甘特图、WBS、拓扑图和组织架构图。</small></span>
-                <Switch.Root className="content-generation-switch" checked={Boolean(draftGenerationOptions.useHtmlImages)} disabled={generationStrategyLocked} onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useHtmlImages: checked }))} aria-label="是否生成 HTML 图片"><Switch.Thumb className="content-generation-switch-thumb" /></Switch.Root>
-              </label>
-              {draftGenerationOptions.useHtmlImages && <label className="content-generation-config-row"><span><strong>全文 HTML 配图上限</strong><small>从适合的小节中选择，不代表每节都配一张。</small></span><BufferedNumberInput type="number" min="0" max="30" value={draftGenerationOptions.maxHtmlImages ?? 10} disabled={generationStrategyLocked} onChange={(event) => setDraftGenerationOptions((prev) => ({ ...prev, maxHtmlImages: Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0))) }))} /></label>}
-              <label className="content-generation-config-row">
-                <span>
-                  <strong>生成技术图谱</strong>
-                  <small>{technicalDiagramAvailable ? '适合架构、拓扑、数据流、复杂流程和模块关系图；与 AI 生图、Mermaid 择优。' : '请先到 设置 > 技能管理 启用 technical-diagram。'}</small>
-                </span>
-                <div className="content-generation-config-control">
-                  <em className={`content-image-status ${technicalDiagramAvailable ? 'is-available' : 'is-unavailable'}`}>{technicalDiagramStatusLabel}</em>
-                  <Switch.Root
-                    className="content-generation-switch"
-                    checked={draftGenerationOptions.useTechnicalDiagrams && technicalDiagramAvailable}
-                    disabled={generationStrategyLocked || !technicalDiagramAvailable}
-                    onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useTechnicalDiagrams: checked }))}
-                    aria-label="是否生成技术图谱"
-                  >
-                    <Switch.Thumb className="content-generation-switch-thumb" />
-                  </Switch.Root>
-                </div>
-              </label>
-              <label className="content-generation-config-row">
-                <span>
-                  <strong>生成 Mermaid 图片</strong>
-                  <small>适合简单流程、层级、时间线或关系图；预览在前端渲染，与 AI 生图、技术图谱择优。</small>
-                </span>
-                <Switch.Root
-                  className="content-generation-switch"
-                  checked={draftGenerationOptions.useMermaidImages}
-                  disabled={generationStrategyLocked}
-                  onCheckedChange={(checked) => setDraftGenerationOptions((prev) => ({ ...prev, useMermaidImages: checked }))}
-                  aria-label="是否生成 Mermaid 图片"
-                >
-                  <Switch.Thumb className="content-generation-switch-thumb" />
-                </Switch.Root>
-              </label>
+            <FigureSettings layout="dialog" value={draftGenerationOptions} disabled={generationStrategyLocked}
+              imageModelAvailable={imageModelAvailable} technicalDiagramAvailable={technicalDiagramAvailable} maxImages={chapters.length}
+              change={patch => setDraftGenerationOptions(current => ({ ...current, ...patch }))} />
             </div>
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
@@ -1367,15 +1336,15 @@ function ContentEditPage({
               <span className="section-kicker">补齐字数</span>
               <Dialog.Title>正文已生成，是否继续补齐字数？</Dialog.Title>
               <Dialog.Description>
-                当前约 {pendingMinimumWordsChoice?.currentWords ?? totalWords} 字，新的最低字数为 {pendingMinimumWordsChoice?.minimumWords ?? 0} 字。可以保留现有正文继续补齐，也可以清空后重新生成。
+                当前约 {pendingMinimumWordsChoice?.currentWords ?? totalWords} 字，新的最低字数为 {pendingMinimumWordsChoice?.minimumWords ?? 0} 字。可以保留现有正文继续补齐，也可以逐节重新生成。
               </Dialog.Description>
             </div>
             <div className="content-generation-config-note">
-              选择“继续补齐字数”会保留已生成正文，仅执行补目录和正文扩写；选择“清空重新生成”会覆盖当前全部正文。
+              继续补齐字数会保留已生成正文，只补充目录和扩写。重新生成将逐节替换正文，失败时保留该节原文。
             </div>
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="secondary-action" onClick={regenerateAfterMinimumWordsChoice} disabled={taskBlocksGeneration}>清空重新生成</button>
+              <button type="button" className="secondary-action" onClick={regenerateAfterMinimumWordsChoice} disabled={taskBlocksGeneration}>重新生成正文</button>
               <button type="button" className="primary-action" onClick={continueMinimumWordsExpansion} disabled={taskBlocksGeneration}>继续补齐字数</button>
             </div>
           </Dialog.Content>
@@ -1393,16 +1362,18 @@ function ContentEditPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="content-regenerate-card">
+          <Dialog.Content className="content-regenerate-card content-section-rewrite">
             <div className="content-regenerate-card-head">
               <span className="section-kicker">重新生成</span>
               <Dialog.Title>{requirementItem?.id} {requirementItem?.title}</Dialog.Title>
               <Dialog.Description>输入本次重新生成的具体要求，AI 会只覆盖当前小节正文。</Dialog.Description>
             </div>
+            {requirementItem && isOverviewChapter(requirementItem) && <OverviewSettings single items={[requirementItem]}
+              value={singleOverrides} onChange={setSingleOverrides} disabled={taskBlocksGeneration}/>}
             <textarea
               value={regenerateRequirement}
               onChange={(event) => setRegenerateRequirement(event.target.value)}
-              placeholder="例如：强化实施步骤，减少背景描述，突出设备配置与运维响应。"
+              placeholder={requirementItem && isOverviewChapter(requirementItem) && !singleOverrides?.[requirementItem.chapterKey || requirementItem.id]?.regular ? '概括本节的整体思路和主要联系，具体细节留给下文。' : '例如：强化实施步骤，减少背景描述，突出设备配置与运维响应。'}
             />
             <div className="content-regenerate-actions">
               <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
@@ -1441,28 +1412,29 @@ function ContentEditPage({
       <EnterpriseUiProvider><div ref={studioRef} className={`plan-step-body modern-content-page${focused ? ' is-focused' : ''}`}>
         <header className="modern-content-top">
           <div>
-            <h2>正文工作台</h2>
+            <h2>正文工作台</h2><TaskMeter task={task}/>
 
           </div>
           <div className="modern-content-top-actions">
             {reviewActions}
             <button type="button" className="modern-content-quiet" aria-pressed={focused} onClick={() => setFocused((value) => !value)}>{focused ? '退出专注' : '专注阅读'}</button>
-            <button type="button" className="modern-content-quiet" onClick={openGenerationDialog} disabled={taskInFlight || !leaves.length}>生成配置</button>
-            <button type="button" className="modern-content-primary" onClick={() => void handleGenerationButtonClick()} disabled={pausing || !leaves.length || editing} title={editing ? '请先保存或取消当前编辑' : undefined}>{generationButtonLabel}</button>
+            <button type="button" className="modern-content-quiet" onClick={openGenerationDialog} disabled={taskInFlight || !chapters.length}>生成配置</button>
+            {endButton}
+            <button type="button" className="modern-content-primary" onClick={() => void handleGenerationButtonClick()} disabled={pausing || !chapters.length || editing} title={editing ? '请先保存或取消当前编辑' : undefined}>{generationButtonLabel}</button>
           </div>
         </header>
 
         {outlineData?.outline?.length ? (
           <>
             <section className="modern-content-overview" aria-label="正文生成概况">
-              <div><span>已生成小节</span><strong>{completedCount.toLocaleString('zh-CN')}<small> / {leaves.length.toLocaleString('zh-CN')}</small></strong></div>
+              <div><span>已生成小节</span><strong>{completedCount.toLocaleString('zh-CN')}<small> / {chapters.length.toLocaleString('zh-CN')}</small></strong></div>
               <div><span>当前字数</span><strong>{totalWords.toLocaleString('zh-CN')}</strong></div>
-              <div><span>生成状态</span><strong className={`is-${taskFailed ? 'error' : taskInFlight ? 'running' : paused ? 'partial' : 'idle'}`}>{taskFailed ? '任务失败' : taskInFlight ? '进行中' : paused ? '已暂停' : completedCount === leaves.length && leaves.length > 0 ? '已完成' : completedCount ? '部分完成' : '待开始'}</strong></div>
+              <div><span>生成状态</span><strong className={`is-${taskFailed ? 'error' : taskInFlight ? 'running' : paused ? 'partial' : 'idle'}`}>{taskFailed ? '任务失败' : taskInFlight ? '进行中' : paused ? '已暂停' : completedCount === chapters.length && chapters.length > 0 ? '已完成' : completedCount ? '部分完成' : '待开始'}</strong></div>
               {phaseVisible && <div className="modern-content-stage-progress"><TaskProgressSummary label={progressPhaseLabel} detail={progressPhaseLabel === '正文生成' ? undefined : displayProgressCount} percent={displayProgress} showInterruptedProgress status={taskFailed ? 'exception' : taskInFlight ? 'active' : 'normal'} /></div>}
             </section>
             <Splitter className="modern-content-workspace" orientation={compactStudio ? 'vertical' : 'horizontal'}>
               <Splitter.Panel defaultSize={compactStudio ? 220 : 320} min={compactStudio ? 120 : 280} max="45%">
-                <ContentChapterNavigator outline={outlineData.outline} selectedId={selectedItemId} statusForItem={(id) => outlineMeta.get(id)?.status || 'idle'} statusLabels={statusLabels} onSelect={(id) => void requestSelectItem(id)} running={taskInFlight} progressLabel={`${progressPhaseLabel} · ${displayProgressCount}`} />
+                <ContentChapterNavigator outline={outlineData.outline} selectedId={selectedItemId} statusForItem={statusForItem} statusLabels={statusLabels} onSelect={(id) => void requestSelectItem(id)} running={taskInFlight} progressLabel={`${progressPhaseLabel} · ${displayProgressCount}`} />
               </Splitter.Panel>
               <Splitter.Panel min={compactStudio ? 200 : 340}>
 
@@ -1471,33 +1443,35 @@ function ContentEditPage({
                   <div><span>{selectedItem?.id || '选择章节'}</span><h3>{selectedItem ? displayOutlineTitle(selectedItem) : '请选择一个小节'}</h3><p>{selectedItem?.description || '从左侧目录选择章节，查看正文内容与生成状态。'}</p></div>
                   {selectedItem && <span className={`modern-content-status is-${selectedWaitingInQueue ? 'queued' : selectedStatus}`}>{selectedWaitingInQueue ? '排队中' : statusLabels[selectedStatus]}</span>}
                 </header>
-                  {selectedItem && selectedIsLeaf && <div className="modern-content-editor-actions">
+                  {selectedItem && <div className="modern-content-editor-actions">
                     {editing ? <><button type="button" className="modern-content-primary" disabled={savingContent || !contentDirty} onClick={saveEditingContent}>{savingContent ? '保存中…' : '保存修改'}</button><button type="button" onClick={togglePreview}>{isPreviewing ? '返回编辑' : '预览修改'}</button><button type="button" disabled={savingContent} onClick={() => void (async () => { if (!contentDirty || await confirm({ title: '放弃正文修改？', description: '本次修改不会保存。', confirmLabel: '放弃修改' })) cancelEditingContent(); })()}>取消编辑</button></> : <>
+                      <FigureTools key={selectedItem.id} projectId={projectId} workflowKind={workflowKind} nodeId={selectedItem.id} content={selectedContent} chapterTitle={selectedItem.title} defaults={contentGenerationOptions} disabled={taskInFlight || paused} save={next=>onContentSaved(selectedItem,next)}/>
                       <button type="button" className="modern-content-primary" onClick={startEditingContent} disabled={taskInFlight}>编辑正文</button>
                       {!!selectedContent.trim() && <button type="button" onClick={() => setWordPreview({ sectionId: selectedItem.id, title: selectedItem.title, content: selectedContent, projectName: outlineData.project_name || '技术方案' })}>Word 预览</button>}
-                      <button type="button" disabled={taskBlocksGeneration} onClick={() => { setRequirementItem(selectedItem); setRegenerateRequirement(''); }}>重新生成此小节</button>
+                      <button type="button" disabled={taskBlocksGeneration} onClick={() => openChapterSettings(selectedItem)}>重新生成此小节</button>
                     </>}
-<button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((value) => !value)}>{detailsOpen ? '收起详情' : '章节详情'}</button>
+                      <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}>{detailsOpen ? '收起详情' : '章节详情'}{refs?.length ? ` · 参考 ${refs.length} 条` : ''}</button>
                   </div>}
                 {editing && <p className="modern-content-draft-state" role="status">{savingContent ? '正在保存…' : contentDirty ? '有未保存的正文修改' : '编辑模式 · 尚无修改'}</p>}
                 {editing && renderOriginalSectionPicker()}
-                {detailsOpen && <section className="chapter-inline-details"><strong>当前小节</strong><span>{selectedWaitingInQueue ? '排队中' : statusLabels[selectedStatus]} · {countReadableWords(editing ? draftContent : selectedContent).toLocaleString('zh-CN')} 字</span><p>{selectedItem?.description || '此小节暂无补充说明'}</p></section>}
-                <div className="modern-content-editor-body">
-                  {selectedItem && selectedIsLeaf && editing && !isPreviewing ? (
+                {detailsOpen && <section className="chapter-inline-details"><strong>当前小节</strong><span>{selectedWaitingInQueue ? '排队中' : statusLabels[selectedStatus]} · {countReadableWords(editing ? draftContent : selectedContent).toLocaleString('zh-CN')} 字</span><p>{selectedItem?.description || '此小节暂无补充说明'}</p>{sourceList}</section>}
+                {sectionNotice}
+                <div ref={readingScroll} className="modern-content-editor-body">
+                  {selectedItem && editing && !isPreviewing ? (
                     <div className="modern-content-writing">
                       <MarkdownEditor value={draftContent} onChange={setDraftContent} placeholder="输入 Markdown 正文..." onRequestImage={(insert) => { imageInsertRef.current = insert; setImagePickerOpen(true); }} />
                       {isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer></div></section>}
                     </div>
-                  ) : selectedItem && selectedIsLeaf && editing && isPreviewing ? (
+                  ) : selectedItem && editing && isPreviewing ? (
                     <div className="modern-content-reading"><div className="markdown-viewer modern-content-document">{draftContent.trim() ? <MarkdownContent content={draftContent} onPreviewImage={handlePreviewImage} /> : <p>暂无预览内容</p>}</div>{isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer></div></section>}</div>
-                  ) : selectedItem && selectedIsLeaf && selectedContent.trim() ? (
+                  ) : selectedItem && selectedContent.trim() ? (
                     <div className="modern-content-reading">
                       <div className="markdown-viewer modern-content-document"><MarkdownContent content={selectedContent} onPreviewImage={handlePreviewImage} /></div>
                       {isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer></div></section>}
                     </div>
-                  ) : selectedItem && selectedIsLeaf && taskInFlight && (selectedStatus === 'running' || selectedStatus === 'planning' || selectedStatus === 'idle') ? (
+                  ) : selectedItem && taskInFlight && (selectedStatus === 'running' || selectedStatus === 'planning' || selectedStatus === 'idle') ? (
                     <ContentWritingWaiting phase={selectedStatus === 'planning' ? 'planning' : selectedStatus === 'running' ? 'running' : 'queued'} progress={displayProgress} />
-                  ) : <div className="modern-content-blank"><span aria-hidden="true">✦</span><strong>{selectedItem && !selectedIsLeaf ? '这里是章节分组' : selectedItem ? getLeafStatus(selectedItem, sections) === 'error' ? sections[selectedItem.id]?.error || '正文生成失败' : '正文待生成' : '从目录开始阅读'}</strong><p>{selectedItem && !selectedIsLeaf ? `此分组包含 ${selectedItem.children ? collectLeafItems(selectedItem.children).length : 0} 个小节，请选择具体小节。` : taskInFlight ? '生成完成后，内容会出现在这里。' : paused ? '任务已暂停，可以继续生成或查看已有内容。' : '选择左侧小节，开始生成或编辑正文。'}</p></div>}
+                  ) : <div className="modern-content-blank"><span aria-hidden="true">✦</span><strong>{selectedItem ? getLeafStatus(selectedItem, sections) === 'error' ? sections[selectedItem.id]?.error || '正文生成失败' : '正文待生成' : '从目录开始阅读'}</strong><p>{taskInFlight ? '生成完成后，内容会出现在这里。' : paused ? '任务已暂停，可以继续生成或查看已有内容。' : '选择左侧小节，开始生成或编辑正文。'}</p></div>}
                 </div>
                 <KnowledgeImagePicker open={imagePickerOpen} onOpenChange={setImagePickerOpen} onSelect={(image) => { imageInsertRef.current?.(`![${image.name}](${image.asset_url})`); setImagePickerOpen(false); }} />
               </main>
@@ -1528,10 +1502,10 @@ function ContentEditPage({
         <div>
           <span className="section-kicker">STEP 06</span>
           <strong>正文生成</strong>
-          <p>按目录叶子小节并发生成技术方案正文，页面切换不会中断后台任务。</p>
+          {task?.stats?.meter?<TaskMeter task={task}/>:<p>按目录章节并发生成技术方案正文，页面切换不会中断后台任务。</p>}
         </div>
         <div className="content-generation-stats" aria-label="正文生成统计">
-          <span><strong>{leaves.length}</strong> 个小节</span>
+          <span><strong>{chapters.length}</strong> 个小节</span>
           <span><strong>{completedCount}</strong> 已生成</span>
           <span><strong>{totalWords}</strong> 字</span>
         </div>
@@ -1541,7 +1515,7 @@ function ContentEditPage({
             type="button"
             className="outline-config-action"
             onClick={openGenerationDialog}
-            disabled={taskInFlight || !leaves.length}
+            disabled={taskInFlight || !chapters.length}
             aria-label="打开正文生成配置"
             title="正文生成配置"
           >
@@ -1550,7 +1524,8 @@ function ContentEditPage({
               <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.05.05a2 2 0 0 1-2.83 2.83l-.05-.05a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 0 1-4 0v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.87.34l-.05.05a2 2 0 0 1-2.83-2.83l.05-.05A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 0 1 0-4h.08A1.7 1.7 0 0 0 4.6 8.93a1.7 1.7 0 0 0-.34-1.87l-.05-.05a2 2 0 0 1 2.83-2.83l.05.05a1.7 1.7 0 0 0 1.87.34A1.7 1.7 0 0 0 10 3.01V3a2 2 0 0 1 4 0v.08a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.05-.05a2 2 0 0 1 2.83 2.83l-.05.05a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.56 1.04H21a2 2 0 0 1 0 4h-.08A1.7 1.7 0 0 0 19.4 15Z" />
             </svg>
           </button>
-          <button type="button" className="primary-action" onClick={() => void handleGenerationButtonClick()} disabled={pausing || !leaves.length}>
+          {endButton}
+          <button type="button" className="primary-action" onClick={() => void handleGenerationButtonClick()} disabled={pausing || !chapters.length}>
             {generationButtonLabel}
           </button>
         </div>
@@ -1561,6 +1536,7 @@ function ContentEditPage({
           <strong>配图统计</strong>
           <span>AI 生图 计划 {aiImageStats.planned} / 尝试 {aiImageStats.attempted} / 成功 {aiImageStats.success} / 失败 {aiImageStats.failed} / 跳过 {aiImageStats.skipped}</span>
           <span>技术图谱 计划 {technicalDiagramStats.planned} / 尝试 {technicalDiagramStats.attempted} / 成功 {technicalDiagramStats.success} / 失败 {technicalDiagramStats.failed} / 跳过 {technicalDiagramStats.skipped}</span>
+          <span>SVG 计划 {svgImageStats.planned} / 尝试 {svgImageStats.attempted} / 成功 {svgImageStats.success} / 失败 {svgImageStats.failed}</span>
           <span>Mermaid 计划 {mermaidImageStats.planned} / 尝试 {mermaidImageStats.attempted} / 成功 {mermaidImageStats.success} / 失败 {mermaidImageStats.failed}</span>
           <span>HTML 图 计划 {htmlImageStats.planned} / 尝试 {htmlImageStats.attempted} / 成功 {htmlImageStats.success} / 失败 {htmlImageStats.failed}</span>
         </aside>
@@ -1570,7 +1546,7 @@ function ContentEditPage({
         <aside className="content-outline-panel">
           <div className="analysis-result-head">
             <strong>标书目录</strong>
-            <span>{leaves.length} 个小节</span>
+            <span>{chapters.length} 个小节</span>
           </div>
           <div className={`content-outline-stats${statsCollapsed ? ' is-collapsed' : ''}`}>
             <button type="button" onClick={() => setStatsCollapsed((prev) => !prev)} aria-expanded={!statsCollapsed}>
@@ -1602,7 +1578,8 @@ function ContentEditPage({
             </div>
             <div className="content-reader-actions">
               <span className={`content-status-badge is-${selectedStatus}`}>{statusLabels[selectedStatus]}</span>
-              {!editing && selectedItem && selectedIsLeaf && selectedContent.trim() && (
+              {!editing && selectedItem && <FigureTools key={selectedItem.id} projectId={projectId} workflowKind={workflowKind} nodeId={selectedItem.id} content={selectedContent} chapterTitle={selectedItem.title} defaults={contentGenerationOptions} disabled={taskInFlight || paused} save={next=>onContentSaved(selectedItem,next)}/>}
+              {!editing && selectedItem && selectedContent.trim() && (
                 <button type="button" className="secondary-action" onClick={() => setWordPreview({ sectionId: selectedItem.id, title: selectedItem.title, content: selectedContent, projectName: outlineData?.project_name || '技术方案' })}>Word 预览</button>
               )}
               {editing ? (
@@ -1614,11 +1591,13 @@ function ContentEditPage({
                   <button type="button" className="secondary-action" onClick={cancelEditingContent}>取消</button>
                 </>
               ) : (
-                <button type="button" className="secondary-action" onClick={startEditingContent} disabled={!selectedItem || !selectedIsLeaf || taskInFlight}>编辑</button>
+                <button type="button" className="secondary-action" onClick={startEditingContent} disabled={!selectedItem || taskInFlight}>编辑</button>
               )}
             </div>
           </div>
 
+          {sectionNotice}
+          {refs && !editing && <details className="chapter-inline-details"><summary>参考资料（{refs.length}）</summary>{sourceList}</details>}
           {editing && renderOriginalSectionPicker()}
           {isExpansionWorkflow && originalPlanMarkdown.trim() && !(editing && !isPreviewing) && (
             <section className="content-original-reference" aria-label="原方案参考">
@@ -1634,7 +1613,7 @@ function ContentEditPage({
             </section>
           )}
 
-          {selectedItem && selectedIsLeaf && editing && !isPreviewing ? (
+          {selectedItem && editing && !isPreviewing ? (
             <div className={`content-editing-layout${isExpansionWorkflow && originalPlanMarkdown.trim() ? ' has-original-reference' : ''}`}>
               <MarkdownEditor
                 value={draftContent}
@@ -1656,7 +1635,7 @@ function ContentEditPage({
                 </section>
               )}
             </div>
-          ) : selectedItem && selectedIsLeaf && editing && isPreviewing ? (
+          ) : selectedItem && editing && isPreviewing ? (
             <div className="markdown-viewer content-generation-output">
               {draftContent.trim() ? (
                 <MarkdownContent content={draftContent} onPreviewImage={handlePreviewImage} />
@@ -1664,19 +1643,19 @@ function ContentEditPage({
                 <p className="content-editor-empty">暂无预览内容</p>
               )}
             </div>
-          ) : selectedItem && selectedIsLeaf && selectedContent.trim() ? (
-            <div className="markdown-viewer content-generation-output">
+          ) : selectedItem && selectedContent.trim() ? (
+            <div ref={readingScroll} className="markdown-viewer content-generation-output">
               <MarkdownContent content={selectedContent} onPreviewImage={handlePreviewImage} />
             </div>
-          ) : selectedItem && selectedIsLeaf ? (
+          ) : selectedItem ? (
             <div className="markdown-empty-state content-generation-empty">
               <strong>{getLeafStatus(selectedItem, sections) === 'error' ? sections[selectedItem.id]?.error || '正文生成失败' : '正文待生成'}</strong>
               <p>{taskInFlight ? '如果该小节正在生成，模型返回内容后会实时显示在这里。' : paused ? '任务已暂停，可先导出当前内容或点击继续。' : '点击生成正文后，后台会按目录小节生成内容。'}</p>
             </div>
           ) : (
             <div className="markdown-empty-state content-generation-empty">
-              <strong>当前是目录分组</strong>
-              <p>该目录下包含 {selectedItem?.children ? collectLeafItems(selectedItem.children).length : 0} 个小节，请选择叶子小节查看具体正文。</p>
+              <strong>请选择章节</strong>
+              <p>选择左侧标题查看正文。</p>
             </div>
           )}
           <KnowledgeImagePicker open={imagePickerOpen} onOpenChange={setImagePickerOpen} onSelect={(image) => { imageInsertRef.current?.(`![${image.name}](${image.asset_url})`); setImagePickerOpen(false); }} />

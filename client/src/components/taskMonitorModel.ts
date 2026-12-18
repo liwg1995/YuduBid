@@ -3,6 +3,7 @@ export interface TaskSnapshot {
   projectId?: string;
   workflowKind?: 'technical-plan' | 'existing-plan-expansion';
   error?: string;
+  reviewNotice?: string;
   needsConfirmation: boolean;
   type: string;
   label: string;
@@ -38,22 +39,24 @@ export function normalizeTask(value: unknown): TaskSnapshot | null {
   const stats = task.stats && typeof task.stats === 'object' ? task.stats as Record<string, unknown> : {};
   const content = stats.content && typeof stats.content === 'object' ? stats.content as Record<string, unknown> : {};
   const phaseLabels: Record<string, string> = { planning: '规划正文', generating: '生成正文', 'outline-expanding': '扩充目录', expanding: '扩写正文', auditing: '一致性审计', illustrating: '编排配图', 'layout-checking': '检查排版', 'validating-images': '校验配图', done: '已完成' };
+  const reviewing = task.type === 'bid-analysis' && ['招标要求偏离检查','评分正文覆盖检查'].includes(String(task.label));
   const total = Number(content.generation_total);
   const completed = Number(content.generation_completed);
   return {
     id: String(task.task_id || `${task.type || 'task'}:${task.workflow_kind || ''}:${task.project_id || task.scope_id || ''}`),
     projectId: typeof task.project_id === 'string' ? task.project_id : undefined,
     workflowKind: task.workflow_kind === 'technical-plan' || task.workflow_kind === 'existing-plan-expansion' ? task.workflow_kind : undefined,
+    reviewNotice: typeof task.reviewNotice === 'string' ? task.reviewNotice : undefined,
     error: typeof task.error === 'string' ? task.error : undefined,
     needsConfirmation: Boolean(stats.outlineQuestion && task.status === 'running'),
     stage: stats.outlineQuestion && task.status === 'running' ? '等待目录确认' : phaseLabels[String(content.phase)] || '',
-    detail: content.phase === 'generating' && Number.isFinite(total) && total > 0 && Number.isFinite(completed) ? `已完成 ${Math.max(0, Math.min(total, completed))} / ${total} 个章节` : '',
+    detail: reviewing && task.status === 'running' && Array.isArray(task.logs) ? String(task.logs.at(-1) || '') : content.phase === 'generating' && Number.isFinite(total) && total > 0 && Number.isFinite(completed) ? `已完成 ${Math.max(0, Math.min(total, completed))} / ${total} 个章节` : '',
     type: String(task.type || ''),
     label: /[\u3400-\u9fff]/u.test(String(task.label || ''))
       ? String(task.label)
       : taskNames[String(task.type || '')] || '后台任务',
     status: String(task.status || 'running'),
-    progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null,
+    progress: reviewing && task.status === 'running' && progress === 0 ? null : Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : null,
     logs: Array.isArray(task.logs) ? task.logs.map(String).slice(-2) : [],
     updated_at: typeof task.updated_at === 'string' ? task.updated_at : undefined,
     last_ai_request_at: typeof task.last_ai_request_at === 'string' ? task.last_ai_request_at : undefined,

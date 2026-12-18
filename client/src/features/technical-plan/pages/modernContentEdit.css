@@ -127,7 +127,7 @@
 .chapter-navigation-heading strong { color: var(--yb-text); font-size: 14px; font-weight: 500; }
 .chapter-navigation-heading .ant-select { width: 112px; }
 .chapter-navigation-search { flex: 0 0 auto; padding: 0 12px 8px; }
-.chapter-navigation-tree { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px; scrollbar-width: thin; }
+.chapter-navigation-tree { flex: 1; min-height: 0; overflow: hidden; padding: 0 8px 8px; scrollbar-width: thin; }
 .chapter-navigation-tree .ant-tree { background: transparent; }
 .chapter-navigation-tree .ant-tree-treenode { width: 100%; padding: 0; align-items: flex-start; }
 .chapter-navigation-tree .ant-tree-node-content-wrapper { min-width: 0; flex: 1; padding: 4px 8px; }
@@ -150,6 +150,21 @@
 .modern-content-editor-actions button:last-child { margin-left: auto; border-color: transparent; background: transparent; }
 .modern-content-draft-state { flex: 0 0 auto; margin: 0; padding: 4px 16px; color: var(--yb-text-soft); font-size: 12px; }
 .chapter-inline-details { flex: 0 0 auto; max-height: 160px; overflow: auto; padding: 12px 16px; border-bottom: 1px solid var(--yb-border); color: var(--yb-text-soft); font-size: 14px; line-height: 22px; }
+.chapter-generation-notice {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--yb-border);
+  color: var(--yb-text);
+  font-size: 13px;
+}
+.chapter-generation-notice span { max-height: 76px; overflow: auto; overflow-wrap: anywhere; }
+.chapter-generation-notice button { flex-shrink: 0; margin-left: auto; }
+.chapter-inline-details summary { cursor: pointer; }
+.chapter-reference-list { margin-top: 8px; overflow-wrap: anywhere; }
+.chapter-reference-list ul { margin: 4px 0; padding-left: 18px; }
 .chapter-inline-details strong { margin-right: 16px; font-weight: 500; color: var(--yb-text); }
 .chapter-inline-details p { margin: 8px 0 0; }
 .modern-content-document { box-sizing: border-box; width: 100%; max-width: 920px; margin: 0 auto; }

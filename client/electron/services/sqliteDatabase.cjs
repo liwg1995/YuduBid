@@ -3,7 +3,7 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const { getWorkspaceDatabasePath } = require('../utils/paths.cjs');
 
-const schemaVersion = 36;
+const schemaVersion = 38;
 
 function createInitialSchema(db) {
   db.exec(`
@@ -1363,6 +1363,39 @@ const migrations = [
     addColumnIfMissing(db, 'rejection_check_typo_findings', 'start_offset', 'INTEGER');
     addColumnIfMissing(db, 'rejection_check_typo_findings', 'source_file', 'TEXT');
   } },
+  { version: 37, description: '按章节保存最近五次正文版本', up(db) {
+    db.exec(`
+CREATE TABLE IF NOT EXISTS technical_plan_chapter_versions (
+  version_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id TEXT NOT NULL REFERENCES technical_plan_outline_nodes(node_id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  saved_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chapter_versions ON technical_plan_chapter_versions(node_id, version_id);
+CREATE TRIGGER IF NOT EXISTS snapshot_chapter_before_update BEFORE UPDATE OF content ON technical_plan_outline_nodes
+WHEN OLD.content <> NEW.content AND length(trim(OLD.content)) > 0 AND
+  (SELECT workflow_kind FROM technical_plan_meta WHERE id=1) = 'technical-plan'
+BEGIN
+  INSERT INTO technical_plan_chapter_versions(node_id,content,saved_at) VALUES(OLD.node_id,OLD.content,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  DELETE FROM technical_plan_chapter_versions WHERE node_id=OLD.node_id AND version_id NOT IN
+    (SELECT version_id FROM technical_plan_chapter_versions WHERE node_id=OLD.node_id ORDER BY version_id DESC LIMIT 5);
+END;
+    `);
+  } },
+  { version: 38, description: '目录稳定标识与章节参考条目', up(db) {
+    addColumnIfMissing(db, 'technical_plan_outline_nodes', 'chapter_key', 'TEXT');
+    addColumnIfMissing(db, 'technical_plan_content_sections', 'knowledge_refs_json', 'TEXT');
+    addColumnIfMissing(db, 'technical_plan_reference_docs', 'file_name', 'TEXT');
+    db.exec(`
+      UPDATE technical_plan_outline_nodes SET chapter_key=lower(hex(randomblob(16))) WHERE chapter_key IS NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_chapter_key ON technical_plan_outline_nodes(chapter_key);
+      CREATE TRIGGER IF NOT EXISTS assign_chapter_key AFTER INSERT ON technical_plan_outline_nodes
+      WHEN NEW.chapter_key IS NULL
+      BEGIN
+        UPDATE technical_plan_outline_nodes SET chapter_key=lower(hex(randomblob(16))) WHERE node_id=NEW.node_id;
+      END;
+    `);
+  } },
 ];
 
 function timestampForFileName() {
@@ -1414,7 +1447,10 @@ function applyMigrations(db, databasePath) {
   }
 }
 
-function createSqliteDatabase(app) {
+// 项目各自使用独立目录，但共享同一个 Electron 退出事件。
+const databaseClosers = new WeakMap();
+
+function createSqliteDatabase(app, lifecycle = app) {
   const databasePath = getWorkspaceDatabasePath(app);
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   const db = new Database(databasePath);
@@ -1424,13 +1460,25 @@ function createSqliteDatabase(app) {
   db.pragma('busy_timeout = 5000');
   applyMigrations(db, databasePath);
 
+  let closers = databaseClosers.get(lifecycle);
+  if (!closers) {
+    closers = new Set();
+    databaseClosers.set(lifecycle, closers);
+    lifecycle.once('before-quit', () => {
+      databaseClosers.delete(lifecycle);
+      for (const dispose of closers) {
+        try { dispose(); }
+        catch (error) { console.warn('[sqlite] 退出时关闭数据库失败', error); }
+      }
+    });
+  }
   const close = () => {
     if (db.open) {
       db.close();
     }
+    closers.delete(close);
   };
-
-  app.once('before-quit', close);
+  closers.add(close);
 
   return {
     db,

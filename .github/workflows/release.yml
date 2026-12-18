@@ -33,6 +33,9 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci
       - run: npm run verify:offline
+        # Node 只加载服务模块。避免 Electron 在首次 require 时下载 Linux 桌面程序。
+        env:
+          ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/offline-electron
 
   build:
     name: Build ${{ matrix.os }}

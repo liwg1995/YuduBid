@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const cheerio=require('cheerio');
 const AdmZip=require('adm-zip');
-const {inspectOriginalDocx,planExpansionLayout,expansionHeadingXml,insertExpansionXml}=require('./planExpansion.cjs');
+const {inspectOriginalDocx,planExpansionLayout,expansionHeadingXml,expansionInsertion,insertExpansionXml}=require('./planExpansion.cjs');
 const escape=value=>String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 function appendXml(xml,root,addition) {
   const closing=new RegExp(`</(?:[\\w.-]+:)?${root}>\\s*$`);
@@ -20,11 +20,37 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
   let xml=source.xml, additions=[],namespaces=new Map(),drawingId=1;
   for(const match of xml.matchAll(/<(?:wp:docPr|pic:cNvPr)\b[^>]*\bid="(\d+)"/g))drawingId=Math.max(drawingId,Number(match[1])+1);
   const total = layout.filter(({ item }) => String(item.content || '').trim()).length;
-  let processed = 0;
+  let processed = 0,chapter=0;
   for(let index=0;index<layout.length;index++) {
     const {item,anchor,level,added,numberedTitle}=layout[index];
+    if(level===1||!chapter)chapter++;
+    const {originalFigures}=require('../../src/shared/utils/figureDocument.mjs');
+    const {content,replacements}=originalFigures(item.content||'');
+    if(replacements.length && !item.summaryOnly && !item.sourceReplaced){
+      const {readOriginalBlocks}=require('./planExpansionPreview.cjs');
+      const {pictures}=require('./bidFigureOrigin.cjs');
+      const {resolveAssetImagePath}=require('./exportService.cjs');
+      const originals=new Set(added?[]:pictures(readOriginalBlocks(source,anchor)).map(p=>p.imageKey));
+      for(const {originalKey,url} of replacements){
+        if(!originals.delete(originalKey) || !/^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(url))
+          throw Error('原稿图片位置已变化，请重新核对本节配图。');
+        const offset=Number(originalKey.split('_')[0]);
+        const tag=xml.slice(offset,xml.indexOf('>',offset)+1);
+        if(!/^<(a:blip|v:imagedata)\b/.test(tag) || !/\br:(embed|id)="[^"]+"/.test(tag))
+          throw Error('不能定位原稿图片，已停止导出。');
+        // 单独建立图片关系，避免同一张素材的其他引用也被替换。
+        const name='ybedit'+crypto.randomBytes(12).toString('hex');
+        const bytes=fs.readFileSync(resolveAssetImagePath(url));
+        source.zip.addFile('word/media/'+name+'.png',bytes);
+        relations=appendXml(relations,'Relationships',`<Relationship Id="rId${name}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}.png"/>`);
+        additions.push({offset,end:offset+tag.length,xml:tag.replace(/\br:(embed|id)="[^"]+"/, `r:$1="rId${name}"`)});
+      }
+      if(!/<Default\b[^>]*\bExtension="png"/i.test(types))
+        types=appendXml(types,'Types','<Default Extension="png" ContentType="image/png"/>');
+    }
     const heading=added?expansionHeadingXml(source,level,item.title,anchor,numberedTitle):'';
-    if(!String(item.content||'').trim()){
+    if(!content.trim()){
+      if(replacements.length)processed++;
       if(heading)additions.push({offset:anchor.insertion,xml:heading});
       continue;
     }
@@ -35,7 +61,7 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
     });
     reportSection(0);
     const {buildDocxBuffer}=require('./exportService.cjs');
-    const buffer=await buildDocxBuffer({documentScope:'bid',exportMode:'basic',outline:[{id:item.id,title:item.title,content:item.content}]},{
+    const buffer=await buildDocxBuffer({documentScope:'bid',exportMode:'basic',outline:[{id:item.id,title:item.title,content}]},{
       fragmentOnly:true,
       onProgress: event => reportSection(event.progress),
     });
@@ -76,9 +102,11 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
     }
     // Independent fragments must not refer to generated numbering definitions.
     fragment=fragment.replace(/<w:numPr\b[^>]*>[\s\S]*?<\/w:numPr>/g,'');
-    fragment=formatFragment(fragment,anchor,item.title);
+    const {figureBlocks}=require('../../src/shared/utils/figureDocument.mjs');
+    const figureStyles=figureBlocks(content).map(block=>({alt:block.title,style:require('./exportService.cjs').figureExportStyle(block.url)}));
+    fragment=formatFragment(fragment,anchor,item.title,figureStyles,chapter);
     fragment=fragment.replace(/<(wp:docPr|pic:cNvPr)\b([^>]*?)\bid="\d+"/g,(_match,name,attributes)=>`<${name}${attributes}id="${drawingId++}"`);
-    additions.push({offset:anchor.insertion,xml:heading+fragment});
+    additions.push(...expansionInsertion(item,anchor,heading+fragment));
   }
   if(!additions.length)return fs.readFileSync(file);
   xml=insertExpansionXml(xml,additions);

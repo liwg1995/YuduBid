@@ -1,3 +1,4 @@
+const { tableGeometry, contentArea } = require('../../src/shared/utils/templateTable.mjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -5,6 +6,7 @@ const { fileURLToPath } = require('node:url');
 const { app, dialog, nativeImage, shell } = require('electron');
 const AdmZip = require('adm-zip');
 const { neutralWordText, neutralizeWordBuffer, neutralizeWordPackage } = require('./wordNeutralText.cjs');
+const { ReferenceRun, collectReferenceRuns, createExpansionReferences, readCaption } = require('./planExpansionReferences.cjs');
 const { combineBidWord, openBusinessWord } = require('./combinedBidWord.cjs');
 const cheerio = require('cheerio');
 const mammoth = require('mammoth');
@@ -201,16 +203,17 @@ function decodeLegacyMermaidImageUrl(value) {
   return code;
 }
 
-function countOutlineStats(items = []) {
+function countOutlineStats(items = [], includeParents = false) {
   let leafCount = 0;
   let mermaidCount = 0;
 
   for (const item of items || []) {
     if (item.children?.length) {
-      const childStats = countOutlineStats(item.children);
+      const childStats = countOutlineStats(item.children, includeParents);
       leafCount += childStats.leafCount;
       mermaidCount += childStats.mermaidCount;
-    } else {
+    }
+    if (!item.children?.length || (includeParents && item.content?.trim())) {
       leafCount += 1;
       mermaidCount += countMermaidBlocks(item.content);
     }
@@ -606,12 +609,12 @@ function pointsToTwips(value, fallback = 0) {
 
 function centimetersToTwips(value, fallback = 2.54) {
   const centimeters = Number.isFinite(Number(value)) ? Number(value) : fallback;
-  return Math.max(284, Math.round(centimeters * 567));
+  return Math.max(0, Math.round(centimeters * 1440 / 2.54));
 }
 
 function lineSpacingToTwips(value, fallback = 1.5) {
   const multiple = Number.isFinite(Number(value)) ? Number(value) : fallback;
-  return Math.max(240, Math.round(multiple * 240));
+  return Math.max(1, Math.round(multiple * 240));
 }
 
 function measurementToPoints(value, unit = 'pt', fontSizePoints = 12) {
@@ -631,7 +634,7 @@ function paragraphSpacingToTwips(value, unit, fontSizePoints = 12) {
 function applyTemplateCharacterIndents(buffer, exportFormat) {
   // docx only writes w:firstLine (twips). Word needs w:firstLineChars to retain
   // the template's character unit instead of displaying its fallback as cm.
-  const characterIndents = new Map();
+  const characterIndents = new Map([[0, 0]]);
   for (const style of [exportFormat.body_text, ...exportFormat.headings]) {
     const characters = Number(style.first_line_indent_chars);
     if (characters > 0) {
@@ -640,7 +643,6 @@ function applyTemplateCharacterIndents(buffer, exportFormat) {
   }
   const listCharacters = Number(exportFormat.body_text.list_indent_chars);
   const listTwips = Math.round(listCharacters * 240);
-  if (!characterIndents.size && !(listCharacters > 0)) return buffer;
   const zip = new AdmZip(buffer);
   for (const name of ['word/styles.xml', 'word/document.xml', 'word/numbering.xml']) {
     const entry = zip.getEntry(name);
@@ -665,12 +667,23 @@ function applyTemplateCharacterIndents(buffer, exportFormat) {
   return zip.toBuffer();
 }
 
+function templateSpacing(style) {
+  const size = chineseSizeToPoints(style.size);
+  return {
+    before: paragraphSpacingToTwips(style.spacing_before_pt, style.spacing_before_unit, size),
+    after: paragraphSpacingToTwips(style.spacing_after_pt, style.spacing_after_unit, size),
+    beforeAutoSpacing: style.spacing_before_unit === 'auto' || undefined,
+    afterAutoSpacing: style.spacing_after_unit === 'auto' || undefined,
+    ...customLineSpacing(style.line_spacing_multiple ?? style.line_spacing, style.line_spacing_mode, style.line_spacing_unit),
+  };
+}
+
 function customLineSpacing(value, mode = 'multiple', unit = 'multiple') {
   if (mode === 'single') return { line: 240, lineRule: LineRuleType.AUTO };
   if (mode === 'one-and-half') return { line: 360, lineRule: LineRuleType.AUTO };
   if (mode === 'double') return { line: 480, lineRule: LineRuleType.AUTO };
   if (mode === 'at-least') return { line: pointsToTwips(measurementToPoints(value, unit)), lineRule: LineRuleType.AT_LEAST };
-  if (mode === 'exact') return { line: pointsToTwips(measurementToPoints(value, unit)), lineRule: LineRuleType.EXACTLY };
+  if (mode === 'exact') return { line: pointsToTwips(measurementToPoints(value, unit)), lineRule: LineRuleType.EXACT };
   return { line: lineSpacingToTwips(value, 1), lineRule: LineRuleType.AUTO };
 }
 
@@ -709,11 +722,7 @@ function customBodyParagraphOptions(context, overrides = {}) {
   return {
     optimized: true,
     alignment: docxAlignment(body.alignment),
-    spacing: {
-      before: paragraphSpacingToTwips(body.spacing_before_pt, body.spacing_before_unit, chineseSizeToPoints(body.size)),
-      after: paragraphSpacingToTwips(body.spacing_after_pt, body.spacing_after_unit, chineseSizeToPoints(body.size)),
-      ...customLineSpacing(body.line_spacing_multiple, body.line_spacing_mode, body.line_spacing_unit),
-    },
+    spacing: templateSpacing(body),
     indent: { left: 0, right: 0, firstLine: Math.round(body.first_line_indent_chars * 240) },
     ...overrides,
   };
@@ -863,7 +872,7 @@ function staticHeadingTitle(outlineId, title, headingStyle) {
 function textRun(text, options = {}) {
   const sourceText = options.cleanMarkdown ? stripInlineMarkdownMarkers(text) : text;
   const normalizedText = options.normalizeNumbering ? normalizeLeadingNumbering(sourceText) : sourceText;
-  return new TextRun({
+  const config = {
     text: cleanText(normalizedText),
     font: options.font || '宋体',
     size: options.size || 24,
@@ -872,7 +881,8 @@ function textRun(text, options = {}) {
     strike: options.strike,
     color: options.color || (options.optimized ? '000000' : undefined),
     underline: options.underline ? { type: UnderlineType.SINGLE } : undefined,
-  });
+  };
+  return options.references ? new ReferenceRun(config, options.references, options.refBookmark) : new TextRun(config);
 }
 
 function normalizeLeadingNumbering(value) {
@@ -930,17 +940,18 @@ function textRunsWithBreaks(value, options = {}) {
 }
 
 function paragraph(children, options = {}) {
+  collectReferenceRuns(children);
   const optimized = Boolean(options.optimized);
   const officialDocument = Boolean(options.officialDocument);
   const projectManagementDocument = Boolean(options.projectManagementDocument);
   const presalesProposalDocument = Boolean(options.presalesProposalDocument);
   const formalDocument = officialDocument || projectManagementDocument || presalesProposalDocument;
   const defaultSpacing = optimized
-    ? { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACTLY }
+    ? { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACT }
     : presalesProposalDocument
       ? { before: options.before || 0, after: options.after ?? 0, line: 360, lineRule: LineRuleType.AUTO }
     : formalDocument
-      ? { before: options.before || 0, after: options.after ?? 0, line: 560, lineRule: LineRuleType.EXACTLY }
+      ? { before: options.before || 0, after: options.after ?? 0, line: 560, lineRule: LineRuleType.EXACT }
     : { before: options.before || 0, after: options.after ?? 160, line: 360 };
   const spacing = options.spacing || defaultSpacing;
   const indent = (optimized || formalDocument) && options.indent === undefined
@@ -958,6 +969,7 @@ function paragraph(children, options = {}) {
     border: options.border,
     shading: options.shading,
     keepNext: options.keepNext,
+    keepLines: options.keepLines,
     pageBreakBefore: options.pageBreakBefore,
     outlineLevel: options.outlineLevel,
     style: options.style,
@@ -978,12 +990,14 @@ function optimizedTableCellIndent() {
   return { left: 0, right: 0, firstLine: 0, hanging: 0 };
 }
 
-function optimizedTableCellParagraphOptions(optimized) {
+function optimizedTableCellParagraphOptions(optimized, templateStyle) {
+  const spacing = templateStyle ? { before: 0, after: 0, beforeAutoSpacing: false, afterAutoSpacing: false, line: 240, lineRule: LineRuleType.AUTO } : undefined;
   return optimized
     ? {
         optimized: true,
         alignment: AlignmentType.CENTER,
-        indent: optimizedTableCellIndent(),
+        indent: templateStyle ? { left: 0, right: 0, firstLine: 0 } : optimizedTableCellIndent(),
+        spacing,
         tabStops: [],
       }
     : {};
@@ -1143,7 +1157,8 @@ function createProjectManagementTocPage(outline) {
     if (level > 4) return;
     for (const item of items || []) {
       const title = String(item?.title || '').trim();
-      if (title) cachedEntries.push({ title, level });
+      const heading = item?.sourceLevel || level;
+      if (title && !item.hideTitle && heading <= 4) cachedEntries.push({ title, level: heading });
       collectEntries(item?.children, level + 1);
     }
   };
@@ -1204,7 +1219,7 @@ function customTemplateHeader(page) {
   const accent = colorWithoutHash(page.chrome_accent_color, '536176');
   const bar = colorWithoutHash(page.chrome_bar_color, 'E8EEF5');
   return new Header({
-    children: [paragraph([textRun(page.header_text || '', { font: page.header_font, size: pointsToHalfPoints(chineseSizeToPoints(page.header_size, 9)), color: chrome === 'frame' ? accent : colorWithoutHash(page.header_color, '536176') })], {
+    children: [paragraph([textRun(page.header_text || '', { font: page.header_font, size: pointsToHalfPoints(chineseSizeToPoints(page.header_size, 9)), color: colorWithoutHash(page.header_color, '536176') })], {
       alignment: docxAlignment(page.header_alignment, AlignmentType.CENTER),
       indent: { left: 0, right: 0, firstLine: 0 },
       before: 0,
@@ -1275,7 +1290,7 @@ async function createCustomBidCover(payload, context) {
 
   children.push(
     paragraph([textRun(resolveCustomCoverText(cover.project_name, payload), { font: cover.font, size: pointsToHalfPoints(chineseSizeToPoints(cover.project_name_size, 22)), color, bold: cover.bold })], { alignment, before: cover.logo_path ? 0 : 1600, after: 420, indent: { left: 0, right: 0 } }),
-    paragraph([textRun(resolveCustomCoverText(cover.document_title, payload), { font: cover.font, size: pointsToHalfPoints(chineseSizeToPoints(cover.document_title_size, 42)), color, bold: true })], { alignment, after: 1800, indent: { left: 0, right: 0 } }),
+    paragraph([textRun(resolveCustomCoverText(cover.document_title, payload), { font: cover.font, size: pointsToHalfPoints(chineseSizeToPoints(cover.document_title_size, 42)), color, bold: cover.bold })], { alignment, after: 1800, indent: { left: 0, right: 0 } }),
   );
 
   for (const value of [cover.tenderer, cover.bidder, cover.compilation_date]) {
@@ -1294,7 +1309,7 @@ function createProjectManagementTocStyles() {
     semiHidden: true,
     unhideWhenUsed: true,
     paragraph: {
-      spacing: { before: 0, after: 0, line: 420, lineRule: LineRuleType.EXACTLY },
+      spacing: { before: 0, after: 0, line: 420, lineRule: LineRuleType.EXACT },
       indent: { left: 0, right: 0, firstLine: 0, hanging: 0 },
       rightTabStop: 9350,
     },
@@ -1340,19 +1355,14 @@ function tableBorders(optimized = false, projectManagementDocument = false, temp
   }
 
   if (optimized) {
-    const templateBorder = templateStyle ? {
-      style: BorderStyle.SINGLE,
-      size: Math.max(1, Math.round(templateStyle.border_width * 8)),
-      color: colorWithoutHash(templateStyle.border_color),
-    } : null;
-    return {
-      top: templateBorder || { style: BorderStyle.SINGLE, size: 12, color: '000000' },
-      bottom: templateBorder || { style: BorderStyle.SINGLE, size: 12, color: '000000' },
-      left: templateBorder || { style: BorderStyle.SINGLE, size: 12, color: '000000' },
-      right: templateBorder || { style: BorderStyle.SINGLE, size: 12, color: '000000' },
-      insideHorizontal: templateBorder || { style: BorderStyle.SINGLE, size: 4, color: '000000' },
-      insideVertical: templateBorder || { style: BorderStyle.SINGLE, size: 4, color: '000000' },
-    };
+    const border = width => ({
+      style: width ? BorderStyle.SINGLE : BorderStyle.NONE,
+      size: Math.round(width * 8),
+      color: templateStyle ? colorWithoutHash(templateStyle.border_color) : '000000',
+    });
+    const outer = border(templateStyle?.border_width ?? 1.5);
+    const inner = border(templateStyle?.inner_border_width ?? 0.5);
+    return { top: outer, bottom: outer, left: outer, right: outer, insideHorizontal: inner, insideVertical: inner };
   }
 
   return {
@@ -1379,33 +1389,55 @@ function tableCellWidth(columnSpan, totalColumns) {
   return Math.round((DOCX_TABLE_WIDTH_TWIPS * safeSpan) / safeTotal);
 }
 
-function createTableCell({ children, isHeader = false, columnSpan = 1, totalColumns = 1, optimized = false, projectManagementDocument = false, templateStyle = null, templateCellStyle = null }) {
+function templateGrid(context, count) {
+  if (!context.customTemplateEnabled) return null;
+  const { page, table } = context.exportFormat;
+  return tableGeometry(table, contentArea(page, PAPER_DIMENSIONS_MM[page.paper_size]), count);
+}
+
+function createTableCell({ children, grid, columnIndex, rowSpan, isHeader = false, columnSpan = 1, totalColumns = 1, optimized = false, projectManagementDocument = false, templateStyle = null, templateCellStyle = null }) {
   const safeSpan = Math.max(1, columnSpan || 1);
   return new TableCell({
     children,
-    shading: templateCellStyle
+    shading: isHeader && templateStyle?.header_fill === false ? undefined : templateCellStyle
       ? { type: ShadingType.CLEAR, fill: colorWithoutHash(templateCellStyle.background_color, 'FFFFFF') }
       : isHeader && !optimized && !projectManagementDocument ? { type: ShadingType.CLEAR, fill: 'F1F6FF' } : undefined,
     margins: projectManagementDocument
       ? { top: 80, bottom: 80, left: 100, right: 100 }
       : templateStyle
-        ? { top: pointsToTwips(templateStyle.cell_padding_pt), bottom: pointsToTwips(templateStyle.cell_padding_pt), left: pointsToTwips(templateStyle.cell_padding_pt), right: pointsToTwips(templateStyle.cell_padding_pt) }
+        ? { top: pointsToTwips(templateStyle.cell_vertical_padding_pt), bottom: pointsToTwips(templateStyle.cell_vertical_padding_pt), left: pointsToTwips(templateStyle.cell_padding_pt), right: pointsToTwips(templateStyle.cell_padding_pt) }
         : { top: 120, bottom: 120, left: 140, right: 140 },
+    rowSpan: rowSpan > 1 ? rowSpan : undefined,
     columnSpan: safeSpan > 1 ? safeSpan : undefined,
-    width: { size: tableCellWidth(safeSpan, totalColumns), type: WidthType.DXA },
-    verticalAlign: optimized || projectManagementDocument ? VerticalAlign.CENTER : undefined,
+    width: grid ? (grid.width ? {
+      size: grid.columns.slice(columnIndex, columnIndex + safeSpan).reduce((sum, w) => sum + w, 0),
+      type: WidthType.DXA,
+    } : undefined) : { size: tableCellWidth(safeSpan, totalColumns), type: WidthType.DXA },
+    verticalAlign: templateStyle ? templateStyle.vertical_alignment : optimized || projectManagementDocument ? VerticalAlign.CENTER : undefined,
+  });
+}
+
+function createContentRow(cells, grid, style, header, keepShortRow) {
+  return new TableRow({
+    children: cells,
+    height: grid?.row ? { value: grid.row, rule: style.row_rule } : undefined,
+    tableHeader: header && style?.repeat_header !== false || undefined,
+    cantSplit: (style ? !style.allow_row_split : keepShortRow) || undefined,
   });
 }
 
 function createDocxTable(rows, columnCount, options = {}) {
   const optimized = Boolean(options.optimized);
   const projectManagementDocument = Boolean(options.projectManagementDocument);
+  const { grid, templateStyle } = options;
   return new Table({
     rows,
-    width: options.templateStyle?.full_width === false ? { size: 0, type: WidthType.AUTO } : { size: 100, type: WidthType.PERCENTAGE },
-    columnWidths: options.templateStyle?.full_width === false ? undefined : tableColumnWidths(columnCount),
-    layout: options.templateStyle?.full_width === false ? TableLayoutType.AUTOFIT : optimized || projectManagementDocument ? TableLayoutType.AUTOFIT : TableLayoutType.FIXED,
-    alignment: projectManagementDocument ? AlignmentType.CENTER : undefined,
+    width: grid ? { size: grid.width, type: grid.width ? WidthType.DXA : WidthType.AUTO } : { size: 100, type: WidthType.PERCENTAGE },
+    // 自动表宽时省略列宽，避免 docx 默认给每列写入 100 twips。
+    columnWidths: grid ? (grid.width ? grid.columns : Array(columnCount).fill(undefined)) : tableColumnWidths(columnCount),
+    layout: (grid ? !grid.width : optimized || projectManagementDocument) ? TableLayoutType.AUTOFIT : TableLayoutType.FIXED,
+    indent: templateStyle ? { size: 0, type: WidthType.DXA } : undefined,
+    alignment: templateStyle ? docxAlignment(templateStyle.alignment) : projectManagementDocument ? AlignmentType.CENTER : undefined,
     borders: tableBorders(optimized, projectManagementDocument, options.templateStyle),
   });
 }
@@ -1826,18 +1858,25 @@ function nextCaptionSequence(context, type) {
   };
 }
 
-function createCaptionParagraph(context, type, name, fallback = '') {
-  const sequence = nextCaptionSequence(context, type);
-  const captionName = summarizeCaptionName(name, fallback);
+function createCaptionParagraph(context, type, name, fallback = '', originalTitle, numbering, previous) {
+  const chapter=type==='figure' && numbering==='chapter' ? context.figureChapter||1 : 0;
+  const sequence=chapter?{label:'图',identifier:WORD_OPTIMIZATION_FIGURE_SEQ_ID+'C'+chapter,
+    cachedValue:String(context.chapterFigureCount=(context.chapterFigureCount||0)+1)}:nextCaptionSequence(context,type);
+  const prefix=chapter?chapter+'-':'';
+  context.references?.caption(sequence.label, prefix + sequence.cachedValue, previous);
+  const captionName = originalTitle ?? summarizeCaptionName(name, fallback);
+  if (type === 'figure') context.figureEntries?.push(`${sequence.label} ${prefix}${sequence.cachedValue}  ${captionName}`);
   const style = captionStyle(context, type);
   const sequenceField = new SimpleField(`SEQ ${sequence.identifier} \\* ARABIC \\* MERGEFORMAT`);
   sequenceField.addChildElement(captionTextRun(sequence.cachedValue, context, type));
   return paragraph([
-    captionTextRun(`${sequence.label} `, context, type),
+    captionTextRun(`${sequence.label} ${prefix}`, context, type),
     sequenceField,
     ...(captionName ? [captionTextRun(` ${captionName}`, context, type)] : []),
   ], {
     optimized: true,
+    keepNext: context.bidLayout && type === 'table' ? true : undefined,
+    keepLines: context.bidLayout || undefined,
     alignment: style ? docxAlignment(style.caption_alignment, AlignmentType.CENTER) : AlignmentType.CENTER,
     indent: { left: 0, right: 0 },
     tabStops: [],
@@ -2188,6 +2227,12 @@ async function assertImageExportable(source) {
   return dimensions;
 }
 
+function figureExportStyle(url){
+  if(!/^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(url))return;
+  const file=resolveAssetImagePath(url);
+  return require('./bidFigure.cjs').metadata(file)?.draft?.style;
+}
+
 function resolveAssetImagePath(url) {
   if (!app?.getPath) return null;
 
@@ -2360,11 +2405,27 @@ async function imageRunFromNode(node, context, options = {}) {
     : context.wordOptimizationEnabled
       ? WORD_OPTIMIZATION_IMAGE_MAX_HEIGHT
       : DEFAULT_IMAGE_MAX_HEIGHT;
-  const sourceWidth = size.width || maxImageWidth;
-  const sourceHeight = size.height || Math.round(maxImageWidth * 0.62);
-  const ratio = Math.min(1, maxImageWidth / sourceWidth, maxImageHeight / sourceHeight);
+  const sourceWidth = options.displaySize?.width || size.width || maxImageWidth;
+  const sourceHeight = options.displaySize?.height || size.height || Math.round(maxImageWidth * 0.62);
+  let widthLimit = maxImageWidth, heightLimit = maxImageHeight;
+  if (context.bidLayout && context.customTemplateEnabled) {
+    const page = context.exportFormat.page;
+    const area = contentArea(page, PAPER_DIMENSIONS_MM[page.paper_size]);
+    widthLimit = Math.max(1, Math.floor(area.width / 15 * context.exportFormat.image.max_width_percent / 100));
+    heightLimit = Math.min(heightLimit, Math.max(1, Math.floor((area.height - centimetersToTwips(2.5)) / 15)));
+  }
+  if (options.widthLimit) widthLimit = Math.min(widthLimit, options.widthLimit);
+  const ratio = Math.min(1, widthLimit / sourceWidth, heightLimit / sourceHeight);
   const width = Math.round(sourceWidth * ratio);
   const height = Math.round(sourceHeight * ratio);
+  // 使用当前模板实际嵌入尺寸估算印刷字号，避免把小字误报为缺图。
+  if(context.bidLayout && /^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(node.url)){
+    const metrics=require('./bidFigure.cjs').metadata(resolveAssetImagePath(node.url))?.metrics;
+    if(metrics?.width && metrics.height && metrics.minText){
+      const points=metrics.minText * 0.75 * Math.min(width/metrics.width,height/metrics.height);
+      if(points<8.95) addWarning(context,'配图“'+imageLabel+'”按当前版式最小字号约 '+points.toFixed(1)+' 磅，请核对打印效果。');
+    }
+  }
 
   return new ImageRun({
     type: loaded.type,
@@ -2382,7 +2443,11 @@ async function imageParagraphFromSource(source, alt, context, options = {}) {
   const alignment = context.customTemplateEnabled
     ? docxAlignment(context.exportFormat.image.alignment, AlignmentType.CENTER)
     : AlignmentType.CENTER;
-  return paragraph([await imageRunFromNode({ url: source, alt }, context, options)], { alignment });
+  const keepNext = context.bidLayout && options.withCaption;
+  return paragraph([await imageRunFromNode({ url: source, alt }, context, options)], {
+    alignment, keepNext: keepNext || undefined,
+    ...(context.bidLayout && { spacing: {before: 0, after: 80, line: 240, lineRule: LineRuleType.AUTO} }),
+  });
 }
 
 function looksLikeTextDiagram(value) {
@@ -2438,7 +2503,7 @@ async function inlineRuns(nodes = [], context = {}, marks = {}) {
       const statusRuns = context.projectManagementDocumentEnabled
         ? (projectManagementLeadingStatusRuns(node.value, marks) || projectManagementInlineStatusRuns(node.value, marks))
         : null;
-      runs.push(...(statusRuns || textRunsWithBreaks(node.value, marks)));
+      runs.push(...(statusRuns || textRunsWithBreaks(node.value, { ...marks, references: context.references })));
     } else if (node.type === 'strong') {
       runs.push(...await inlineRuns(node.children, context, { ...marks, bold: true }));
     } else if (node.type === 'emphasis') {
@@ -2496,7 +2561,7 @@ async function htmlInlineRuns($, nodes = [], context = {}, marks = {}) {
 
   for (const node of nodes) {
     if (node.type === 'text') {
-      runs.push(...textRunsWithBreaks(node.data || '', marks));
+      runs.push(...textRunsWithBreaks(node.data || '', { ...marks, references: context.references }));
       continue;
     }
 
@@ -2574,14 +2639,17 @@ async function htmlTableToDocx($, tableNode, context) {
   }).filter((row) => row.cells.length);
   const maxColumns = Math.max(1, ...rowDescriptors.map((row) => row.columnCount));
 
+  const grid = templateGrid(context, maxColumns);
   for (const row of rowDescriptors) {
+    let columnIndex = 0;
     const cells = [];
     for (const [cellIndex, cell] of row.cells.entries()) {
       const cellNode = cell.node;
-      const isHeader = htmlTagName(cellNode) === 'th' || (optimized && rows.length === 0);
+      const isHeader = templateStyle ? rows.length === 0 : htmlTagName(cellNode) === 'th' || (optimized && rows.length === 0);
       const templateCellStyle = templateStyle ? (isHeader ? templateStyle.header_row : cellIndex === 0 ? templateStyle.first_column : templateStyle.body_cell) : null;
       const remainingSpan = cellIndex === row.cells.length - 1 ? maxColumns - row.columnCount : 0;
       cells.push(createTableCell({
+        grid, columnIndex,
         children: await htmlTableCellParagraphs($, cellNode, context, {
           bold: isHeader,
           font: templateCellStyle?.font || (optimized && isHeader ? '黑体' : undefined),
@@ -2590,7 +2658,8 @@ async function htmlTableToDocx($, tableNode, context) {
           optimized,
         }, {
           after: optimized ? 0 : 80,
-          ...optimizedTableCellParagraphOptions(optimized),
+          ...optimizedTableCellParagraphOptions(optimized, templateStyle),
+          keepNext: context.bidLayout && rows.length === 0 && isHeader ? true : undefined,
           alignment: templateCellStyle ? docxAlignment(templateCellStyle.alignment, AlignmentType.CENTER) : undefined,
         }),
         isHeader,
@@ -2600,8 +2669,11 @@ async function htmlTableToDocx($, tableNode, context) {
         templateStyle,
         templateCellStyle,
       }));
+      columnIndex += cell.columnSpan;
     }
-    rows.push(new TableRow({ children: cells, tableHeader: optimized && rows.length === 0 }));
+    const header = rows.length === 0 && (optimized || (context.bidLayout && row.cells.some(cell => htmlTagName(cell.node) === 'th')));
+    const shortRow = row.cells.every(cell => $(cell.node).text().length <= 240 && $(cell.node).find('img,br,p').length < 5);
+    rows.push(createContentRow(cells, grid, templateStyle, header, context.bidLayout && shortRow));
   }
 
   if (!rows.length) {
@@ -2614,7 +2686,7 @@ async function htmlTableToDocx($, tableNode, context) {
       blocks.push(createCaptionParagraph(context, 'table', inferTableCaptionName(context), '数据表'));
     }
   }
-  blocks.push(createDocxTable(rows, maxColumns, { optimized, templateStyle }));
+  blocks.push(createDocxTable(rows, maxColumns, { grid, optimized, templateStyle }));
   return blocks;
 }
 
@@ -2666,7 +2738,7 @@ async function htmlNodeToDocxBlocks($, node, context, options = {}) {
   }
   if (tag === 'img') {
     const alt = $(node).attr('alt') || 'HTML 图片';
-    const blocks = [await imageParagraphFromSource($(node).attr('src'), alt, context)];
+    const blocks = [await imageParagraphFromSource($(node).attr('src'), alt, context, {withCaption: context.autoFigureCaption})];
     if (context.wordOptimizationEnabled && (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled)) {
       blocks.push(createCaptionParagraph(context, 'figure', alt, '图片'));
     }
@@ -2877,7 +2949,7 @@ async function tableCellParagraphs(cell, context, isHeader = false, isFirstColum
         indent: optimizedTableCellIndent(),
         tabStops: [],
         after: 0,
-        spacing: { before: 0, after: 0, line: 300, lineRule: LineRuleType.EXACTLY },
+        spacing: { before: 0, after: 0, line: 300, lineRule: LineRuleType.EXACT },
       }
     : {};
   if (projectManagementDocument && !isHeader) {
@@ -2897,8 +2969,9 @@ async function tableCellParagraphs(cell, context, isHeader = false, isFirstColum
       cleanMarkdown: projectManagementDocument,
     }), {
       after: optimized ? 0 : 80,
-      ...optimizedTableCellParagraphOptions(optimized),
+      ...optimizedTableCellParagraphOptions(optimized, templateStyle),
       ...projectTableParagraphOptions,
+      keepNext: context.bidLayout && isHeader ? true : undefined,
       alignment: templateCellStyle ? docxAlignment(templateCellStyle.alignment, AlignmentType.CENTER) : undefined,
     })];
   }
@@ -2922,7 +2995,7 @@ async function tableCellParagraphs(cell, context, isHeader = false, isFirstColum
       color: templateCellStyle ? colorWithoutHash(templateCellStyle.text_color) : undefined,
       optimized,
     }), {
-      ...optimizedTableCellParagraphOptions(true),
+      ...optimizedTableCellParagraphOptions(true, templateStyle),
       alignment: templateCellStyle ? docxAlignment(templateCellStyle.alignment, AlignmentType.CENTER) : undefined,
     })));
   }
@@ -2931,11 +3004,42 @@ async function tableCellParagraphs(cell, context, isHeader = false, isFirstColum
   if (!blocks.length) {
     return [paragraph([textRun('', { optimized })], {
       after: optimized ? 0 : 80,
-      ...optimizedTableCellParagraphOptions(optimized),
+      ...optimizedTableCellParagraphOptions(optimized, templateStyle),
       ...projectTableParagraphOptions,
     })];
   }
   return blocks.filter((block) => block instanceof Paragraph);
+}
+
+// 基础格式重排时，原稿和新增内容共用图下表上的题注、编号与分页规则。
+// 仅配对相邻的独立题注。先匹配常规位置，避免连续图片或表格误收相邻题注。
+function basicExpansionCaptions(nodes) {
+  const titles = new Map(), originals = new Map(), used = new Set();
+  const media = nodes.map(node => {
+    if (node.type === 'table') return '表';
+    if (node.type !== 'paragraph') return;
+    if (!node.parts) return isImageOnlyParagraph(node) ? '图' : undefined;
+    const images = node.parts.filter(part => part.type === 'image');
+    if (images.length === 1 && !node.parts.some(part => part.text?.trim())) return '图';
+  });
+  for (const side of [1, -1]) {
+    media.forEach((label, i) => {
+      if (!label || titles.has(i)) return;
+      const j = i + (label === '图' ? side : -side);
+      const node = nodes[j];
+      if (node?.type !== 'paragraph' || used.has(j) || (node.parts || node.children).some(part => part.type === 'image')) return;
+      const text = (node.parts ? node.parts.map(part => part.text).join('') : nodeText(node)).trim();
+      const caption = readCaption(label, text, node.captionKind);
+      if (!caption) return;
+      titles.set(i, caption.title);
+      originals.set(i, {
+        number: caption.number || node.captionNumber,
+        bookmarks: [...new Set([...(node.bookmarks || []), ...(nodes[i].bookmarks || [])])],
+      });
+      used.add(j);
+    });
+  }
+  return { titles, originals, used };
 }
 
 async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
@@ -2948,7 +3052,11 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
   const structuredDocument = projectManagementDocument || presalesProposalDocument;
   const formalDocument = officialDocument || structuredDocument || patentDisclosureDocument;
 
-  for (const node of nodes) {
+  const captions = context.basicExpansion && !options.inTable ? basicExpansionCaptions(nodes) : null;
+  let consumedCaption=-1;
+  for (const [nodeIndex, node] of nodes.entries()) {
+    if (nodeIndex === consumedCaption || captions?.used.has(nodeIndex)) continue;
+    const pairedTitle = captions?.titles.get(nodeIndex);
     if (node.type === 'heading') {
       const headingDepth = headingNumberingLevel(node.depth);
       const customHeading = customHeadingStyle(context, node.depth);
@@ -2980,12 +3088,13 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         style: headingStyleId(node.depth),
         before: customHeading ? paragraphSpacingToTwips(customHeading.spacing_before_pt, customHeading.spacing_before_unit, chineseSizeToPoints(customHeading.size)) : optimized || formalDocument ? 0 : node.depth === 1 ? 280 : 180,
         after: customHeading ? paragraphSpacingToTwips(customHeading.spacing_after_pt, customHeading.spacing_after_unit, chineseSizeToPoints(customHeading.size)) : optimized || formalDocument ? 0 : 120,
-        spacing: customHeading ? { before: paragraphSpacingToTwips(customHeading.spacing_before_pt, customHeading.spacing_before_unit, chineseSizeToPoints(customHeading.size)), after: paragraphSpacingToTwips(customHeading.spacing_after_pt, customHeading.spacing_after_unit, chineseSizeToPoints(customHeading.size)), ...customLineSpacing(customHeading.line_spacing, customHeading.line_spacing_mode, customHeading.line_spacing_unit) } : undefined,
+        spacing: customHeading ? templateSpacing(customHeading) : undefined,
         optimized,
         officialDocument,
         projectManagementDocument,
         presalesProposalDocument,
-        keepNext: optimized || formalDocument ? true : undefined,
+        keepNext: optimized || formalDocument || context.bidLayout ? true : undefined,
+        keepLines: context.bidLayout || undefined,
         numbering: context.customTemplateEnabled ? undefined : optimized || structuredDocument ? { reference: WORD_OPTIMIZATION_HEADING_REFERENCE, level: headingDepth } : undefined,
         indent: customHeading
           ? { left: 0, right: 0, firstLine: Math.round(customHeading.first_line_indent_chars * 240) }
@@ -3040,11 +3149,17 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         rememberParagraphText(context, text);
         continue;
       }
-      if (!options.inTable && optimized && isImageOnlyParagraph(node)) {
+      if (!options.inTable && (optimized || context.bidLayout) && isImageOnlyParagraph(node)) {
         const imageNode = (node.children || []).find((child) => child.type === 'image');
-        blocks.push(await imageParagraphFromSource(imageNode?.url, imageNode?.alt || '图片', context));
-        if (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled) {
-          blocks.push(createCaptionParagraph(context, 'figure', imageNode?.alt || '', '图片'));
+        const style=context.bidLayout && !context.fragmentOnly ? figureExportStyle(imageNode?.url):undefined;
+        const auto=style ? style.caption!=='inside' && (!context.customTemplateEnabled||context.autoFigureCaption) : context.autoFigureCaption;
+        const manual = captions ? pairedTitle !== undefined : isManualFigureCaptionText(nodeText(nodes[nodeIndex+1]||{}));
+        if (!captions && style && manual && (auto || style.caption === 'inside')) consumedCaption = nodeIndex + 1;
+        const withCaption = auto || (manual && style?.caption !== 'inside');
+        blocks.push(await imageParagraphFromSource(imageNode?.url, imageNode?.alt || '图片', context, {withCaption}));
+        if (auto || (captions && withCaption)) {
+          const title = pairedTitle ?? (style ? imageNode?.alt : undefined);
+          blocks.push(createCaptionParagraph(context, 'figure', imageNode?.alt || '', '图片', title, style?.numbering, captions?.originals.get(nodeIndex)));
         }
         context.lastParagraphText = '';
       } else if (!options.inTable && optimized && (isManualFigureCaptionText(text) || isManualTableCaptionText(text))) {
@@ -3121,6 +3236,7 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
       const rows = [];
       const templateStyle = context.customTemplateEnabled ? context.exportFormat.table : null;
       const maxColumns = Math.max(1, ...(node.children || []).map((row) => row.children?.length || 0));
+      const grid = templateGrid(context, maxColumns);
       for (const [rowIndex, row] of (node.children || []).entries()) {
         const cells = [];
         const rowCells = row.children || [];
@@ -3129,6 +3245,7 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
             ? Math.max(1, maxColumns - rowCells.length + 1)
             : 1;
           cells.push(createTableCell({
+            grid, columnIndex: cellIndex,
             children: await tableCellParagraphs(cell, context, rowIndex === 0, cellIndex === 0),
             isHeader: rowIndex === 0,
             columnSpan,
@@ -3139,13 +3256,16 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
             templateCellStyle: templateStyle ? (rowIndex === 0 ? templateStyle.header_row : cellIndex === 0 ? templateStyle.first_column : templateStyle.body_cell) : null,
           }));
         }
-        rows.push(new TableRow({ children: cells, tableHeader: (optimized || projectManagementDocument) && rowIndex === 0 }));
+        // 普通行完整换页，长行允许跨页，避免超出单页高度时正文被截断。
+        const shortRow = rowCells.every(cell => nodeText(cell).length <= 240 && !cell.children?.some(child => child.type === 'image'));
+        const header = (context.bidLayout || optimized || projectManagementDocument) && rowIndex === 0;
+        rows.push(createContentRow(cells, grid, templateStyle, header, context.bidLayout && shortRow));
       }
       if (rows.length) {
-        if (optimized && (!context.customTemplateEnabled || context.exportFormat.table.caption_enabled)) {
-          blocks.push(createCaptionParagraph(context, 'table', inferMarkdownTableCaptionName(node, context), '数据表'));
+        if (pairedTitle !== undefined || (optimized && (!context.customTemplateEnabled || context.exportFormat.table.caption_enabled))) {
+          blocks.push(createCaptionParagraph(context, 'table', inferMarkdownTableCaptionName(node, context), '数据表', pairedTitle, undefined, captions?.originals.get(nodeIndex)));
         }
-        blocks.push(createDocxTable(rows, maxColumns, { optimized, projectManagementDocument, templateStyle }));
+        blocks.push(createDocxTable(rows, maxColumns, { grid, optimized, projectManagementDocument, templateStyle }));
       }
     } else if (node.type === 'blockquote') {
       for (const child of node.children || []) {
@@ -3170,7 +3290,7 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         try {
           const images = await localImageRenderService.renderMermaidToDocumentImages(mermaidCode);
           for (let part = 0; part < images.length; part++) {
-            blocks.push(await imageParagraphFromSource(images[part], images.length > 1 ? `Mermaid 图（${part + 1}/${images.length}）` : 'Mermaid 图', context, { throwOnFailure: true }));
+            blocks.push(await imageParagraphFromSource(images[part], images.length > 1 ? `Mermaid 图（${part + 1}/${images.length}）` : 'Mermaid 图', context, { throwOnFailure: true, withCaption: context.autoFigureCaption && part === images.length - 1 }));
           }
           if (optimized && (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled)) {
             blocks.push(createCaptionParagraph(context, 'figure', `Mermaid 图 ${nextIndex}`, 'Mermaid 图'));
@@ -3274,6 +3394,131 @@ async function addMarkdownContent(children, content, context) {
   children.push(...await markdownToDocxBlocks(content, context));
 }
 
+// 仅在校验过原稿标记和章节顺序后提供读取器。原稿文字不经过 Markdown 解析。
+async function sourceParagraph(block, context, cell) {
+  const template = context.customTemplateEnabled && context.exportFormat.table;
+  const style = cell && template && (cell.header ? template.header_row : cell.first ? template.first_column : template.body_cell);
+  const runs = [];
+  const hasImage = block.parts.some(part => part.type === 'image');
+  const basicBody = context.basicExpansion && !cell && !hasImage;
+  const marks = style ? {
+    font: style.font, size: pointsToHalfPoints(chineseSizeToPoints(style.size)), color: colorWithoutHash(style.text_color),
+  } : cell ? {} : customBodyRunOptions(context);
+  for (const part of block.parts) {
+    if (part.type === 'image') {
+      runs.push(await imageRunFromNode({ url:part.src, alt:part.alt }, context, { widthLimit:cell?.widthLimit, displaySize:part.displaySize }));
+    } else {
+      // 旧稿可能用全角空格、制表符代替首行缩进。只清理正文开头，保留文中的空白和强调。
+      const value = basicBody && !runs.length ? part.text.replace(/^[ \u3000\t\u00a0]+/u, '') : part.text;
+      if (value || !basicBody) runs.push(...textRunsWithBreaks(value, { ...marks, bold: cell?.header || part.bold, italics: part.italic,
+        references: context.references, refBookmark: part.refBookmark }));
+    }
+  }
+  const options = cell ? {
+    ...optimizedTableCellParagraphOptions(context.wordOptimizationEnabled, template),
+    alignment: style ? docxAlignment(style.alignment) : context.basicExpansion && !hasImage ? undefined : AlignmentType.CENTER,
+    after: context.basicExpansion ? 80 : undefined,
+    keepNext: cell.header || undefined,
+  } : basicBody ? { indent: optimizedBodyIndent(), after: 160 }
+    : { optimized:context.wordOptimizationEnabled, ...customBodyParagraphOptions(context) };
+  // 固定行距会裁掉内嵌图片。
+  if (hasImage) options.spacing = { before:0, after:0, line:240, lineRule:LineRuleType.AUTO };
+  return paragraph(runs, options);
+}
+
+async function sourceTable(block, context) {
+  const count = Math.max(1, ...block.rows.map(row => row.columnCount));
+  const grid = templateGrid(context, count);
+  const templateStyle = context.customTemplateEnabled ? context.exportFormat.table : null;
+  const optimized = context.wordOptimizationEnabled;
+  const rows = [];
+  for (const [index, row] of block.rows.entries()) {
+    const isHeader = index === 0;
+    const cells = [];
+    for (const cell of row.cells) {
+      const first = cell.column === 0;
+      const children = [];
+      const widthLimit = grid?.width
+        ? Math.max(1, Math.floor((grid.columns.slice(cell.column, cell.column + cell.colSpan).reduce((a,b)=>a+b,0) - pointsToTwips(templateStyle.cell_padding_pt)*2) / 15))
+        : context.basicExpansion ? Math.max(1, Math.floor((tableCellWidth(cell.colSpan, count) - 280) / 15)) : undefined;
+      for (const nested of cell.blocks) {
+        if (nested.type === 'table') children.push(await sourceTable(nested, context));
+        else children.push(await sourceParagraph(nested, context, { header:isHeader, first, widthLimit }));
+      }
+      cells.push(createTableCell({
+        children, grid, columnIndex:cell.column, columnSpan:cell.colSpan, rowSpan:cell.rowSpan,
+        totalColumns:count, isHeader, optimized, templateStyle,
+        templateCellStyle:templateStyle && (isHeader ? templateStyle.header_row : first ? templateStyle.first_column : templateStyle.body_cell),
+      }));
+    }
+    const shortRow = context.basicExpansion && row.cells.every(cell =>
+      cell.blocks.every(block => block.type === 'paragraph' && block.parts.every(part => part.type === 'text')) &&
+      cell.blocks.flatMap(block => block.parts).map(part => part.text).join('').length <= 240);
+    rows.push(createContentRow(cells, grid, templateStyle, isHeader, shortRow));
+  }
+  return createDocxTable(rows, count, { grid, optimized, templateStyle });
+}
+
+async function addSourceBlocks(children, blocks, context) {
+  const text = block => block?.parts?.map(part => part.text || '').join('').trim() || '';
+  const caption = (block, label) => {
+    if (block?.parts?.some(part => part.type === 'image')) return null;
+    return text(block).match(label === '图' ? /^图\s*\d+(?:[.\-]\d+)*[\s：:、]*(.*)$/ : /^表\s*\d+(?:[.\-]\d+)*[\s：:、]*(.*)$/);
+  };
+  const tableCaptions = context.wordOptimizationEnabled && (!context.customTemplateEnabled || context.exportFormat.table.caption_enabled);
+  // Word 可以在同一段内用换行分隔图片和图题。只拆出能识别的题注，保留其余图文混排。
+  const visible = blocks.flatMap(block => {
+    if (block.type === 'table') return [block];
+    const images = block.parts.filter(part => part.type === 'image');
+    const value = text(block);
+    if (context.basicExpansion && images.length === 1 && value &&
+      readCaption('图', value, block.captionKind) !== undefined) {
+      return [
+        { type:'paragraph', parts:images },
+        { ...block, parts:block.parts.filter(part => part.type === 'text') },
+      ];
+    }
+    return value || images.length ? [block] : [];
+  });
+  const captions = context.basicExpansion ? basicExpansionCaptions(visible) : null;
+  if (captions && process.env.YIBIAO_PROFILE_EXPANSION === '1') {
+    console.debug('[方案扩写] 基础格式重排', { blocks: visible.length, captions: captions.titles.size, firstLine: WORD_TWO_CHARS_TWIPS });
+  }
+  for (let i = 0; i < visible.length; i++) {
+    if (captions?.used.has(i)) continue;
+    const block = visible[i];
+    const pairedTitle = captions?.titles.get(i);
+    if (block.type === 'table') {
+      if (pairedTitle !== undefined) {
+        children.push(createCaptionParagraph(context, 'table', '', '', pairedTitle, undefined, captions.originals.get(i)));
+      } else if (tableCaptions) {
+        const title = caption(visible[i-1], '表');
+        children.push(createCaptionParagraph(context, 'table', inferTableCaptionName(context), '数据表', title?.[1]));
+      }
+      children.push(await sourceTable(block, context));
+      continue;
+    }
+    if (tableCaptions && visible[i+1]?.type === 'table' && caption(block, '表')) continue;
+    if (!text(block) && block.parts.filter(part => part.type === 'image').length === 1) {
+      const image = block.parts.find(part => part.type === 'image');
+      children.push(await imageParagraphFromSource(image.src, image.alt, context, {
+        withCaption: context.autoFigureCaption || pairedTitle !== undefined,
+        displaySize: context.basicExpansion ? undefined : image.displaySize,
+      }));
+      if (pairedTitle !== undefined) {
+        children.push(createCaptionParagraph(context, 'figure', '', '', pairedTitle, undefined, captions.originals.get(i)));
+      } else if (context.autoFigureCaption) {
+        const title = caption(visible[i+1], '图');
+        if (title) i++;
+        children.push(createCaptionParagraph(context, 'figure', context.chapterTitle, '示意图', title?.[1]));
+      }
+    } else {
+      children.push(await sourceParagraph(block, context));
+      rememberParagraphText(context, text(block));
+    }
+  }
+}
+
 async function addOutlineItems(children, items, context, depth = 1) {
   const optimized = Boolean(context.wordOptimizationEnabled);
   const officialDocument = Boolean(context.officialDocumentEnabled);
@@ -3284,6 +3529,10 @@ async function addOutlineItems(children, items, context, depth = 1) {
   const formalDocument = officialDocument || structuredDocument || patentDisclosureDocument;
   for (const item of items || []) {
     const level = context.reformattedExpansion ? item.sourceLevel : depth;
+    if(level===1 || !context.figureChapter){
+      context.figureChapter=(context.figureChapter||0)+1;
+      context.chapterFigureCount=0;
+    }
     const customHeading = customHeadingStyle(context, level);
     const rawTitle = item.title || '未命名章节';
     const cleanTitle = (context.reformattedExpansion ? rawTitle : stripLeadingNumbering(rawTitle)) || rawTitle;
@@ -3313,12 +3562,13 @@ async function addOutlineItems(children, items, context, depth = 1) {
         style: headingStyleId(level),
         before: customHeading ? paragraphSpacingToTwips(customHeading.spacing_before_pt, customHeading.spacing_before_unit, chineseSizeToPoints(customHeading.size)) : optimized || formalDocument ? 0 : level === 1 ? 320 : 200,
         after: customHeading ? paragraphSpacingToTwips(customHeading.spacing_after_pt, customHeading.spacing_after_unit, chineseSizeToPoints(customHeading.size)) : optimized || formalDocument ? 0 : 120,
-        spacing: customHeading ? { before: paragraphSpacingToTwips(customHeading.spacing_before_pt, customHeading.spacing_before_unit, chineseSizeToPoints(customHeading.size)), after: paragraphSpacingToTwips(customHeading.spacing_after_pt, customHeading.spacing_after_unit, chineseSizeToPoints(customHeading.size)), ...customLineSpacing(customHeading.line_spacing, customHeading.line_spacing_mode, customHeading.line_spacing_unit) } : undefined,
+        spacing: customHeading ? templateSpacing(customHeading) : undefined,
         optimized,
         officialDocument,
         projectManagementDocument,
         presalesProposalDocument,
-        keepNext: optimized || formalDocument ? true : undefined,
+        keepNext: optimized || formalDocument || context.bidLayout ? true : undefined,
+        keepLines: context.bidLayout || undefined,
         numbering: context.customTemplateEnabled
           ? context.exportFormat.auto_numbering_enabled && !suppressSmallestNumber
             ? { reference: WORD_OPTIMIZATION_HEADING_REFERENCE, level: headingNumberingLevel(level) }
@@ -3334,17 +3584,25 @@ async function addOutlineItems(children, items, context, depth = 1) {
       rememberParagraphText(context, title);
     }
 
-    if (!item.children?.length) {
+    if (!item.children?.length || (context.bidLayout && item.content?.trim())) {
+      if (context.reformattedExpansion && item.readSourceBlocks && !context.textOnly) {
+        context.chapterTitle = rawTitle;
+        const blocks = item.readSourceBlocks(message => addWarning(context, message));
+        if (process.env.YIBIAO_PROFILE_EXPANSION === '1') {
+          console.debug('[方案扩写] 原稿重排', { level, blocks:blocks.length, tables:blocks.filter(block => block.type === 'table').length });
+        }
+        context.references?.begin(item.id, context.figureChapter, true);
+        await addSourceBlocks(children, blocks, context);
+      }
       if (String(item.content || '').trim()) {
         context.chapterTitle = rawTitle;
+        context.references?.begin(item.id, context.figureChapter, false);
         await addMarkdownContent(children, item.content, context);
       }
       context.convertedLeafCount = (context.convertedLeafCount || 0) + 1;
       reportConversionProgress(context, `已处理 ${context.convertedLeafCount}/${context.stats?.leafCount || context.convertedLeafCount} 个正文小节。`);
-      continue;
     }
-
-    await addOutlineItems(children, item.children, context, depth + 1);
+    if (item.children?.length) await addOutlineItems(children, item.children, context, depth + 1);
   }
 }
 
@@ -3376,7 +3634,7 @@ function createNumberingConfig(context) {
               indent: customHeadingNumberingEnabled ? { left: 0, hanging: 0 } : { left: 360 + level * 180, hanging: 0 },
               spacing: customHeadingNumberingEnabled
                 ? { before: 0, after: 0, ...customLineSpacing(customHeading.line_spacing, customHeading.line_spacing_mode, customHeading.line_spacing_unit) }
-                : { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACTLY },
+                : { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACT },
             },
             run: customHeadingNumberingEnabled
               ? { font: customHeading.font, size: pointsToHalfPoints(chineseSizeToPoints(customHeading.size)), bold: customHeading.bold, color: colorWithoutHash(customHeading.text_color) }
@@ -3404,7 +3662,7 @@ function createNumberingConfig(context) {
 }
 
 async function buildDocxResult(payload, options = {}) {
-  const stats = countOutlineStats(payload.outline || []);
+  const stats = countOutlineStats(payload.outline || [], (payload.documentScope || payload.document_scope) === 'bid');
   const officialDocumentEnabled = payload.document_profile === 'official-document' || payload.documentProfile === 'official-document';
   const projectManagementDocumentEnabled = payload.document_profile === 'project-management' || payload.documentProfile === 'project-management';
   const presalesProposalDocumentEnabled = payload.document_profile === 'presales-proposal' || payload.documentProfile === 'presales-proposal';
@@ -3417,14 +3675,21 @@ async function buildDocxResult(payload, options = {}) {
   const exportMode = payload.exportMode || payload.export_mode;
   const customTemplateEnabled = !formalDocumentEnabled && documentScope === 'bid' && exportMode === 'custom-template';
   const exportFormat = customTemplateEnabled ? normalizeBidExportTemplate(payload.exportFormat || payload.export_format) : null;
+  // 在导出副本上解析首列，Markdown 与 HTML 表格共用同一套正文样式。
+  if (exportFormat && !exportFormat.table.first_column_enabled) {
+    exportFormat.table.first_column = exportFormat.table.body_cell;
+  }
   const customCoverEnabled = Boolean(customTemplateEnabled && exportFormat.cover?.enabled);
   const wordOptimizationEnabled = !formalDocumentEnabled && (
     customTemplateEnabled
     || (documentScope === 'bid' && exportMode === 'basic' ? false : isWordOptimizationEnabled(options.config))
   );
   const context = {
+    bidLayout: documentScope === 'bid',
+    autoFigureCaption: wordOptimizationEnabled && (!customTemplateEnabled || exportFormat.image.caption_enabled),
     fragmentOnly: options.fragmentOnly === true,
     reformattedExpansion: options.reformattedExpansion === true,
+    basicExpansion: options.reformattedExpansion === true && exportMode === 'basic' && !options.textOnly,
     baseDir: payload.base_dir || payload.baseDir,
     textOnly: options.textOnly === true,
     onProgress: options.onProgress,
@@ -3444,11 +3709,17 @@ async function buildDocxResult(payload, options = {}) {
     numberingIndex: 0,
     unsupportedHtmlTags: new Set(),
     figureCaptionIndex: 0,
+    figureEntries: payload.figureIndex && documentScope === 'bid' && wordOptimizationEnabled && !options.fragmentOnly ? [] : null,
     tableCaptionIndex: 0,
     lastParagraphText: '',
     recentParagraphTexts: [],
   };
-  const scoringRows = documentScope === 'bid' && Array.isArray(payload.scoringResponse) ? payload.scoringResponse : [];
+  const scoringRows = documentScope === 'bid' && Array.isArray(payload.scoringResponse) ? payload.scoringResponse.map((row,index)=>{
+    const result = payload.scoringCoverageReport?.status === 'current' && payload.scoringCoverageReport.rows?.[index];
+    if (!result || result.title !== row.title) return row;
+    const ids = result.evidence.map(entry => entry.id);
+    return {...row, title: row.title + '（' + result.label + '）', chapterIds: [...new Set(ids.length ? ids : row.chapterIds)]};
+  }) : [];
   if (scoringRows.length) {
     context.scoringReferences = new Map();
     for (const row of scoringRows) {
@@ -3515,7 +3786,12 @@ async function buildDocxResult(payload, options = {}) {
   reportProgress(context, 10, stats.mermaidCount
     ? `准备导出正文，并转换 ${stats.mermaidCount} 张 Mermaid 图。`
     : '准备导出正文。');
+  if (context.bidLayout && !options.fragmentOnly && payload.includeToc) {
+    children.push(...createProjectManagementTocPage(payload.outline), pageBreakParagraph());
+  }
+  if (context.basicExpansion) context.references = createExpansionReferences(message => addWarning(context, message));
   await addOutlineItems(children, payload.outline || [], context);
+  context.references?.finish();
   if (scoringRows.length) {
     const cell = (paragraphs) => new TableCell({ children: paragraphs });
     const headings = ['评分项', '评分依据', '候选应答章节及起始页'];
@@ -3547,7 +3823,7 @@ async function buildDocxResult(payload, options = {}) {
     if (report?.status === 'current' && typeof report.content === 'string' && report.content.trim()) {
       children.push(...await markdownToDocxBlocks(report.content, context));
     } else {
-      children.push(paragraph([textRun(report?.status === 'stale'
+      children.push(paragraph([textRun(report?.status === 'partial' ? '评分检查尚未完成，未纳入部分结果。' : report?.status === 'stale'
         ? '正文或评分要求已变化，历史语义检查结果未纳入本次导出。请重新运行评分覆盖检查后再导出。'
         : '尚无针对当前正文的成功语义检查结果，请在评分应答清单中运行检查。')]));
     }
@@ -3587,7 +3863,7 @@ async function buildDocxResult(payload, options = {}) {
       }
     : officialDocumentEnabled || projectManagementDocumentEnabled
     ? {
-        spacing: { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACTLY },
+        spacing: { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACT },
         alignment: AlignmentType.JUSTIFIED,
         indent: { firstLine: WORD_TWO_CHARS_TWIPS },
       }
@@ -3599,13 +3875,13 @@ async function buildDocxResult(payload, options = {}) {
       }
     : customTemplateEnabled
     ? {
-        spacing: { before: paragraphSpacingToTwips(exportFormat.body_text.spacing_before_pt, exportFormat.body_text.spacing_before_unit, chineseSizeToPoints(exportFormat.body_text.size)), after: paragraphSpacingToTwips(exportFormat.body_text.spacing_after_pt, exportFormat.body_text.spacing_after_unit, chineseSizeToPoints(exportFormat.body_text.size)), ...customLineSpacing(exportFormat.body_text.line_spacing_multiple, exportFormat.body_text.line_spacing_mode, exportFormat.body_text.line_spacing_unit) },
+        spacing: templateSpacing(exportFormat.body_text),
         alignment: docxAlignment(exportFormat.body_text.alignment),
         indent: { firstLine: Math.round(exportFormat.body_text.first_line_indent_chars * 240) },
       }
     : wordOptimizationEnabled
     ? {
-        spacing: { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACTLY },
+        spacing: { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACT },
         alignment: AlignmentType.JUSTIFIED,
         indent: optimizedBodyIndent(),
       }
@@ -3624,7 +3900,7 @@ async function buildDocxResult(payload, options = {}) {
         paragraph: {
           spacing: presalesProposalDocumentEnabled
             ? { before: 0, after: 0, line: 360, lineRule: LineRuleType.AUTO }
-            : { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACTLY },
+            : { before: 0, after: 0, line: 560, lineRule: LineRuleType.EXACT },
           alignment: AlignmentType.JUSTIFIED,
           indent: { left: 0, right: 0 },
           tabStops: [],
@@ -3649,9 +3925,9 @@ async function buildDocxResult(payload, options = {}) {
       ? (() => {
           const heading = exportFormat.headings[Math.min(level - 1, exportFormat.headings.length - 1)];
           return {
-            spacing: { before: paragraphSpacingToTwips(heading.spacing_before_pt, heading.spacing_before_unit, chineseSizeToPoints(heading.size)), after: paragraphSpacingToTwips(heading.spacing_after_pt, heading.spacing_after_unit, chineseSizeToPoints(heading.size)), ...customLineSpacing(heading.line_spacing, heading.line_spacing_mode, heading.line_spacing_unit) },
+            spacing: templateSpacing(heading),
             alignment: docxAlignment(heading.alignment, AlignmentType.LEFT),
-            indent: { left: 0, right: 0 },
+            indent: { left: 0, right: 0, firstLine: Math.round(heading.first_line_indent_chars * 240) },
             tabStops: [],
             numbering: exportFormat.auto_numbering_enabled && !(exportFormat.heading_border?.enabled && exportFormat.heading_border.min_heading_left_enabled && level >= 6)
               ? { reference: WORD_OPTIMIZATION_HEADING_REFERENCE, level: headingNumberingLevel(level) }
@@ -3660,6 +3936,10 @@ async function buildDocxResult(payload, options = {}) {
         })()
       : optimizedHeadingStyle.paragraph,
   });
+  if (context.figureEntries?.length) {
+    children.push(new Paragraph({ pageBreakBefore: true, keepNext: true, children: [new TextRun({ text: '插图清单', bold: true, size: 32 })] }));
+    for (const text of context.figureEntries) children.push(new Paragraph({ text }));
+  }
   const sections = structuredDocumentEnabled
     ? [
         {
@@ -3866,15 +4146,19 @@ async function buildDocxBuffer(payload, options = {}) {
   return result.buffer;
 }
 
-function prepareReformattedExpansion(payload, sourcePath, keepSourceNumbering) {
+function prepareReformattedExpansion(payload, sourcePath, keepSourceNumbering, textOnly) {
+  const { readOriginalBlocks } = require('./planExpansionPreview.cjs');
   const { inspectOriginalDocx, planExpansionLayout } = require('./planExpansion.cjs');
-  const source = inspectOriginalDocx(sourcePath);
+  const source = inspectOriginalDocx(sourcePath, { indexCaptions: keepSourceNumbering && !textOnly });
   const layout = planExpansionLayout(source, { project_overview: payload.originalSourceMarker, outline: payload.outline });
   // Strip visible list prefixes before applying a new numbering scheme, while keeping names such as 5G.
   const numberedHeadingPrefix = /^(?:(?:\d+(?:[.．]\d+)*|[一二三四五六七八九十]+)(?:[、)）]|[.．](?!\d)|\s+)|[（(](?:\d+|[一二三四五六七八九十]+)[）)]|第[一二三四五六七八九十百\d]+[章节篇卷])\s*/;
   const headingNumbers = [];
   // Keep the flat source order. A parent heading can have its own prose before its first child.
   const outline = layout.map(({ item, level, anchor, added, numberedTitle }) => {
+    const {originalFigures,mapOriginalImages}=require('../../src/shared/utils/figureDocument.mjs');
+    const {content,replacements}=originalFigures(item.content || '');
+    const summary = !added && item.summarySourceWords && content.trim();
     const hasHeading = added || Boolean(anchor.headingXml);
     if (hasHeading) {
       const current = headingNumbers[level - 1] || 0;
@@ -3887,7 +4171,8 @@ function prepareReformattedExpansion(payload, sourcePath, keepSourceNumbering) {
         : item.title.replace(numberedHeadingPrefix, '') || item.title,
       sourceLevel: level,
       hideTitle: !hasHeading,
-      content: [added ? '' : anchor.description, item.content].filter(Boolean).join('\n\n'),
+      readSourceBlocks: added || textOnly || item.summaryOnly || item.sourceReplaced ? undefined : warn => mapOriginalImages(readOriginalBlocks(source, anchor, warn).filter(block => !summary || !block.sourceProse),replacements),
+      content: textOnly && !added && !item.summaryOnly && !item.sourceReplaced ? [summary ? anchor.retainedText : anchor.description, content].filter(Boolean).join('\n\n') : content,
     };
   });
 
@@ -3898,6 +4183,17 @@ function assertExpansionExportTarget(filePath, sourcePath) {
   const targetPath = fs.existsSync(filePath) ? fs.realpathSync(filePath) : path.resolve(filePath);
   if (targetPath === fs.realpathSync(sourcePath)) {
     throw new Error('请另存为新文件，不能覆盖已保存的 DOCX 原稿。');
+  }
+}
+
+function bidLayoutWarnings(buffer) {
+  if (buffer.length > 100 * 1024 * 1024) return ['文档超过 100 MB，请在 Word 中复核分页。'];
+  try {
+    const audit = require('./wordLayoutAudit.cjs').inspectDocxStructure(buffer);
+    return audit.issues.map(issue => '版式检查：' + issue.message);
+  } catch (error) {
+    console.warn('[bid-layout] 结构检查未完成', error.message);
+    return ['未能完成结构检查，请在 Word 中复核分页。'];
   }
 }
 
@@ -3924,10 +4220,11 @@ async function exportPreservedPlanWord(payload, templatePath, onProgress) {
 
   reportProgress(progressContext, 95, '正在写入 Word 文件。');
   if (inspectOriginalDocx(templatePath).marker !== payload.originalSourceMarker) throw new Error('原稿已变化，未写入导出文件，请重新检查。');
+  const warnings = bidLayoutWarnings(buffer);
   await fs.promises.writeFile(result.filePath, buffer);
   const message = '已保留原稿格式导出方案。';
   reportProgress(progressContext, 100, message, { phase: 'success' });
-  return { success: true, path: result.filePath, filePath: result.filePath, message, warnings: [] };
+  return { success: true, path: result.filePath, filePath: result.filePath, message, warnings };
 }
 
 async function exportOriginalTemplateWord(payload = {}, onProgress) {
@@ -3944,7 +4241,7 @@ async function exportOriginalTemplateWord(payload = {}, onProgress) {
   }
 
   if (payload.preserveOriginalFormat === true) return exportPreservedPlanWord(payload, templatePath, onProgress);
-  const progressContext = { onProgress, warnings: [], stats: countOutlineStats(payload.outline || []) };
+  const progressContext = { onProgress, warnings: [], stats: countOutlineStats(payload.outline || [], (payload.documentScope || payload.document_scope) === 'bid') };
   const defaultFilename = `${sanitizeFilename(payload.project_name || '已有方案扩写')}-原格式.docx`;
   const defaultDir = app?.getPath ? app.getPath('documents') : process.env.USERPROFILE || process.cwd();
   const result = await dialog.showSaveDialog({
@@ -3978,7 +4275,9 @@ async function exportOriginalTemplateWord(payload = {}, onProgress) {
   zip.updateFile('word/document.xml', Buffer.from(injection.xml, 'utf-8'));
   reportProgress(progressContext, 88, '正在写入原格式 Word 文件。');
   neutralizeWordPackage(zip);
-  zip.writeZip(result.filePath);
+  const output = zip.toBuffer();
+  progressContext.warnings.push(...bidLayoutWarnings(output));
+  fs.writeFileSync(result.filePath, output);
 
   const message = injection.matchedCount
     ? `Word 已按原方案格式导出，已匹配 ${injection.matchedCount} 个原方案章节，请打开文档核对扩写内容位置和分页。`
@@ -4113,7 +4412,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         openBusinessWord(businessBuffer);
       }
 
-      const stats = countOutlineStats(payload.outline || []);
+      const stats = countOutlineStats(payload.outline || [], (payload.documentScope || payload.document_scope) === 'bid');
       const progressContext = { onProgress, warnings: [], stats };
       const feasibilityReport = payload.document_profile === 'feasibility-report' || payload.documentProfile === 'feasibility-report';
       const patentDisclosure = payload.document_profile === 'patent-disclosure' || payload.documentProfile === 'patent-disclosure';
@@ -4145,7 +4444,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
 
       if (reformattedExpansion) {
         if (expansionSourcePath) assertExpansionExportTarget(result.filePath, expansionSourcePath);
-        payload = prepareReformattedExpansion(payload, expansionSourcePath, exportMode === 'basic');
+        payload = prepareReformattedExpansion(payload, expansionSourcePath, exportMode === 'basic', options.textOnly);
       }
 
       const warnings = [];
@@ -4167,6 +4466,9 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         }
       }
 
+      if (documentScope === 'bid') {
+        buildResult.warnings.push(...bidLayoutWarnings(output));
+      }
       fs.writeFileSync(result.filePath, output);
       const message = combineBusiness
         ? '合并文档已导出，请用 Microsoft Word 打开并另存，再复核商务标和页码。'
@@ -4181,6 +4483,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
 
 module.exports = {
   assertImageExportable,
+  resolveAssetImagePath,figureExportStyle,
   buildDocxBuffer,
   buildDocxResult,
   createExportService,

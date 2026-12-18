@@ -1,3 +1,4 @@
+const { parseModelResponse } = require('../utils/aiGatewayResponse.cjs');
 // Protocol adapter only: permissions, retries, cancellation and request logging stay in aiService.
 function endpoint(base,protocol){return base.replace(/\/+$/,'').replace(/\/(?:chat\/completions|responses)$/,'')+(protocol==='responses'?'/responses':'/chat/completions');}
 function requestBody(chat){
@@ -27,7 +28,7 @@ async function readResponse(response,onChunk,onDelta){
  }
  function append(text){raw+=text;if(!streaming&&/^(?:event:|data:)/.test(raw.trimStart())){streaming=true;pending=raw;}else if(streaming)pending+=text;if(streaming){const lines=pending.split(/\r?\n/);pending=lines.pop();for(const line of lines)consume(line);}}
  if(response.body?.getReader){const reader=response.body.getReader(),decoder=new TextDecoder();try{while(true){const {done,value}=await reader.read();if(done)break;onChunk?.();append(decoder.decode(value,{stream:true}));}append(decoder.decode());}catch(error){await reader.cancel().catch(()=>{});throw error;}finally{reader.releaseLock();}}else{append(await response.text());onChunk?.();}
- if(!streaming){const result=checked(JSON.parse(raw));onDelta?.({content:result.content,reasoning:''});return result;}
+ if(!streaming){const result=checked(parseModelResponse(raw, response.status));onDelta?.({content:result.content,reasoning:''});return result;}
  if(pending)consume(pending);if(!terminal)throw Error('Responses流式连接提前结束，未收到完成事件，请重试。');const result=checked(terminal,content,reasoning.length);onDelta?.({content:result.content,reasoning});return result;
 }
 module.exports={endpoint,requestBody,suggestsResponses,readResponse};

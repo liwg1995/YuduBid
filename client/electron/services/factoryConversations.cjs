@@ -47,7 +47,7 @@ function createFactoryConversations({ app, projects, requirements }) {
   const cli = createFactoryConversationCli({ app, projects });
   const docker=require('./factorySopDocker.cjs').createFactorySopDocker({app,projects});
   const controls=require('./factoryConversationControls.cjs').createFactoryConversationControls({read,save,requirements,takeover,isConversationBusy:id=>quitting||active.has(id)||promoting.has(id)});
-  app.once?.('before-quit', () => { quitting = true;unsubscribeProjects?.(); for (const id of active.keys()) stop({id}); });
+  require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { quitting = true;unsubscribeProjects?.(); for (const id of active.keys()) stop({id}); });
   const now = () => new Date().toISOString();
   function file(id) {
     if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)) throw Error('对话编号无效。');

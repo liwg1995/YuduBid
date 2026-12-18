@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const { getDuplicateCheckContentDir, getDuplicateCheckDir } = require('../utils/paths.cjs');
 const { deleteImportedImageBatches } = require('../utils/importedImages.cjs');
 
+const { labelBidFiles, validateSelection, checkResultSources } = require('./duplicateCheckFiles.cjs');
+
 const initialState = {
   tenderFile: null,
   bidFiles: [],
@@ -222,6 +224,8 @@ function createSectionStats(section, analysis) {
     return {
       extraction: analysis.extraction,
       totalImageCount: analysis.totalImageCount,
+      unreadableImageCount: analysis.unreadableImageCount,
+      tenderImageHashes: analysis.tenderImages?.map(item => item.hash),
     };
   }
   return undefined;
@@ -259,11 +263,12 @@ function createDuplicateCheckStore({ app, db }) {
     const bidRows = rows.filter((row) => row.role === 'bid').sort((a, b) => a.sort_order - b.sort_order);
     return {
       tenderFile: tenderRow ? fileFromRow(tenderRow) : null,
-      bidFiles: bidRows.map(fileFromRow),
+      bidFiles: labelBidFiles(bidRows.map(fileFromRow)),
     };
   }
 
   function replaceFiles(tenderFile, bidFiles) {
+    validateSelection(tenderFile, bidFiles);
     db.prepare('DELETE FROM duplicate_check_files').run();
     const insert = db.prepare(`
       INSERT INTO duplicate_check_files (
@@ -368,7 +373,7 @@ function createDuplicateCheckStore({ app, db }) {
       progress: Math.max(0, Math.min(100, Math.round(Number(analysis.progress || 0)))),
       message: String(analysis.message || ''),
       signature: analysis.signature ? String(analysis.signature) : null,
-      stats_json: jsonOrNull(createSectionStats(section, analysis)),
+      stats_json: jsonOrNull({ ...createSectionStats(section, analysis), coverage: analysis.coverage }),
       started_at: analysis.started_at || timestamp,
       updated_at: analysis.updated_at || timestamp,
     });
@@ -591,7 +596,7 @@ function createDuplicateCheckStore({ app, db }) {
       INSERT INTO duplicate_check_image_occurrences (image_id, file_id, occurrence_count, locations_json)
       VALUES (@image_id, @file_id, @occurrence_count, @locations_json)
     `);
-    (Array.isArray(analysis.duplicateImages) ? analysis.duplicateImages : []).forEach((item, index) => {
+    [...(analysis.duplicateImages || []), ...(analysis.tenderImages || [])].forEach((item, index) => {
       const imageId = item?.id || `I${String(index + 1).padStart(6, '0')}`;
       imageInsert.run({
         image_id: imageId,
@@ -651,6 +656,7 @@ function createDuplicateCheckStore({ app, db }) {
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
+      coverage: stats.coverage,
       started_at: row.started_at || undefined,
       updated_at: row.updated_at || undefined,
       contentExtraction: stats.contentExtraction || createEmptyProgress('pending', contentFiles.length),
@@ -740,6 +746,7 @@ function createDuplicateCheckStore({ app, db }) {
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
+      coverage: stats.coverage,
       started_at: row.started_at || undefined,
       updated_at: row.updated_at || undefined,
       tenderSentenceCount: Number(stats.tenderSentenceCount || 0),
@@ -774,6 +781,7 @@ function createDuplicateCheckStore({ app, db }) {
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
+      coverage: stats.coverage,
       started_at: row.started_at || undefined,
       updated_at: row.updated_at || undefined,
       tenderSentenceCount: Number(stats.tenderSentenceCount || 0),
@@ -806,6 +814,7 @@ function createDuplicateCheckStore({ app, db }) {
       locations[item.file_id] = safeJsonParse(item.locations_json, []);
       locationMap.set(item.image_id, locations);
     }
+    const tenderHashes = new Set(stats.tenderImageHashes || []);
     const duplicateImages = db.prepare('SELECT * FROM duplicate_check_duplicate_images ORDER BY sort_order ASC').all().map((item) => ({
       id: item.image_id,
       hash: item.hash,
@@ -819,12 +828,15 @@ function createDuplicateCheckStore({ app, db }) {
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
+      coverage: stats.coverage,
       started_at: row.started_at || undefined,
       updated_at: row.updated_at || undefined,
       extraction: stats.extraction || createEmptyProgress('pending', loadFiles().bidFiles.length),
       totalImageCount: Number(stats.totalImageCount || 0),
+      unreadableImageCount: Number(stats.unreadableImageCount || 0),
       files,
-      duplicateImages,
+      duplicateImages: duplicateImages.filter(item => !tenderHashes.has(item.hash)),
+      tenderImages: duplicateImages.filter(item => tenderHashes.has(item.hash)),
     };
   }
 
@@ -950,6 +962,7 @@ function createDuplicateCheckStore({ app, db }) {
 
   return {
     loadDuplicateCheck,
+    loadCheckedResults: () => checkResultSources(loadDuplicateCheck()),
     saveDuplicateCheck,
     updateDuplicateCheck,
     clearDuplicateCheck,

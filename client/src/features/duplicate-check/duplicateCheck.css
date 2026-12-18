@@ -1119,3 +1119,49 @@
     border-radius: 18px;
   }
 }
+
+.duplicate-image-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--yb-text-soft);
+}
+
+.duplicate-image-summary button {
+  color: var(--yb-primary);
+  background: transparent;
+  padding: 5px 10px;
+  border: 1px solid var(--yb-border);
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.duplicate-image-summary button:hover {
+  border-color: currentColor;
+}
+
+.duplicate-dimension-feedback details summary,
+.modern-duplicate-guide details summary {
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+.duplicate-dimension-feedback details[open] ul {
+  max-height: min(24vh, 180px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.duplicate-sentence-content p {
+  overflow-wrap: anywhere;
+}
+
+.modern-duplicate-dimension small.is-limited,
+.duplicate-analysis-tab.is-limited em {
+  color: var(--yb-text-soft);
+}

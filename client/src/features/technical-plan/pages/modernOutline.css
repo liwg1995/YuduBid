@@ -4,8 +4,11 @@
 .outline-task-controls button.is-primary { color: #fff; border-color: var(--yb-primary); background: var(--yb-primary); }
 .outline-task-controls button.is-danger { color: #d95858; border-color: rgba(217, 88, 88, .35); background: rgba(217, 88, 88, .08); }
 .outline-task-controls button:disabled { opacity: .55; cursor: not-allowed; }
-.outline-progress-panel > .outline-task-controls { padding: 9px 12px; border-bottom: 1px solid var(--yb-border-soft); }
-:root[data-ui-appearance='modern'] .modern-outline-page > .outline-task-controls { padding: 0; }
+.outline-progress-head > div:first-child { display: grid; gap: 4px; }
+.outline-progress-head .outline-task-controls { padding: 0; flex-wrap: nowrap; }
+.outline-progress-head .outline-task-controls button { min-width: 60px; min-height: 32px; padding: 0 10px; border-radius: 16px; white-space: nowrap; }
+.modern-outline-progress-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-left: auto; }
+.modern-outline-progress-actions .outline-task-controls { padding: 0; }
 :root[data-ui-appearance='modern'] .outline-task-controls button { color: #e2e9f5; border-color: #53617b; background: #26354a; }
 :root[data-ui-appearance='modern'] .outline-task-controls button.is-primary { color: #fff; border-color: #9286e4; background: #6b60ba; }
 :root[data-ui-appearance='modern'] .outline-task-controls button.is-danger { color: #efadb5; border-color: #895a68; background: #382b3d; }
@@ -22,7 +25,7 @@
 .modern-outline-status.is-success { color: #8fdfc4; }
 .modern-outline-status.is-error { color: #edabb0; }
 .modern-outline-progress strong { color: #e8e7fa; font-size: 13px; font-variant-numeric: tabular-nums; }
-.modern-outline-progress button { border: 0; color: #ab9ff3; background: transparent; font-size: 10px; cursor: pointer; }
+.modern-outline-progress-actions > button { min-height: 28px; border: 0; color: #ab9ff3; background: transparent; font-size: 12px; cursor: pointer; }
 .modern-outline-progress-detail { border-top: 1px solid #35455b; padding: 9px 13px 12px; }
 .modern-outline-progress-detail > p { margin: 0 0 5px; color: #b4bfd1; font-size: 11px; }
 .modern-outline-progress-detail > small { display: block; color: #8e9fb8; font-size: 10px; }
@@ -92,6 +95,19 @@
   .modern-outline-tree { flex: 0 0 320px; }
   .modern-outline-detail { flex: 0 0 360px; }
 }
-.modern-outline-progress > div:first-child > .outline-task-progress-summary { flex: 0 1 360px; height: auto; min-width: 180px; overflow: visible; border-radius: 0; background: transparent; }
+.modern-outline-progress > div:first-child > .outline-task-progress-summary { flex: 1 1 180px; max-width: 360px; height: auto; min-width: 0; overflow: visible; border-radius: 0; background: transparent; }
 .modern-outline-progress > div:first-child { min-height: 40px; flex-wrap: wrap; }
-.modern-outline-progress > div:first-child > button { margin-left: auto; min-height: 28px; font-size: 12px; }
+.modern-outline-header { flex-wrap: wrap; gap: 10px; }
+.modern-outline-header > div:first-child { margin-inline-end: auto; }
+.outline-command-actions .outline-document-button,
+.modern-outline-header > button.outline-document-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  color: var(--yb-text); background: var(--yb-control-bg); border: 1px solid var(--yb-control-border);
+  white-space: nowrap;
+}
+.outline-command-actions .outline-document-button:hover:not(:disabled),
+.modern-outline-header > button.outline-document-button:hover:not(:disabled) { border-color: var(--yb-primary); }
+@media (max-width: 790px) {
+  .modern-outline-header { flex-direction: row; justify-content: flex-start; align-items: center; }
+  .modern-outline-header > div:first-child { flex-basis: 100%; }
+}

@@ -98,7 +98,7 @@ function createFeasibilityReportStoreRouter({ app, fileService }) {
 
   function createProjectStore(projectId) {
     const scopedApp = createScopedApp(app, path.join('feasibility-report-projects', projectId));
-    const database = createSqliteDatabase(scopedApp);
+    const database = createSqliteDatabase(scopedApp, app);
     const store = createFeasibilityReportStore({ app: scopedApp, db: database.db });
     return { app: scopedApp, database, store };
   }

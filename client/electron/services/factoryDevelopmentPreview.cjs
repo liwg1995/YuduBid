@@ -45,6 +45,6 @@ function createFactoryDevelopmentPreview({app,projects,openExternal=url=>require
  function stop(id,failed=false){const session=active.get(id);if(!session)return status(id);session.stopped=true;session.value.status=failed?'failed':session.value.runId?'stopping':'stopped';save(session.value);if(session.value.runId){try{projects.stop({id:session.value.projectId,runId:session.value.runId});}catch{}}return session.value;}
  async function open(id){const session=active.get(id);if(session?.value.status!=='ready')throw Error('开发服务尚未就绪或已停止。');await openExternal('http://127.0.0.1:'+session.value.port+'/');}
  function close(){closed=true;for(const id of active.keys())stop(id);}
- app.once?.('before-quit',close);return {hasProject:projectId=>[...active.values()].some(session=>session.value.projectId===projectId),stopProject:projectId=>{for(const [id,session]of active)if(session.value.projectId===projectId)stop(id);},start,stop,open,status,close};
+ require('./factoryShutdown.cjs').onFactoryShutdown(app,close);return {hasProject:projectId=>[...active.values()].some(session=>session.value.projectId===projectId),stopProject:projectId=>{for(const [id,session]of active)if(session.value.projectId===projectId)stop(id);},start,stop,open,status,close};
 }
 module.exports={createFactoryDevelopmentPreview,validateDevelopment};

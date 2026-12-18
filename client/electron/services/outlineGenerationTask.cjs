@@ -1086,7 +1086,7 @@ async function generateScopedOutline(aiService, scope, storedPlan, workspaceStor
   return plan;
 }
 
-async function runOutlineGenerationTask({ aiService, workspaceStore, knowledgeBaseService, updateTask, payload, taskControl }) {
+async function runOutlineGenerationTask({ documentPath, aiService, workspaceStore, knowledgeBaseService, updateTask, payload, taskControl }) {
   const requestJson = aiService.collectJsonResponse || aiService.requestJson;
   const controlledAiService = {
     ...aiService,
@@ -1107,9 +1107,32 @@ async function runOutlineGenerationTask({ aiService, workspaceStore, knowledgeBa
     updateTask({ status: 'running', progress: currentProgress, logs }, technicalPlan);
   }
 
-  const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(payload);
   const storedPlan = workspaceStore.loadTechnicalPlan() || {};
+  const referenceKnowledgeDocumentIds = payload.reference_knowledge_document_ids
+    ? normalizeReferenceDocumentIds(payload) : storedPlan.referenceKnowledgeDocumentIds || [];
+  const usableIds = referenceKnowledgeDocumentIds.filter(id=>!payload.skipReferenceIds?.includes(id));
   const scope = bidScope(storedPlan.contentGenerationOptions);
+  if (documentPath) {
+    const missing = getMissingRequiredBidAnalysisLabels(storedPlan);
+    if (missing.length) throw Error('请先完成关键招标文件解析项：'+missing.join('、'));
+    const options = storedPlan.contentGenerationOptions || {};
+    const outline = await require('./documentOutlineTask.cjs').generateDocumentOutline({
+      file:documentPath, plan:storedPlan, aiService:controlledAiService, taskControl, log,
+      tender:scope === 'business' ? '' : workspaceStore.readTenderMarkdownForGeneration?.(),
+      knowledge:()=>renderKnowledgeItemsForPrompt(loadOutlineKnowledgeItems(knowledgeBaseService,usableIds,log)),
+    });
+    await taskControl.checkpoint();
+    const done = updateTask({status:'success',progress:100,logs:[...logs,'已应用文档目录与章节生成提示词。']});
+    const saved = workspaceStore.updateTechnicalPlan({
+      outlineData:{outline,project_name:storedPlan.projectName,project_overview:storedPlan.projectOverview || ''},
+      generationSettingsSnapshot:{minimumWords:Number(options.minimumWords || 0),maximumWords:Number(options.maximumWords || 0),
+        sectionWords:Number(options.sectionWords || 0),bidGenerationScope:scope},
+      globalFactsTask:undefined,globalFacts:[],contentGenerationTask:undefined,contentGenerationSections:{},
+      contentGenerationPlans:{},contentGenerationRuntime:undefined,outlineGenerationTask:done,
+    });
+    updateTask(done,saved);
+    return;
+  }
   const originalPlan = readGenerationOriginalPlan(storedPlan, workspaceStore);
   const originalPlanHeadings = originalPlan.split(/\r?\n/).filter((line) => /^\s*#{1,6}\s+\S/.test(line)).join('\n');
   const originalPlanContext = originalPlan ? '\n\n原技术方案（仅供技术章节组织参考，保留相关内容并补齐缺项。招标规定目录、表单和评分项优先。不要把原方案内容当作招标要求或纳入商务、资信、报价章节）：\n'
@@ -1135,8 +1158,6 @@ async function runOutlineGenerationTask({ aiService, workspaceStore, knowledgeBa
   const blockReason = getOutlineGenerationBlockReason(payload.mode, storedPlan.bidAnalysisTasks?.techRequirements?.content || storedPlan.techRequirements, responseFileRequirements);
   if (blockReason) throw new Error(blockReason);
   let technicalPlan = workspaceStore.updateTechnicalPlan({
-    outlineMode: payload.mode,
-    referenceKnowledgeDocumentIds,
     outlineGenerationTask: updateTask({ status: 'running', progress: 5, logs }),
   });
   updateTask({ status: 'running', progress: 5, logs }, technicalPlan);
@@ -1185,10 +1206,12 @@ async function runOutlineGenerationTask({ aiService, workspaceStore, knowledgeBa
   let outline = taskPayload.mode === 'response-file' || (!technicalScoreMissing && taskPayload.mode === 'aligned')
     ? await alignedWorkflow(controlledAiService, taskPayload, log)
     : await freeWorkflow(controlledAiService, taskPayload, log);
-  const knowledgeItems = loadOutlineKnowledgeItems(knowledgeBaseService, referenceKnowledgeDocumentIds, log);
+  const knowledgeItems = loadOutlineKnowledgeItems(knowledgeBaseService, usableIds, log);
   outline = await enhanceOutlineWithKnowledgeAdditions(controlledAiService, taskPayload, outline, knowledgeItems, log);
   await taskControl?.checkpoint?.();
   technicalPlan = workspaceStore.updateTechnicalPlan({
+    outlineMode: payload.mode,
+    referenceKnowledgeDocumentIds,
     outlineData: { ...outline, project_overview: overview },
     generationSettingsSnapshot: {
       minimumWords: taskPayload.minimumWords,

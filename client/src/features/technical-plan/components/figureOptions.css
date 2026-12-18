@@ -1,0 +1,215 @@
+/* 设置页、章节编辑和批量配图共用入口。 */
+:root body button.figure-kind-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--yb-text);
+  background: var(--yb-control-bg);
+  border: 1px solid var(--yb-control-border);
+  border-radius: 6px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+:root body .bid-figure-field .figure-kind-trigger {
+  flex: none;
+  width: min(180px, 100%);
+  min-height: 38px;
+  font-size: 14px;
+}
+:root body .modern-expand-setting-group .bid-figure-children > .bid-figure-field > select {
+  flex: none;
+  width: min(180px, 100%);
+}
+:root body .figure-kind-trigger > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.figure-kind-trigger > svg { flex: none; color: var(--yb-text-soft); }
+:root body button.figure-kind-trigger:hover:not(:disabled) { border-color: var(--yb-primary); }
+:root body button.figure-kind-trigger:disabled { cursor: not-allowed; opacity: .55; }
+
+/* 分类窗口也能在 Word 预览上方的配图管理窗口内打开。 */
+.app-dialog-modal:has(+ .figure-kind-dialog) {
+  z-index: 124;
+  -webkit-app-region: no-drag;
+}
+:root body .app-dialog-card.figure-kind-dialog {
+  z-index: 125;
+  width: min(748px, calc(100vw - 36px));
+  max-height: calc(100dvh - 40px);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+:root body .figure-kind-dialog .app-dialog-card-head {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--yb-border);
+}
+.figure-kind-dialog .app-dialog-title-row { align-items: center; }
+.figure-kind-dialog .app-dialog-title-row h2 { font-size: 17px; }
+.figure-kind-total {
+  margin-inline-start: 12px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--yb-text-soft);
+}
+:root body .figure-kind-dialog .figure-kind-browser {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  --picker-height: 278px;
+  grid-template-rows: auto minmax(0, var(--picker-height));
+  gap: 18px;
+  padding: 18px 22px 22px;
+  min-height: 0;
+  overflow: hidden;
+}
+.figure-kind-browser button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 10px;
+  color: var(--yb-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.figure-kind-browser button:hover {
+  background: color-mix(in srgb, var(--yb-primary) 8%, transparent);
+}
+.figure-kind-browser button[aria-pressed='true'] {
+  color: var(--yb-primary);
+  background: color-mix(in srgb, var(--yb-primary) 12%, transparent);
+  font-weight: 600;
+}
+.figure-kind-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  grid-column: 1/-1;
+}
+.figure-kind-search {
+  display: flex;
+  flex: 1;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  color: var(--yb-text-soft);
+}
+.figure-kind-search > svg { position: absolute; left: 10px; width: 17px; height: 17px; pointer-events: none; }
+.figure-kind-search > button { position: absolute; right: 4px; padding: 6px; }
+:root body .figure-kind-dialog .figure-kind-search input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 6px 34px;
+  background: var(--yb-control-bg);
+  border: 1px solid var(--yb-control-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--yb-text);
+}
+.figure-kind-tools .figure-kind-auto {
+  min-height: 36px;
+  flex: none;
+  border-color: var(--yb-control-border);
+}
+.figure-kind-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.figure-kind-groups button { flex: 1 0 36px; }
+.figure-kind-groups small { margin-inline-start: auto; color: var(--yb-text-soft); font-variant-numeric: tabular-nums; }
+.figure-kind-results {
+  --sample-ink: light-dark(#4669b0, #94b5fb);
+  --sample-accent: light-dark(#198676, #62caba);
+  --sample-muted: light-dark(#94add3, #617eae);
+  --sample-tint: light-dark(#e1ecf8, #374e6e);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 134px;
+  min-height: 0;
+  height: min(var(--picker-height), 100%);
+  gap: 10px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  align-content: start;
+  scrollbar-width: thin;
+}
+.figure-kind-results > button {
+  position: relative;
+  padding: 8px 4px;
+  gap: 4px;
+  flex-direction: column;
+  justify-content: center;
+  border-color: var(--yb-border);
+  background: var(--yb-control-bg);
+}
+.figure-kind-results > button:is(:hover,[aria-pressed='true']),
+.figure-kind-auto[aria-pressed='true'] { border-color: var(--yb-primary); }
+.figure-kind-sample { width: min(100%, 110px); height: 52px; flex: none; margin-bottom: 4px; }
+.figure-kind-check { position: absolute; right: 7px; top: 7px; width: 18px; height: 18px; }
+.figure-kind-results small {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 400;
+  color: var(--yb-text-soft);
+}
+.figure-kind-results p {
+  grid-column: 1/-1;
+  grid-row: span 2;
+  place-self: center;
+  color: var(--yb-text-soft);
+  font-size: 14px;
+}
+:root body .figure-kind-dialog .figure-kind-browser button:focus-visible,
+:root body .figure-kind-trigger:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
+.figure-kind-results > button .figure-kind-sample { margin-bottom: 1px; height: 48px; }
+.figure-kind-results > button > span { line-height: 20px; }
+@media (min-width: 705px) and (max-width: 755px) {
+  .figure-kind-results > button > span { font-size: 13px; }
+  .figure-kind-results > button > small { font-size: 11px; }
+}
+@media (max-width: 704px) {
+  .figure-kind-results { grid-auto-rows: 122px; }
+  :root body .figure-kind-dialog .figure-kind-browser { grid-template-rows: auto minmax(0, 386px); gap: 12px; padding: 14px; }
+  .figure-kind-results { grid-template-columns: repeat(2, minmax(0, 1fr)); height: min(386px, 100%); }
+}
+@media (max-width: 540px) {
+  :root body .figure-kind-dialog .figure-kind-browser {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 386px);
+  }
+  .figure-kind-tools { flex-wrap: wrap; gap: 8px; }
+  .figure-kind-search { flex-basis: 160px; }
+  .figure-kind-groups { flex-direction: row; overflow-x: auto; }
+  .figure-kind-groups button { flex: none; min-height: 32px; }
+  .figure-kind-groups small { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .figure-kind-browser button { transition: none; }
+}

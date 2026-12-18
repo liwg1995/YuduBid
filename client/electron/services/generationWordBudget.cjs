@@ -12,8 +12,9 @@ function wordBudgetGuidance({ minimumWords, maximumWords, sectionWords }) {
 }
 
 function resolveSectionWordTarget(sectionWords, maximumWords, leafCount) {
-  if (sectionWords > 0) return sectionWords;
-  return maximumWords > 0 ? Math.max(300, Math.floor(maximumWords / leafCount)) : 0;
+  if (!maximumWords || !leafCount) return sectionWords || 0;
+  const average = Math.max(1, Math.floor(maximumWords / leafCount));
+  return sectionWords > 0 ? Math.min(sectionWords, average) : average;
 }
 
 module.exports = { normalizeWordCount, wordBudgetGuidance, resolveSectionWordTarget };

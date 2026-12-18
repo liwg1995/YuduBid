@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import useDialogReturnFocus from '../../../shared/ui/useDialogReturnFocus';
 import './contentWordPreview.css';
 
@@ -12,8 +12,8 @@ interface WordPreviewDialogProps {
   className?: string;
 }
 
-export function WordPreviewViewport({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
-  return <div className={`content-word-preview${inline ? ' is-inline' : ''}`} role="region" aria-label="Word 正文预览" tabIndex={0}>
+export function WordPreviewViewport({ children, inline = false, scrollRef }: { children: ReactNode; scrollRef?: Ref<HTMLDivElement>; inline?: boolean }) {
+  return <div ref={scrollRef} className={`content-word-preview${inline ? ' is-inline' : ''}`} role="region" aria-label="Word 正文预览" tabIndex={0}>
     {children}
   </div>;
 }

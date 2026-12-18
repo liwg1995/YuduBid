@@ -3,7 +3,7 @@ import { Dropdown, Select, type InputRef } from 'antd';
 import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useToast } from '../../../shared/ui';
+import { AppDialog, useToast } from '../../../shared/ui';
 import type { ExportTemplateRecord } from '../../../shared/types/exportFormat';
 import { DEFAULT_EXPORT_FORMAT } from '../../../shared/types/exportFormat';
 import { buildExportFormatCssVars } from '../../../shared/utils/exportFormatCss';
@@ -28,6 +28,7 @@ const templateDateFormatter = new Intl.DateTimeFormat('zh-CN', {
 
 function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: MyTemplatesPageProps) {
   const { showToast } = useToast();
+  const [transfer, setTransfer] = useState<{template: ExportTemplateRecord; copy: boolean; includeSource: boolean} | null>(null);
   const operationRef = useRef(false);
   const searchRef = useRef<InputRef | null>(null);
   const selectionButtons = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -189,12 +190,16 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: M
     }
   };
 
-  const handleExportTemplate = async (template: ExportTemplateRecord) => {
+  const handleExportTemplate = async (template: ExportTemplateRecord, includeSource?: boolean) => {
     if (operationRef.current || loading || loadError) return;
+    if (template.source_manifest && includeSource === undefined) {
+      setTransfer({ template, copy: false, includeSource: false });
+      return;
+    }
     operationRef.current = true;
     setExportingId(template.template_id);
     try {
-      const result = await window.yibiao?.bidTemplates.export(template.template_id);
+      const result = await window.yibiao?.bidTemplates.export(template.template_id, includeSource);
       if (!result || result.canceled) return;
       if (!result.success) throw new Error(result.message || '模板导出失败');
       showToast(result.message || `模板“${template.template_name}”已导出`, 'success');
@@ -206,12 +211,16 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: M
     }
   };
 
-  const handleDuplicate = async (template: ExportTemplateRecord, openEditor = false) => {
+  const handleDuplicate = async (template: ExportTemplateRecord, openEditor = false, includeSource?: boolean) => {
     if (operationRef.current || loading || loadError) return;
+    if (template.source_manifest && includeSource === undefined) {
+      setTransfer({ template, copy: true, includeSource: true });
+      return;
+    }
     operationRef.current = true;
     setDuplicatingId(template.template_id);
     try {
-      const copy = await window.yibiao?.bidTemplates.duplicate(template.template_id);
+      const copy = await window.yibiao?.bidTemplates.duplicate(template.template_id, includeSource);
       if (!copy) throw new Error('复制模板失败');
       await loadTemplates();
       setSelectedId(copy.template_id);
@@ -238,6 +247,7 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: M
           <button type="button" onClick={() => { void handleDuplicate(template); }} disabled={Boolean(duplicatingId)}>{duplicatingId === template.template_id ? '复制中' : '复制'}</button>
         </> : <>
           <button type="button" onClick={() => editTemplate(template.template_id)}>编辑</button>
+          <button type="button" onClick={() => void handleDuplicate(template)} disabled={Boolean(duplicatingId)}>复制</button>
           <button type="button" onClick={() => { void handleExportTemplate(template); }} disabled={Boolean(exportingId)}>{exportingId === template.template_id ? '导出中' : '导出'}</button>
           <button type="button" className="is-danger" onClick={() => openDeleteDialog(template)}>删除</button>
         </>}
@@ -246,13 +256,41 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: M
   };
 
   // 菜单进入弹窗前需取消原 Enter 默认动作并回焦来源，避免按键延续激活新弹窗。
+  const transferDialog = transfer && (
+    <AppDialog
+      open
+      onOpenChange={open => { if (!open) setTransfer(null); }}
+      title={transfer.copy ? '复制模板' : '导出模板'}
+      description={transfer.template.template_name}
+      actions={<>
+        <button type="button" className="secondary-action" onClick={() => setTransfer(null)}>取消</button>
+        <button type="button" className="primary-action" onClick={() => {
+          setTransfer(null);
+          if (transfer.copy) void handleDuplicate(transfer.template, false, transfer.includeSource);
+          else void handleExportTemplate(transfer.template, transfer.includeSource);
+        }}>
+          {transfer.copy ? (transfer.includeSource ? '完整复制' : '复制版式') : (transfer.includeSource ? '含原件导出' : '导出版式')}
+        </button>
+      </>}
+    >
+      <label style={{ display: 'flex', gap: 8, alignItems: 'baseline', overflowWrap: 'anywhere' }}>
+        <input type="checkbox" checked={transfer.includeSource}
+          onChange={event => setTransfer({ ...transfer, includeSource: event.target.checked })} />
+        附带完整原始 DOCX《{transfer.template.source_manifest?.source_name}》
+      </label>
+      <p>{transfer.includeSource
+        ? transfer.copy ? '副本将保留原文件、标题和待填位置，删除原模板不会影响副本。' : '收件人可以读取原文件的全部内容，包括正文、批注和修订记录。分享前请确认可以提供原件。'
+        : '仅保留版式设置和封面 Logo，不含原文件、提取的标题或待填位置。'}</p>
+    </AppDialog>
+  );
+
   const deleteDialog = <Dialog.Root open={Boolean(deleteTarget)} onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)}><Dialog.Portal><Dialog.Overlay className="content-regenerate-modal" /><Dialog.Content className="template-delete-dialog" onCloseAutoFocus={restoreDeleteFocus} onEscapeKeyDown={event => { if (deleting) event.preventDefault(); }} onPointerDownOutside={event => { if (deleting) event.preventDefault(); }}><Dialog.Title>删除模板</Dialog.Title><Dialog.Description>确定删除“{deleteTarget?.template_name || '未命名模板'}”吗？删除后无法在我的模板中继续编辑。</Dialog.Description>{deleteError && <p className="template-operation-error" role="alert">{deleteError}</p>}<div className="template-delete-actions"><Dialog.Close className="secondary-action" type="button" disabled={deleting}>取消</Dialog.Close><button type="button" className="danger-action" onClick={() => void confirmDelete()} disabled={deleting}>{deleting ? '删除中' : '确认删除'}</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>;
 
   if (getStoredUiAppearance() === 'modern') return <EnterpriseUiProvider><div className="modern-template-library" onKeyDownCapture={(event) => { if (event.key === 'Escape' && menuId) { event.preventDefault(); event.stopPropagation(); const trigger = moreButtons.current[menuId]; setMenuId(null); trigger?.focus(); } }}>
     <header className="modern-template-head"><div><h1>标书模板</h1><p>挑选、调整和导出你的文档版式。</p></div><div><button type="button" onClick={() => void handleImportTemplate()} disabled={unavailable}>{importing ? '导入中…' : '导入模板'}</button><button type="button" onClick={() => void handleImportWord()} disabled={unavailable} title="从 DOCX 提取部分排版设置和字段候选">{importingWord ? '提取中…' : '从 Word 提取'}</button><button type="button" onClick={onCreateTemplate} disabled={unavailable}>＋ 新建模板</button></div></header>
-    <div className="modern-template-layout"><aside className="modern-template-list"><div className="modern-template-list-head"><span>模板目录</span><strong>{templates.length} 份模板</strong></div><div className="template-library-filters"><EnterpriseSearchInput ref={searchRef} aria-label="搜索模板名称" placeholder="搜索模板名称" allowClear value={query} onChange={(event) => setQuery(event.target.value)} /><Select aria-label="筛选模板类型" value={kind} onChange={setKind} options={[{value:'all',label:'全部模板'},{value:'system',label:'系统预设'},{value:'user',label:'我的模板'}]} /><small aria-live="polite">找到 {visibleSystemTemplates.length + visibleUserTemplates.length} 份模板</small></div><div ref={listScrollRef} className="modern-template-list-scroll" onScroll={(event) => { if (!loading) listScrollPosition.current = event.currentTarget.scrollTop; }}>{loading ? <p role="status">正在读取模板…</p> : loadError ? <div className="modern-template-empty" role="alert"><strong>读取模板失败</strong><p>{loadError}</p><button className="secondary-action" type="button" onClick={() => void loadTemplates()}>重新读取</button></div> : templates.length === 0 ? <div className="modern-template-empty"><strong>还没有模板</strong><button className="primary-action" type="button" onClick={onCreateTemplate} disabled={unavailable}>新建第一个模板</button></div> : visibleSystemTemplates.length + visibleUserTemplates.length === 0 ? <div className="modern-template-empty"><strong>没有符合条件的模板</strong><button className="secondary-action" type="button" onClick={() => { setQuery(''); setKind('all'); }}>清除筛选</button></div> : <>{visibleSystemTemplates.length > 0 && <h2>系统预设</h2>}{visibleSystemTemplates.map((template) => <article key={template.template_id} className={selectedTemplate?.template_id === template.template_id ? 'is-active' : ''}><button ref={(element) => { selectionButtons.current[template.template_id] = element; }} type="button" onClick={() => setSelectedId(template.template_id)} aria-current={selectedTemplate?.template_id === template.template_id ? 'true' : undefined}><strong>{template.template_name}</strong><small>内置模板</small></button><button type="button" onClick={() => void handleDuplicate(template)} disabled={unavailable}>{duplicatingId === template.template_id ? '复制中…' : '复制'}</button></article>)}{kind !== 'system' && <h2>我的模板</h2>}{visibleUserTemplates.length ? visibleUserTemplates.map((template) => <article key={template.template_id} className={selectedTemplate?.template_id === template.template_id ? 'is-active' : ''}><button ref={(element) => { selectionButtons.current[template.template_id] = element; }} type="button" onClick={() => setSelectedId(template.template_id)} aria-current={selectedTemplate?.template_id === template.template_id ? 'true' : undefined}><strong>{template.template_name}</strong><small>更新于 {formatTemplateDate(template.updated_at)}</small></button><Dropdown autoFocus open={menuId === template.template_id} onOpenChange={(open) => setMenuId(open ? template.template_id : null)} trigger={['click']} menu={{items:[{key:'edit',label:'编辑模板'},{key:'export',label:exportingId === template.template_id ? '导出中…' : '导出模板'},{type:'divider'},{key:'delete',label:'删除模板',danger:true}],onClick:({key,domEvent}) => {domEvent.preventDefault(); setMenuId(null); moreButtons.current[template.template_id]?.focus({ preventScroll: true }); if(key==='edit') editTemplate(template.template_id); else if(key==='export') void handleExportTemplate(template); else openDeleteDialog(template);}}}><button ref={(element) => { moreButtons.current[template.template_id] = element; }} type="button" disabled={unavailable} onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setMenuId(template.template_id); } }} aria-label={`${template.template_name}的更多操作`}>更多</button></Dropdown></article>) : kind !== 'system' ? <p>{query ? '没有匹配的自定义模板。' : '复制系统预设后即可调整自己的样式。'}</p> : null}</>}</div></aside>
-    <main className="modern-template-preview"><div className="modern-template-preview-head"><div><span>实时预览</span><strong>{selectedTemplate?.template_name || '选择模板'}</strong></div>{selectedTemplate && (selectedTemplate.is_system ? <button type="button" onClick={() => void handleDuplicate(selectedTemplate, true)} disabled={unavailable}>复制并编辑</button> : <button type="button" disabled={unavailable} onClick={() => editTemplate(selectedTemplate.template_id)}>编辑模板</button>)}</div><div className="modern-template-preview-body">{selectedTemplate && ![...visibleSystemTemplates, ...visibleUserTemplates].some((template) => template.template_id === selectedTemplate.template_id) && <p className="template-preview-retained">当前预览已保留，未包含在筛选结果中。</p>}{selectedTemplate ? <><TemplatePreview config={previewConfig} previewStyle={previewStyle} />{selectedTemplate.source_manifest && <div className="modern-template-source"><strong>Word 提取结果</strong><p>来源：{selectedTemplate.source_manifest.source_name} · 标题 {selectedTemplate.source_manifest.chapters.length} 个 · 待填位置 {selectedTemplate.source_manifest.fields.length} 个</p><p>仅提取部分排版设置和字段候选；导出不会完整保留原文件版式，待填位置不会自动填入。</p><details><summary>查看标题与待填位置</summary><div><strong>标题</strong>{selectedTemplate.source_manifest.chapters.map((chapter, index) => <p key={`${chapter.paragraph}-${index}`}>{chapter.title}</p>)}<strong>待填位置</strong>{selectedTemplate.source_manifest.fields.map((field, index) => <p key={`${field.name}-${index}`}>{field.name}（{field.fill_by === 'manual' ? '人工' : '可由 AI 填写'}）</p>)}</div></details></div>}</> : <div className="modern-template-empty">保存模板后可在这里查看效果。</div>}</div></main></div>
-    {deleteDialog}
+    <div className="modern-template-layout"><aside className="modern-template-list"><div className="modern-template-list-head"><span>模板目录</span><strong>{templates.length} 份模板</strong></div><div className="template-library-filters"><EnterpriseSearchInput ref={searchRef} aria-label="搜索模板名称" placeholder="搜索模板名称" allowClear value={query} onChange={(event) => setQuery(event.target.value)} /><Select aria-label="筛选模板类型" value={kind} onChange={setKind} options={[{value:'all',label:'全部模板'},{value:'system',label:'系统预设'},{value:'user',label:'我的模板'}]} /><small aria-live="polite">找到 {visibleSystemTemplates.length + visibleUserTemplates.length} 份模板</small></div><div ref={listScrollRef} className="modern-template-list-scroll" onScroll={(event) => { if (!loading) listScrollPosition.current = event.currentTarget.scrollTop; }}>{loading ? <p role="status">正在读取模板…</p> : loadError ? <div className="modern-template-empty" role="alert"><strong>读取模板失败</strong><p>{loadError}</p><button className="secondary-action" type="button" onClick={() => void loadTemplates()}>重新读取</button></div> : templates.length === 0 ? <div className="modern-template-empty"><strong>还没有模板</strong><button className="primary-action" type="button" onClick={onCreateTemplate} disabled={unavailable}>新建第一个模板</button></div> : visibleSystemTemplates.length + visibleUserTemplates.length === 0 ? <div className="modern-template-empty"><strong>没有符合条件的模板</strong><button className="secondary-action" type="button" onClick={() => { setQuery(''); setKind('all'); }}>清除筛选</button></div> : <>{visibleSystemTemplates.length > 0 && <h2>系统预设</h2>}{visibleSystemTemplates.map((template) => <article key={template.template_id} className={selectedTemplate?.template_id === template.template_id ? 'is-active' : ''}><button ref={(element) => { selectionButtons.current[template.template_id] = element; }} type="button" onClick={() => setSelectedId(template.template_id)} aria-current={selectedTemplate?.template_id === template.template_id ? 'true' : undefined}><strong>{template.template_name}</strong><small>内置模板</small></button><button type="button" onClick={() => void handleDuplicate(template)} disabled={unavailable}>{duplicatingId === template.template_id ? '复制中…' : '复制'}</button></article>)}{kind !== 'system' && <h2>我的模板</h2>}{visibleUserTemplates.length ? visibleUserTemplates.map((template) => <article key={template.template_id} className={selectedTemplate?.template_id === template.template_id ? 'is-active' : ''}><button ref={(element) => { selectionButtons.current[template.template_id] = element; }} type="button" onClick={() => setSelectedId(template.template_id)} aria-current={selectedTemplate?.template_id === template.template_id ? 'true' : undefined}><strong>{template.template_name}</strong><small>更新于 {formatTemplateDate(template.updated_at)}</small></button><Dropdown autoFocus open={menuId === template.template_id} onOpenChange={(open) => setMenuId(open ? template.template_id : null)} trigger={['click']} menu={{items:[{key:'edit',label:'编辑模板'},{key:'copy',label:'复制模板'},{key:'export',label:exportingId === template.template_id ? '导出中…' : '导出模板'},{type:'divider'},{key:'delete',label:'删除模板',danger:true}],onClick:({key,domEvent}) => {domEvent.preventDefault(); setMenuId(null); moreButtons.current[template.template_id]?.focus({ preventScroll: true }); if(key==='edit') editTemplate(template.template_id); else if(key==='copy') void handleDuplicate(template); else if(key==='export') void handleExportTemplate(template); else openDeleteDialog(template);}}}><button ref={(element) => { moreButtons.current[template.template_id] = element; }} type="button" disabled={unavailable} onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setMenuId(template.template_id); } }} aria-label={`${template.template_name}的更多操作`}>更多</button></Dropdown></article>) : kind !== 'system' ? <p>{query ? '没有匹配的自定义模板。' : '复制系统预设后即可调整自己的样式。'}</p> : null}</>}</div></aside>
+    <main className="modern-template-preview"><div className="modern-template-preview-head"><div><span>实时预览</span><strong>{selectedTemplate?.template_name || '选择模板'}</strong></div>{selectedTemplate && (selectedTemplate.is_system ? <button type="button" onClick={() => void handleDuplicate(selectedTemplate, true)} disabled={unavailable}>复制并编辑</button> : <button type="button" disabled={unavailable} onClick={() => editTemplate(selectedTemplate.template_id)}>编辑模板</button>)}</div><div className="modern-template-preview-body">{selectedTemplate && ![...visibleSystemTemplates, ...visibleUserTemplates].some((template) => template.template_id === selectedTemplate.template_id) && <p className="template-preview-retained">当前预览已保留，未包含在筛选结果中。</p>}{selectedTemplate ? <><TemplatePreview config={previewConfig} previewStyle={previewStyle} />{selectedTemplate.source_manifest && <div className="modern-template-source"><strong>Word 提取结果</strong><p>来源：{selectedTemplate.source_manifest.source_name} · 标题 {selectedTemplate.source_manifest.chapters.length} 个 · 待填位置 {selectedTemplate.source_manifest.fields.length} 个</p><p>仅提取部分排版设置和字段候选；导出不会完整保留原文件版式，待填位置不会自动填入。默认仅导出版式，可选附带完整原始 DOCX。</p><details><summary>查看标题与待填位置</summary><div><strong>标题</strong>{selectedTemplate.source_manifest.chapters.map((chapter, index) => <p key={`${chapter.paragraph}-${index}`}>{chapter.title}</p>)}<strong>待填位置</strong>{selectedTemplate.source_manifest.fields.map((field, index) => <p key={`${field.name}-${index}`}>{field.name}（{field.fill_by === 'manual' ? '人工' : '可由 AI 填写'}）</p>)}</div></details></div>}</> : <div className="modern-template-empty">保存模板后可在这里查看效果。</div>}</div></main></div>
+    {transferDialog}{deleteDialog}
   </div></EnterpriseUiProvider>;
 
   return (
@@ -315,7 +353,7 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: M
             {selectedTemplate.source_manifest ? (
               <div className="template-library-extraction">
                 <strong>Word 提取结果</strong>
-                <span>来源：{selectedTemplate.source_manifest.source_name}；标题 {selectedTemplate.source_manifest.chapters.length} 个，待填位置 {selectedTemplate.source_manifest.fields.length} 个。当前仅提取部分排版设置和字段候选，导出 Word 时不会沿用原文件的全部版式，待填位置也不会自动填入。导出模板包时会一并携带可用的 DOCX 来源文件。</span>
+                <span>来源：{selectedTemplate.source_manifest.source_name}；标题 {selectedTemplate.source_manifest.chapters.length} 个，待填位置 {selectedTemplate.source_manifest.fields.length} 个。当前仅提取部分排版设置和字段候选，导出 Word 时不会沿用原文件的全部版式，待填位置也不会自动填入。默认仅导出版式，可选附带完整原始 DOCX。</span>
                 <details>
                   <summary>查看标题与待填位置</summary>
                   <div className="template-library-extraction-details">
@@ -334,7 +372,7 @@ function MyTemplatesPage({ onCreateTemplate, onEditTemplate, refreshKey = 0 }: M
         )}
       </section>
 
-      {deleteDialog}
+      {transferDialog}{deleteDialog}
     </div>
   );
 }

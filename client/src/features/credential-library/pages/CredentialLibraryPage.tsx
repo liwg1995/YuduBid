@@ -2,7 +2,7 @@ import { captureListRemovalFocus, restoreListRemovalFocus, type ListRemovalFocus
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { EmployeeRecordsTable, ProjectRecordsTable } from '../components/CredentialRecordTables';
 import CredentialCompanyList from '../components/CredentialCompanyList';
-import { AppDialog, AppSwitch, EmptyState, InlineSpinner, useToast } from '../../../shared/ui';
+import { AppDialog, AppSwitch, EmptyState, InlineSpinner, useAppDialog, useToast } from '../../../shared/ui';
 import './credentialLibrary.css';
 import './modernCredentialLibrary.css';
 import './credentialDesignSystem.css';
@@ -39,6 +39,7 @@ interface DraftImage {
 interface EditorState {
   type: EditorType;
   record: CredentialRecord;
+  original: CredentialRecord;
   existingImages: CredentialImage[];
   removedImageIds: string[];
   newImages: DraftImage[];
@@ -136,6 +137,8 @@ function FormField({ label, hint, wide = false, children }: { label: string; hin
 /** 按企业分别维护资信资料。 */
 function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
   const { showToast, dismissToast } = useToast();
+  const { confirm } = useAppDialog();
+  const endDateRef = useRef<HTMLInputElement>(null);
   const profileSaveToastIdRef = useRef<number | null>(null);
   const activeCompanyIdRef = useRef('');
   const profileEditVersionRef = useRef(0);
@@ -207,6 +210,8 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
       failedProfileFields.current.clear();
       setProfileError('');
       setProfileStatus('');
+      setEmployeeSearch('');
+      setProjectSearch('');
       setActiveTab('basic');
       return true;
     } catch (error) {
@@ -353,6 +358,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
     const saved = await saveCurrentProfile(false);
     setBusy(null);
     if (!saved) return;
+    await loadCompanies();
     activeCompanyIdRef.current = '';
     setActiveCompanyId('');
     setSnapshot(null);
@@ -477,6 +483,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
     setEditor({
       type,
       record: { ...nextRecord },
+      original: nextRecord,
       existingImages,
       removedImageIds: [],
       newImages: [],
@@ -491,8 +498,29 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
     setEditor(null);
   };
 
+  const confirmDiscard = () => confirm({
+    title: '放弃未保存的修改？', description: '关闭后，本次填写的内容和待保存的附件会丢失。',
+    confirmLabel: '放弃修改', cancelLabel: '继续编辑', danger: true,
+  });
+
+  const requestCloseEditor = async () => {
+    if (!editor || busy || recordMutationRef.current) return;
+    const dirty = editor.newImages.length || editor.removedImageIds.length
+      || JSON.stringify(editor.record) !== JSON.stringify(editor.original)
+      || editor.existingImages.some(image => editor.imageNameDrafts[image.imageId] !== image.customName);
+    if (!dirty || await confirmDiscard()) closeEditor();
+  };
+
+  const requestCloseCompany = async () => {
+    if (busy || ((companyNameDraft || creditCodeDraft) && !await confirmDiscard())) return;
+    setCompanyNameDraft('');
+    setCreditCodeDraft('');
+    setCreateCompanyOpen(false);
+  };
+
   /** 更新当前记录草稿字段。 */
   const updateEditorRecord = (property: string, value: string) => {
+    setEditorError('');
     setEditor((current) => current ? { ...current, record: { ...current.record, [property]: value } as CredentialRecord } : current);
   };
 
@@ -510,6 +538,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
 
   /** 从编辑草稿中移除已有或新增图片。 */
   const removeEditorImage = (image: CredentialImageItemView) => {
+    setEditorError('');
     setEditor((current) => {
       if (!current) return current;
       const draft = current.newImages.find((item) => item.draftId === image.id);
@@ -570,6 +599,22 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
   const saveEditor = async () => {
     if (!editor || recordMutationRef.current) return;
     setEditorError('');
+    const { record, existingImages, removedImageIds } = editor;
+    const hasValue = Object.entries(record).some(([key, value]) =>
+      !['createdAt', 'updatedAt', 'employeeId', 'projectId', 'materialId', 'certificateId'].includes(key)
+      && String(value ?? '').trim());
+    if (!hasValue && !editor.newImages.length && !existingImages.some(image => !removedImageIds.includes(image.imageId))) {
+      setEditorError('请至少填写一项资料或添加一张图片');
+      return;
+    }
+    const range = 'validFrom' in record ? [record.validFrom, record.validTo]
+      : 'idValidFrom' in record ? [record.idValidFrom, record.idValidTo]
+      : 'startDate' in record ? [record.startDate, record.endDate] : null;
+    if (range && range[0] && range[1] && range[0] > range[1]) {
+      setEditorError('结束日期不能早于开始日期');
+      endDateRef.current?.focus();
+      return;
+    }
     const newImages = editor.newImages.map((image) => ({
       fieldKey: image.fieldKey,
       filePath: window.yibiao!.file.getPathForFile(image.file),
@@ -689,9 +734,6 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
   /** 渲染资质资料。 */
   const renderQualificationPanel = () => (
     <div className="credential-panel-stack">
-      <div className="credential-qualification-grid">
-        {qualificationImageFields.map((item) => renderProfileImageField(item.fieldKey, item.title))}
-      </div>
       <section className="credential-section-card">
         <div className="credential-list-toolbar">
           <div><strong>其他证书</strong><small>自定义证书名称、编号和有效期，证书图片支持多张。</small></div>
@@ -712,8 +754,11 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
               ))}</tbody>
             </table>
           </div>
-        ) : <EmptyState title="暂无其他证书" hint="营业执照等固定资料可直接在上方上传；自定义证书从这里新增。" />}
+        ) : null}
       </section>
+      <div className="credential-qualification-grid">
+        {qualificationImageFields.map((item) => renderProfileImageField(item.fieldKey, item.title))}
+      </div>
     </div>
   );
 
@@ -860,7 +905,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
                   } as CredentialRecord,
                 } : current);
               }}><option value="">未设置</option><option value="range">日期范围</option><option value="long-term">长期</option></select></FormField>
-              {record.validityMode === 'range' ? <><FormField label="有效期开始"><input type="date" value={record.validFrom || ''} onChange={(event) => updateEditorRecord('validFrom', event.target.value)} /></FormField><FormField label="有效期结束"><input type="date" value={record.validTo || ''} onChange={(event) => updateEditorRecord('validTo', event.target.value)} /></FormField></> : null}
+              {record.validityMode === 'range' ? <><FormField label="有效期开始"><input type="date" value={record.validFrom || ''} onChange={(event) => updateEditorRecord('validFrom', event.target.value)} /></FormField><FormField label="有效期结束"><input ref={endDateRef} type="date" value={record.validTo || ''} onChange={(event) => updateEditorRecord('validTo', event.target.value)} /></FormField></> : null}
             </div>
           </section>
           {renderEditorImageField('certificateImages', '证书图片')}
@@ -890,7 +935,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
                   } as CredentialRecord,
                 } : current);
               }}><option value="">未设置</option><option value="range">日期范围</option><option value="long-term">长期</option></select></FormField>
-              {record.idValidityMode === 'range' ? <><FormField label="身份证有效期开始"><input type="date" value={record.idValidFrom || ''} onChange={(event) => updateEditorRecord('idValidFrom', event.target.value)} /></FormField><FormField label="身份证有效期结束"><input type="date" value={record.idValidTo || ''} onChange={(event) => updateEditorRecord('idValidTo', event.target.value)} /></FormField></> : null}
+              {record.idValidityMode === 'range' ? <><FormField label="身份证有效期开始"><input type="date" value={record.idValidFrom || ''} onChange={(event) => updateEditorRecord('idValidFrom', event.target.value)} /></FormField><FormField label="身份证有效期结束"><input ref={endDateRef} type="date" value={record.idValidTo || ''} onChange={(event) => updateEditorRecord('idValidTo', event.target.value)} /></FormField></> : null}
               <FormField label="学历"><input value={record.education || ''} onChange={(event) => updateEditorRecord('education', event.target.value)} /></FormField>
               <FormField label="学校"><input value={record.school || ''} onChange={(event) => updateEditorRecord('school', event.target.value)} /></FormField>
               <FormField label="专业"><input value={record.major || ''} onChange={(event) => updateEditorRecord('major', event.target.value)} /></FormField>
@@ -915,7 +960,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
               <FormField label="项目负责人"><input value={record.projectManager || ''} onChange={(event) => updateEditorRecord('projectManager', event.target.value)} /></FormField>
               <FormField label="合同金额"><input value={record.contractAmount || ''} placeholder="如：128.6万元" onChange={(event) => updateEditorRecord('contractAmount', event.target.value)} /></FormField>
               <FormField label="开始日期"><input type="date" value={record.startDate || ''} onChange={(event) => updateEditorRecord('startDate', event.target.value)} /></FormField>
-              <FormField label="结束日期"><input type="date" value={record.endDate || ''} onChange={(event) => updateEditorRecord('endDate', event.target.value)} /></FormField>
+              <FormField label="结束日期"><input ref={endDateRef} type="date" value={record.endDate || ''} onChange={(event) => updateEditorRecord('endDate', event.target.value)} /></FormField>
               <FormField label="项目状态"><input value={record.projectStatus || ''} onChange={(event) => updateEditorRecord('projectStatus', event.target.value)} /></FormField>
               <FormField label="项目介绍" wide><textarea rows={6} value={record.introduction || ''} onChange={(event) => updateEditorRecord('introduction', event.target.value)} /></FormField>
             </div>
@@ -967,8 +1012,8 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
           </article>)}</div> : <div className="credential-company-empty"><strong>还没有企业档案</strong><p>创建企业后，即可进入专属资信信息填写界面。</p><button type="button" className="primary-action create-action" data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button></div>}
         </div>
       </section>}
-      <AppDialog open={createCompanyOpen} onOpenChange={(open) => busy === null && setCreateCompanyOpen(open)} kicker="企业档案" title="创建企业" description="填写企业名称后，将直接进入该企业的资信信息填写界面。" preventClose={busy !== null}
-        actions={<><button type="button" className="secondary-action" onClick={() => setCreateCompanyOpen(false)} disabled={busy !== null}>取消</button><button type="button" className="primary-action create-action" onClick={() => void createCompany()} disabled={!companyNameDraft.trim() || busy !== null}>{busy === 'create-company' ? '创建中...' : '创建并进入'}</button></>}>
+      <AppDialog open={createCompanyOpen} onOpenChange={(open) => !open && void requestCloseCompany()} kicker="企业档案" title="创建企业" description="填写企业名称后，将直接进入该企业的资信信息填写界面。" preventClose={busy !== null}
+        actions={<><button type="button" className="secondary-action" onClick={() => void requestCloseCompany()} disabled={busy !== null}>取消</button><button type="button" className="primary-action create-action" onClick={() => void createCompany()} disabled={!companyNameDraft.trim() || busy !== null}>{busy === 'create-company' ? '创建中...' : '创建并进入'}</button></>}>
         <div className="credential-company-create-fields">{companyActionError && <p className="credential-company-action-error" role="alert">{companyActionError}</p>}<FormField label="企业名称"><input autoFocus disabled={busy !== null} maxLength={100} value={companyNameDraft} onChange={(event) => setCompanyNameDraft(event.target.value)} placeholder="请输入企业全称" /></FormField><FormField label="统一社会信用代码（选填）"><input disabled={busy !== null} maxLength={32} value={creditCodeDraft} onChange={(event) => setCreditCodeDraft(event.target.value)} placeholder="可稍后在基本信息中补充" /></FormField></div>
       </AppDialog>
       <AppDialog onCloseAutoFocus={event => { if (restoreListRemovalFocus(companyDeleteFocus.current, companiesRootRef.current, '[data-company-id]', ['input[aria-label="搜索企业名称"]', '.modern-credential-companies-empty [data-create-company]', '.credential-company-empty [data-create-company]', '[data-create-company]'])) event.preventDefault(); }} open={Boolean(deleteCompanyTarget)} onOpenChange={(open) => !open && busy === null && setDeleteCompanyTarget(null)} kicker="永久删除" title={`删除“${deleteCompanyTarget?.companyName || ''}”？`} children={companyActionError ? <p className="credential-company-action-error" role="alert">{companyActionError}</p> : undefined}
@@ -1046,13 +1091,13 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
 
       <AppDialog
         open={Boolean(editor)}
-        onOpenChange={(open) => !open && busy === null && closeEditor()}
+        onOpenChange={(open) => !open && void requestCloseEditor()}
         kicker={editor?.type === 'employee' ? '员工档案' : editor?.type === 'project' ? '项目业绩' : editor?.type === 'certificate' ? '其他证书' : '其他资料'}
         title={editor ? `${(editor.record as CredentialCertificate).certificateId || (editor.record as CredentialEmployee).employeeId || (editor.record as CredentialProject).projectId || (editor.record as CredentialOtherMaterial).materialId ? '编辑' : '新增'}${editor.type === 'employee' ? '员工' : editor.type === 'project' ? '业绩' : editor.type === 'certificate' ? '证书' : '资料'}` : ''}
-        description="所有字段均为选填；新增图片会在保存记录时复制到应用工作区。"
+        description="至少填写一项资料或添加一张图片。点击保存后，图片会复制到工作区。"
         cardClassName="credential-editor-dialog" onCloseAutoFocus={(event) => restoreRecordFocus(event, editorTrigger.current)}
         preventClose={busy !== null}
-        actions={<><button type="button" className="secondary-action" onClick={closeEditor} disabled={busy !== null}>取消</button><button type="button" className="primary-action" onClick={() => void saveEditor()} disabled={busy !== null}>{busy?.startsWith('save-') ? '保存中...' : '保存'}</button></>}
+        actions={<><button type="button" className="secondary-action" onClick={() => void requestCloseEditor()} disabled={busy !== null}>取消</button><button type="button" className="primary-action" onClick={() => void saveEditor()} disabled={busy !== null}>{busy?.startsWith('save-') ? '保存中...' : '保存'}</button></>}
       >
         {editorError && <p className="credential-detail-error" role="alert">{editorError}</p>}
         <div className="credential-editor-scroll"><fieldset className="credential-editor-fields" disabled={busy !== null} aria-label="记录表单">{renderEditorBody()}</fieldset></div>

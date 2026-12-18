@@ -1,0 +1,58 @@
+.app-dialog-card:has(.bid-version-diff) {
+  width: min(1040px, 94vw);
+  max-width: 94vw;
+}
+.bid-version-diff {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--yb-text);
+}
+.bid-version-diff header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--yb-card-bg);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--yb-border);
+}
+.bid-version-diff header div,
+.bid-version-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+}
+.bid-version-diff header label {
+  cursor: pointer;
+  margin-right: 12px;
+  font-size: 13px;
+}
+.bid-version-row {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--yb-border);
+}
+.bid-version-row small {
+  grid-column: 1/-1;
+  color: var(--yb-text-soft);
+}
+.bid-version-row > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 6px;
+  min-width: 0;
+}
+.bid-version-row[data-changed='true'] > div:first-of-type {
+  border-left: 3px solid #d98360;
+  background: rgba(217, 131, 96, 0.12);
+}
+.bid-version-row[data-changed='true'] > div:last-of-type {
+  border-left: 3px solid #35ab8c;
+  background: rgba(53, 171, 140, 0.12);
+}
+.bid-version-diff .bid-version-row img {
+  display: block;
+  max-width: 100%;
+  max-height: 32vh;
+  object-fit: contain;
+  cursor: default;
+}

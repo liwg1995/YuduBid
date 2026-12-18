@@ -38,7 +38,7 @@ function createFactorySchedules({app,conversations,requirements,projects,clock=(
   }}finally{busy=false;}}
  for(const id of ids()){const value=read(id);let changed=false;for(const run of value.runs)if(run.status==='running'){run.status='interrupted';run.error='上次定时执行中断，未自动重放，请查看原任务。';changed=true;}if(changed)write(value);}
  const timer=startTimer?setInterval(()=>void tick().catch(error=>console.error('[factory-schedule]',error.message)),15000):undefined;timer?.unref();if(startTimer)void tick().catch(error=>console.error('[factory-schedule]',error.message));
- app.once?.('before-quit',()=>{quitting=true;clearInterval(timer);});
+ require('./factoryShutdown.cjs').onFactoryShutdown(app,()=>{quitting=true;clearInterval(timer);});
  return {list,save,toggle,runNow:({id})=>dispatch(id,true),stopRun,remove({id,expectedRevision}){const value=refresh(read(id));if(value.revision!==expectedRevision||value.runs.some(run=>run.status==='running'))throw Error('配置已变化或任务仍在执行。');fs.unlinkSync(file(id));},tick};
 }
 module.exports={createFactorySchedules};

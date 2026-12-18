@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { AppDialog, useToast } from '../../../shared/ui';
 
 export interface CredentialImageItemView {
@@ -34,6 +34,10 @@ function CredentialImageField({
   const { showToast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [expanded, setExpanded] = useState(images.length > 0);
+  const gridId = useId();
+  const [unreadable, setUnreadable] = useState<Set<string>>(() => new Set());
+  useEffect(() => setExpanded(images.length > 0), [images.length]);
   const [preview, setPreview] = useState<CredentialImageItemView | null>(null);
 
   /** 接收文件选择器或拖拽得到的图片。 */
@@ -42,46 +46,57 @@ function CredentialImageField({
     if (imageFiles.length !== files.length) {
       showToast(`已跳过 ${files.length - imageFiles.length} 个不支持的文件，仅支持 PNG、JPG、WebP、BMP 和 GIF 图片`, 'info');
     }
-    if (imageFiles.length) onFiles(imageFiles);
+    if (imageFiles.length) {
+      setExpanded(true);
+      onFiles(imageFiles);
+    }
   };
 
   /** 接收拖入控件的多张图片。 */
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     setDragOver(false);
     if (!disabled) acceptFiles(Array.from(event.dataTransfer.files));
   };
 
   return (
-    <section className={`credential-image-field${dragOver ? ' is-drag-over' : ''}`}>
+    <section
+      className={'credential-image-field' + (dragOver ? ' is-drag-over' : '')}
+      onDragEnter={(event) => {
+        if (disabled || !event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        setDragOver(true);
+      }}
+      onDragOver={(event) => {
+        if (!disabled) event.preventDefault();
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false);
+      }}
+      onDrop={handleDrop}
+    >
       <div className="credential-image-field-head">
-        <div>
+        <button type="button" className="credential-image-toggle" aria-expanded={expanded}
+          aria-controls={gridId} onClick={() => setExpanded(!expanded)}>
           <strong>{title}</strong>
-          {hint ? <small>{hint}</small> : null}
-        </div>
+        </button>
         <span>{images.length} 张</span>
+        {!expanded && <button type="button" className="credential-image-pick" aria-label={'为' + title + '添加图片'}
+          disabled={disabled} onClick={() => inputRef.current?.click()}>添加</button>}
       </div>
-
-      <div
-        className="credential-image-grid"
-        onDragEnter={(event) => {
-          if (disabled || !event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          setDragOver(true);
-        }}
-        onDragOver={(event) => {
-          if (!disabled) event.preventDefault();
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false);
-        }}
-        onDrop={handleDrop}
-      >
+      {expanded && hint && <small className="credential-image-hint">{hint}</small>}
+      <div id={gridId} className="credential-image-grid" hidden={!expanded}>
         {images.map((image) => (
           <article className="credential-image-item" key={image.id}>
-            <button type="button" className="credential-image-preview" onClick={() => setPreview(image)} aria-label={`预览 ${image.name}`}>
-              <img src={image.url} alt={image.customName || image.name} />
-              {image.draft ? <span>待保存</span> : null}
+            <button type="button" className="credential-image-preview" disabled={unreadable.has(image.id)}
+              onClick={() => setPreview(image)} aria-label={'预览 ' + image.name}>
+              {unreadable.has(image.id) ? <strong>图片无法预览</strong> : <>
+                <img src={image.url} alt={image.customName || image.name} onError={() => {
+                  setUnreadable(current => new Set(current).add(image.id));
+                  setExpanded(true);
+                }} />
+                {image.draft ? <span>待保存</span> : null}
+              </>}
             </button>
             <div className="credential-image-item-meta">
               {editableNames ? (

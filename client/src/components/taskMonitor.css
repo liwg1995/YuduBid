@@ -35,3 +35,5 @@
 .task-monitor .task-monitor-trigger.needs-attention .task-monitor-dot { background: #bd8b42; box-shadow: none; }
 
 .task-monitor-empty { margin: 16px 0; color: var(--yb-text-soft); font-size: 14px; line-height: 22px; }
+.task-monitor-panel .task-monitor-item :is(.bid-review-notice, .task-monitor-state.is-notice) { color: #994700; font-weight: 600; }
+:root:is([data-ui-theme='dark'], [data-ui-appearance='modern']) .task-monitor-panel .task-monitor-item :is(.bid-review-notice, .task-monitor-state.is-notice) { color: #ffbc7c; }

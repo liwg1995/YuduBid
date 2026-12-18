@@ -1,3 +1,4 @@
+import { knowledgeFolders } from '../services/knowledgeFolders';
 import { MagnifyingGlassIcon } from '@radix-ui/react-icons';
 import { useEffect, useRef, useState } from 'react';
 import type { KnowledgeBaseIndex, KnowledgeItem } from '../../knowledge-base/types';
@@ -15,6 +16,7 @@ export default function ExpansionKnowledgeDialog({ open, onOpenChange, selectedI
   const [index, setIndex] = useState<KnowledgeBaseIndex>();
   const [draft, setDraft] = useState<string[]>([]);
   const [query, setQuery] = useState('');
+  const [collapsed,setCollapsed] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +28,7 @@ export default function ExpansionKnowledgeDialog({ open, onOpenChange, selectedI
     if (!open) return;
     let active = true;
     previewRequest.current += 1;
-    setDraft(selectedIds); setQuery(''); setPreview([]); setPreviewName(''); setPreviewLoading(false); setError(''); setLoading(true);
+    setCollapsed([]); setDraft(selectedIds); setQuery(''); setPreview([]); setPreviewName(''); setPreviewLoading(false); setError(''); setLoading(true);
     window.yibiao?.knowledgeBase.list().then(value => { if (active) setIndex(value); })
       .catch(reason => { if (active) setError(String(reason.message || reason)); })
       .finally(() => { if (active) setLoading(false); });
@@ -34,7 +36,7 @@ export default function ExpansionKnowledgeDialog({ open, onOpenChange, selectedI
   }, [open]);
   const documents = index?.documents.filter(item => item.status === 'success') || [];
   const available = new Set(documents.map(item => item.id));
-  const visible = documents.filter(item => `${item.file_name} ${index?.folders.find(folder => folder.id === item.folder_id)?.name || ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const groups = knowledgeFolders(index?.folders || [],documents,query);
   const view = async (id: string, name: string) => {
     const request = ++previewRequest.current;
     setPreviewName(name); setPreview([]); setPreviewLoading(true);
@@ -57,7 +59,7 @@ export default function ExpansionKnowledgeDialog({ open, onOpenChange, selectedI
     <div className="expansion-knowledge-tools">
       <label className="expansion-knowledge-search">
         <MagnifyingGlassIcon aria-hidden="true" />
-        <input type="search" aria-label="搜索文件夹或文档" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索文件夹或文档" />
+        <input type="search" aria-label="搜索文件夹或文档" value={query} onChange={event => {setQuery(event.target.value);setCollapsed([]);}} placeholder="搜索文件夹或文档" />
       </label>
       <div className="expansion-knowledge-selection">
         <span aria-live="polite">已选 {draft.filter(id => available.has(id)).length} 个文档</span>
@@ -69,14 +71,31 @@ export default function ExpansionKnowledgeDialog({ open, onOpenChange, selectedI
       : !documents.length ? <p>暂无已处理文档，请先到知识库导入并处理资料。</p>
       : <div className={`expansion-knowledge-results${previewName ? ' has-preview' : ''}`}>
         <div className="expansion-knowledge-list">
-          {visible.length ? visible.map(item => <div key={item.id}>
-            <label>
-              <input type="checkbox" checked={draft.includes(item.id)} disabled={saving}
-                onChange={event => setDraft(prev => event.target.checked ? [...prev, item.id] : prev.filter(id => id !== item.id))} />
-              <span><strong>{item.file_name}</strong><small>{index?.folders.find(folder => folder.id === item.folder_id)?.name} · {item.item_count || 0} 条知识</small></span>
-            </label>
-            <button type="button" className="secondary-action" onClick={() => void view(item.id, item.file_name)}>查看内容</button>
-          </div>) : <p>没有匹配的文档</p>}
+          {groups.length ? groups.map(({folder,documents:items})=>{
+            const ids = new Set(items.map(item=>item.id));
+            const count = draft.filter(id=>ids.has(id)).length;
+            const expanded = !collapsed.includes(folder.id);
+            return <section key={folder.id} className="expansion-reference-folder">
+              <header>
+                <button type="button" aria-expanded={expanded} onClick={()=>setCollapsed(prev=>expanded ? [...prev,folder.id] : prev.filter(id=>id!==folder.id))}>
+                  <span aria-hidden="true">{expanded?'▾':'▸'}</span> {folder.name}
+                </button>
+                <small>已选 {count} / {items.length}</small>
+                <button type="button" disabled={saving} onClick={()=>setDraft(prev=>count===items.length
+                  ? prev.filter(id=>!ids.has(id)) : [...new Set([...prev,...ids])])}>
+                  {count===items.length?'取消全选':query.trim()?'全选结果':'全选'}
+                </button>
+              </header>
+              {expanded && items.map(item => <div key={item.id}>
+                <label>
+                  <input type="checkbox" checked={draft.includes(item.id)} disabled={saving}
+                    onChange={event => setDraft(prev => event.target.checked ? [...prev, item.id] : prev.filter(id => id !== item.id))} />
+                  <span><strong>{item.file_name}</strong><small>{item.item_count || 0} 条知识</small></span>
+                </label>
+                <button type="button" className="secondary-action" onClick={() => void view(item.id, item.file_name)}>查看内容</button>
+              </div>)}
+            </section>;
+          }) : <p>没有匹配的文档</p>}
         </div>
         {previewName && <section className="expansion-knowledge-preview" aria-label="知识条目预览" tabIndex={0}>
           <h3>{previewName}</h3>

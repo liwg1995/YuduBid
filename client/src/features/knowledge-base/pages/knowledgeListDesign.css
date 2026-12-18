@@ -16,7 +16,7 @@
 .modern-knowledge-header > div:last-child strong { font-size: 16px; }
 .modern-knowledge-header > div:last-child small { font-size: 12px; }
 .modern-knowledge-header button, .modern-knowledge-empty button { min-height: 32px; font-size: 14px; font-weight: 500; }
-.modern-knowledge-workspace { grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
+.modern-knowledge-workspace { grid-template-columns: clamp(236px, 23%, 310px) minmax(0, 1fr); gap: 16px; }
 .modern-knowledge-panel-head, .modern-knowledge-document-head { min-height: 56px; padding: 16px; }
 .modern-knowledge-panel-head button, .modern-knowledge-create button { min-height: 32px; font-size: 14px; }
 .modern-knowledge-create { gap: 8px; padding: 16px; }
@@ -63,7 +63,7 @@
 .knowledge-document-table .ant-tag { color: #b1bad0; border-color: #526176; background: #263247; }
 .knowledge-document-table .ant-tag-success { color: #95de64; border-color: #3c682f; background: #203520; }
 .knowledge-document-table .ant-tag-error { color: #ffaba8; border-color: #854649; background: #3d232b; }
-.modern-knowledge-folder > button strong { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.modern-knowledge-folder > button strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .modern-knowledge-folder > button { padding: 8px; }
 .modern-knowledge-folder-list > p { font-size: 14px; line-height: 22px; }
 .modern-knowledge-page[hidden] { display: none; }
@@ -72,3 +72,17 @@
 .modern-knowledge-viewer .knowledge-empty-box p { font-size: 14px; line-height: 22px; }
 .modern-knowledge-viewer-body .knowledge-item-card > strong { font-size: 16px; line-height: 24px; }
 .modern-knowledge-viewer-body .knowledge-item-card > p { font-size: 14px; line-height: 22px; }
+
+.modern-knowledge-panel-head button[aria-expanded] span { display: inline-block; }
+.modern-knowledge-panel-head button[aria-expanded="true"] span { transform: rotate(45deg); }
+.modern-knowledge-create input { min-width: 0; width: 100%; box-sizing: border-box; }
+@media (prefers-reduced-motion: no-preference) {
+  .modern-knowledge-panel-head button[aria-expanded] span { transition: transform 160ms ease; }
+  .modern-knowledge-create { animation: knowledge-create-in 180ms ease-out; transform-origin: top; }
+  .modern-knowledge-folder, .modern-image-folder { transition: background-color 150ms, border-color 150ms; }
+  @keyframes knowledge-create-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+:is(.modern-knowledge-folder, .modern-image-folder) > button svg { flex: none; color: #b4a6fa; }

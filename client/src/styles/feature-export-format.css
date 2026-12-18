@@ -386,7 +386,7 @@
 
 .export-template-page-body.is-two-column {
   column-count: 2;
-  column-gap: 12mm;
+  column-gap: 24pt;
 }
 
 .export-template-page-body.is-two-column .export-template-preview-block {
@@ -1470,16 +1470,35 @@
   font-style: var(--ef-table-caption-style, normal);
 }
 
+.export-column-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .export-format-preview-content table {
   width: var(--ef-table-width, 100%);
+  border: var(--ef-table-border-width, 1pt) solid var(--ef-table-border-color, #000);
   border-collapse: collapse;
   margin: 0;
 }
 
 .export-format-preview-content th,
 .export-format-preview-content td {
-  padding: var(--ef-table-cell-padding, 6pt);
-  border: var(--ef-table-border-width, 1px) solid var(--ef-table-border-color, var(--yb-border));
+  line-height: normal;
+  height: var(--ef-row-height, auto);
+  vertical-align: var(--ef-cell-align, middle);
+  overflow-wrap: anywhere;
+  padding: var(--ef-table-vertical-padding, 0) var(--ef-table-cell-padding, 5.4pt);
+  border: 0;
+}
+
+.export-format-preview-content tr > :not(:first-child) {
+  border-left: var(--ef-table-inner-width, .5pt) solid var(--ef-table-border-color, #000);
+}
+
+.export-format-preview-content tbody td {
+  border-top: var(--ef-table-inner-width, .5pt) solid var(--ef-table-border-color, #000);
 }
 
 .export-format-preview-content th {
@@ -1488,7 +1507,7 @@
   color: var(--ef-table-header-color, var(--yb-text));
   text-align: var(--ef-table-header-align, center);
   background: var(--ef-table-header-background, rgba(33, 116, 253, 0.06));
-  font-weight: normal;
+  font-weight: bold;
 }
 
 .export-format-preview-content td {

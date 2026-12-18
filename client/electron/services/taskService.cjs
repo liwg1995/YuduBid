@@ -1,3 +1,4 @@
+const { contentChapters } = require('../../src/shared/utils/planChapters.mjs');
 const { bidScope } = require('./bidScopeWorkflow.cjs');
 const crypto = require('node:crypto');
 const { runBidAnalysisTask } = require('./bidAnalysisTask.cjs');
@@ -141,27 +142,10 @@ function copyPatchFields(target, source, fields) {
 
 const INTERRUPTED_SECTION_ERROR = '上次生成被中断，请继续生成。';
 
-function collectLeafItems(items) {
-  return (items || []).flatMap((item) => item?.children?.length ? collectLeafItems(item.children) : [item]);
-}
-
-function clearOutlineContentByIds(items, interruptedIds) {
-  if (!(interruptedIds instanceof Set) || !interruptedIds.size) {
-    return items;
-  }
-
-  return (items || []).map((item) => {
-    const nextItem = interruptedIds.has(item.id) ? { ...item, content: '' } : { ...item };
-    if (item?.children?.length) {
-      nextItem.children = clearOutlineContentByIds(item.children, interruptedIds);
-    }
-    return nextItem;
-  });
-}
-
 function normalizeInterruptedContentSections(technicalPlan) {
   const sections = technicalPlan?.contentGenerationSections || {};
   const interruptedIds = new Set();
+  const originals = new Map(contentChapters(technicalPlan?.outlineData?.outline).map(item => [item.id, item.content]));
   const nextSections = { ...sections };
 
   for (const [itemId, section] of Object.entries(sections)) {
@@ -169,28 +153,18 @@ function normalizeInterruptedContentSections(technicalPlan) {
       continue;
     }
     interruptedIds.add(itemId);
-    // 单小节重新生成时异常退出可能丢失旧正文；场景极窄，恢复优先保证可继续重跑，不额外保存旧正文。
+    // 重写期间 running 内保留的是先前正式版本。
     nextSections[itemId] = {
       ...section,
       status: 'error',
-      content: '',
+      content: originals.get(itemId) || section.content || '',
       error: INTERRUPTED_SECTION_ERROR,
       updated_at: now(),
     };
   }
 
-  if (!interruptedIds.size) {
-    return { sections, outlineData: technicalPlan?.outlineData, interruptedIds };
-  }
+  return { sections: nextSections, outlineData: technicalPlan?.outlineData, interruptedIds };
 
-  const outlineData = technicalPlan?.outlineData?.outline
-    ? {
-      ...technicalPlan.outlineData,
-      outline: clearOutlineContentByIds(technicalPlan.outlineData.outline, interruptedIds),
-    }
-    : technicalPlan?.outlineData;
-
-  return { sections: nextSections, outlineData, interruptedIds };
 }
 
 function inferContentGenerationPhase(technicalPlan) {
@@ -204,7 +178,7 @@ function inferContentGenerationPhase(technicalPlan) {
     return runtimePhase;
   }
 
-  const leaves = collectLeafItems(technicalPlan?.outlineData?.outline || []);
+  const leaves = contentChapters(technicalPlan?.outlineData?.outline || []);
   const sections = technicalPlan?.contentGenerationSections || {};
   const completed = leaves.filter((item) => sections[item.id]?.status === 'success').length;
   const minimumWords = Number(taskContent.minimum_words ?? technicalPlan?.contentGenerationOptions?.minimumWords ?? 0) || 0;
@@ -226,6 +200,9 @@ function createTask(type, payload) {
   return {
     task_id: crypto.randomUUID(),
     type,
+    ...(type === 'bid-analysis' && payload?.task_ids?.length === 1 && {
+      label: ({deviationReview:'招标要求偏离检查',scoringCoverage:'评分正文覆盖检查',originalPlanMapping:'原方案章节映射'})[payload.task_ids[0]] || definition.label,
+    }),
     group: definition.group,
     workflow_kind: definition.stateKey === 'technicalPlan' ? getWorkflowKind(payload) : undefined,
     project_id: definition.stateKey === 'technicalPlan' ? getProjectId(payload) : undefined,
@@ -283,7 +260,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       copyPatchFields(patch, state, ['bidAnalysisMode', 'bidAnalysisProgress', 'projectOverview', 'techRequirements', 'responseFileRequirements', 'bidAnalysisTasks']);
       if (state.outlineData === null) {
         copyPatchFields(patch, state, [
-          'outlineData',
+          'outlineData', 'technicalVolume', 'generationSettingsSnapshot',
           'outlineGenerationTask',
           'globalFactsTask',
           'globalFacts',
@@ -300,7 +277,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       copyPatchFields(patch, state, ['outlineMode', 'referenceKnowledgeDocumentIds']);
       if (task.status === 'success' || state.outlineData === null || hasOwn(eventPatch, 'outlineData')) {
         copyPatchFields(patch, state, [
-          'outlineData', 'generationSettingsSnapshot',
+          'outlineData', 'technicalVolume', 'generationSettingsSnapshot',
           'globalFactsTask',
           'globalFacts',
           'contentGenerationTask',
@@ -313,6 +290,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
 
     if (task.type === 'global-facts-generation') {
       copyPatchFields(patch, state, ['globalFacts']);
+      if (task.status === 'success') copyPatchFields(patch, state, ['outlineData']);
       if (!isActiveTaskStatus(task.status)) {
         copyPatchFields(patch, state, [
           'contentGenerationTask',
@@ -431,12 +409,17 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       const definition = getTaskDefinition(type);
       if (definition.group === 'technical-plan') {
         const technicalPlan = technicalPlanStore.loadTechnicalPlan({ workflowKind: getWorkflowKind(payload), projectId: getProjectId(payload) }) || {};
+        const bidTask = technicalPlan.bidAnalysisTask;
+        if (type === 'bid-analysis' && bidTask?.stats?.bidReview && ['success', 'error'].includes(bidTask.status)
+            && bidTask.task_id !== payload?.reviewTaskId) {
+          throw new Error('请先在招标文件解析页应用新解析或保留原稿。');
+        }
         const pausedContentTask = technicalPlan.contentGenerationTask;
         if (pausedContentTask?.status === 'paused') {
           if (type === 'content-generation' && payload?.resume) {
             return;
           }
-          throw new Error('正文生成已暂停，请先继续当前正文生成任务或重置技术方案后再启动新的任务。');
+          throw new Error('正文生成已暂停，请先继续或结束当前正文任务，再启动新的任务。');
         }
       }
       return;
@@ -472,6 +455,18 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     return technicalPlanStore.loadTechnicalPlan();
   }
 
+  function checkReferences(payload, plan) {
+    if (!['technical-plan','existing-plan-expansion'].includes(getWorkflowKind(payload))) return;
+    if (payload.resume && plan.contentGenerationRuntime?.retryFiguresOnly) return;
+    const skipped = payload.resume && !payload.applyChanges ? plan.contentGenerationRuntime?.skipReferenceIds : [];
+    const ids = (plan.referenceKnowledgeDocumentIds || []).filter(id => !skipped?.includes(id));
+    const missing = require('./generationReferences.cjs').missingReferences(knowledgeBaseService, ids, plan.referenceKnowledgeNames);
+    if (!missing.length || missing.every(row=>payload.skipReferenceIds?.includes(row.id))) return;
+    console.warn('[generation-references] 等待确认失效资料', { missing:missing.length, total:ids.length });
+    if (!payload.checkReferences) throw Error('参考知识库中有不可用的文档，请到生成设置重新选择。');
+    return { unavailableReferences:missing };
+  }
+
   function startManagedTask(type, payload, runner, initialPartial = {}) {
     const existingTask = activeTasks.get(type);
     if (existingTask && isLiveTask(existingTask)) {
@@ -495,6 +490,16 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     }
 
     assertTaskCanStart(type, payload);
+    if (type === 'bid-analysis' && getWorkflowKind(payload) === 'technical-plan'
+        && (payload.force_rerun || payload.forceRerun) && !payload.task_ids && !payload.reviewTaskId) {
+      const store = technicalPlanStore.forWorkflow?.('technical-plan', getProjectId(payload)) || technicalPlanStore;
+      store.autoSnapshot?.('重新解析招标文件前');
+    }
+    if (!payload?.resume && ['outline-generation','global-facts-generation','content-generation'].includes(type)) {
+      const label = type === 'content-generation' ? (getWorkflowKind(payload) === 'existing-plan-expansion' ? '扩写前' : '生成正文前')
+        : type === 'outline-generation' ? '生成目录前' : '生成全局事实前';
+      technicalPlanStore.forWorkflow?.(getWorkflowKind(payload),getProjectId(payload))?.autoSnapshot?.(label);
+    }
 
     const definition = getTaskDefinition(type);
     const task = createTask(type, payload);
@@ -503,7 +508,8 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     activeTasks.set(type, task);
     const taskField = getTaskField(type);
     let currentTask = task;
-    const canAbort = ['outline-generation', 'bid-analysis'].includes(type);
+    const canAbort = ['outline-generation', 'bid-analysis'].includes(type)
+      || (type === 'content-generation' && taskWorkflowKind === 'existing-plan-expansion');
     let abortController = canAbort ? new AbortController() : null;
     let releaseOutlinePause = null;
     let pendingAnswer = null;
@@ -534,7 +540,8 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
           ? '已请求停止，正在取消当前 AI 请求。'
           : '已请求停止，等待当前 AI 请求完成。';
         const stoppingLogs = [...(currentTask.logs || []).slice(-199), stoppingMessage];
-        const stoppingTask = updateTask({ status: 'stopping', stop_requested: true, logs: stoppingLogs });
+        const stoppingTask = updateTask({ status: 'stopping', stop_requested: true, logs: stoppingLogs,
+          ...(pendingAnswer?.question.documentStage && {stats:{...currentTask.stats,outlineQuestion:undefined}}) });
         const state = updateWorkspaceState(definition, { [taskField]: stoppingTask }, taskWorkflowKind, taskProjectId);
         emit(stoppingTask, buildSnapshot(definition, state, stoppingTask));
         abortController?.abort();
@@ -557,21 +564,28 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       answer(questionId, answer) {
         if (!pendingAnswer || pendingAnswer.question.id !== questionId) throw new Error('该问题已处理，请刷新页面');
         const pending = pendingAnswer;
-        const selected = pending.question.items?.filter((item) => answer.selectedIds?.includes(item.id)).map((item) => {
-          const edit = pending.question.editable && Array.isArray(answer.items) ? answer.items.find((value) => value.id === item.id) : null;
-          if (!edit) return item;
-          const title = String(edit.title || '').trim();
-          if (!title || title.length > 200) throw new Error('目录标题不能为空且不能超过 200 字');
-          return { ...item, title, description: String(edit.description || '').trim().slice(0, 4000) };
-        });
-        if (selected && !selected.length) throw new Error('请至少选择一个一级目录');
-        if (selected && new Set(selected.map(item => item.title)).size !== selected.length) throw new Error('一级目录标题不能重复');
-        if (!selected && !(pending.question.allowRevise ? ['continue', 'stop', 'revise'] : ['continue', 'stop']).includes(answer.action)) throw new Error('请选择处理方式');
+        let result;
+        if (pending.question.documentStage) {
+          if (answer.action === 'stop') return this.requestStop();
+          result = require('./documentOutlineTask.cjs').documentAnswer(pending.question,answer);
+        } else {
+          const selected = pending.question.items?.filter((item) => answer.selectedIds?.includes(item.id)).map((item) => {
+            const edit = pending.question.editable && Array.isArray(answer.items) ? answer.items.find((value) => value.id === item.id) : null;
+            if (!edit) return item;
+            const title = String(edit.title || '').trim();
+            if (!title || title.length > 200) throw new Error('目录标题不能为空且不能超过 200 字');
+            return { ...item, title, description: String(edit.description || '').trim().slice(0, 4000) };
+          });
+          if (selected && !selected.length) throw new Error('请至少选择一个一级目录');
+          if (selected && new Set(selected.map(item => item.title)).size !== selected.length) throw new Error('一级目录标题不能重复');
+          if (!selected && !(pending.question.allowRevise ? ['continue', 'stop', 'revise'] : ['continue', 'stop']).includes(answer.action)) throw new Error('请选择处理方式');
+          result = selected ? { ...answer, items: selected } : answer;
+        }
         pendingAnswer = null;
         const next = updateTask({ stats: { ...currentTask.stats, outlineQuestion: undefined } });
         const state = updateWorkspaceState(definition, { [taskField]: next }, taskWorkflowKind, taskProjectId);
         emit(next, buildSnapshot(definition, state, next));
-        pending.resolve(selected ? { ...answer, items: selected } : answer);
+        pending.resolve(result);
         return next;
       },
       async checkpoint() {
@@ -616,6 +630,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         logs: partial.logs ? partial.logs : currentTask.logs,
         updated_at: now(),
       };
+      if (meter) currentTask.stats={...currentTask.stats,meter:meter.snapshot(currentTask.progress,currentTask.status)};
       activeTasks.set(type, currentTask);
       if (workspaceState) {
         const persistedState = taskField ? updateWorkspaceState(definition, { [taskField]: currentTask }, taskWorkflowKind, taskProjectId) : workspaceState;
@@ -634,7 +649,21 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       const nextState = updateWorkspaceState(definition, { [taskField]: nextTask }, taskWorkflowKind, taskProjectId);
       emit(nextTask, buildSnapshot(definition, nextState, nextTask));
     };
+    const previousState = loadWorkspaceState(definition, taskWorkflowKind, taskProjectId) || {};
+    if (type === 'content-generation' && taskWorkflowKind === 'existing-plan-expansion') {
+      const runtime = previousState.contentGenerationRuntime;
+      // 启动和清理旧断点必须是同一次写入。即使读取知识库失败，也不能把旧任务接到新任务上。
+      initialPartial = { ...initialPartial, contentGenerationRuntime: payload.resume
+        ? { ...runtime, expansionTaskId: task.task_id }
+        : { review: runtime?.review, draft: payload.draft || runtime?.draft } };
+    }
+    const meter = definition.group === 'technical-plan' ? require('./taskMeter.cjs').createTaskMeter(payload?.resume ? previousState[taskField] : null) : null;
+    if(meter) currentTask.stats={...currentTask.stats,meter:meter.snapshot()};
     const aiActivity = {
+      onUsage: meter ? (usage) => {
+        meter.onUsage(usage);
+        recordAiActivity({});
+      } : undefined,
       onRequestStart() {
         recordAiActivity({ last_ai_request_at: now() }, !currentTask.last_ai_request_at);
       },
@@ -654,7 +683,6 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       },
     };
 
-    const previousState = loadWorkspaceState(definition, taskWorkflowKind, taskProjectId) || {};
     const state = updateWorkspaceState(definition, { ...initialPartial, [taskField]: currentTask }, taskWorkflowKind, taskProjectId);
     emit(currentTask, buildSnapshot(definition, state, currentTask));
 
@@ -668,7 +696,14 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       const finalTask = updateTask(stopped
         ? { status: 'stopped', pause_requested: false, stop_requested: false, logs: [...(currentTask.logs || []).slice(-199), `${definition.label}已停止。`] }
         : { status: 'error', error: error.message || '任务执行失败' });
-      const nextState = updateWorkspaceState(definition, { [taskField]: finalTask }, taskWorkflowKind, taskProjectId);
+      const retainFacts = type === 'global-facts-generation' && previousState.globalFacts?.length
+        && previousState.globalFactsTask?.status === 'success';
+      const retained = retainFacts ? {
+        ...previousState.globalFactsTask,
+        stats: { ...previousState.globalFactsTask.stats, lastFactFailure: finalTask.error },
+      } : finalTask;
+      if (retainFacts) console.warn('[global-facts] 解析未完成，保留原有事实和正文', { projectId: taskProjectId });
+      const nextState = updateWorkspaceState(definition, { [taskField]: retained }, taskWorkflowKind, taskProjectId);
       emit(finalTask, buildSnapshot(definition, nextState, finalTask));
     }).finally(() => {
       if (activeTasks.get(type)?.task_id === task.task_id) {
@@ -695,12 +730,10 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     }
   }
 
-  function recoverInterruptedContentGenerationTask() {
-    if (activeTasks.has('content-generation')) {
-      return;
-    }
+  function recoverInterruptedContentGenerationTask(technicalPlan, projectId) {
+    const active = activeTasks.get('content-generation');
+    if (active && (active.task_id === technicalPlan.contentGenerationTask?.task_id || (active.workflow_kind === 'technical-plan' && active.project_id === projectId))) return;
 
-    const technicalPlan = technicalPlanStore.loadTechnicalPlan('technical-plan') || {};
     const contentTask = technicalPlan.contentGenerationTask;
     if (!isActiveTaskStatus(contentTask?.status)) {
       return;
@@ -711,6 +744,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       ? { ...technicalPlan, contentGenerationSections: sections, outlineData }
       : technicalPlan;
     const phase = inferContentGenerationPhase(normalizedPlan);
+    console.debug('[content-recovery]', { projectId, phase, interrupted: interruptedIds.size });
     const nextLogs = [
       ...(Array.isArray(contentTask.logs) ? contentTask.logs : []),
       '上次正文生成因应用关闭而暂停，可点击继续恢复。',
@@ -731,7 +765,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       updated_at: now(),
     };
     const state = technicalPlanStore.updateTechnicalPlan({
-      workflowKind: 'technical-plan',
+      workflowKind: 'technical-plan', projectId,
       outlineData,
       contentGenerationSections: sections,
       contentGenerationTask: pausedTask,
@@ -744,12 +778,10 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     emit(pausedTask, buildSnapshot(getTaskDefinition('content-generation'), state, pausedTask));
   }
 
-  function recoverInterruptedGlobalFactsTask() {
-    if (activeTasks.has('global-facts-generation')) {
-      return;
-    }
+  function recoverInterruptedGlobalFactsTask(technicalPlan, projectId) {
+    const active = activeTasks.get('global-facts-generation');
+    if (active && (active.task_id === technicalPlan.globalFactsTask?.task_id || (active.workflow_kind === 'technical-plan' && active.project_id === projectId))) return;
 
-    const technicalPlan = technicalPlanStore.loadTechnicalPlan('technical-plan') || {};
     const globalFactsTask = technicalPlan.globalFactsTask;
     if (!isActiveTaskStatus(globalFactsTask?.status)) {
       return;
@@ -764,16 +796,20 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       logs: [...(Array.isArray(globalFactsTask.logs) ? globalFactsTask.logs : []), message],
       updated_at: now(),
     };
-    const state = technicalPlanStore.updateTechnicalPlan({ workflowKind: 'technical-plan', globalFactsTask: recoveredTask });
+    const state = technicalPlanStore.updateTechnicalPlan({ workflowKind: 'technical-plan', projectId, globalFactsTask: recoveredTask });
     emit(recoveredTask, buildSnapshot(getTaskDefinition('global-facts-generation'), state, recoveredTask));
   }
 
-  function recoverInterruptedOutlineAndBidTasks() {
+  function recoverInterruptedProjectTasks() {
     for (const workflowKind of ['technical-plan', 'existing-plan-expansion']) {
       const projects = technicalPlanStore.listProjects?.(workflowKind)?.projects || [];
       const projectIds = new Set(['default', ...projects.map((project) => project.id)]);
       for (const projectId of projectIds) {
         const plan = technicalPlanStore.loadTechnicalPlan({ workflowKind, projectId }) || {};
+        if (workflowKind === 'technical-plan') {
+          recoverInterruptedContentGenerationTask(plan, projectId);
+          recoverInterruptedGlobalFactsTask(plan, projectId);
+        }
         for (const type of ['outline-generation', 'bid-analysis']) {
           const active = activeTasks.get(type);
           if (active && active.workflow_kind === workflowKind && (active.project_id || 'default') === projectId) continue;
@@ -919,6 +955,33 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       return startManagedTask('bid-section-extraction', payload, runBidSectionExtractionTask);
     },
     startBidAnalysis(payload) {
+      if (payload.reviewTaskId) {
+        const store = technicalPlanStore.forWorkflow?.(getWorkflowKind(payload),getProjectId(payload)) || technicalPlanStore;
+        const plan = store.loadTechnicalPlan();
+        const task = plan.bidAnalysisTask;
+        const review = task?.stats?.bidReview;
+        if (!review || getWorkflowKind(payload) !== 'technical-plan' || task.task_id !== payload.reviewTaskId
+            || !['success','error'].includes(task.status) || activeTasks.has('bid-analysis')) {
+          throw Error('待核对的解析任务已变化，请重新打开。');
+        }
+        assertTaskCanStart('bid-analysis', payload);
+        if (payload.action !== 'discard' && review.scope !== bidScope(plan.contentGenerationOptions)) throw Error('生成范围已变更，请放弃旧结果并重新解析。');
+        if (payload.action === 'retry') {
+          return startManagedTask('bid-analysis', { ...payload, mode:review.mode, task_ids:undefined, force_rerun:true }, runBidAnalysisTask);
+        }
+        const apply = payload.action === 'apply';
+        if (!apply && payload.action !== 'discard') throw Error('无效的解析操作。');
+        if (apply && (task.status !== 'success' || Object.values(review.items).some(item=>item.status !== 'success'))) throw Error('请先重试失败项。');
+        if (apply) store.autoSnapshot?.('应用新解析前');
+        const done = { ...task, workflow_kind:'technical-plan', project_id:getProjectId(payload), status:apply ? 'success' : 'stopped',
+          error:undefined, stats:{ meter:task.stats.meter }, updated_at:now(), logs:[apply ? '新解析已应用。' : '已放弃本次解析，原稿保留。'] };
+        const saved = store.updateTechnicalPlan({ bidAnalysisTask:done, ...(apply && {
+          bidAnalysisMode:review.mode, bidAnalysisTasks:review.items, outlineData:null, generationSettingsSnapshot:undefined,
+          globalFacts:[], globalFactsTask:undefined, outlineGenerationTask:undefined,
+        }) });
+        emit(done, buildSnapshot(getTaskDefinition('bid-analysis'), saved, done));
+        return done;
+      }
       return startManagedTask('bid-analysis', payload, runBidAnalysisTask);
     },
     pauseBidAnalysis(payload) {
@@ -940,6 +1003,17 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     startOutlineGeneration(payload) {
       if (getWorkflowKind(payload) === 'existing-plan-expansion') throw new Error('方案扩写目录从 DOCX 原稿自动提取，无需生成目录。');
       const technicalPlan = technicalPlanStore.loadTechnicalPlan({ workflowKind: getWorkflowKind(payload), projectId: getProjectId(payload) }) || {};
+      const blocked = checkReferences(payload, payload.fromDocument || !Array.isArray(payload.reference_knowledge_document_ids)
+        ? technicalPlan : {referenceKnowledgeDocumentIds:payload.reference_knowledge_document_ids, referenceKnowledgeNames:technicalPlan.referenceKnowledgeNames});
+      if (blocked) return blocked;
+      if (payload?.fromDocument === true) {
+        // 文件路径仅来自本机文件选择器。识别和核对期间保留旧目录及其正文。
+        return require('./outlineDocument.cjs').chooseOutlineDocument().then(file=>{
+          if (!file) return null;
+          return startManagedTask('outline-generation',payload,context=>
+            runOutlineGenerationTask({...context, documentPath:file}));
+        });
+      }
       const scoreContent = technicalPlan.bidAnalysisTasks?.techRequirements?.content || technicalPlan.techRequirements;
       const scope = bidScope(technicalPlan.contentGenerationOptions);
       const responseRequirements = technicalPlan.responseFileRequirements || '';
@@ -950,17 +1024,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         console.warn('[outline-generation] 当前生成方式缺少依据，已阻止启动', { projectId: getProjectId(payload), mode: payload?.mode });
         throw new Error(blockReason);
       }
-      return startManagedTask('outline-generation', payload, runOutlineGenerationTask, {
-        outlineMode: scope === 'technical' ? payload?.mode : 'response-file',
-        referenceKnowledgeDocumentIds: Array.isArray(payload?.reference_knowledge_document_ids) ? payload.reference_knowledge_document_ids : [],
-        outlineData: null,
-        globalFactsTask: undefined,
-        globalFacts: [],
-        contentGenerationTask: undefined,
-        contentGenerationSections: {},
-        contentGenerationPlans: {},
-        contentGenerationRuntime: undefined,
-      });
+      return startManagedTask('outline-generation', payload, runOutlineGenerationTask);
     },
     pauseOutlineGeneration(payload) {
       const task = getMatchingTask('outline-generation', payload);
@@ -1004,15 +1068,36 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       }
     },
     startGlobalFactsGeneration(payload) {
-      return startManagedTask('global-facts-generation', payload, (context) => runGlobalFactsTask({ ...context, credentialLibraryService }), getWorkflowKind(payload) === 'existing-plan-expansion' ? { globalFacts: [] } : {
-        globalFacts: [],
-        contentGenerationTask: undefined,
-        contentGenerationSections: {},
-        contentGenerationPlans: {},
-        contentGenerationRuntime: undefined,
+      const blocked = checkReferences(payload, technicalPlanStore.loadTechnicalPlan(payload));
+      if (blocked) return blocked;
+      return startManagedTask('global-facts-generation', payload, (context) => runGlobalFactsTask({ ...context, credentialLibraryService }));
+    },
+    suggestExpansionDirection(payload) {
+      return require('./planExpansionConfirmation.cjs').suggestExpansionDirection(aiService,payload);
+    },
+    previewPlanExpansion(payload) {
+      if (getWorkflowKind(payload) !== 'existing-plan-expansion') throw Error('仅支持方案扩写。');
+      const previousState = technicalPlanStore.loadTechnicalPlan(payload);
+      return require('./planExpansionTask.cjs').runPlanExpansionTask({
+        previousState, payload, aiService, configStore, knowledgeBaseService, previewOnly:true,
       });
     },
     startContentGeneration(payload) {
+      if (getWorkflowKind(payload) === 'technical-plan' || (payload.checkReferences && !payload.retryFiguresOnly)) {
+        const blocked = checkReferences(payload, technicalPlanStore.loadTechnicalPlan(payload));
+        if (blocked) return blocked;
+      }
+      if (payload?.resume && getWorkflowKind(payload) === 'existing-plan-expansion') {
+        const plan = technicalPlanStore.loadTechnicalPlan(payload);
+        const task = plan?.contentGenerationTask;
+        const runtime = plan?.contentGenerationRuntime;
+        const sameTask = runtime?.expansionTaskId ? runtime.expansionTaskId === task?.task_id
+          : runtime?.format_preserving && task?.stats?.content?.expansion_total === runtime?.expand_target_item_ids?.length;
+        if (!sameTask || !['paused','error'].includes(task?.status) || !runtime?.expand_target_item_ids?.length ||
+            (payload.resumeTaskId && payload.resumeTaskId !== task.task_id)) {
+          throw Error('当前任务没有匹配的扩写断点，请结束任务后重新选择章节。');
+        }
+      }
       if (!payload?.resume && !payload?.expandOnly && !payload?.expand_only && !payload?.targetItemId) {
         const plan = technicalPlanStore.loadTechnicalPlan({ workflowKind: getWorkflowKind(payload), projectId: getProjectId(payload) }) || {};
         const options = payload?.generationOptions || payload?.generation_options || plan.contentGenerationOptions || {};
@@ -1022,6 +1107,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     },
     pauseContentGeneration(payload) {
       const task = activeTasks.get('content-generation');
+      if (task && (task.workflow_kind !== getWorkflowKind(payload) || task.project_id !== getProjectId(payload))) throw new Error('当前运行任务属于其他项目。');
       const control = activeTaskControls.get('content-generation');
       if (task && isActiveTaskStatus(task.status) && control?.requestPause) {
         return control.requestPause();
@@ -1037,12 +1123,29 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     },
     stopContentGeneration(payload) {
       const task = activeTasks.get('content-generation');
+      if (task && (task.workflow_kind !== getWorkflowKind(payload) || task.project_id !== getProjectId(payload))) throw new Error('当前运行任务属于其他项目。');
       const control = activeTaskControls.get('content-generation');
       if (task && isActiveTaskStatus(task.status) && control?.requestStop) {
+        if (payload?.taskId && task.task_id !== payload.taskId) throw Error('任务已变更，请刷新后重试。');
         return control.requestStop();
       }
 
       const technicalPlan = technicalPlanStore.loadTechnicalPlan({ workflowKind: getWorkflowKind(payload), projectId: getProjectId(payload) }) || {};
+      if (getWorkflowKind(payload) === 'technical-plan' && technicalPlan.contentGenerationTask?.status === 'paused') {
+        const task = technicalPlan.contentGenerationTask;
+        if (payload?.taskId && task.task_id !== payload.taskId) throw Error('任务已变更，请刷新后重试。');
+        const stopped = { ...task, workflow_kind:'technical-plan', project_id:getProjectId(payload), status:'stopped', pause_requested:false, stop_requested:false,
+          logs:[...(task.logs || []).slice(-79),'已结束正文生成，保留已完成的章节。'], updated_at:now() };
+        const state = technicalPlanStore.updateTechnicalPlan({ workflowKind:'technical-plan', projectId:getProjectId(payload),
+          contentGenerationTask:stopped, contentGenerationRuntime:undefined });
+        emit(stopped, buildSnapshot(getTaskDefinition('content-generation'), state, stopped));
+        return stopped;
+      }
+      if (getWorkflowKind(payload) === 'existing-plan-expansion' && ['paused','error'].includes(technicalPlan.contentGenerationTask?.status)) {
+        const task = { ...technicalPlan.contentGenerationTask, status:'stopped', error:undefined, pause_requested:false, stop_requested:false, logs:[...(technicalPlan.contentGenerationTask.logs || []).slice(-79),'已结束扩写任务，已保存的正文保留。'] };
+        technicalPlanStore.updateTechnicalPlan({ workflowKind:getWorkflowKind(payload), projectId:getProjectId(payload), contentGenerationTask:task });
+        return task;
+      }
       if (technicalPlan.contentGenerationTask?.status === 'stopping') {
         return technicalPlan.contentGenerationTask;
       }
@@ -1064,9 +1167,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     getActiveTasks() {
       recoverInterruptedPlanExpansionTasks();
       recoverInterruptedBidSectionExtractionTask();
-      recoverInterruptedOutlineAndBidTasks();
-      recoverInterruptedContentGenerationTask();
-      recoverInterruptedGlobalFactsTask();
+      recoverInterruptedProjectTasks();
       recoverInterruptedRejectionCheckTasks();
       recoverInterruptedDuplicateCheckTask();
       return Array.from(activeTasks.values());

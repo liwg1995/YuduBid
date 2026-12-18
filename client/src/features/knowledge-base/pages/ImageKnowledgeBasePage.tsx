@@ -1,3 +1,4 @@
+import KnowledgeFolderIcon from '../components/KnowledgeFolderIcon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import KnowledgeImageThumbnail from '../components/KnowledgeImageThumbnail';
@@ -83,7 +84,7 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
     try {
       let result = await window.yibiao!.knowledgeImage.deleteFolder(folder.id);
       if (result.referenced) {
-        const force = await confirm({ title: '文件夹中的图片正在被引用', description: `${result.message}。强制删除后，对应正文和 Word 导出中的图片将失效。`, confirmLabel: '仍然删除', danger: true });
+        const force = await confirm({ title: '文件夹中的图片正在被引用', description: `${result.message}。强制删除后，正文、历史版本和导出文件可能缺图。`, confirmLabel: '仍然删除', danger: true });
         if (!force) return;
         result = await window.yibiao!.knowledgeImage.deleteFolder(folder.id, { force: true });
       }
@@ -95,7 +96,22 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
   const upload = async () => {
     if (!activeFolderId) { showToast('请先创建图片文件夹', 'info'); return; }
     setBusy(true);
-    try { const result = await window.yibiao!.knowledgeImage.upload(activeFolderId); if (!result.canceled) { await loadImages(); showToast(result.message, 'success'); } }
+    try {
+      let retryId: string | undefined;
+      do {
+        const result = await window.yibiao!.knowledgeImage.upload(activeFolderId, retryId);
+        if (result.canceled) return;
+        await loadImages();
+        if (!result.failures?.length || !result.retryId) {
+          showToast(result.message, result.success ? 'success' : 'error');
+          return;
+        }
+        const list = result.failures.slice(0, 5).join('、') + (result.failures.length > 5 ? '等' : '');
+        if (!await confirm({ title: result.message, description: list + '。修正原文件后可只重试失败的图片。',
+          confirmLabel: '仅重试失败项', cancelLabel: '完成' })) return;
+        retryId = result.retryId;
+      } while (retryId);
+    }
     catch (error) { showToast(error instanceof Error ? error.message : '上传失败', 'error'); }
     finally { setBusy(false); }
   };
@@ -122,7 +138,7 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
     try {
       let result = await window.yibiao!.knowledgeImage.remove(image.id);
       if (result.referenced) {
-        const force = await confirm({ title: '图片正在被技术方案引用', description: `${result.message}。强制删除后，正文中的该图片将无法预览和导出。`, confirmLabel: '仍然删除', danger: true });
+        const force = await confirm({ title: '图片正在被技术方案引用', description: `${result.message}。强制删除后，正文、历史版本和导出文件可能缺图。`, confirmLabel: '仍然删除', danger: true });
         if (!force) return;
         result = await window.yibiao!.knowledgeImage.remove(image.id, { force: true });
       }
@@ -145,11 +161,15 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
   const deleteSelected = async () => {
     if (!selectedIds.length) return;
     try {
-      const references = await Promise.all(selectedIds.map((id) => window.yibiao!.knowledgeImage.findReferences(id)));
-      const referenceCount = references.reduce((sum, item) => sum + item.reference_count, 0);
-      const accepted = await confirm({ title: '批量删除图片', description: referenceCount ? `选中的图片共有 ${referenceCount} 处技术方案引用。强制删除后引用将失效，确定继续吗？` : `确定删除选中的 ${selectedIds.length} 张图片吗？`, confirmLabel: '删除', danger: true });
+      const accepted = await confirm({ title: '批量删除图片', description: `确定删除选中的 ${selectedIds.length} 张图片吗？`, confirmLabel: '删除', danger: true });
       if (!accepted) return;
-      for (const id of selectedIds) await window.yibiao!.knowledgeImage.remove(id, { force: referenceCount > 0 });
+      let result = await window.yibiao!.knowledgeImage.remove(selectedIds);
+      if (result.referenced) {
+        const force = await confirm({ title: '选中的图片仍在使用', description: result.message + '。强制删除后，正文、历史版本和导出文件可能缺图。', confirmLabel: '仍然删除', danger: true });
+        if (!force) return;
+        result = await window.yibiao!.knowledgeImage.remove(selectedIds, { force: true });
+      }
+      if (!result.success) throw Error(result.message);
       setSelectedIds([]);
       await loadImages();
       showToast('批量删除完成', 'success');
@@ -171,14 +191,14 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
   if (getStoredUiAppearance() === 'modern') {
     return <div className="modern-image-page">
       <header className="modern-image-header">
-        <div><h2>图片素材</h2><p>集中管理可用于技术方案的本地图片，并复制正文引用。</p></div>
+        <div><h2>图片素材</h2><p>在方案生成的「配图与版本」或方案扩写的「配图管理」中，点击「插入图片素材」即可引用。</p></div>
         <button type="button" onClick={() => void upload()} disabled={busy || foldersLoading || Boolean(foldersError) || !activeFolderId}>{busy ? '正在导入…' : '导入图片'}</button>
       </header>
       <div className="modern-image-workspace">
         <aside className="modern-image-folders">
           <div className="modern-image-folders-head"><div><strong>文件夹</strong></div><button type="button" onClick={() => void createFolder()} aria-label="新建图片文件夹">＋ 新建</button></div>
           <div className="modern-image-folder-list">{foldersLoading ? <p role="status">正在读取文件夹…</p> : foldersError ? <p>文件夹读取失败</p> : folders.length ? folders.map((folder) => <div key={folder.id} className={`modern-image-folder${folder.id === activeFolderId ? ' is-active' : ''}`}>
-            <button type="button" className="modern-image-folder-select" onClick={() => { setQuery(''); setActiveFolderId(folder.id); }} aria-current={folder.id === activeFolderId ? 'true' : undefined} disabled={busy}><span aria-hidden="true">▧</span><strong>{folder.name}</strong>{folder.id === activeFolderId && <small>{images.length}</small>}</button>
+            <button type="button" className="modern-image-folder-select" onClick={() => { setQuery(''); setActiveFolderId(folder.id); }} aria-current={folder.id === activeFolderId ? 'true' : undefined} disabled={busy}><KnowledgeFolderIcon /><strong title={folder.name}>{folder.name}</strong>{folder.id === activeFolderId && <small>{images.length}</small>}</button>
             <div><button type="button" onClick={() => void renameFolder(folder)} aria-label={`重命名 ${folder.name}`} title="重命名">✎</button><button type="button" onClick={() => void deleteFolder(folder)} aria-label={`删除 ${folder.name}`} title="删除">×</button></div>
           </div>) : <div className="modern-image-folder-empty">还没有文件夹。创建一个文件夹以开始整理图片。</div>}</div>
           <div className="modern-image-folder-foot">{folders.length} 个文件夹 · {images.length} 张当前图片</div>
@@ -187,7 +207,7 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
           <div className="modern-image-toolbar"><div><span>当前素材</span><strong>{activeFolder?.name || '请选择文件夹'}</strong><small>{images.length} 张</small></div><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、说明或标签" aria-label="搜索图片素材" /></div>
           {selectedIds.length > 0 && <div className="modern-image-selection">
             <strong>已选 {selectedIds.length} 张图片</strong>
-            <Popover.Root><Popover.Trigger asChild><button type="button" disabled={busy || imagesLoading || !folders.some((folder) => folder.id !== activeFolderId)}>移动到文件夹</button></Popover.Trigger><Popover.Portal><Popover.Content className="image-move-popover" side="bottom" align="end" sideOffset={8}><div className="image-move-popover-head"><strong>选择目标文件夹</strong><small>图片将从当前文件夹移出</small></div><div className="image-move-folder-list">{folders.filter((folder) => folder.id !== activeFolderId).map((folder) => <Popover.Close asChild key={folder.id}><button type="button" onClick={() => void moveSelected(folder.id)}><span aria-hidden="true">F</span><strong>{folder.name}</strong><small>移动到此处</small></button></Popover.Close>)}</div><Popover.Arrow className="image-move-popover-arrow" /></Popover.Content></Popover.Portal></Popover.Root>
+            <Popover.Root><Popover.Trigger asChild><button type="button" disabled={busy || imagesLoading || !folders.some((folder) => folder.id !== activeFolderId)}>移动到文件夹</button></Popover.Trigger><Popover.Portal><Popover.Content className="image-move-popover" side="bottom" align="end" sideOffset={8}><div className="image-move-popover-head"><strong>选择目标文件夹</strong><small>图片将从当前文件夹移出</small></div><div className="image-move-folder-list">{folders.filter((folder) => folder.id !== activeFolderId).map((folder) => <Popover.Close asChild key={folder.id}><button type="button" onClick={() => void moveSelected(folder.id)}><span aria-hidden="true">F</span><strong title={folder.name}>{folder.name}</strong><small>移动到此处</small></button></Popover.Close>)}</div><Popover.Arrow className="image-move-popover-arrow" /></Popover.Content></Popover.Portal></Popover.Root>
             <button type="button" onClick={() => void tagSelected()}>添加标签</button><button type="button" className="is-danger" onClick={() => void deleteSelected()}>删除所选</button><button type="button" onClick={() => setSelectedIds([])}>取消</button>
           </div>}
           {foldersError || imagesError ? <div className="modern-image-empty" role="alert"><strong>读取图片库失败</strong><p>{foldersError || imagesError}</p><button className="secondary-action" type="button" onClick={() => void (foldersError ? loadFolders() : loadImages())}>重新读取</button></div> : foldersLoading || imagesLoading ? <div className="modern-image-empty" role="status"><strong>正在读取图片…</strong></div> : !activeFolderId ? <div className="modern-image-empty"><span>▧</span><strong>先创建文件夹</strong><p>按项目或图片用途分类，之后即可导入素材。</p><button className="primary-action" type="button" onClick={() => void createFolder()}>新建文件夹</button></div> : images.length === 0 ? <div className="modern-image-empty"><span>◇</span><strong>{query ? '没有匹配的图片' : '文件夹还没有图片'}</strong><p>{query ? '尝试更换关键词。' : '导入图片后，可在这里查看、编辑并复制引用。'}</p>{query && <button className="secondary-action" type="button" onClick={() => setQuery('')}>清除搜索</button>}{!query && <button className="primary-action" type="button" onClick={() => void upload()} disabled={busy}>导入图片</button>}</div> : <div className="modern-image-gallery">{images.map((item) => <article key={item.id} className={`modern-image-card${selectedIds.includes(item.id) ? ' is-selected' : ''}`}>
@@ -215,14 +235,14 @@ export default function ImageKnowledgeBasePage({ embedded = false, createRequest
         <div className="image-library-heading"><strong>文件夹</strong><span>{folders.length} 个</span>{!embedded && <button className="secondary-action create-action" onClick={() => void createFolder()}>新建</button>}</div>
         <div className="image-folder-list">{folders.map((folder) => <article className={`image-folder-row ${folder.id === activeFolderId ? 'active' : ''}`} key={folder.id}>
           <button className="image-folder-name" onClick={() => { setQuery(''); setActiveFolderId(folder.id); }} aria-current={folder.id === activeFolderId ? 'true' : undefined} disabled={busy}>
-            <span aria-hidden="true">F</span><strong>{folder.name}</strong><small>{folder.id === activeFolderId ? `${images.length} 张图片` : '图片文件夹'}</small>
+            <span aria-hidden="true">F</span><strong title={folder.name}>{folder.name}</strong><small>{folder.id === activeFolderId ? `${images.length} 张图片` : '图片文件夹'}</small>
           </button>
           <div className="image-folder-actions"><button className="icon-text-button" onClick={() => void renameFolder(folder)}>重命名</button><button className="icon-text-button danger" onClick={() => void deleteFolder(folder)}>删除</button></div>
         </article>)}</div>
       </aside>
       <main className="image-library-main">
         <header className="image-library-toolbar"><div><strong>{activeFolder?.name || '图片素材'}</strong><small>支持 PNG、JPG、WebP、GIF、BMP，单张不超过 20MB</small></div><div className="image-library-actions"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索名称、说明或标签"/></div></header>
-      {selectedIds.length > 0 && <div className="image-batch-toolbar"><strong>已选择 {selectedIds.length} 张</strong><Popover.Root><Popover.Trigger asChild><button className="button secondary" disabled={busy || imagesLoading || !folders.some((folder) => folder.id !== activeFolderId)}>移动到文件夹</button></Popover.Trigger><Popover.Portal><Popover.Content className="image-move-popover" side="bottom" align="end" sideOffset={8}><div className="image-move-popover-head"><strong>选择目标文件夹</strong><small>图片将从当前文件夹移出</small></div><div className="image-move-folder-list">{folders.filter((folder) => folder.id !== activeFolderId).map((folder) => <Popover.Close asChild key={folder.id}><button type="button" onClick={() => void moveSelected(folder.id)}><span aria-hidden="true">F</span><strong>{folder.name}</strong><small>移动到此处</small></button></Popover.Close>)}</div><Popover.Arrow className="image-move-popover-arrow" /></Popover.Content></Popover.Portal></Popover.Root><button className="button secondary" onClick={() => void tagSelected()}>添加标签</button><button className="button secondary danger" onClick={() => void deleteSelected()}>批量删除</button><button className="button secondary" onClick={() => setSelectedIds([])}>取消选择</button></div>}
+      {selectedIds.length > 0 && <div className="image-batch-toolbar"><strong>已选择 {selectedIds.length} 张</strong><Popover.Root><Popover.Trigger asChild><button className="button secondary" disabled={busy || imagesLoading || !folders.some((folder) => folder.id !== activeFolderId)}>移动到文件夹</button></Popover.Trigger><Popover.Portal><Popover.Content className="image-move-popover" side="bottom" align="end" sideOffset={8}><div className="image-move-popover-head"><strong>选择目标文件夹</strong><small>图片将从当前文件夹移出</small></div><div className="image-move-folder-list">{folders.filter((folder) => folder.id !== activeFolderId).map((folder) => <Popover.Close asChild key={folder.id}><button type="button" onClick={() => void moveSelected(folder.id)}><span aria-hidden="true">F</span><strong title={folder.name}>{folder.name}</strong><small>移动到此处</small></button></Popover.Close>)}</div><Popover.Arrow className="image-move-popover-arrow" /></Popover.Content></Popover.Portal></Popover.Root><button className="button secondary" onClick={() => void tagSelected()}>添加标签</button><button className="button secondary danger" onClick={() => void deleteSelected()}>批量删除</button><button className="button secondary" onClick={() => setSelectedIds([])}>取消选择</button></div>}
       {foldersError || imagesError ? <div className="image-library-empty" role="alert"><strong>读取图片库失败</strong><p>{foldersError || imagesError}</p><button className="secondary-action" type="button" onClick={() => void (foldersError ? loadFolders() : loadImages())}>重新读取</button></div> : foldersLoading || imagesLoading ? <div className="image-library-empty" role="status">正在读取图片…</div> : !activeFolderId ? <div className="image-library-empty">先新建一个文件夹，再导入图片素材。</div> : images.length === 0 ? <div className="image-library-empty">当前文件夹暂无匹配图片。</div> : <div className="image-card-grid">{images.map((item) => <article className="image-card" key={item.id}>
         <label className="image-card-select"><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)}/>选择</label><button className="image-card-preview" onClick={() => setPreviewImage(item)}><KnowledgeImageThumbnail name={item.name} src={dataUrls[item.id]} loading={!(item.id in dataUrls)} /></button>
         <div className="image-card-body"><strong title={item.name}>{item.name}</strong><small>{formatSize(item.size)} · {item.mime_type.replace('image/', '').toUpperCase()}</small><p>{item.description || '暂无说明'}</p><div className="image-tag-row">{item.tags.map((tag) => <span key={tag}>{tag}</span>)}</div><div className="image-card-actions"><button onClick={() => void copyMarkdown(item)}>复制引用</button><button ref={(element) => { editButtons.current[item.id] = element; }} onClick={() => openEdit(item)}>编辑</button><button className="danger" onClick={() => void removeImage(item)}>删除</button></div></div>

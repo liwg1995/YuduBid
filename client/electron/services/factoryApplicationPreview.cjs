@@ -302,7 +302,7 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
     await session.checking;
     return { ...state(input), outdated: session.outdated };
   }
-  app.once?.('before-quit', () => { closed = true; for (const id of active.keys()) void stop({ id }); });
+  require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { closed = true; for (const id of active.keys()) void stop({ id }); });
   return { start, state, inspect, stop, open, hasProject: id => active.has(id),
     setContextResolver: resolver => { resolveContext = resolver; },
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },

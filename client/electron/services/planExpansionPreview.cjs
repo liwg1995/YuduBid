@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const cheerio = require('cheerio');
 const { inspectOriginalDocx } = require('./planExpansion.cjs');
@@ -19,9 +20,8 @@ function createHeadingNumbering(source) {
     return own || numbering(abstracts.get(abstractId)).children('w\\:lvl').toArray().find(node => Number(numbering(node).attr('w:ilvl')) === level);
   };
   const start = (numId, level) => Number(numbering(override(numId, level)).children('w\\:startOverride').attr('w:val') || numbering(definition(numId, level)).children('w\\:start').attr('w:val') || 1);
-  const resolve = (section, targetLevel = section.level) => {
-    const $ = cheerio.load(section.headingXml || '<p/>', { xmlMode: true });
-    let properties = $('w\\:pPr').first(), styleId = properties.children('w\\:pStyle').attr('w:val');
+  const resolveProperties = (properties, offset) => {
+    let styleId = properties.children('w\\:pStyle').attr('w:val');
     let numId, ilvl;
     const visited = new Set();
     while (properties.length || styleId) {
@@ -35,12 +35,56 @@ function createHeadingNumbering(source) {
       properties = styles(style).children('w\\:pPr');
       styleId = styles(style).children('w\\:basedOn').attr('w:val');
     }
-    const level = Number(ilvl || 0) + targetLevel - section.level;
+    // Word 可仅在多级列表的级别上关联标题样式，段落本身没有 ilvl。
+    if (numId && numId !== '0' && ilvl == null && visited.size) {
+      for (let i = 0; i < 9; i++) {
+        const linkedStyle = numbering(definition(numId, i)).children('w\\:pStyle').attr('w:val');
+        if (linkedStyle && visited.has(linkedStyle)) { ilvl = i; break; }
+      }
+    }
+    const level = Number(ilvl || 0) + offset;
     if (!numId || numId === '0' || !definition(numId, level)) return;
-    if (process.env.YIBIAO_PROFILE_EXPANSION === '1' && visited.size > 1) console.debug('[方案扩写] 继承标题编号', { level: targetLevel, styleDepth: visited.size, numId, ilvl: level });
+    if (process.env.YIBIAO_PROFILE_EXPANSION === '1' && visited.size > 1) console.debug('[方案扩写] 继承编号', { styleDepth: visited.size, numId, ilvl: level });
     return { numId, ilvl: level };
   };
-  return { numbering, definition, start, resolve };
+  const resolve = (section, targetLevel = section.level) => {
+    const $ = cheerio.load(section.headingXml || '<p/>', { xmlMode: true });
+    return resolveProperties($('w\\:pPr').first(), targetLevel - section.level);
+  };
+  // Word 的自动题注可能只把标题写进 w:t，序号和“图/表”前缀在域或编号样式里。
+  const counters = new Map();
+  const captionKind = (paragraph, info = {}) => {
+    const simple = paragraph.find('w\\:fldSimple').filter((_, node) => /\bSEQ\s/i.test(node.attribs?.['w:instr'] || '')).first();
+    const field = simple.attr('w:instr') || paragraph.find('w\\:instrText').text();
+    const seq = field.match(/\bSEQ\s+"?(图|表|(?:YDB)?Figure(?:C\d+)?|(?:YDB)?Table)"?(?=\s|$)/i);
+    if (seq) {
+      const key = seq[1].toLowerCase();
+      const cached = simple.find('w\\:t').text().trim();
+      const value = /^\d+$/.test(cached) ? Number(cached)
+        : Number(field.match(/\\r\s+(\d+)/i)?.[1] || (counters.get(key) || 0) + 1);
+      counters.set(key, value);
+      info.captionNumber = String(value);
+      return /^(图|(?:YDB)?Figure)/i.test(seq[1]) ? '图' : '表';
+    }
+    const props = paragraph.children('w\\:pPr');
+    const id = props.children('w\\:pStyle').attr('w:val');
+    if (!id && !props.children('w\\:numPr').length) return;
+    const name = styles(styleById.get(id)).children('w\\:name').attr('w:val') || id || '';
+    const list = resolveProperties(props, 0);
+    if (list) {
+      const pattern = numbering(definition(list.numId, list.ilvl)).children('w\\:lvlText').attr('w:val');
+      const prefix = pattern?.match(/^\s*([图表])\s*%/);
+      if (prefix) {
+        const key = list.numId + '/' + list.ilvl;
+        const value = counters.has(key) ? counters.get(key) + 1 : start(list.numId, list.ilvl);
+        counters.set(key, value);
+        if ((pattern.match(/%[1-9]/g) || []).length === 1) info.captionNumber = String(value);
+        return prefix[1];
+      }
+    }
+    if (/caption|题注/i.test(name)) return 'caption';
+  };
+  return { numbering, definition, start, resolve, captionKind };
 }
 
 // Word stores automatic heading numbers separately from visible paragraph text.
@@ -71,7 +115,7 @@ function headingLabels(source) {
       });
       title = `${label} ${title}`;
     }
-    return { id: section.id, title, level: section.level, synthetic: !section.headingXml };
+    return { id: section.id, title, level: section.level, synthetic: !section.headingXml, autoNumbered: title !== section.title };
   });
 }
 
@@ -91,40 +135,100 @@ function readPlanExpansionPreview(state, sectionId) {
   const section = cached.sectionsById.get(sectionId);
   if (!section) throw new Error('原稿中未找到此章节。');
   if (cached.blocks.has(sectionId)) return { sections, sectionId, blocks: cached.blocks.get(sectionId) };
-  if (!cached.relationMap) {
+  const result = readOriginalBlocks(source, section);
+  cached.blocks.set(sectionId, result);
+  return { sections, sectionId, blocks: result };
+}
+
+// 预览与重新排版共用同一份原稿结构，导出时逐节读取，避免缓存整本图片。
+function readOriginalBlocks(source, section, warn) {
+  if (!source.relationMap) {
     const relationships = cheerio.load(source.zip.readAsText('word/_rels/document.xml.rels') || '<Relationships/>', { xmlMode: true });
-    cached.relationMap = new Map(relationships('Relationship').toArray().map(node => [relationships(node).attr('Id'), { target: relationships(node).attr('Target'), external: relationships(node).attr('TargetMode') === 'External' }]));
+    source.relationMap = new Map(relationships('Relationship').toArray().map(node => [relationships(node).attr('Id'), { target: relationships(node).attr('Target'), external: relationships(node).attr('TargetMode') === 'External' }]));
   }
-  const relationMap = cached.relationMap;
+  const relationMap = source.relationMap;
   const xml = Number.isInteger(section.previewStart) ? source.xml.slice(section.previewStart, section.previewEnd) : '';
-  const $ = cheerio.load(`<root>${xml}</root>`, { xmlMode: true });
-  function image(id) {
+  const $ = cheerio.load(`<root>${xml}</root>`, { xmlMode: true, withStartIndices: true });
+  function unavailable(text) {
+    warn?.(section.title + '：' + text);
+    return { type: 'text', text: '【' + text + '】' };
+  }
+  function image(id, node) {
     const relation = relationMap.get(id);
-    if (!relation || relation.external) return { type: 'text', text: '【外部图片未加载】' };
+    if (!relation || relation.external) return unavailable('外部图片未加载');
     const relative = String(relation.target || '').replace(/\\/g, '/');
     const target = path.posix.normalize(relative.startsWith('/') ? relative.slice(1) : path.posix.join('word', relative));
-    if (!target.startsWith('word/')) return { type: 'text', text: '【图片路径不可用】' };
+    if (!target.startsWith('word/')) return unavailable('图片路径不可用');
     const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml' }[path.posix.extname(target).toLowerCase()];
     const bytes = mime && source.zip.readFile(target);
-    return bytes ? { type: 'image', src: `data:${mime};base64,${bytes.toString('base64')}`, alt: '原稿图片' } : { type: 'text', text: `【原稿图片 ${path.posix.basename(target)} 暂不支持预览，原格式导出仍保留】` };
+    if (!bytes) return unavailable(`原稿图片 ${path.posix.basename(target)} 无法读取，请使用原格式导出`);
+    const props = $(node).closest('wp\\:inline,wp\\:anchor').children('wp\\:docPr');
+    const alt = props.attr('title') || props.attr('descr') || props.attr('name') || '原稿图片';
+    // 同一张图片可在文档里使用多次。位置和内容指纹一起标识一次引用。
+    const offset = section.previewStart + node.startIndex - '<root>'.length;
+    const imageKey = offset + '_' + createHash('sha256').update(bytes).digest('hex');
+    return { type: 'image', src: `data:${mime};base64,${bytes.toString('base64')}`, alt, imageKey };
+  }
+  function enabled(run, name) {
+    const flag = $(run).children('w\\:rPr').children('w\\:' + name);
+    return flag.length > 0 && !['false', '0', 'off'].includes(flag.attr('w:val'));
   }
   function paragraph(node) {
-    const parts = [];
+    const parts = [], fields = [];
+    const bookmark = instruction => instruction?.match(/^\s*REF\s+"?([^\s"\\]+)/i)?.[1];
     function visit(child, formatting = {}) {
       if (child.type !== 'tag' || child.name === 'w:del' || child.name === 'w:pPr' || child.name === 'w:rPr') return;
-      if (child.name === 'w:t') { parts.push({ type: 'text', text: $(child).text(), ...formatting }); return; }
+      if (child.name === 'mc:AlternateContent') {
+        const choice = $(child).children().toArray().find(option => $(option).find('a\\:blip,v\\:imagedata').length);
+        visit(choice || $(child).children()[0] || {}, formatting);
+        return;
+      }
+      if (source.captions && child.name === 'w:fldChar') {
+        const kind = $(child).attr('w:fldCharType');
+        if (kind === 'begin') fields.push({ instruction: '' });
+        if (kind === 'separate' && fields.length) fields.at(-1).name = bookmark(fields.at(-1).instruction);
+        if (kind === 'end') fields.pop();
+        return;
+      }
+      if (child.name === 'w:instrText' && fields.length) fields.at(-1).instruction += $(child).text();
+      if (child.name === 'w:t') {
+        const refBookmark = source.captions && (fields.at(-1)?.name || bookmark($(child).closest('w\\:fldSimple').attr('w:instr')));
+        parts.push({ type: 'text', text: $(child).text(), ...formatting, ...(refBookmark && { refBookmark }) });
+        return;
+      }
       if (child.name === 'w:tab' || child.name === 'w:br' || child.name === 'w:cr') { parts.push({ type: 'text', text: child.name === 'w:tab' ? '\t' : '\n' }); return; }
-      if (child.name === 'a:blip' || child.name === 'v:imagedata') { parts.push(image($(child).attr('r:embed') || $(child).attr('r:id'))); return; }
-      if (child.name === 'w:r') formatting = { bold: $(child).children('w\\:rPr').find('w\\:b').length > 0, italic: $(child).children('w\\:rPr').find('w\\:i').length > 0 };
+      if (child.name === 'a:blip' || child.name === 'v:imagedata') {
+        const part = image($(child).attr('r:embed') || $(child).attr('r:id'), child);
+        const extent = $(child).closest('wp\\:inline,wp\\:anchor').children('wp\\:extent');
+        const width = Number(extent.attr('cx')) / 9525;
+        const height = Number(extent.attr('cy')) / 9525;
+        if (part.type === 'image' && width > 0 && height > 0 && Number.isFinite(width + height)) {
+          part.displaySize = { width, height };
+        }
+        parts.push(part);
+        return;
+      }
+      if (child.name === 'w:r') formatting = { bold: enabled(child, 'b'), italic: enabled(child, 'i') };
       for (const nested of child.children || []) visit(nested, formatting);
     }
     visit(node);
     return { type: 'paragraph', parts };
   }
+  const prose = new Set(section.prose.map(entry=>entry.position));
   function blocks(nodes, depth = 0) {
     if (depth > 8) return [];
-    return nodes.flatMap(node => {
-      if (node.name === 'w:p') return [paragraph(node)];
+    return nodes.flatMap((node,index) => {
+      if (node.name === 'w:p') {
+        const block = paragraph(node);
+        if (!depth && source.captions) {
+          const offset = section.previewStart + node.startIndex - '<root>'.length;
+          Object.assign(block, source.captions.get(offset));
+          const names = $(node).find('w\\:bookmarkStart').toArray().map(mark => $(mark).attr('w:name')).filter(Boolean);
+          if (names.length) block.bookmarks = names;
+        }
+        if (!depth && prose.has(index)) block.sourceProse = true;
+        return [block];
+      }
       if (node.name === 'w:tbl') {
         const pending = new Map();
         const rows = $(node).children('w\\:tr').toArray().map(row => {
@@ -137,13 +241,13 @@ function readPlanExpansionPreview(state, sectionId) {
             if (merge.length && merge.attr('w:val') !== 'restart' && pending.has(column)) {
               pending.get(column).rowSpan += 1;
             } else {
-              const result = { colSpan, rowSpan: 1, blocks: blocks($(cell).children().toArray(), depth + 1) };
+              const result = { column, colSpan, rowSpan: 1, blocks: blocks($(cell).children().toArray(), depth + 1) };
               cells.push(result);
               if (merge.attr('w:val') === 'restart') pending.set(column, result); else pending.delete(column);
             }
             column += colSpan;
           }
-          return { cells };
+          return { cells, columnCount: column };
         });
         return [{ type: 'table', rows }];
       }
@@ -152,8 +256,6 @@ function readPlanExpansionPreview(state, sectionId) {
       return [];
     });
   }
-  const result = blocks($('root').children().toArray());
-  cached.blocks.set(sectionId, result);
-  return { sections, sectionId, blocks: result };
+  return blocks($('root').children().toArray());
 }
-module.exports = { createHeadingNumbering, headingLabels, readPlanExpansionPreview };
+module.exports = { createHeadingNumbering, headingLabels, readPlanExpansionPreview, readOriginalBlocks };

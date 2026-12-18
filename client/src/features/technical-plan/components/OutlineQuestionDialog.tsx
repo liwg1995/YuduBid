@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { BackgroundTaskState } from '../types';
 import { useToast } from '../../../shared/ui';
 import './outlineQuestionDialog.css';
+import { DocumentOutlineDialog } from './DocumentOutlineDialog';
 
 export function OutlineQuestionDialog({ task }: { task?: BackgroundTaskState }) {
   const question = task?.stats?.outlineQuestion;
@@ -21,6 +22,7 @@ export function OutlineQuestionDialog({ task }: { task?: BackgroundTaskState }) 
     setAction('');
   }, [question?.id]);
   if (!question || !task || !['running', 'pausing', 'paused'].includes(task.status)) return null;
+  if (question.documentStage) return <DocumentOutlineDialog key={question.id} taskId={task.task_id} question={question}/>;
   const submit = async () => {
     setSaving(true);
     try {

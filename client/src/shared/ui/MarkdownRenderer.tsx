@@ -38,7 +38,7 @@ function openExternal(url: string) {
 }
 
 function stripIllustrationMarkers(markdown: string) {
-  return markdown.replace(/<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html)\s*-->[ \t]*(?:\r?\n)?/gi, '');
+  return markdown.replace(/<!--\s*yibiao-illustration:[\w-]+\s*-->[ \t]*(?:\r?\n)?/gi, '');
 }
 
 const defaultMarkdownComponents: Components = {

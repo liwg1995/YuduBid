@@ -13,13 +13,21 @@ const { runPlanExpansionTask } = require('../electron/services/planExpansionTask
     const file = path.join(root, '中文 原稿.docx');
     const {augmentExpansion,confirmedFacts,normalizeExpansionOptions,tableMarkdown}=require('../electron/services/planExpansionOptions.cjs');
     assert.deepEqual(confirmedFacts([{id:'unknown',content:'运维期：【待填写】'},{id:'known',content:'技术方法：容器部署\n工期：未提供'}]).map(item=>item.content),['技术方法：容器部署'],'未知事实可忽略，不阻止扩写');
-    assert.equal(normalizeExpansionOptions({contentConcurrency:20}).contentConcurrency,8);
+    assert.equal(normalizeExpansionOptions({contentConcurrency:20}).contentConcurrency,20);
     assert(tableMarkdown([{headers:['步骤','验收'],rows:[['部署','检查']]}],'moderate').includes('| 部署 | 检查 |'));
-    assert.throws(()=>tableMarkdown([{headers:['步骤'],rows:[['部署']]}],'none'),/未启用/);
+    assert.equal(tableMarkdown([{headers:['步骤'],rows:[['部署']]}],'none'),'');
+    assert.equal(tableMarkdown([{headers:['步骤']}],'light'),'| 步骤 |\n| --- |');
+    assert.equal(tableMarkdown({headers:['项目'],rows:[['部署','通过'],['回退']]},'heavy'),
+      '| 项目 |  |\n| --- | --- |\n| 部署 | 通过 |\n| 回退 |  |');
+    assert.equal(tableMarkdown([{rows:[{名称:'检查',数量:0}]}],'moderate'),'| 名称 | 数量 |\n| --- | --- |\n| 检查 | 0 |');
+    const warnings = [];
+    assert.equal(tableMarkdown([null,{headers:['阶段'],rows:[['测试']]}],'moderate',message=>warnings.push(message)),
+      '| 阶段 |\n| --- |\n| 测试 |');
+    assert.equal(warnings.length,1);
 
     const { createAiService } = require('../electron/services/aiService.cjs');
     const profile = { provider: 'custom', base_url: 'https://plan-expansion.example.invalid/v1', api_key: 'fixture', model_name: 'fixture', api_protocol: 'chat' };
-    const configStore = { load: () => ({ ...profile, text_model_provider: 'custom', text_model_profiles: { custom: profile }, skill_settings: { skills: { 'technical-diagram': { enabled: true } } } }) };
+    const configStore = { load: () => ({ ...profile, image_model:{status:'available',api_key:'fixture',model_name:'fixture',base_url:profile.base_url,provider:'custom'}, text_model_provider: 'custom', text_model_profiles: { custom: profile }, skill_settings: { skills: { 'technical-diagram': { enabled: true } } } }) };
     const app = { getPath: () => root };
     const originalFetch = global.fetch;
     const requests = [];
@@ -76,10 +84,63 @@ const { runPlanExpansionTask } = require('../electron/services/planExpansionTask
     styledOutline.outline[0].content='新增正文样式验证。\n\n| 项目 | 内容 |\n| --- | --- |\n| A | B |';
     const styledZip=new AdmZip(await require('../electron/services/planExpansionRichExport.cjs').buildRichPreservedDocx(file,styledOutline));
     const styledXml=styledZip.readAsText('word/document.xml');
+    assert.match(styledXml, /SEQ 表 [^>]+>[\s\S]*?明细表[\s\S]*?<w:tbl>/, '新增表格上方自动补题注');
     const styledParagraph=styledXml.match(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g).find(xml=>xml.includes('新增正文样式验证'));
     assert(styledParagraph.includes(source.sections[0].pPr),'含表格的扩写正文继承所选章节段距与缩进');
     assert.match(styledParagraph, /w:sz w:val="28"/,'含表格的扩写正文继承原稿字号');
     assert.match(styledParagraph,/仿宋/,'含表格的扩写正文继承原稿字体');
+    // 用实际 DOCX 导出路径验证表格属性与单元格直接格式。
+    const tableFile = path.join(root, '自定义表格.docx');
+    const tableZip = new AdmZip(original);
+    const sampleRow = (header) => '<w:tr><w:trPr>' + (header ? '<w:tblHeader/>' : '') + '</w:trPr>' +
+      ['甲','乙'].map(value => '<w:tc><w:tcPr><w:shd w:fill="' + (header ? '123456' : 'EEEEEE') +
+        '"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>' +
+        '<w:r><w:rPr><w:rFonts w:eastAsia="楷体"/><w:sz w:val="' + (header ? 26 : 20) +
+        '"/></w:rPr><w:t>原表' + value + '</w:t></w:r></w:p></w:tc>').join('') + '</w:tr>';
+    const sampleTable = '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblBorders><w:top w:val="double" w:sz="8" w:color="456789"/></w:tblBorders></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2500"/><w:gridCol w:w="6000"/></w:tblGrid>' + sampleRow(true) + sampleRow(false) + '</w:tbl>';
+    tableZip.updateFile('word/document.xml',Buffer.from(tableZip.readAsText('word/document.xml').replace(/<w:tbl>[\s\S]*?<\/w:tbl>/,sampleTable)));
+    fs.writeFileSync(tableFile,tableZip.toBuffer());
+    const tableSourceDoc = inspectOriginalDocx(tableFile);
+    const tableOutline = { project_overview:tableSourceDoc.marker, outline:tableSourceDoc.sections.map((section,i)=>({
+      ...section,content:i ? '| 一 | 二 | 三 |\n|---|---|---|\n| A | B | C |' : '| 项目 | 标准 |\n|---|---|\n| 校验 | 达标 |'
+    }))};
+    const resultZip = new AdmZip(await require('../electron/services/planExpansionRichExport.cjs').buildRichPreservedDocx(tableFile,tableOutline));
+    const resultXml = resultZip.readAsText('word/document.xml');
+    assert(resultXml.includes(sampleTable),'原表 XML 保持不变');
+    const read = require('cheerio').load(resultXml,{xmlMode:true});
+    const tables = read('w\\:body').children('w\\:tbl');
+    assert.equal(tables.length,3);
+    for (const i of [1,2]) {
+      const table = tables.eq(i);
+      assert.equal(table.find('w\\:tblStyle').attr('w:val'),'TableGrid');
+      assert.equal(table.find('w\\:tblBorders w\\:top').attr('w:color'),'456789');
+      assert.equal(table.find('w\\:tr').first().find('w\\:shd').attr('w:fill'),'123456');
+      assert.equal(table.find('w\\:tr').last().find('w\\:shd').attr('w:fill'),'EEEEEE');
+      assert.equal(table.find('w\\:rFonts').attr('w:eastAsia'),'楷体');
+      assert.equal(table.find('w\\:sz').first().attr('w:val'),'26');
+      assert.equal(table.find('w\\:sz').last().attr('w:val'),'20');
+      assert.equal(table.find('w\\:jc').attr('w:val'),'center');
+      assert.equal(table.find('w\\:gridCol').length,i+1);
+      assert.equal(table.find('w\\:t').text(),i===1?'项目标准校验达标':'一二三ABC');
+    }
+    assert.equal(tables.eq(1).find('w\\:tcW').first().attr('w:w'),'2500');
+    assert.equal(tables.eq(1).find('w\\:gridCol').last().attr('w:w'),'6000');
+    const localTable = sampleTable.replaceAll('123456','ABCD00');
+    const multiXml = tableSourceDoc.xml.replace('<w:sectPr',localTable + '<w:sectPr');
+    const multiSource = {...tableSourceDoc, xml:multiXml};
+    const formatLocal = require('../electron/services/planExpansionFormatting.cjs').createExpansionFormatter(multiSource);
+    const newTable = '<w:tbl><w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>';
+    assert.match(formatLocal(newTable,tableSourceDoc.sections[0],'第一节'),/123456/);
+    assert.match(formatLocal(newTable,{...tableSourceDoc.sections[1],insertion:multiXml.indexOf('<w:sectPr')},'第二节'),/ABCD00/);
+    const imageOutline=structuredClone(state.outlineData);
+    imageOutline.outline[0].content=`![流程图](data:image/png;base64,${png.toString('base64')})\n\n*图：业务流程图*\n\n图后说明。`;
+    const imageZip=new AdmZip(await require('../electron/services/planExpansionRichExport.cjs').buildRichPreservedDocx(file,imageOutline));
+    const imageXml=imageZip.readAsText('word/document.xml');
+    assert.equal(imageXml.split('业务流程图').length,2);
+    assert.match(imageXml,/SEQ 图 [^>]+>[\s\S]*?业务流程图[\s\S]*?图后说明/);
+    assert.doesNotMatch(imageXml,/图：业务流程图/);
+
     const emptyFile=path.join(root,'空章节样式.docx');
     fs.writeFileSync(emptyFile,await Packer.toBuffer(new Document({sections:[{children:[new Paragraph({text:'有正文',heading:HeadingLevel.HEADING_1}),new Paragraph({children:[new TextRun({text:'统一正文格式',font:'楷体',size:32})],spacing:{line:400}}),new Paragraph({text:'空章节',heading:HeadingLevel.HEADING_1})]}]})));
     const emptySource=inspectOriginalDocx(emptyFile);
@@ -93,6 +154,21 @@ const { runPlanExpansionTask } = require('../electron/services/planExpansionTask
     assert.match(formattedImage,/w:numId w:val="99"/,'新增图题注接入原稿编号列表');
     assert.match(formattedImage,/w:sz w:val="22"/,'新增图题注继承原稿字号');
     assert.match(formattedImage,/实施方案示意图/,'新增题注包含章节语义');
+
+    const formattedPair=formatter(
+      '<w:p><w:r><w:drawing><wp:docPr descr="验证流程图"/></w:drawing></w:r></w:p>'+
+      '<w:p><w:r><w:t>图：</w:t></w:r><w:r><w:t>智能演示验证环境业务流程图</w:t></w:r></w:p>'+
+      '<w:p><w:r><w:t>表：输入&amp;输出</w:t></w:r></w:p><w:tbl/><w:tbl/>',
+      source.sections[0],'概述');
+    assert.equal(formattedPair.split('智能演示验证环境业务流程图').length,2,'实际图题仅出现一次');
+    assert.doesNotMatch(formattedPair,/概述示意图|图：|表：|amp;amp/);
+    assert.match(formattedPair,/输入&amp;输出<\/w:t><\/w:r><\/w:p><w:tbl/);
+    assert.equal(formattedPair.match(/SEQ 表/g).length,2);
+    assert.match(formattedPair,/>2<\/w:t>.*概述明细表/);
+    const tableSource=captionZip.readAsText('word/document.xml').replace('<w:sectPr',
+      '<w:p><w:pPr><w:pStyle w:val="TableCaption"/></w:pPr><w:fldSimple w:instr="SEQ Table \\* ARABIC"/></w:p><w:sectPr');
+    const tableFormatter=require('../electron/services/planExpansionFormatting.cjs').createExpansionFormatter({...source,zip:captionZip,xml:tableSource});
+    assert.match(tableFormatter('<w:tbl/>',source.sections[0],'清单'),/TableCaption.*SEQ Table.*清单明细表/,'单独沿用表题样式及序列');
 
     const numberedFile=path.join(root,'带自动编号.docx'), numberedZip=new AdmZip(original);
     let numberedXml=numberedZip.readAsText('word/document.xml');
@@ -221,6 +297,154 @@ const { runPlanExpansionTask } = require('../electron/services/planExpansionTask
     assert.equal(state.contentGenerationTask.progress, 100);
     assert(published.every((entry, index) => index === 0 || entry.progress >= published[index - 1].progress), '暂停继续期间进度不倒退');
     const final = buildPreservedDocx(file, state.outlineData); assert(new AdmZip(final).readAsText('word/document.xml').includes('继续新增验收说明。'));
+    const beforeRewrite = structuredClone(state);
+    const rewriteId = source.sections[0].id;
+    const rewrite = { targetItemIds: [rewriteId], rewriteDirection: '强调回退检查', requirement: '原全局方向' };
+    const runRewrite = (payload, collectJsonResponse, taskControl = {}) =>
+      runPlanExpansionTask({ workspaceStore: store, updateTask, payload, aiService: { collectJsonResponse }, taskControl });
+    await assert.rejects(runRewrite({ ...rewrite, rewriteDirection: ' ' }), /请填写重新扩写方向/);
+    await assert.rejects(runRewrite({ ...rewrite, targetItemIds: source.sections.map(item => item.id) }), /只能选择一个小节/);
+    await assert.rejects(runRewrite(rewrite, async () => { throw Error('模拟生成失败'); }), /模拟生成失败/);
+    assert.deepEqual(state.outlineData, beforeRewrite.outlineData);
+    let pauseRewrite = false;
+    await runRewrite(rewrite, async request => {
+      assert(request.messages[0].content.includes('强调回退检查'));
+      assert(request.messages[0].content.includes(beforeRewrite.outlineData.outline[0].content));
+      pauseRewrite = true;
+      return { paragraphs: ['回退后检查服务状态。'] };
+    }, { isPauseRequested: () => pauseRewrite });
+    assert.deepEqual(state.outlineData, beforeRewrite.outlineData, '草稿不覆盖当前正文');
+    await runRewrite({ resume: true }, async () => assert.fail('已生成草稿不重复请求'));
+    assert.equal(state.contentGenerationTask.status, 'success');
+    assert.equal(state.contentGenerationRuntime.requirement, '原全局方向');
+    assert.equal(state.outlineData.outline[0].content, '回退后检查服务状态。');
+    assert.equal(state.contentGenerationSections[rewriteId].content, '回退后检查服务状态。');
+    assert.deepEqual(state.outlineData.outline.slice(1), beforeRewrite.outlineData.outline.slice(1));
+    state = structuredClone(beforeRewrite);
+    const chapterPayload = {
+      targetItemIds: source.sections.map(section => section.id),
+      generationOptions: { autoSubchapters: true, contentConcurrency: 2, minimumWords: 600 },
+    };
+    const sectionsAI = async request => {
+      if (request.logTitle === '方案扩写') return { paragraphs: ['本节概述。', '准备工作。'.repeat(60), '核验工作。'.repeat(60)] };
+      assert.equal(request.logTitle, '方案扩写-下级目录');
+      return { headings: [{ title: '工作准备', start: 2 }, { title: '结果核验', start: 3 }] };
+    };
+    await runRewrite(chapterPayload, sectionsAI);
+    assert.deepEqual(state.outlineData.outline.slice(2).map(item => item.expansionLevel), [3, 3, 2, 2]);
+    assert.equal(state.outlineData.outline[0].content, beforeRewrite.outlineData.outline[0].content + '\n\n本节概述。');
+    assert.equal(state.outlineData.outline[2].content, '准备工作。'.repeat(60));
+    assert.equal(state.contentGenerationSections[state.outlineData.outline[5].id].content, '核验工作。'.repeat(60));
+    assert.equal(state.contentGenerationTask.status, 'success', '下级章节正文计入总字数');
+    state = structuredClone(beforeRewrite);
+    let pausedForSplit = false;
+    const countedPayload = subchapterCount => ({
+      targetItemIds: [rewriteId], generationOptions: { autoSubchapters: true, subchapterCount },
+    });
+    await runRewrite(countedPayload(2), async request => {
+      pausedForSplit = true;
+      return sectionsAI(request);
+    }, { isPauseRequested: () => pausedForSplit });
+    assert.equal(state.contentGenerationTask.status, 'paused');
+    await runRewrite({ resume: true }, async request => {
+      assert.equal(request.logTitle, '方案扩写-下级目录');
+      assert(request.messages[0].content.includes('严格划分为 2 个'));
+      return sectionsAI(request);
+    });
+    assert.equal(state.outlineData.outline.length, 4);
+    assert.equal(state.outlineData.outline[0].content, beforeRewrite.outlineData.outline[0].content + '\n\n本节概述。');
+    state = structuredClone(beforeRewrite);
+    await runRewrite(chapterPayload, async request => request.logTitle === '方案扩写'
+      ? sectionsAI(request) : { headings: [{ title: '无效', start: 2 }, { title: '重叠', start: 2 }] });
+    assert.equal(state.outlineData.outline.length, 2);
+    assert(state.outlineData.outline[0].content.endsWith('核验工作。'.repeat(60)), '分组无效时完整保留正文');
+    for (const invalid of [0, 1.5, 9]) await assert.rejects(runRewrite(countedPayload(invalid), sectionsAI), /下级目录数量/);
+    for (const count of [1, 3, 8]) {
+      state = structuredClone(beforeRewrite);
+      let requests = 0;
+      await runRewrite(countedPayload(count), async request => {
+        if (request.logTitle === '方案扩写') {
+          assert(request.messages[0].content.includes(`按 ${count} 个不同主题`));
+          return { paragraphs: ['概述。', ...Array.from({ length: count }, (_, i) => `主题内容${i}。`)] };
+        }
+        if (++requests === 1) return { headings: [] };
+        return { headings: Array.from({ length: count }, (_, i) => ({ title: `主题${i}`, start: i + 2 })) };
+      });
+      assert.equal(requests, 2);
+      assert.equal(state.outlineData.outline.length, 2 + count);
+    }
+    state = structuredClone(beforeRewrite);
+    await runRewrite(countedPayload(1), sectionsAI);
+    assert.equal(state.outlineData.outline.length, 2, '数量不符不写入目录');
+    assert(state.contentGenerationTask.logs.at(-1).includes('未能按指定数量'));
+    state = structuredClone(beforeRewrite);
+    await runRewrite(countedPayload(''), sectionsAI);
+    assert.equal(state.outlineData.outline.length, 4, '清空数量恢复自动分组');
+    // 同名小节并发扩写时，切换模型只重发当前请求，不重复执行已完成小节。
+    const { createTextModelRouter, consumeRoutingAttempt } = require('../electron/services/textModelRouting.cjs');
+    const route = createTextModelRouter();
+    const routing = {
+      model_name: 'primary', text_model_routing: { enabled: true, backup_ids: ['backup'] },
+      text_model_presets: { entries: [{ id: 'backup', config: { provider: 'custom', model_name: 'backup', api_key: 'fixture', base_url: 'https://example.invalid' } }] },
+    };
+    const batch = structuredClone(beforeRewrite);
+    for (let n = 0; n < 10; n++) {
+      batch.outlineData = saveExpansionChapter(batch, { position: 'root', title: '技术途径', prompt: '分段说明实施要求' }).outlineData;
+    }
+    state = batch;
+    const targets = batch.outlineData.outline.map(item => item.id);
+    const counts = [], callsBySection = new Map();
+    let previousProgress = 0;
+    await runPlanExpansionTask({
+      workspaceStore: store,
+      payload: { targetItemIds: targets, generationOptions: { contentConcurrency: 3, minimumWords: 3600 } },
+      updateTask: (partial, snapshot, patch) => {
+        if (partial.stats) {
+          const stats = partial.stats.content;
+          assert.equal(stats.expansion_total, 12);
+          assert(partial.progress >= previousProgress);
+          previousProgress = partial.progress;
+          counts.push(stats.expansion_completed);
+        }
+        return updateTask(partial, snapshot, patch);
+      },
+      aiService: { collectJsonResponse: request => {
+        const label = state.contentGenerationTask.logs.at(-1);
+        const number = Number(label.match(/所选第 (\d+) 节/)[1]);
+        return route(routing, request, async config => {
+          consumeRoutingAttempt();
+          const calls = callsBySection.get(number) || [];
+          calls.push(config.model_name);
+          callsBySection.set(number, calls);
+          if (number === 4 && config.model_name === 'primary') {
+            consumeRoutingAttempt();
+            throw Object.assign(new Error('网关暂时不可用'), { status: 502 });
+          }
+          return { paragraphs: ['按要求核验。'.repeat(60)] };
+        });
+      } },
+    });
+    assert.deepEqual([...new Set(counts)], Array.from({ length: 13 }, (_, i) => i));
+    for (let n = 1; n <= 12; n++) {
+      assert.deepEqual(callsBySection.get(n), n === 4 ? ['primary', 'backup'] : ['primary']);
+    }
+    assert.equal(state.contentGenerationRuntime.completed_item_ids.length, 12);
+    assert(state.contentGenerationTask.logs.some(log => log.includes('所选第 4 节') && log.includes('已自动切换')));
+    state = structuredClone(beforeRewrite);
+    let failedRequests = 0;
+    await assert.rejects(runRewrite({ targetItemIds: targets.slice(0, 2), generationOptions: { contentConcurrency: 1 } }, async () => {
+      if (++failedRequests === 1) return { paragraphs: ['已完成第一节。'] };
+      throw Object.assign(new Error('模型服务返回了网页（HTTP 502）'), { code: 'MODEL_ROUTING_EXHAUSTED' });
+    }), /所选第 2 节.*HTTP 502.*已完成 1\/2/);
+    assert.deepEqual(state.contentGenerationRuntime.completed_item_ids, [targets[0]]);
+    await runRewrite({ resume: true }, async request => {
+      assert(request.messages[0].content.includes('验收方案'));
+      failedRequests++;
+      return { paragraphs: ['第二节恢复完成。'] };
+    });
+    assert.equal(failedRequests, 3, '网关异常恢复只补第二节');
+    assert.deepEqual(state.contentGenerationRuntime.completed_item_ids, targets.slice(0, 2));
+    state = beforeRewrite;
     let invalidCalls = 0; const saved = structuredClone(state.outlineData);
     await assert.rejects(runPlanExpansionTask({ aiService: { collectJsonResponse: async () => { invalidCalls++; return { operation: 'replace', content: '改写原文' }; } }, workspaceStore: store, updateTask, payload: { targetItemIds: [source.sections[0].id] }, taskControl: {} }), /纯文字新增/);
     assert.equal(invalidCalls, 2); assert.deepEqual(state.outlineData, saved, '无效返回不覆盖已完成结果');
