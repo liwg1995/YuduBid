@@ -32,10 +32,24 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
-      - run: npm run verify:offline
+      - name: Run offline checks with a consistent PDF test font
         # Node 只加载服务模块。避免 Electron 在首次 require 时下载 Linux 桌面程序。
         env:
           ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/offline-electron
+        run: |
+          # Linux 不保证安装 Arial。仅为目录测试生成的 PDF 使用锁定依赖内的西文字体。
+          cat > "$RUNNER_TEMP/outline-font.cjs" <<'JS'
+          if (require('node:path').basename(process.argv[1] || '') === 'verify-document-outline.cjs' &&
+              require('node:worker_threads').isMainThread) {
+            const fromTest = require('node:module').createRequire(process.argv[1]);
+            process.env.DISABLE_SYSTEM_FONTS_LOAD = '1';
+            const { GlobalFonts } = fromTest('@napi-rs/canvas');
+            const font = fromTest.resolve('pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf');
+            if (!GlobalFonts.registerFromPath(font, 'Arial')) throw new Error('Cannot register the PDF fixture font');
+            console.log('Outline PDF fixture font: Liberation Sans');
+          }
+          JS
+          NODE_OPTIONS="--require=$RUNNER_TEMP/outline-font.cjs" npm run verify:offline
 
   build:
     name: Build ${{ matrix.os }}
