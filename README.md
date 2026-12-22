@@ -15,6 +15,14 @@
   <img src="https://img.shields.io/badge/Workspace-Local-10b981.svg" alt="Local Workspace" />
 </p>
 
+## 🎥 90 秒了解禹都AI解决方案助手
+
+先看九大工作空间，再跟着智慧园区投标案例，从招标文件中找出评分重点，生成技术方案目录，编辑 SVG 架构图，核对工期并导出 Word 文档。
+
+https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
+
+[下载 4K 原片（MP4，约 92 MiB）](https://raw.githubusercontent.com/liwg1995/YuduBid/main/docs/videos/yudubid-4k.mp4) · [访问官方网站](https://bid.olei.me)
+
 ## ✨ 全新工作空间
 
 新版 UI 以「资料输入 → 智能处理 → 成果交付」为线索，重新组织业务入口与编写流程。经典版和新版首页都可以点击整张功能卡片，在左侧展开对应模块，再选择具体功能。
