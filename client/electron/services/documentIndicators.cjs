@@ -85,7 +85,12 @@ function documentIndicators(plan, tender) {
   const delivery = plan.bidAnalysisTasks?.deliveryAndServiceRequirements?.content || '';
   const clauses = new Map();
   if (scope !== 'business') {
-    collectClauses(tender, clauses);
+    if (plan.tenderFile?.writing) {
+      for (const line of tender.split('\n')) {
+        const match = line.match(/^【(?:技术要求|强制参数|交付验收|编制格式|技术评分)】(.+)$/);
+        if (match) addClause(clauses, match[1].split(/[：:　]/)[0], line);
+      }
+    } else collectClauses(tender, clauses);
     if (delivery) collectDelivery(delivery, clauses);
     if (!scores.length && technical) collectClauses(technical, clauses);
   }

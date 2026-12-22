@@ -14,3 +14,18 @@ export function isOverviewChapter(item) {
 export function contentChapters(items = []) {
   return items.flatMap(item => item.children?.length ? [item, ...contentChapters(item.children)] : [item]);
 }
+
+// 兼容历史失败前缀。已有图片的导出问题应修复原图，不能再次插图或重写正文。
+const figureErrors = [
+  ['SVG 配图失败', 'svg'], ['HTML 配图失败', 'html'], ['AI 配图失败', 'ai'],
+  ['Mermaid 配图失败', 'mermaid'], ['技术图谱失败', 'diagram'], ['技术图谱服务不可用', 'diagram'],
+  ['配图校验失败', 'validation'], ['图片无法导出', 'validation'],
+];
+
+export function contentFailureKind(section, content = section?.content) {
+  if (section?.status !== 'error') return;
+  if (!content?.trim()) return 'text';
+  const kind = figureErrors.find(([prefix]) => section.error?.startsWith(prefix))?.[1];
+  if (kind && /!\[[^\]]*\]\(|<img\b|```\s*mermaid\b/i.test(content)) return 'validation';
+  return kind || 'text';
+}

@@ -1,7 +1,7 @@
 // Main 在预览和实际启动时都核对资料。跳过选择只随本次请求传递。
 import type { UnavailableReferences } from '../../../shared/types/contracts/technicalPlan';
 
-type GenerationMethod = 'startOutlineGeneration' | 'startGlobalFactsGeneration' | 'startContentGeneration';
+type GenerationMethod = 'startOutlineGeneration' | 'startGlobalFactsGeneration' | 'startContentGeneration' | 'retryContentGeneration';
 export type LaunchGeneration = (method: GenerationMethod, payload: Record<string, unknown>) => Promise<boolean>;
 
 type Accept = (description: string) => Promise<boolean>;
@@ -30,6 +30,9 @@ export async function withReferenceCheck<T>(
 
 export async function launchGeneration(method: GenerationMethod, payload: Record<string, unknown>, accept: Accept) {
   const api = window.yibiao?.tasks;
+  if (method === 'retryContentGeneration' && !api?.retryContentGeneration) {
+    throw Error('当前后台还不支持单独重试。请在正在运行的任务结束后重启客户端。');
+  }
   if (!api) throw Error('后台任务服务不可用，请重启客户端。');
   const checked = await withReferenceCheck(
     ids => api[method]({ ...payload, checkReferences: true, skipReferenceIds:ids }),

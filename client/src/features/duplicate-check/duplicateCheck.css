@@ -46,6 +46,8 @@
 
 .duplicate-upload-summary {
   display: flex;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -71,16 +73,23 @@
 .duplicate-upload-row {
   display: grid;
   min-height: 86px;
-  grid-template-columns: 168px minmax(180px, 1fr) 104px;
+  grid-template-columns: 164px minmax(0, 1fr) auto;
   gap: 16px;
   padding: 16px 18px 16px 22px;
-  background: linear-gradient(135deg, rgba(248, 250, 253, 0.86), var(--yb-card-bg));
+  background: linear-gradient(135deg, var(--yb-surface), var(--yb-card-bg));
   border: 1px solid var(--yb-border-soft);
   border-radius: 22px;
 }
 
-.duplicate-upload-row.bid-row {
-  align-items: center;
+[data-file-role].is-dragging-files {
+  outline: 2px dashed var(--yb-primary);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--yb-primary) 9%, var(--yb-surface));
+}
+
+.duplicate-read-error {
+  color: light-dark(#b42318, #ffa39e);
+  font-style: normal;
 }
 
 .duplicate-upload-label {
@@ -117,30 +126,41 @@
 }
 
 .duplicate-empty-upload {
-  min-height: 48px;
+  display: grid;
+  place-items: center;
+  min-height: 60px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
   background: linear-gradient(90deg, rgba(33, 116, 253, 0.055), rgba(33, 116, 253, 0.012));
   border: 1px solid rgba(33, 116, 253, 0.13);
   border-radius: 16px;
 }
 
 .duplicate-upload-button {
-  min-width: 96px;
+  min-width: 124px;
+  white-space: nowrap;
   justify-self: end;
   justify-content: center;
 }
 
-.duplicate-file-list {
+.duplicate-check-page .duplicate-file-list {
   display: grid;
-  max-height: 172px;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-height: calc(4 * 58px + 3 * 6px);
+}
+.duplicate-file-list {
   overflow: auto;
   padding-right: 4px;
+  scrollbar-width: thin;
 }
 
 .duplicate-file-pill {
   min-width: 0;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 8px 10px;
   background: var(--yb-card-bg);
   border: 1px solid var(--yb-border-soft);
   border-radius: 18px;
@@ -148,9 +168,9 @@
 
 .duplicate-file-icon {
   display: grid;
-  width: 46px;
-  height: 46px;
-  flex: 0 0 46px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   place-items: center;
   color: #ffffff;
   font-size: 12px;
@@ -163,28 +183,58 @@
   display: grid;
   min-width: 0;
   flex: 1;
-  gap: 4px;
+  gap: 2px;
 }
 
 .duplicate-file-info strong {
   overflow: hidden;
   color: var(--yb-text);
+  font-size: 14px;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .duplicate-file-info span {
-  font-size: 13px;
+  line-height: 18px;
+  font-size: 12px;
 }
 
 .duplicate-file-pill button {
+  flex: none;
+  white-space: nowrap;
   padding: 7px 10px;
-  color: #c83220;
-  font-weight: 700;
+  color: light-dark(#b42318, #ffa39e);
+  font-weight: 600;
   background: rgba(200, 50, 32, 0.08);
   border: 0;
   border-radius: 999px;
   cursor: pointer;
+}
+
+@media (max-height: 780px) {
+  .duplicate-check-page .duplicate-file-list { max-height: calc(3 * 58px + 2 * 6px); }
+}
+
+@container (max-width: 900px) {
+  .duplicate-check-page .duplicate-upload-board { gap: 12px; padding: 14px; }
+  .duplicate-check-page .duplicate-upload-board .duplicate-page-title {
+    flex-flow: row wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .duplicate-upload-board .duplicate-page-title h2 { font-size: 20px; margin: 2px 0; }
+  .duplicate-upload-board .duplicate-upload-summary { font-size: 14px; padding-block: 7px; }
+  .duplicate-check-page .duplicate-upload-board .duplicate-upload-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 12px;
+    gap: 10px;
+  }
+  .duplicate-upload-board .duplicate-upload-label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .duplicate-upload-board .duplicate-upload-label strong { font-size: 16px; }
+  .duplicate-upload-board .duplicate-upload-button { grid-column: 2; grid-row: 1; width: auto; }
+  .duplicate-upload-board .duplicate-upload-content { grid-column: 1 / -1; }
 }
 
 .duplicate-guide-panel {
@@ -1165,3 +1215,12 @@
 .duplicate-analysis-tab.is-limited em {
   color: var(--yb-text-soft);
 }
+.duplicate-public-fields {
+  flex: 0 0 auto;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+
+.duplicate-public-fields summary { cursor: pointer; }
+.duplicate-public-fields p { margin: 12px 0 0; }
+.duplicate-public-fields small { display: block; margin-top: 4px; opacity: .8; }

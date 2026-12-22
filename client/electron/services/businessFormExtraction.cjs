@@ -1,4 +1,5 @@
 const AdmZip = require('adm-zip');
+const { wordParagraphStyles } = require('./wordParagraphStyles.cjs');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const textOf = (node) => Array.from(node.getElementsByTagNameNS(WORD, 't'), (item) => item.textContent).join('').trim();
@@ -10,10 +11,11 @@ function openDocument(buffer) {
   const body = doc.getElementsByTagNameNS(WORD, 'body')[0];
   if (!body) throw new Error('招标文件缺少正文结构');
   const nodes = Array.from(body.childNodes).filter((node) => node.namespaceURI === WORD && node.localName !== 'sectPr');
-  return { zip, doc, body, nodes };
+  const styles = wordParagraphStyles(zip.readAsText('word/styles.xml'));
+  return { zip, doc, body, nodes, styles };
 }
 
-function headingLevel(node) {
+function headingLevel(node, styles) {
   if (node.localName !== 'p') return null;
   const title = textOf(node);
   if (!title || title.length > 100 || /[。；;]/.test(title)) return null;
@@ -21,9 +23,9 @@ function headingLevel(node) {
   if (/^toc/i.test(style) || node.getElementsByTagNameNS(WORD, 'instrText').length
     || /[.．·…]{3}|\t\s*\d+$/.test(title)) return null;
   const outline = node.getElementsByTagNameNS(WORD, 'outlineLvl')[0]?.getAttributeNS(WORD, 'val');
-  if (outline !== undefined && Number(outline) < 9) return Number(outline);
-  const styled = /^(?:heading|标题)\s*([1-9])$/i.exec(style);
-  if (styled) return Number(styled[1]) - 1;
+  const level = styles.headingLevel(style, outline);
+  if (level) return level - 1;
+  if (outline === '9') return null;
   if (/^第[一二三四五六七八九十百零\d]+[章节篇部分]/.test(title)) return 0;
   if (/^[一二三四五六七八九十]+[、．.]/.test(title)) return 1;
   if (/^[（(][一二三四五六七八九十\d]+[）)]/.test(title)) return 2;
@@ -33,9 +35,12 @@ function headingLevel(node) {
 }
 
 function listBusinessForms(buffer) {
-  const { nodes } = openDocument(buffer);
+  return formCandidates(openDocument(buffer));
+}
+
+function formCandidates({ nodes, styles }) {
   const headings = nodes.flatMap((node, start) => {
-    const level = headingLevel(node);
+    const level = headingLevel(node, styles);
     return level === null ? [] : [{ start, level, title: textOf(node) }];
   });
   return headings.flatMap((heading, index) => {
@@ -48,14 +53,97 @@ function listBusinessForms(buffer) {
   });
 }
 
-function extractBusinessForms(buffer, ids) {
+// 先按原文顺序计算列表值。抽章跳过前面的标题时，给保留区间分配独立列表起点，沿用原来的字体和编号格式。
+function preserveHeadingNumbers({ zip, nodes, styles }, kept) {
+  if (!zip.getEntry('word/numbering.xml')) return;
+  const { createHeadingNumbering } = require('./planExpansionPreview.cjs');
+  const { resolve, numbering: $, start, definition } = createHeadingNumbering({ zip });
+  const lists = new Map($('w\\:num').toArray().map(node => [$(node).attr('w:numId'), $(node)]));
+  let largest = 0;
+  for (const id of lists.keys()) largest = Math.max(largest, Number(id) || 0);
+  const counters = new Map();
+  const styleNumbers = new Map();
+  let changed = false;
+  const serializer = new XMLSerializer();
+  function setNumber(node, id, level) {
+    const doc = node.ownerDocument;
+    const props = node.getElementsByTagNameNS(WORD, 'pPr')[0];
+    const num = doc.createElementNS(WORD, 'w:numPr');
+    for (const [name, value] of [['ilvl', level], ['numId', id]]) {
+      const el = doc.createElementNS(WORD, 'w:' + name);
+      el.setAttributeNS(WORD, 'w:val', String(value));
+      num.appendChild(el);
+    }
+    const old = props.getElementsByTagNameNS(WORD, 'numPr')[0];
+    if (old && old.parentNode === props) props.replaceChild(num, old);
+    else props.insertBefore(num, Array.from(props.childNodes).find(n => n.localName &&
+      !['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl'].includes(n.localName)) || null);
+  }
+  for (const [index, node] of nodes.entries()) {
+    if (node.localName !== 'p') continue;
+    const props = node.getElementsByTagNameNS(WORD, 'pPr')[0];
+    if (!props) continue;
+    const direct = props.getElementsByTagNameNS(WORD, 'numPr').length;
+    const style = props.getElementsByTagNameNS(WORD, 'pStyle')[0]?.getAttributeNS(WORD, 'val');
+    if (!direct && !style) continue;
+    let number = styleNumbers.get(style);
+    if (direct || !styleNumbers.has(style)) {
+      number = resolve({ headingXml: serializer.serializeToString(props), level: 1 });
+      if (!direct) styleNumbers.set(style, number);
+    }
+    if (!number) continue;
+    const { numId, ilvl } = number;
+    const format = $(definition(numId, ilvl)).children('w\\:numFmt').attr('w:val');
+    if (['none', 'bullet'].includes(format)) continue;
+    const state = counters.get(numId) || { values: [] };
+    counters.set(numId, state);
+    const values = state.values;
+    for (let k = ilvl + 1; k < values.length; k++) {
+      const restart = $(definition(numId, k)).children('w\\:lvlRestart').attr('w:val');
+      if (restart === undefined || Number(restart) > ilvl) values[k] = undefined;
+    }
+    values[ilvl] = values[ilvl] === undefined ? start(numId, ilvl) : values[ilvl] + 1;
+    if (!kept(index)) { state.gap = true; continue; }
+    if (headingLevel(node, styles) === null) continue;
+    if (/^(?:第[一二三四五六七八九十百零\d]+[章节篇卷]|[一二三四五六七八九十]+[、．.]|[（(][一二三四五六七八九十\d]+[）)]|\d+(?:[.．]\d+)*(?:[、．.]|\s+))/.test(textOf(node))) {
+      setNumber(node, 0, ilvl);
+      state.gap = true;
+      continue;
+    }
+    if (state.gap) {
+      changed = true;
+      state.id = ++largest;
+      state.gap = false;
+      const copy = lists.get(numId).clone().attr('w:numId', String(state.id));
+      for (let level = 0; level <= ilvl; level++) {
+        const value = values[level];
+        if (!Number.isInteger(value)) continue;
+        let override = copy.children('w\\:lvlOverride').filter((_, el) => Number($(el).attr('w:ilvl')) === level);
+        if (!override.length) {
+          copy.append('<w:lvlOverride w:ilvl="' + level + '"/>');
+          override = copy.children('w\\:lvlOverride').last();
+        }
+        override.children('w\\:startOverride').remove();
+        override.prepend('<w:startOverride w:val="' + value + '"/>');
+      }
+      $('w\\:num').last().after(copy);
+    }
+    if (state.id) setNumber(node, state.id, ilvl);
+  }
+  if (changed) zip.updateFile('word/numbering.xml', Buffer.from($.xml(), 'utf8'));
+}
+
+function extractBusinessForms(buffer, ids, preserveNumbers = true) {
   if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== 'string')) throw new Error('请选择需要提取的表单章节');
-  const candidates = listBusinessForms(buffer);
+  const source = openDocument(buffer);
+  const candidates = formCandidates(source);
   const selected = [...new Set(ids)].map((id) => candidates.find((entry) => entry.id === id));
   if (selected.some((entry) => !entry)) throw new Error('表单章节已变化，请重新读取招标文件');
-  const { zip, doc, body, nodes } = openDocument(buffer);
+  const { zip, doc, body, nodes } = source;
+  const kept = index => selected.some(({ start, end }) => index >= start && index < end);
+  if (preserveNumbers) preserveHeadingNumbers(source, kept);
   for (const [index, node] of nodes.entries()) {
-    if (!selected.some(({ start, end }) => index >= start && index < end)) body.removeChild(node);
+    if (!kept(index)) body.removeChild(node);
   }
   zip.updateFile('word/document.xml', Buffer.from(new XMLSerializer().serializeToString(doc), 'utf8'));
   return zip.toBuffer();

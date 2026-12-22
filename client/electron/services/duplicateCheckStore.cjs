@@ -4,10 +4,11 @@ const crypto = require('node:crypto');
 const { getDuplicateCheckContentDir, getDuplicateCheckDir } = require('../utils/paths.cjs');
 const { deleteImportedImageBatches } = require('../utils/importedImages.cjs');
 
-const { labelBidFiles, validateSelection, checkResultSources } = require('./duplicateCheckFiles.cjs');
+const { createSignature, labelBidFiles, validateSelection, checkResultSources } = require('./duplicateCheckFiles.cjs');
 
 const initialState = {
   tenderFile: null,
+  tenderAttachments: [],
   bidFiles: [],
   step: 'upload',
   activeAnalysisTab: 'metadata',
@@ -74,13 +75,6 @@ function stableFileId(file) {
   return file?.id || crypto.createHash('sha1').update(String(file?.file_path || file?.file_name || '')).digest('hex');
 }
 
-function createSignature({ tenderFile, bidFiles } = {}) {
-  const files = [tenderFile, ...(Array.isArray(bidFiles) ? bidFiles : [])]
-    .filter(Boolean)
-    .map((file) => `${file.file_path}|${file.size}|${file.modified_at}`);
-  return crypto.createHash('sha1').update(files.join('\n')).digest('hex');
-}
-
 function scopedOutlineItemId(fileId, itemId) {
   return `${fileId}::${itemId}`;
 }
@@ -129,7 +123,7 @@ function taskFromRow(row) {
   return {
     task_id: row.task_id,
     type: row.type,
-    status: normalizeStatus(row.status, ['running', 'success', 'error'], 'running'),
+    status: normalizeStatus(row.status, ['running', 'stopping', 'stopped', 'success', 'error'], 'running'),
     progress: Number(row.progress || 0),
     logs: safeJsonParse(row.logs_json, []),
     started_at: row.started_at,
@@ -195,6 +189,7 @@ function createSectionStats(section, analysis) {
   }
   if (section === 'outline') {
     return {
+      exclusions: analysis.exclusions,
       tenderSentenceCount: analysis.tenderSentenceCount,
       tenderMatchedItemCount: analysis.tenderMatchedItemCount,
       extraction: analysis.extraction,
@@ -214,8 +209,10 @@ function createSectionStats(section, analysis) {
   }
   if (section === 'content') {
     return {
+      exclusions: analysis.exclusions,
       tenderSentenceCount: analysis.tenderSentenceCount,
       tenderMatchedSentenceCount: analysis.tenderMatchedSentenceCount,
+      publicFields: analysis.publicFields,
       totalSentenceCount: analysis.totalSentenceCount,
       extraction: analysis.extraction,
     };
@@ -225,6 +222,7 @@ function createSectionStats(section, analysis) {
       extraction: analysis.extraction,
       totalImageCount: analysis.totalImageCount,
       unreadableImageCount: analysis.unreadableImageCount,
+      tenderImageSources: Object.fromEntries((analysis.tenderImages || []).map(item => [item.hash, item.sources])),
       tenderImageHashes: analysis.tenderImages?.map(item => item.hash),
     };
   }
@@ -259,16 +257,17 @@ function createDuplicateCheckStore({ app, db }) {
 
   function loadFiles() {
     const rows = db.prepare('SELECT * FROM duplicate_check_files ORDER BY role ASC, sort_order ASC').all();
-    const tenderRow = rows.find((row) => row.role === 'tender');
-    const bidRows = rows.filter((row) => row.role === 'bid').sort((a, b) => a.sort_order - b.sort_order);
+    const filesFor = role => labelBidFiles(rows.filter(row => row.role === role).map(fileFromRow));
+    const [tenderFile = null, ...tenderAttachments] = filesFor('tender');
     return {
-      tenderFile: tenderRow ? fileFromRow(tenderRow) : null,
-      bidFiles: labelBidFiles(bidRows.map(fileFromRow)),
+      tenderFile,
+      tenderAttachments,
+      bidFiles: filesFor('bid'),
     };
   }
 
-  function replaceFiles(tenderFile, bidFiles) {
-    validateSelection(tenderFile, bidFiles);
+  function replaceFiles(tenderFile, bidFiles, tenderAttachments = []) {
+    validateSelection(tenderFile, bidFiles, tenderAttachments);
     db.prepare('DELETE FROM duplicate_check_files').run();
     const insert = db.prepare(`
       INSERT INTO duplicate_check_files (
@@ -278,38 +277,16 @@ function createDuplicateCheckStore({ app, db }) {
       )
     `);
     const timestamp = now();
-    const normalizedTender = normalizeFile(tenderFile);
-    if (normalizedTender) {
+    const insertGroup = (role, files) => files.map(normalizeFile).filter(Boolean).forEach((file, index) => {
       insert.run({
-        file_id: normalizedTender.id,
-        role: 'tender',
-        file_name: normalizedTender.file_name,
-        file_path: normalizedTender.file_path,
-        extension: normalizedTender.extension,
-        size: normalizedTender.size,
-        modified_at: normalizedTender.modified_at,
-        sort_order: 0,
-        content_hash: null,
-        created_at: timestamp,
-        updated_at: timestamp,
-      });
-    }
-    (Array.isArray(bidFiles) ? bidFiles : []).map(normalizeFile).filter(Boolean).forEach((file, index) => {
-      insert.run({
-        file_id: file.id,
-        role: 'bid',
-        file_name: file.file_name,
-        file_path: file.file_path,
-        extension: file.extension,
-        size: file.size,
-        modified_at: file.modified_at,
-        sort_order: index,
-        content_hash: null,
-        created_at: timestamp,
-        updated_at: timestamp,
+        file_id: file.id, role, file_name: file.file_name, file_path: file.file_path,
+        extension: file.extension, size: file.size, modified_at: file.modified_at,
+        sort_order: index, content_hash: null, created_at: timestamp, updated_at: timestamp,
       });
     });
-    updateMeta({ current_signature: createSignature({ tenderFile: normalizedTender, bidFiles }) });
+    insertGroup('tender', [tenderFile, ...tenderAttachments].filter(Boolean));
+    insertGroup('bid', bidFiles);
+    updateMeta({ current_signature: createSignature({ tenderFile, tenderAttachments, bidFiles }) });
   }
 
   function saveTask(type, task) {
@@ -652,7 +629,7 @@ function createDuplicateCheckStore({ app, db }) {
     }
     const files = Array.from(filesById.values());
     return {
-      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error'], 'pending'),
+      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error', 'stopped'], 'pending'),
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
@@ -742,13 +719,14 @@ function createDuplicateCheckStore({ app, db }) {
       risk: item.risk || 'none',
     }));
     return {
-      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error'], 'pending'),
+      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error', 'stopped'], 'pending'),
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
       coverage: stats.coverage,
       started_at: row.started_at || undefined,
       updated_at: row.updated_at || undefined,
+      exclusions: stats.exclusions,
       tenderSentenceCount: Number(stats.tenderSentenceCount || 0),
       tenderMatchedItemCount: Number(stats.tenderMatchedItemCount || 0),
       extraction: stats.extraction || createEmptyProgress('pending', files.length),
@@ -777,15 +755,17 @@ function createDuplicateCheckStore({ app, db }) {
       first_order: Number(item.first_order || 0),
     }));
     return {
-      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error'], 'pending'),
+      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error', 'stopped'], 'pending'),
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
       coverage: stats.coverage,
       started_at: row.started_at || undefined,
       updated_at: row.updated_at || undefined,
+      exclusions: stats.exclusions,
       tenderSentenceCount: Number(stats.tenderSentenceCount || 0),
       tenderMatchedSentenceCount: Number(stats.tenderMatchedSentenceCount || 0),
+      publicFields: stats.publicFields,
       totalSentenceCount: Number(stats.totalSentenceCount || 0),
       extraction: stats.extraction || createEmptyProgress('pending', loadFiles().bidFiles.length),
       duplicateSentences,
@@ -824,7 +804,7 @@ function createDuplicateCheckStore({ app, db }) {
       locations: locationMap.get(item.image_id) || {},
     }));
     return {
-      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error'], 'pending'),
+      status: normalizeStatus(row.status, ['pending', 'running', 'success', 'error', 'stopped'], 'pending'),
       progress: Number(row.progress || 0),
       message: row.message || '',
       signature: row.signature || undefined,
@@ -836,7 +816,7 @@ function createDuplicateCheckStore({ app, db }) {
       unreadableImageCount: Number(stats.unreadableImageCount || 0),
       files,
       duplicateImages: duplicateImages.filter(item => !tenderHashes.has(item.hash)),
-      tenderImages: duplicateImages.filter(item => tenderHashes.has(item.hash)),
+      tenderImages: duplicateImages.filter(item => tenderHashes.has(item.hash)).map(item => ({ ...item, sources: stats.tenderImageSources?.[item.hash] })),
     };
   }
 
@@ -863,11 +843,12 @@ function createDuplicateCheckStore({ app, db }) {
     if (hasOwn(partial, 'activeAnalysisTab')) metaUpdates.active_analysis_tab = normalizeTab(partial.activeAnalysisTab);
     if (Object.keys(metaUpdates).length) updateMeta(metaUpdates);
 
-    if (hasOwn(partial, 'tenderFile') || hasOwn(partial, 'bidFiles')) {
+    if (hasOwn(partial, 'tenderFile') || hasOwn(partial, 'tenderAttachments') || hasOwn(partial, 'bidFiles')) {
       const currentFiles = loadFiles();
       replaceFiles(
         hasOwn(partial, 'tenderFile') ? partial.tenderFile : currentFiles.tenderFile,
         hasOwn(partial, 'bidFiles') ? partial.bidFiles : currentFiles.bidFiles,
+        partial.tenderAttachments ?? currentFiles.tenderAttachments,
       );
     }
 
@@ -895,14 +876,20 @@ function createDuplicateCheckStore({ app, db }) {
     return loadDuplicateCheck();
   }
 
+  // 比对时只写本轮变动，不为每次进度事件重读全部目录、重复句和图片。
+  function isCurrentAnalysis(taskId, signature) {
+    const task = loadTask('duplicate-analysis');
+    return task?.task_id === taskId && task.status === 'running' && ensureMetaRow().current_signature === signature;
+  }
+
   function saveDuplicateCheck(state) {
     return updateDuplicateCheck(state || {});
   }
 
-  function saveFiles({ tenderFile, bidFiles, step, activeAnalysisTab } = {}) {
+  function saveFiles({ tenderFile, tenderAttachments = [], bidFiles, step, activeAnalysisTab } = {}) {
     const transaction = db.transaction(() => {
       ensureMetaRow();
-      replaceFiles(tenderFile || null, Array.isArray(bidFiles) ? bidFiles : []);
+      replaceFiles(tenderFile || null, Array.isArray(bidFiles) ? bidFiles : [], tenderAttachments);
       clearAnalysisState();
       updateMeta({
         step: normalizeStep(step),
@@ -962,6 +949,8 @@ function createDuplicateCheckStore({ app, db }) {
 
   return {
     loadDuplicateCheck,
+    isCurrentAnalysis,
+    saveAnalysisProgress: updateDuplicateCheckTransaction,
     loadCheckedResults: () => checkResultSources(loadDuplicateCheck()),
     saveDuplicateCheck,
     updateDuplicateCheck,

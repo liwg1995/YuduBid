@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { copyWorkspaceFileSync } = require('../../utils/workspaceCopy.cjs');
 const path = require('node:path');
 const { collectImageColorFacts, writeGrayscaleCopy } = require('./blindCheckImageColor.cjs');
 const { agentActivityText, canResumeReviewAgent, runBlindCheckFixAgent } = require('./blindCheckAgent.cjs');
@@ -7,13 +8,6 @@ const { buildFixItems, buildIssueList, fixScope, issueSummary, newProblemGroups,
 const { mapReport } = require('./blindCheckTask.cjs');
 
 const FIXABLE_RULES = new Set(FIX_RULE_IDS);
-
-function copyWritable(sourcePath, outputPath) {
-  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  fs.copyFileSync(sourcePath, outputPath);
-  const mode = fs.statSync(outputPath).mode & 0o777;
-  if (!(mode & 0o200)) fs.chmodSync(outputPath, mode | 0o200);
-}
 
 function now() {
   return new Date().toISOString();
@@ -124,7 +118,8 @@ async function runBlindCheckFixTask({ agentService, aiService, workspaceStore, o
       mapped = mapFixReport(report);
     } else {
       // 副本目录平时由助手写出副本时创建，首次使用或重置后还不存在。
-      copyWritable(input.sourcePath, input.outputPath);
+      fs.mkdirSync(path.dirname(input.outputPath), { recursive: true });
+      copyWorkspaceFileSync(input.sourcePath, input.outputPath);
       const after = mapReport(await openXmlHelperService.runBlindCheck({
         source: input.output, profile: input.profile, sensitive_words: input.sensitiveWords, image_facts: imageFacts,
       }, { signal: taskControl.signal }));

@@ -1,4 +1,4 @@
-import { UploadIcon } from '@radix-ui/react-icons';
+import { ResetIcon, ChevronDownIcon, UploadIcon } from '@radix-ui/react-icons';
 import { knowledgeFolders } from '../services/knowledgeFolders';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { Tree } from 'antd';
@@ -6,7 +6,7 @@ import type { DataNode } from 'antd/es/tree';
 import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CSSProperties } from 'react';
 import { useAppDialog, useToast } from '../../../shared/ui';
 import { ActivityWaiting } from '../../../shared/ui/ActivityWaiting';
@@ -16,7 +16,7 @@ import type { OutlineData, OutlineItem, OutlineMode } from '../../../shared/type
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import './modernOutline.css';
 import { OutlineSortDialog } from '../components/OutlineSortDialog';
-import { renumberOutlineItems } from '../services/outlineOrdering';
+import { outlineCounts, renumberOutlineItems } from '../services/outlineOrdering';
 import { OutlineQuestionDialog } from '../components/OutlineQuestionDialog';
 
 interface OutlineEditPageProps {
@@ -32,8 +32,10 @@ interface OutlineEditPageProps {
   outlineData: OutlineData | null;
   task?: BackgroundTaskState;
   mutationLocked?: boolean;
+  hasDependentResults: boolean;
   onOutlineConfigChange: (mode: OutlineMode, documentIds: string[]) => Promise<void>;
-  onOutlineGenerated: (outlineData: OutlineData) => Promise<void>;
+  onOutlineGenerated: (outlineData: OutlineData, removedKey?: string) => Promise<string | undefined>;
+  onUndoDeletion: (token: string) => Promise<void>;
   openGenerationConfigRequestId?: number;
   onDraftDirtyChange?: (dirty: boolean) => void;
 }
@@ -132,6 +134,7 @@ function OutlineEditPage({
   startPlanTask,
   projectId,
   mutationLocked = false,
+  hasDependentResults,
   workflowKind,
   generationScope = 'technical',
   projectOverview,
@@ -143,9 +146,12 @@ function OutlineEditPage({
   task,
   onOutlineConfigChange,
   onOutlineGenerated,
+  onUndoDeletion,
   openGenerationConfigRequestId,
   onDraftDirtyChange,
 }: OutlineEditPageProps) {
+  const { total, descendants } = useMemo(() => outlineCounts(outlineData?.outline || []), [outlineData]);
+  const [undo, setUndo] = useState<{ token: string; id: string; expanded: Set<string> }>();
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -186,8 +192,9 @@ function OutlineEditPage({
   const selectedItem = outlineData && selectedItemId ? findOutlineItem(outlineData.outline, selectedItemId) : null;
   const editingOriginal = outlineData && editingItemId ? findOutlineItem(outlineData.outline, editingItemId) : null;
   const outlineDirty = Boolean(editingOriginal && (editTitle !== editingOriginal.title || editDescription !== editingOriginal.description));
-  useEffect(() => { onDraftDirtyChange?.(getStoredUiAppearance() === 'modern' && outlineDirty); }, [outlineDirty, onDraftDirtyChange]);
+  useEffect(() => { onDraftDirtyChange?.(outlineDirty); }, [outlineDirty, onDraftDirtyChange]);
   useEffect(() => () => onDraftDirtyChange?.(false), [onDraftDirtyChange]);
+  const cancelOutlineEdit = async () => { if (!savingOutline && await confirmDiscardOutline()) setEditingItemId(null); };
   const confirmDiscardOutline = async () => !outlineDirty || await confirm({ title: '目录修改尚未保存', description: '继续后，本次标题和描述修改会丢失。', confirmLabel: '放弃修改并继续' });
   const selectOutlineItem = async (id: string) => {
     if (id === selectedItemId || selectionPending.current || savingOutlineRef.current) return;
@@ -196,6 +203,7 @@ function OutlineEditPage({
     finally { selectionPending.current = false; }
   };
   const taskRunning = ['running', 'pausing', 'stopping'].includes(task?.status || '');
+  useEffect(() => { if (taskRunning) setUndo(undefined); }, [taskRunning]);
   const taskPaused = task?.status === 'paused';
   const taskFailed = task?.status === 'error';
   const generating = startingOutline || taskRunning || taskPaused;
@@ -341,7 +349,7 @@ function OutlineEditPage({
   </button>;
 
   const generateOutline = async () => {
-    if (getStoredUiAppearance() === 'modern' && !await confirmDiscardOutline()) return;
+    if (!await confirmDiscardOutline()) return;
     if (!projectOverview || !techRequirements) {
       showToast('请先完成招标文件解析', 'info');
       return;
@@ -445,12 +453,18 @@ function OutlineEditPage({
     setDraftKnowledgeDocumentIds([]);
   };
 
-  const updateOutline = async (outline: OutlineItem[]): Promise<boolean> => {
+  const updateOutline = async (outline: OutlineItem[], removed?: OutlineItem): Promise<boolean> => {
     if (!outlineData || mutationBlocked || savingOutlineRef.current) return false;
     savingOutlineRef.current = true;
     setSavingOutline(true);
     try {
-      await onOutlineGenerated({ ...outlineData, outline: renumberOutlineItems(outline) });
+      if (!removed && hasDependentResults && !await confirm({
+        title: '修改目录并清空已有成果？',
+        description: '保存目录后会清空事实大纲、全部正文（含手动修改）和生成进度，需要重新生成。可通过项目快照恢复。',
+        confirmLabel: '确认修改并清空', danger: true,
+      })) return false;
+      const token = await onOutlineGenerated({ ...outlineData, outline: renumberOutlineItems(outline) }, removed?.chapterKey);
+      setUndo(token && removed ? { token, id: removed.id, expanded: expandedItems } : undefined);
       return true;
     } catch (error) {
       showToast(error instanceof Error ? error.message : '保存目录失败', 'error');
@@ -489,8 +503,7 @@ function OutlineEditPage({
   };
 
   const addRootItem = async () => {
-    if (getStoredUiAppearance() === 'modern' && !await confirmDiscardOutline()) return;
-    setEditingItemId(null);
+    if (!await confirmDiscardOutline()) return;
     if (!outlineData || mutationBlocked) {
       return;
     }
@@ -506,8 +519,7 @@ function OutlineEditPage({
   };
 
   const addChildItem = async (parentId: string) => {
-    if (getStoredUiAppearance() === 'modern' && !await confirmDiscardOutline()) return;
-    setEditingItemId(null);
+    if (!await confirmDiscardOutline()) return;
     if (!outlineData || mutationBlocked) {
       return;
     }
@@ -531,13 +543,53 @@ function OutlineEditPage({
   };
 
   const removeItem = async (itemId: string) => {
-    if (getStoredUiAppearance() === 'modern' && !await confirm({ title: '删除此目录项？', description: '此目录项及其子目录会删除，旧正文和生成缓存也会清空。', confirmLabel: '删除目录项', danger: true })) return;
-    if (!outlineData || mutationBlocked) {
+    if (!outlineData || mutationBlocked) return;
+    const item = findOutlineItem(outlineData.outline, itemId);
+    if (!item?.chapterKey) {
+      showToast('目录尚未同步，请重新打开后重试。', 'error');
       return;
     }
-    if (!await updateOutline(deleteOutlineItem(outlineData.outline, itemId))) return;
-    setSelectedItemId(null);
-    showToast('目录项已删除', 'success');
+    const count = 1 + (descendants.get(itemId) || 0);
+    if (!await confirm({
+      title: '删除「' + item.title + '」？',
+      description: '将删除' + (count > 1 ? '本节和全部下级，共 ' + count + ' 节' : '本节') +
+        '，并清空全局事实、正文和生成缓存。可在本页撤销最近一次删除，继续修改后需通过项目快照恢复。',
+      confirmLabel: '删除目录项', danger: true,
+    })) return;
+    if (!await updateOutline(deleteOutlineItem(outlineData.outline, itemId), item)) return;
+    setOutlineSearch('');
+    setSelectedItemId(itemId.includes('.') ? itemId.slice(0, itemId.lastIndexOf('.')) : null);
+    showToast('已删除 ' + count + ' 节，可在目录栏撤销', 'success');
+  };
+
+  const restoreDeleted = async () => {
+    if (!undo || mutationBlocked || savingOutlineRef.current || !await confirmDiscardOutline()) return;
+    savingOutlineRef.current = true;
+    setSavingOutline(true);
+    try {
+      await onUndoDeletion(undo.token);
+      setUndo(undefined);
+      setEditingItemId(null);
+      setOutlineSearch('');
+      const expanded = new Set(undo.expanded);
+      let parent = undo.id;
+      while (parent.includes('.')) {
+        parent = parent.slice(0, parent.lastIndexOf('.'));
+        expanded.add(parent);
+      }
+      setExpandedItems(expanded);
+      setSelectedItemId(undo.id);
+      requestAnimationFrame(() => {
+        const node = document.querySelector<HTMLElement>('[data-outline-id="' + CSS.escape(undo.id) + '"]');
+        node?.scrollIntoView({ block: 'nearest' });
+      });
+      showToast('已恢复到删除前的版本', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '撤销删除失败', 'error');
+    } finally {
+      savingOutlineRef.current = false;
+      setSavingOutline(false);
+    }
   };
 
   const toggleExpanded = (itemId: string) => {
@@ -562,6 +614,46 @@ function OutlineEditPage({
     setExpandedItems(new Set());
   };
 
+  const rootCount = outlineData?.outline.length || 0;
+  const summary = (
+    <small className="outline-count-summary" title="父目录和末级目录各计一节，包含所有层级">
+      <span>共 <b>{total}</b> 节</span> · <span><b>{rootCount}</b> 个一级目录</span>
+    </small>
+  );
+  const countLabel = (item: OutlineItem) => {
+    const count = descendants.get(item.id);
+    if (!count) return null;
+    const detail = '直属 ' + item.children!.length + ' 节，全部下级共 ' + count + ' 节';
+    return <small className="outline-descendant-count" title={detail} aria-label={detail}>下级 {count} 节</small>;
+  };
+  const selectionLabel = (
+    <small className="outline-count-detail">
+      {selectedItem?.id || '未选择'}
+      {selectedItem?.children?.length ? (
+        <> · <span>直属 <b>{selectedItem.children.length}</b> 节</span> · <span>下级共 <b>{descendants.get(selectedItem.id)}</b> 节</span></>
+      ) : null}
+    </small>
+  );
+  const treeTools = <div className="outline-tree-tools">
+    {undo && <button type="button" className="outline-undo" disabled={mutationBlocked} onClick={restoreDeleted}>
+      <ResetIcon aria-hidden="true" />撤销删除
+    </button>}
+    <button type="button" className="outline-add-root-action" onClick={addRootItem} disabled={!outlineData || mutationBlocked}>新增一级目录</button>
+    <Popover.Root open={toolsOpen} onOpenChange={setToolsOpen}>
+      <Popover.Trigger asChild><button type="button" disabled={!rootCount}>更多操作<ChevronDownIcon aria-hidden="true" /></button></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="outline-structure-tools" align="end" sideOffset={8} collisionPadding={12} aria-label="目录操作">
+          <button type="button" disabled={mutationBlocked} onClick={async () => {
+            setToolsOpen(false);
+            if (await confirmDiscardOutline()) { setEditingItemId(null); setSortOpen(true); }
+          }}>调整目录顺序</button>
+          <button type="button" onClick={() => { setOutlineSearch(''); expandAllItems(); setToolsOpen(false); }}>展开全部目录</button>
+          <button type="button" onClick={() => { setOutlineSearch(''); collapseAllItems(); setToolsOpen(false); }}>收起全部目录</button>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  </div>;
+
   const renderItem = (item: OutlineItem, level = 0) => {
     const hasChildren = Boolean(item.children?.length);
     const isExpanded = expandedItems.has(item.id);
@@ -575,6 +667,7 @@ function OutlineEditPage({
             className={`outline-tree-toggle${hasChildren ? '' : ' is-leaf'}${isExpanded ? ' is-expanded' : ''}`}
             onClick={() => hasChildren && toggleExpanded(item.id)}
             disabled={!hasChildren}
+            aria-expanded={hasChildren ? isExpanded : undefined}
             aria-label={hasChildren ? `${isExpanded ? '折叠' : '展开'} ${item.title}` : `${item.title} 无子目录`}
           >
             {hasChildren ? '›' : '•'}
@@ -582,10 +675,11 @@ function OutlineEditPage({
           <button
             type="button"
             className="outline-tree-content"
-            onClick={() => setSelectedItemId(item.id)}
+            data-outline-id={item.id}
+            onClick={() => void selectOutlineItem(item.id)}
             onDoubleClick={() => hasChildren && toggleExpanded(item.id)}
           >
-            <strong>{item.id} {item.title}</strong>
+            <span className="outline-node-caption"><strong>{item.id} {item.title}</strong>{countLabel(item)}</span>
             <small>{item.description || '无描述'}</small>
           </button>
         </div>
@@ -787,9 +881,9 @@ function OutlineEditPage({
     const children = item.children?.length ? buildModernTree(item.children, matches) : undefined;
     if (!matches && !children?.length) return [];
     if (children?.length) searchExpanded.push(item.id);
-    return [{ key: item.id, children, title: <span className="outline-structure-label" title={item.description || item.title}><span>{item.id}</span><strong>{item.title}</strong></span> }];
+    return [{ key: item.id, children, title: <span data-outline-id={item.id} className="outline-structure-label" title={item.description || item.title}><span>{item.id}</span><strong>{item.title}</strong>{countLabel(item)}</span> }];
   });
-  const modernTree = buildModernTree(outlineData?.outline || []);
+  const modernTree = getStoredUiAppearance() === 'modern' ? buildModernTree(outlineData?.outline || []) : [];
 
   if (getStoredUiAppearance() === 'modern') {
     return <EnterpriseUiProvider><div className="modern-outline-page">
@@ -809,17 +903,28 @@ function OutlineEditPage({
             </button>
           </div>
         </div>
-        {!progressCollapsed && <div className="modern-outline-progress-detail"><p>{statusMessage}</p>{(elapsedText || staleText) && <small>{[elapsedText, staleText].filter(Boolean).join(' · ')}</small>}{taskFailed && <small>{task?.error || latestLog || '目录生成失败'}</small>}<div ref={logListRef}>{progressLogs.length ? progressLogs.map((item, index) => <p key={`${item}-${index}`} className={index === progressLogs.length - 1 ? 'is-latest' : ''}>{item}</p>) : <p>等待生成任务启动。</p>}</div></div>}
+        {!progressCollapsed && (
+          <div className="modern-outline-progress-detail" ref={logListRef}>
+            <p>{statusMessage}</p>
+            {(elapsedText || staleText) && <small>{[elapsedText, staleText].filter(Boolean).join(' · ')}</small>}
+            {taskFailed && <small>{task?.error || latestLog || '目录生成失败'}</small>}
+            <div>
+              {progressLogs.length ? progressLogs.map((item, index) => (
+                <p key={`${item}-${index}`} className={index === progressLogs.length - 1 ? 'is-latest' : ''}>{item}</p>
+              )) : <p>等待生成任务启动。</p>}
+            </div>
+          </div>
+        )}
       </section>
-      <div className="modern-outline-workspace"><section className="modern-outline-tree"><header><div><h3>目录结构 <small>{outlineData?.outline?.length || 0} 个一级目录</small></h3></div><div><button type="button" onClick={addRootItem} disabled={!outlineData || mutationBlocked}>新增一级目录</button><Popover.Root open={toolsOpen} onOpenChange={setToolsOpen}><Popover.Trigger asChild><button type="button" disabled={!outlineData?.outline?.length}>更多操作 ▾</button></Popover.Trigger><Popover.Portal><Popover.Content className="outline-structure-tools" align="end" sideOffset={8} aria-label="目录操作">
-<button type="button" disabled={mutationBlocked} onClick={() => { setToolsOpen(false); void confirmDiscardOutline().then((accepted) => { if (accepted) { setEditingItemId(null); setSortOpen(true); } }); }}>调整目录顺序</button><button type="button" onClick={() => { expandAllItems(); setToolsOpen(false); }}>展开全部目录</button><button type="button" onClick={() => { collapseAllItems(); setToolsOpen(false); }}>收起全部目录</button>
-</Popover.Content></Popover.Portal></Popover.Root></div></header><div className="outline-structure-search"><input type="search" aria-label="搜索目录标题和描述" placeholder="搜索标题、编号或提示词" value={outlineSearch} onChange={(event) => setOutlineSearch(event.target.value)} /></div><div className="modern-outline-tree-body">{outlineData?.outline?.length ? modernTree.length ? <Tree blockNode virtual={false} treeData={modernTree} selectedKeys={selectedItemId ? [selectedItemId] : []} expandedKeys={outlineSearch.trim() ? searchExpanded : [...expandedItems]} autoExpandParent={false} onExpand={(keys) => { if (!outlineSearch.trim()) setExpandedItems(new Set(keys.map(String))); }} onSelect={(keys) => { if (keys.length) void selectOutlineItem(String(keys[0])); }} /> : <div className="modern-outline-empty"><strong>没有匹配的目录项</strong><button className="secondary-action" type="button" onClick={() => setOutlineSearch('')}>清除搜索</button></div> : generating ? <ActivityWaiting title="正在生成目录" description={statusMessage || "正在组织技术方案章节，生成后将在这里显示目录结构。"} progress={progress} /> : <div className="modern-outline-empty"><strong>尚未生成目录</strong><p>可从已有文档识别目录，或根据招标要求自动生成完整目录。</p></div>}</div></section>
-        <aside className="modern-outline-detail"><header><h3>目录项详情</h3><small>{selectedItem?.id || '未选择'}</small></header>{selectedItem ? <div className="modern-outline-detail-body"><p className="outline-change-notice">修改目录会清空旧正文和生成缓存。</p>{generating && <p className="modern-outline-lock">目录生成中，暂不可编辑，以免覆盖后台结果。</p>}{editingItemId === selectedItem.id ? <><label>标题<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} disabled={mutationBlocked} /></label><label>正文生成提示词<textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)} disabled={mutationBlocked} /></label><div><button type="button" className="is-primary" onClick={saveEditing} disabled={mutationBlocked}>保存</button><button type="button" disabled={savingOutline} onClick={() => void confirmDiscardOutline().then((accepted) => { if (accepted) setEditingItemId(null); })}>取消编辑</button></div></> : <><h4>{selectedItem.title}</h4><p><strong>正文生成提示词</strong><br/>{selectedItem.description || '未填写'}</p>{selectedItem.source_requirement_title && <small>关联指标：{selectedItem.source_requirement_title}</small>}<div><button type="button" className="is-primary" onClick={() => startEditing(selectedItem)} disabled={mutationBlocked}>编辑</button><button type="button" onClick={() => addChildItem(selectedItem.id)} disabled={mutationBlocked}>添加子目录</button><button type="button" className="is-danger" onClick={() => removeItem(selectedItem.id)} disabled={mutationBlocked}>删除</button></div></>}</div> : <div className="modern-outline-empty"><strong>选择目录项</strong><p>选择左侧章节后，可以查看和编辑标题与正文生成提示词。</p></div>}</aside>
+      <div className="modern-outline-workspace"><section className="modern-outline-tree"><header>
+        <div><h3>目录结构</h3>{summary}</div>{treeTools}
+      </header><div className="outline-structure-search"><input type="search" aria-label="搜索目录标题和描述" placeholder="搜索标题、编号或提示词" value={outlineSearch} onChange={(event) => setOutlineSearch(event.target.value)} /></div><div className="modern-outline-tree-body">{outlineData?.outline?.length ? modernTree.length ? <Tree blockNode virtual={false} treeData={modernTree} selectedKeys={selectedItemId ? [selectedItemId] : []} expandedKeys={outlineSearch.trim() ? searchExpanded : [...expandedItems]} autoExpandParent={false} onExpand={(keys) => { if (!outlineSearch.trim()) setExpandedItems(new Set(keys.map(String))); }} onSelect={(keys) => { if (keys.length) void selectOutlineItem(String(keys[0])); }} /> : <div className="modern-outline-empty"><strong>没有匹配的目录项</strong><button className="secondary-action" type="button" onClick={() => setOutlineSearch('')}>清除搜索</button></div> : generating ? <ActivityWaiting title="正在生成目录" description={statusMessage || "正在组织技术方案章节，生成后将在这里显示目录结构。"} progress={progress} /> : <div className="modern-outline-empty"><strong>尚未生成目录</strong><p>可从已有文档识别目录，或根据招标要求自动生成完整目录。</p></div>}</div></section>
+        <aside className="modern-outline-detail"><header><h3>目录项详情</h3>{selectionLabel}</header>{selectedItem ? <div className="modern-outline-detail-body"><p className="outline-change-notice">修改目录会清空旧正文和生成缓存。</p>{generating && <p className="modern-outline-lock">目录生成中，暂不可编辑，以免覆盖后台结果。</p>}{editingItemId === selectedItem.id ? <><label>标题<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} disabled={mutationBlocked} /></label><label>正文生成提示词<textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)} disabled={mutationBlocked} /></label><div><button type="button" className="is-primary" onClick={saveEditing} disabled={mutationBlocked}>保存</button><button type="button" disabled={savingOutline} onClick={cancelOutlineEdit}>取消编辑</button></div></> : <><h4>{selectedItem.title}</h4><p><strong>正文生成提示词</strong><br/>{selectedItem.description || '未填写'}</p>{selectedItem.source_requirement_title && <small>关联指标：{selectedItem.source_requirement_title}</small>}<div><button type="button" className="is-primary" onClick={() => startEditing(selectedItem)} disabled={mutationBlocked}>编辑</button><button type="button" onClick={() => addChildItem(selectedItem.id)} disabled={mutationBlocked}>添加子目录</button><button type="button" className="is-danger" onClick={() => removeItem(selectedItem.id)} disabled={mutationBlocked}>删除</button></div></>}</div> : <div className="modern-outline-empty"><strong>选择目录项</strong><p>选择左侧章节后，可以查看和编辑标题与正文生成提示词。</p></div>}</aside>
       </div>
-      {mutationLocked && <p role="status">全局事实或正文任务尚未结束，请先结束任务再修改目录。</p>}
+      {mutationLocked && <p role="status">项目任务尚未结束，请先结束任务再修改目录。</p>}
       {generationDialog}
       {sortDialog}
-      <OutlineQuestionDialog task={task} />
+      <OutlineQuestionDialog task={task} replacing={!!outlineData} />
     </div></EnterpriseUiProvider>;
   }
 
@@ -894,17 +999,9 @@ function OutlineEditPage({
           <div className="analysis-result-head outline-tree-head">
             <div>
               <strong>目录结构</strong>
-              <span>{outlineData?.outline?.length || 0} 个一级目录</span>
+              {summary}
             </div>
-            <div className="outline-tree-tools">
-              {outlineData && (
-                <button type="button" className="outline-add-root-action" onClick={addRootItem} disabled={mutationBlocked}>
-                  添加一级目录
-                </button>
-              )}
-              <button type="button" disabled={mutationBlocked || !outlineData?.outline?.length} onClick={() => setSortOpen(true)}>目录排序</button><button type="button" onClick={expandAllItems} disabled={!outlineData?.outline?.length}>全部展开</button>
-              <button type="button" onClick={collapseAllItems} disabled={!outlineData?.outline?.length}>全部折叠</button>
-            </div>
+            {treeTools}
           </div>
           {outlineData?.outline?.length ? (
             <div className="outline-tree-list">
@@ -922,7 +1019,7 @@ function OutlineEditPage({
           <div className="analysis-result-head">
             <div>
               <strong>目录项详情</strong>
-              <span>{selectedItem ? selectedItem.id : '未选择'}</span>
+              {selectionLabel}
             </div>
           </div>
           {selectedItem ? (
@@ -944,7 +1041,7 @@ function OutlineEditPage({
                   </label>
                   <div className="outline-detail-actions">
                     <button type="button" className="primary-action" onClick={saveEditing} disabled={mutationBlocked}>保存</button>
-                    <button type="button" className="secondary-action" onClick={() => setEditingItemId(null)}>取消</button>
+                    <button type="button" className="secondary-action" disabled={savingOutline} onClick={cancelOutlineEdit}>取消</button>
                   </div>
                 </>
               ) : (
@@ -969,10 +1066,10 @@ function OutlineEditPage({
         </aside>
       </section>
 
-      {mutationLocked && <p role="status">全局事实或正文任务尚未结束，请先结束任务再修改目录。</p>}
+      {mutationLocked && <p role="status">项目任务尚未结束，请先结束任务再修改目录。</p>}
       {generationDialog}
       {sortDialog}
-      <OutlineQuestionDialog task={task} />
+      <OutlineQuestionDialog task={task} replacing={!!outlineData} />
     </div>
   );
 }

@@ -12,6 +12,7 @@ interface BidAnalysisPageProps {
   workflowKind: TechnicalPlanWorkflowKind;
   generationScope?: 'technical' | 'business' | 'complete';
   hasTenderFile: boolean;
+  keepText?: boolean;
   mode: BidAnalysisMode;
   tasks: BidAnalysisTasks;
   task?: BackgroundTaskState;
@@ -165,6 +166,7 @@ function BidAnalysisPage({
   workflowKind,
   generationScope = 'technical',
   hasTenderFile,
+  keepText,
   mode,
   tasks: appliedTasks,
   task,
@@ -221,7 +223,7 @@ function BidAnalysisPage({
   const handleReview = async (action: 'apply' | 'discard' | 'retry') => {
     if (!task || !review || taskRunning) return;
     if (action === 'apply' && !await confirm({
-      title:'应用这次解析结果？', description:'将替换原解析，清空目录、全局事实、正文及生成进度。可在项目列表的“项目快照”恢复。',
+      title:'应用这次解析结果？', description:keepText ? '将替换原解析，清空全局事实和生成进度。已有目录和正文保留，请复核受影响的章节。' : '将替换原解析，清空目录、全局事实、正文及生成进度。可在项目列表的“项目快照”恢复。',
       confirmLabel:'确认应用', danger:true,
     })) return;
     if (action === 'discard' && !await confirm({ title:'放弃本次解析？', description:'将保留之前的解析和原稿。', confirmLabel:'放弃本次结果' })) return;
@@ -243,8 +245,13 @@ function BidAnalysisPage({
     const retryTask = taskIds?.length === 1 ? selectedTasks.find((task) => task.id === taskIds[0]) : undefined;
     const forceRerun = !taskIds?.length && allSelectedTasksSucceeded;
     if (review) return;
+    if (((forceRerun && expansion) || (retryTask && tasks[retryTask.id]?.content)) && !await confirm({
+      title: retryTask ? '重新解析「' + retryTask.label + '」？' : '重新解析全部技术要求？',
+      description: '本次结果会覆盖原解析内容。已有事实大纲、目录和正文保留，请根据新结果复核。',
+      confirmLabel: '开始重新解析', danger: true,
+    })) return;
     if (forceRerun && !expansion && !await confirm({
-      title: '重新解析全部？', description: '将先保存项目快照。你可以逐项核对新结果，确认应用后才会清空旧目录、全局事实和正文。',
+      title: '重新解析全部？', description: keepText ? '将先保存项目快照。确认应用后需重新生成全局事实，已有目录和正文保留。' : '将先保存项目快照。你可以逐项核对新结果，确认应用后才会清空旧目录、全局事实和正文。',
       confirmLabel: '开始重新解析',
     })) return;
 

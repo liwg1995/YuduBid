@@ -12,44 +12,9 @@ const advanced = {
 };
 const { softwareMode, isSoftwareKind, directedKinds } = require('../../src/shared/utils/softwareFigures.mjs');
 const directed = new Set(directedKinds);
-const { figureThemeColors: themes } = require('../../src/shared/utils/figureDocument.mjs');
-const fonts = {
-  yahei: 'Microsoft YaHei,PingFang SC,sans-serif',
-  song: 'SimSun,Songti SC,serif',
-  hei: 'SimHei,Heiti SC,sans-serif',
-  deng: 'DengXian,PingFang SC,sans-serif',
-};
-const pick = (v, choices) => (choices.includes(v) ? v : choices[0]);
-function normalizeStyle(input = {}) {
-  const s = input || {};
-  return {
-    font: pick(s.font, Object.keys(fonts)),
-    size: pick(s.size, [9, 10, 11, 12]),
-    look: pick(s.look, ['flat', 'technical', 'depth', 'academic']),
-    aspect: pick(s.aspect, ['auto', 'wide', 'classic', 'portrait']),
-    caption: pick(s.caption, ['outside', 'inside', 'word', 'both']),
-    numbering: pick(s.numbering, ['continuous', 'chapter']),
-    ...(typeof s.color === 'string' && /^#[a-f\d]{6}$/i.test(s.color) && { color: s.color }),
-  };
-}
-function palette(theme, style) {
-  if (theme === 'mono') return ['#242424', '#484848', '#333333', '#545454', '#424242', '#222222'];
-  const base = style.color || (Object.hasOwn(themes, theme) ? themes[theme] : themes.software);
-  const rgb = base.match(/[a-f\d]{2}/gi).map((h) => parseInt(h, 16));
-  // 白字背景保持足够深，其他层次使用同一色相。
-  const factor = Math.min(1, 115 / (rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114));
-  return [1, 0.74, 0.9, 0.58, 0.82, 0.66].map(
-    (k) =>
-      '#' +
-      rgb
-        .map((v) =>
-          Math.round(v * k * factor)
-            .toString(16)
-            .padStart(2, '0'),
-        )
-        .join(''),
-  );
-}
+const {
+  figureThemeColors: themes, figureFonts: fonts, normalizeFigureStyle: normalizeStyle, figurePalette: palette,
+} = require('../../src/shared/utils/figureDocument.mjs');
 // 外观放在画布层，正文图元保留原始几何与颜色。旧图再次换样式时只读取内容组，
 // 不叠加上一次的网格、渐变、阴影，也不把旧 SVG 的 CSS 带进来。
 function artwork(body, look, primary, width, height, kind) {

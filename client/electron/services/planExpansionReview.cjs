@@ -56,9 +56,11 @@ function snapshot(layout, review, item, sections) {
 
 function clearPendingFigures(review,id) {
   delete review.figureFailures?.[id];
+  delete review.figureFailureReasons?.[id];
   delete review.figureDirections?.[id];
   delete review.flowTableFailures?.[id];
   delete review.failedSvgModes?.[id];
+  delete review.failedSvgDirections?.[id];
 }
 
 function replaceChildren(layout, outline, review, item, children, sections) {
@@ -166,4 +168,4 @@ function manageExpansion(state, input) {
   runtime.review = review;
   return { activeId, patch:{ outlineData, contentGenerationSections:sections, contentGenerationRuntime:runtime } };
 }
-module.exports = { reviewState, prepareRebuilds, ownedChildren, snapshot, replaceChildren, manageExpansion, success };
+module.exports = { reviewState, prepareRebuilds, ownedChildren, snapshot, replaceChildren, manageExpansion, success, clearPendingFigures };

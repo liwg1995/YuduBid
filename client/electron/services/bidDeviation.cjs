@@ -37,7 +37,7 @@ function checkedStatus(rule, match) {
 async function checkDeviation(ai, state, onProgress = () => {}, options = {}) {
   const groups = batches(state.outlineData?.outline);
   if (!groups.length) throw Error('请先生成并保存正文。');
-  const tender = options.tender || '';
+  const tender = options.basis ? options.basis.entries.map(entry=>entry.text).join('\n') : options.tender || '';
   const chunks = splitUserTextByContextLimit(tender, { triggerChars: 9000, maxChars: 9000 });
   const prior = options.resume ? readReport(state, 'deviationReview') : null;
   const resume = prior?.rules?.length && prior.rows.length < prior.rules.length;
@@ -57,6 +57,7 @@ async function checkDeviation(ai, state, onProgress = () => {}, options = {}) {
           quote.length > 500 ||
           !source.includes(quote) ||
           !tender.includes(quote) ||
+          (options.basis && !options.basis.entries.some(row => row.text.includes(quote))) ||
           !['工期', '质保期', '技术参数'].includes(entry.category)
         )
           throw Error('未能核对招标要求原文或类型，请重试。');
@@ -75,7 +76,7 @@ async function checkDeviation(ai, state, onProgress = () => {}, options = {}) {
     const pending = subset.map((rule) => ({
       title: rule.category,
       source: rule.quote,
-      notes: [],
+      notes: require('./tenderWritingBasis.cjs').citationsFor(options.basis, rule.quote).map(ref=>'招标依据　'+ref),
       evidence: [],
       statuses: new Set(),
     }));

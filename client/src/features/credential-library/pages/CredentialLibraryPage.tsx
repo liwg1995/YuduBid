@@ -989,16 +989,19 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
   const modernAppearance = getStoredUiAppearance() === 'modern';
 
   if (!activeCompanyId) {
+    const createCompanyAction = companies.length > 0 && !companiesError && (
+      <button type="button" className="primary-action create-action" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button>
+    );
     return <div ref={companiesRootRef} className="credential-library-page credential-companies-page">
       {modernAppearance ? <section className="modern-credential-companies">
-        <header className="modern-credential-companies-head"><div><h1>资信库</h1><p>选择企业，管理其资质、员工、业绩和原始资料。</p></div><button type="button" disabled={busy !== null || Boolean(companiesError)} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button></header>
+        <header className="modern-credential-companies-head"><div><h1>资信库</h1><p>选择企业，管理其资质、员工、业绩和原始资料。</p></div>{createCompanyAction}</header>
         {enterError && <div className="credential-list-error" role="alert"><strong>读取企业资料失败</strong><p>{enterError}</p><span>请再次选择企业重试，现有资料未修改。</span></div>}
-        {companiesError ? <div className="modern-credential-companies-empty" role="alert"><strong>读取资信库失败</strong><p>{companiesError}</p><button className="secondary-action" type="button" onClick={() => void loadCompanies()}>重新读取</button></div> : companies.length ? <CredentialCompanyList companies={companies} query={companyQuery} page={companyPage} sortOrder={companySortOrder} onSortChange={setCompanySortOrder} scrollPosition={companyScrollPosition} returnCompanyId={returnCompanyId} disabled={busy !== null} onQueryChange={setCompanyQuery} onPageChange={setCompanyPage} onEnter={(id) => void enterCompany(id)} onDelete={openCompanyDelete} /> : <div className="modern-credential-companies-empty"><strong>还没有企业档案</strong><p>创建企业后，即可管理专属资信资料。</p><button className="primary-action" type="button" data-create-company onClick={() => setCreateCompanyOpen(true)}>创建第一家企业</button></div>}
+        {companiesError ? <div className="modern-credential-companies-empty" role="alert"><strong>读取资信库失败</strong><p>{companiesError}</p><button className="secondary-action" type="button" onClick={() => void loadCompanies()}>重新读取</button></div> : companies.length ? <CredentialCompanyList companies={companies} query={companyQuery} page={companyPage} sortOrder={companySortOrder} onSortChange={setCompanySortOrder} scrollPosition={companyScrollPosition} returnCompanyId={returnCompanyId} disabled={busy !== null} onQueryChange={setCompanyQuery} onPageChange={setCompanyPage} onEnter={(id) => void enterCompany(id)} onDelete={openCompanyDelete} /> : <div className="modern-credential-companies-empty"><strong>还没有企业档案</strong><p>创建企业后，即可管理专属资信资料。</p><button className="primary-action" type="button" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建第一家企业</button></div>}
       </section> :
       <section className="credential-library-shell credential-companies-shell">
         <header className="bid-analysis-command-bar credential-library-command-bar">
-          <div><span className="section-kicker">知识库</span><strong>资信库</strong><p>先选择企业，再填写其基本信息、资质、员工、业绩和其他资料。</p></div>
-          <button type="button" className="primary-action create-action" data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button>
+          <div><span className="section-kicker">招投标</span><strong>资信库</strong><p>先选择企业，再填写其基本信息、资质、员工、业绩和其他资料。</p></div>
+          {createCompanyAction}
         </header>
         <div className="credential-companies-content">{companiesError && <div role="alert"><strong>读取资信库失败</strong><p>{companiesError}</p><button className="secondary-action" type="button" onClick={() => void loadCompanies()}>重新读取</button></div>}{enterError && <p role="alert">{enterError}</p>}
           <div className="credential-companies-heading"><div><span className="section-kicker">企业档案</span><h2>我的企业</h2></div><span>共 {companies.length} 家</span></div>
@@ -1009,7 +1012,7 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
               <button type="button" className="secondary-action" data-company-id={company.companyId} onClick={() => void enterCompany(company.companyId)}>进入资信信息</button>
               <button type="button" className="danger-action" onClick={() => openCompanyDelete(company)}>删除</button>
             </div>
-          </article>)}</div> : <div className="credential-company-empty"><strong>还没有企业档案</strong><p>创建企业后，即可进入专属资信信息填写界面。</p><button type="button" className="primary-action create-action" data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button></div>}
+          </article>)}</div> : <div className="credential-company-empty"><strong>还没有企业档案</strong><p>创建企业后，即可进入专属资信信息填写界面。</p><button type="button" className="primary-action create-action" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button></div>}
         </div>
       </section>}
       <AppDialog open={createCompanyOpen} onOpenChange={(open) => !open && void requestCloseCompany()} kicker="企业档案" title="创建企业" description="填写企业名称后，将直接进入该企业的资信信息填写界面。" preventClose={busy !== null}

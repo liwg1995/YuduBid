@@ -67,6 +67,33 @@ async function main() {
     assert.match(sharedLine, /两标段共用/);
     assert.doesNotMatch(sharedLine, /二标段独有/);
 
+    const supplement = ['# 第一标段：系统', '工期90天', '# 第二标段：机房', '工期120天',
+      '# 补遗通知 1', '本通知适用于全部标段，要求每周提交进度报告。',
+      '# 第一标段补遗', '增加数据接口', '# 答疑', '仅适用于第2标段，增加配电柜。'].join('\n');
+    store.importTenderMarkdown({ fileName: '含补遗的招标文件.md', markdown: supplement });
+    const detected = store.loadTechnicalPlan().bidSections;
+    assert.equal(detected.length, 2);
+    const threeLots = '# 第一标段：主系统\nA\n# 第二标段：答疑系统\nB\n# 第三标段：其他\nC\n'
+      + '通用补遗：提交日报。\n## 补遗通知\n本通知仅适用于第一、二标段，增加驻场人员。';
+    for (const id of ['section-1', 'section-3', 'section-5']) {
+      const applicable = selectBidSectionMarkdown(threeLots, id);
+      assert.match(applicable, /提交日报/);
+      assert.equal(applicable.includes('增加驻场人员'), id !== 'section-5');
+    }
+    for (const ranges of [detected, [
+      { id: 'a', title: '第一标段', includeRanges: [{ startLine: 1, endLine: 2 }] },
+      { id: 'b', title: '第二标段', includeRanges: [{ startLine: 3, endLine: 10 }] },
+    ]]) {
+      if (ranges !== detected) store.saveDetectedBidSections(ranges, store.readTenderMarkdown());
+      for (const [i, section] of ranges.entries()) {
+        store.saveSelectedBidSection(section.id);
+        const scoped = store.readTenderMarkdownForGeneration();
+        assert.match(scoped, /每周提交进度报告/);
+        assert.match(scoped, i ? /增加配电柜/ : /增加数据接口/);
+        assert.doesNotMatch(scoped, i ? /增加数据接口|90天/ : /增加配电柜|120天/);
+      }
+    }
+
     assert.equal(normalizeWordCount('1200.6'), 1201);
     assert.equal(resolveSectionWordTarget(0, 12000, 8), 1500);
     assert.equal(resolveSectionWordTarget(0, 20000, 209), 95);

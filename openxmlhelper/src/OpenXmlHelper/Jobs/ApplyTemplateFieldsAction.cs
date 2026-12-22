@@ -33,7 +33,7 @@ static class ApplyTemplateFieldsAction
             Directory.CreateDirectory(Path.GetDirectoryName(fieldsOutputPath)!);
             tempDocumentPath = $"{outputPath}.{Guid.NewGuid():N}.tmp.docx";
             tempFieldsPath = $"{fieldsOutputPath}.{Guid.NewGuid():N}.tmp";
-            File.Copy(inputPath, tempDocumentPath, overwrite: true);
+            WordWorkspace.CopyForEditing(inputPath, tempDocumentPath);
 
             TemplateFieldDefinitionFile definitions;
             using (var document = WordprocessingDocument.Open(tempDocumentPath, true))

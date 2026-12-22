@@ -278,6 +278,8 @@ const bridge = {
   },
   storage: {
     getUsage: () => invoke('storage:get-usage'),
+    previewBidFiles: () => invoke('storage:preview-bid-files'),
+    trashBidFiles: (request) => invoke('storage:trash-bid-files', request),
     clean: (groupId) => invoke('storage:clean', groupId),
   },
   config: {
@@ -323,7 +325,9 @@ const bridge = {
   file: {
     selectBlindCheckFile: (options) => invoke('full-blind-check:select-document', options),
     selectBlindCheckTenderFile: () => invoke('full-blind-check:select-tender'),
-    selectDuplicateCheckFiles: (options) => invoke('file:select-duplicate-check-files', options),
+    selectDuplicateCheckFiles: ({ multiple, role, droppedFiles } = {}) => invoke('file:select-duplicate-check-files', {
+      multiple, role, droppedPaths: droppedFiles?.map(file => webUtils.getPathForFile(file)),
+    }),
     getPathForFile: (file) => webUtils.getPathForFile(file),
   },
   codeGeneration: {
@@ -589,6 +593,15 @@ const bridge = {
     switchProject: (payload) => invoke('technical-plan:switch-project', payload),
     loadState: (payload) => invoke('technical-plan:load-state', payload),
     importTenderDocument: (payload) => invoke('technical-plan:import-tender-document', payload),
+    manageTenderFiles: ({ droppedFiles, ...payload }) => {
+      // 只接受系统拖放的 File。Renderer 传入的路径不能替代用户选取。
+      delete payload.droppedPaths;
+      if (payload.action === 'add' && droppedFiles !== undefined) {
+        payload.droppedPaths = droppedFiles.map(file => webUtils.getPathForFile(file));
+      }
+      return invoke('technical-plan:tender-files', payload);
+    },
+    reviewTenderRequirements: (payload) => invoke('technical-plan:tender-requirements', payload),
     removeOriginalPlan: (payload) => invoke('technical-plan:remove-original-plan', payload),
     readPlanExpansionPreview: (payload) => invoke('technical-plan:read-plan-expansion-preview', payload),
     managePlanExpansion: (payload) => invoke('technical-plan:manage-plan-expansion', payload),
@@ -608,6 +621,8 @@ const bridge = {
     saveContentGenerationOptions: (options) => invoke('technical-plan:save-content-generation-options', options),
     saveBusinessDraft: (payload) => invoke('technical-plan:save-business-draft', payload),
     figureAction: (payload) => invoke('technical-plan:figure-action',payload),
+    industrySchedules: (payload) => invoke('technical-plan:industry-schedules', payload),
+    contentRevision: (payload) => invoke('technical-plan:content-revision', payload),
     saveChapterContent: (payload) => invoke('technical-plan:save-chapter-content', payload),
     clear: (workflowKind) => invoke('technical-plan:clear', workflowKind),
   },
@@ -779,12 +794,14 @@ const bridge = {
     startGlobalFactsGeneration: (payload) => invoke('tasks:start-global-facts-generation', payload),
     previewPlanExpansion: (payload) => invoke('tasks:preview-plan-expansion', payload),
     suggestExpansionDirection: (payload) => invoke('tasks:suggest-expansion-direction', payload),
+    retryContentGeneration: (payload) => invoke('tasks:retry-content-generation', payload),
     startContentGeneration: (payload) => invoke('tasks:start-content-generation', payload),
     pauseContentGeneration: (payload) => invoke('tasks:pause-content-generation', payload),
     stopContentGeneration: (payload) => invoke('tasks:stop-content-generation', payload),
     startRejectionItemsExtraction: (payload) => invoke('tasks:start-rejection-items-extraction', payload),
     startRejectionCheck: (payload) => invoke('tasks:start-rejection-check', payload),
     startDuplicateAnalysis: (payload) => invoke('tasks:start-duplicate-analysis', payload),
+    stopDuplicateAnalysis: (taskId) => invoke('tasks:stop-duplicate-analysis', taskId),
     getActiveTasks: () => invoke('tasks:get-active'),
     onTaskEvent: (callback) => {
       ipcRenderer.send('tasks:subscribe');
@@ -794,6 +811,7 @@ const bridge = {
     },
   },
   bidTemplates: {
+    setDefault: (id) => invoke('bid-templates:set-default', id),
     list: () => invoke('bid-templates:list'),
     get: (templateId) => invoke('bid-templates:get', templateId),
     create: (config) => invoke('bid-templates:create', config),
@@ -812,13 +830,17 @@ const bridge = {
   export: {
     getPreparedBusinessStatus: (key) => invoke('export:prepared-business-status', key),
     saveBusinessDraftWord: (payload) => invoke('export:business-draft-word', payload),
+    inspectBidQuality: (projectId) => invoke('export:inspect-bid-quality', projectId),
+    saveBidQuality: (payload) => invoke('export:save-bid-quality', payload),
+    inspectResponseTables: (projectId) => invoke('export:inspect-response-tables', projectId),
+    submitResponseTable: (payload) => invoke('export:submit-response-table', payload),
     getScoringCoverageReport: (payload) => invoke('export:scoring-coverage-report', payload),
     resetBusinessSession: (key) => invoke('export:reset-business-session', key),
     loadBusinessSession: (key) => invoke('export:load-business-session', key),
     saveBusinessSession: (key, payload) => invoke('export:save-business-session', key, payload),
     inspectTenderForms: (projectKey) => invoke('export:inspect-tender-forms', projectKey),
     readTenderFormDraft: (ids) => invoke('export:read-tender-form-draft', ids),
-    useTenderForms: (ids, editedMarkdown) => invoke('export:use-tender-forms', ids, editedMarkdown),
+    useTenderForms: (ids, editedMarkdown, preserveNumbers) => invoke('export:use-tender-forms', ids, editedMarkdown, preserveNumbers),
     selectBusinessTemplate: () => invoke('export:select-business-template'),
     fillBusinessTemplate: (values, attachments, prepareKey) => invoke('export:fill-business-template', values, attachments, prepareKey),
     previewWord: (payload) => invoke('export:preview-word', payload),

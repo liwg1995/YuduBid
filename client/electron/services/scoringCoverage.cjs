@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { splitUserTextByContextLimit } = require('../utils/userTextSplitter.cjs');
 const { scoringRules } = require('../../src/shared/utils/scoringRules.mjs');
+const { detectBidSections, lotNumbers } = require('./bidSectionSelection.cjs');
 const { evidenceMessages, reviewMessages } = require('../../src/shared/prompts/scoringCoverage.cjs');
 
 function coverageFingerprint(state) {
@@ -11,6 +12,7 @@ function coverageFingerprint(state) {
     .update(
       JSON.stringify([
         state.tenderFile?.contentHash,
+        ...(state.tenderFile?.writing ? [state.tenderFile.writing.id] : []),
         state.selectedBidSectionId,
         state.techRequirements,
         outline(state.outlineData?.outline),
@@ -21,25 +23,79 @@ function coverageFingerprint(state) {
 
 const labels = { met: '已找到响应', partial: '响应不足', missing: '疑似遗漏', uncertain: '待核验' };
 const compact = (text) => text.replace(/[\s*|]/g, '');
-function locate(source, standard, title) {
+function locate(source, { standard, title, details }) {
   const key = compact(standard);
-  if (!key || /^(未提供|未提及|无|未明确|未说明|不详|待确认)$/.test(key)) return '';
-  if (!title || title === '未命名评分项' || !source.text.includes(compact(title))) return '';
+  if (!key || /^(未提供|未提及|无|未明确|未说明|不详|待确认)$/.test(key)) return null;
+  if (!title || title === '未命名评分项' || !source.text.includes(compact(title))) return null;
   const start = source.text.indexOf(key);
-  if (start < 0 || source.text.indexOf(key, start + 1) !== -1) return '';
-  return source.raw.slice(source.offsets[start], source.offsets[start + key.length - 1] + 1);
+  if (start < 0) return null;
+  const lots = lotNumbers(title + '\n' + details.split('\n').filter(line => /【(?:数据来源|原文位置|来源)】/.test(line)).join('\n'));
+  if (source.selected.length && lots.length && !lots.some(number => source.selected.includes(number))) return null;
+  const repeated = source.text.indexOf(key, start + 1) !== -1;
+
+  // 同一评分表可在正文和附件中重复。标题须紧邻标准，各处的完整条件和分值须一致。
+  const lines = [];
+  let original, condition, firstScope;
+  const name = compact(title);
+  const trimLabel = text => compact(text).replace(/^#+|^【评分项名称】[：:]?/, '').replace(/[：:]$/, '');
+  for (let offset = start; offset !== -1; offset = source.text.indexOf(key, offset + key.length)) {
+    const from = source.offsets[offset], to = source.offsets[offset + key.length - 1] + 1;
+    const line = source.lineAt(from);
+    const members = source.sections.filter(section => section.includeRanges?.some(range =>
+      range.startLine <= line + 1 && range.endLine >= line + 1));
+    const specific = members.length && members.length < source.sections.length;
+    if (specific && lots.length && !members.some(section => lotNumbers(section.title).some(number => lots.includes(number)))) continue;
+    const scope = specific ? members.map(section => section.id).join(',') : '';
+    if (firstScope !== undefined && scope !== firstScope) return null;
+    firstScope = scope;
+    original ??= source.raw.slice(from, to);
+    if (!repeated) return { original };
+    const rowStart = source.raw.lastIndexOf('\n', from - 1) + 1;
+    const rowEnd = source.raw.indexOf('\n', to);
+    const prefix = source.raw.slice(rowStart, from);
+    const label = trimLabel(prefix);
+    if (!label || label === '【评分标准】') {
+      let previous = line - 1;
+      while (previous >= 0 && !source.lines[previous].trim()) previous--;
+      if (trimLabel(source.lines[previous] || '') !== name) return null;
+    } else if (label !== name && !prefix.split('|').some(cell => trimLabel(cell) === name)) return null;
+    const full = source.raw.slice(rowStart, rowEnd < 0 ? undefined : rowEnd).replace(/[\s*]/g, '');
+    if (condition !== undefined && condition !== full) return null;
+    condition = full;
+    lines.push(line + 1);
+  }
+  return original ? { original, lines: lines.length > 1 ? lines : undefined } : null;
 }
-function sourceIndex(raw) {
+function sourceIndex(raw, state) {
   const offsets = [];
   for (const match of raw.matchAll(/[^\s*|]/g)) offsets.push(match.index);
-  return { raw, text: compact(raw), offsets };
+  const lines = raw.split('\n');
+  const starts = [0];
+  for (const line of lines) starts.push(starts.at(-1) + line.length + 1);
+  function lineAt(offset) {
+    let low = 0, high = lines.length;
+    while (low + 1 < high) {
+      const mid = (low + high) >> 1;
+      if (starts[mid] <= offset) low = mid;
+      else high = mid;
+    }
+    return low;
+  }
+  // 选定标段后传入的是裁剪后的正文，不能再套用整份文件的原始行号范围。
+  const current = state.bidSections?.find(section => section.id === state.selectedBidSectionId);
+  const sections = state.selectedBidSectionId ? [] : state.bidSections || detectBidSections(raw);
+  return { raw, text: compact(raw), offsets, lines, lineAt, sections, selected: lotNumbers(current?.title || '') };
 }
 function readReport(state, key='scoringCoverage') {
   const task = state.bidAnalysisTasks?.[key];
   if (!task?.content) return null;
   try {
     const data = JSON.parse(task.content);
-    if (data.version === 2 && data.fingerprint === coverageFingerprint(state) && Array.isArray(data.rows)) return data;
+    if (data.version === 2 && data.fingerprint === coverageFingerprint(state) && Array.isArray(data.rows)) {
+      const count = key === 'scoringCoverage' && scoringRules(state.techRequirements).length;
+      if (count && data.total !== count) return null;
+      return data;
+    }
   } catch {
     /* 旧版自由文本报告需要重新检查。 */
   }
@@ -126,7 +182,8 @@ async function checkScoringCoverage(ai, state, onProgress = () => {}, options = 
   if (!rules.length) throw Error('未找到结构化技术评分项，请先提取技术评分要求');
   const groups = batches(state.outlineData?.outline);
   if (!groups.length) throw Error('请先生成并保存正文，再检查评分覆盖');
-  const source = sourceIndex(options.tender || '');
+  // 多文件的原文行号属于不同文件，不能套用主文件的行号区间，也不能跨条款拼接评分标准。
+  const source = options.basis ? null : sourceIndex(options.tender || '', state);
   const fingerprint = coverageFingerprint(state);
   const prior = options.resume ? readReport(state) : null;
   const rows = prior?.total === rules.length && prior.rows.length < rules.length ? prior.rows : [];
@@ -134,9 +191,28 @@ async function checkScoringCoverage(ai, state, onProgress = () => {}, options = 
   const unit = groups.length + 1,
     total = unit * rules.length;
   for (let index = rows.length; index < rules.length; index++) {
-    const { title, standard } = rules[index];
-    const original = locate(source, standard, title);
+    const { title } = rules[index];
+    let located;
+    let citations = [];
+    if (source) located = locate(source, rules[index]);
+    else {
+      const matches = [];
+      for (const entry of options.basis.entries) {
+        if (!compact(entry.text).includes(compact(rules[index].standard || ''))) continue;
+        const scoped = sourceIndex(entry.text, { bidSections: [] });
+        scoped.selected = lotNumbers(options.basis.title);
+        const match = locate(scoped, rules[index]);
+        if (match) matches.push({ match, entry });
+      }
+      if (matches.length === 1) {
+        located = matches[0].match;
+        citations = matches[0].entry.citations;
+      }
+    }
+    const original = located?.original || '';
     const row = { title, source: original, evidence: [], notes: [], label: labels.uncertain };
+    if (citations.length) row.notes.push('招标依据　' + citations.join('；'));
+    if (located?.lines) row.notes.push('同一评分标准出现在当前投标范围原文第 ' + located.lines.join('、') + ' 行，合并核验一次。');
     const progress = (n) =>
       onProgress({ completed: index * unit + n, total, title: `第 ${index + 1}/${rules.length} 项 · ${title}` });
     if (!original) {

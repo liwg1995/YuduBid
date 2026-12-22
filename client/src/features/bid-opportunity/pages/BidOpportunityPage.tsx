@@ -1,4 +1,6 @@
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
+import * as Popover from '@radix-ui/react-popover';
+import { ChevronDownIcon } from '@radix-ui/react-icons';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownRenderer } from '../../../shared/ui';
@@ -29,6 +31,8 @@ const emptyMonitor: OpportunityMonitorDraft = {
 };
 
 interface BidOpportunityPageProps { onNavigate?: (section: SectionId) => void }
+
+type DecisionFields = Pick<BidOpportunity, 'workflowStage' | 'decisionOutcome' | 'decisionReason' | 'decisionDueAt' | 'nextAction' | 'nextActionDueAt'>;
 
 function bridge() {
   if (!window.yibiao?.bidOpportunity) throw new Error('投标机会本地服务未就绪，请重启客户端后重试。');
@@ -80,10 +84,24 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   const [draft, setDraft] = useState<OpportunityDraft>(emptyDraft);
   const [monitorDraft, setMonitorDraft] = useState<OpportunityMonitorDraft>(emptyMonitor);
   const [profileDraft, setProfileDraft] = useState<OpportunityEnterpriseProfile>(emptyProfile);
-  const [decisionDraft, setDecisionDraft] = useState({ workflowStage: 'discovery' as OpportunityWorkflowStage, decisionOutcome: 'undecided' as OpportunityDecisionOutcome, decisionReason: '', decisionDueAt: '', nextAction: '', nextActionDueAt: '' });
+  // 只在当前页面按机会保留改过的字段。状态刷新和后台分析不能覆盖未提交的输入。
+  const [decisionEdits, setDecisionEdits] = useState(() => new Map<string, Partial<DecisionFields>>());
+  const pendingDecision = selected ? decisionEdits.get(selected.opportunityId) : undefined;
+  const decisionDraft: DecisionFields = {
+    workflowStage: selected?.workflowStage ?? 'discovery',
+    decisionOutcome: selected?.decisionOutcome ?? 'undecided',
+    decisionReason: selected?.decisionReason ?? '',
+    decisionDueAt: selected?.decisionDueAt?.slice(0, 16) ?? '',
+    nextAction: selected?.nextAction ?? '',
+    nextActionDueAt: selected?.nextActionDueAt?.slice(0, 16) ?? '',
+    ...pendingDecision,
+  };
   const [detailTab, setDetailTab] = useState<'summary' | 'decision' | 'timeline' | 'content' | 'events'>('summary');
   const [batchMode, setBatchMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [checkedIds, setSelectedIds] = useState<string[]>([]);
+  const snapshotRequest = useRef(0);
+  const detailRequest = useRef(0);
+  const currentId = useRef('');
   const [batchStatus, setBatchStatus] = useState('');
   const [batchOwner, setBatchOwner] = useState('');
   const [confirmAction, setConfirmAction] = useState<'bulk' | 'delete-monitor' | null>(null);
@@ -91,8 +109,14 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   const [visibleCount, setVisibleCount] = useState(opportunityPageSize);
   const refreshedScanRuns = useRef(new Set<string>());
   const deferredKeyword = useDeferredValue(keyword);
+  const currentFilters = useRef({ keyword: deferredKeyword, status, monitorId, inbox });
 
   const activeItems = snapshot.opportunities;
+  // 刷新后即使列表长度相同，机会也可能已变更。批量操作只认本次结果中的 ID。
+  const selectedIds = useMemo(() => {
+    const ids = new Set(activeItems.map((item) => item.opportunityId));
+    return checkedIds.filter((id) => ids.has(id));
+  }, [activeItems, checkedIds]);
   const visibleItems = activeItems.slice(0, visibleCount);
   const enterpriseProfileConfigured = Boolean(snapshot.enterpriseProfile.industries.length || snapshot.enterpriseProfile.serviceRegions.length || snapshot.enterpriseProfile.capabilities.length || snapshot.enterpriseProfile.qualifications.length || snapshot.enterpriseProfile.personnel.length || snapshot.enterpriseProfile.performances.length || snapshot.enterpriseProfile.advantages.trim());
   const selectedDeadline = selected ? deadline(selected.bidDeadline) : null;
@@ -114,59 +138,98 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     if (maintenanceOpen) setMaintenanceTab('diagnostics');
   }, [maintenanceOpen]);
 
-  useEffect(() => {
+  function editDecision(patch: Partial<DecisionFields>) {
     if (!selected) return;
-    setDecisionDraft({ workflowStage: selected.workflowStage, decisionOutcome: selected.decisionOutcome, decisionReason: selected.decisionReason, decisionDueAt: selected.decisionDueAt?.slice(0, 16) || '', nextAction: selected.nextAction, nextActionDueAt: selected.nextActionDueAt?.slice(0, 16) || '' });
-  }, [selected?.opportunityId, selected?.updatedAt]);
+    const { opportunityId } = selected;
+    setDecisionEdits((edits) => new Map(edits).set(opportunityId, { ...edits.get(opportunityId), ...patch }));
+  }
 
   useEffect(() => {
+    setSelectedIds([]);
+    setConfirmAction((action) => action === 'bulk' ? null : action);
+  }, [keyword, status, monitorId, inbox, batchMode, viewMode]);
+
+  useEffect(() => {
+    currentFilters.current = { keyword: deferredKeyword, status, monitorId, inbox };
     setVisibleCount(opportunityPageSize);
-    setLoading(true); setLoadError('');
-    load().catch((error) => { const message = error instanceof Error ? error.message : '加载投标机会失败'; setLoadError(message); showToast(message, 'error'); }).finally(() => setLoading(false));
+    void refreshList();
   }, [deferredKeyword, status, monitorId, inbox]);
 
   useEffect(() => {
     let cancelled = false;
     const unsubscribe = window.yibiao?.bidOpportunity?.onEvent(({ opportunity, scan, source, scanBatch }) => {
       if (opportunity) {
-        if (opportunity.opportunityId === selectedId) setSelected(opportunity);
+        if (opportunity.opportunityId === currentId.current) {
+          detailRequest.current++;
+          setSelected(opportunity);
+        }
         setSnapshot((current) => ({ ...current, opportunities: current.opportunities.map((item) => item.opportunityId === opportunity.opportunityId ? opportunity : item) }));
       }
       if (scan || source || scanBatch) setSnapshot((current) => ({ ...current, scans: scan ? { ...current.scans, [scan.sourceId]: scan } : current.scans, sources: source ? current.sources.map((item) => item.sourceId === source.sourceId ? source : item) : current.sources, scanBatch: scanBatch || current.scanBatch }));
       if (scan && scan.status !== 'running' && scanBatch?.status !== 'running' && !refreshedScanRuns.current.has(scan.runId)) {
         if (refreshedScanRuns.current.size >= 200) refreshedScanRuns.current.clear();
         refreshedScanRuns.current.add(scan.runId);
+        const request = snapshotRequest.current;
         void bridge().getSnapshot({ keyword: deferredKeyword, status, monitorId, inbox }).then((next) => {
-          if (!cancelled) setSnapshot(next);
+          if (!cancelled && request === snapshotRequest.current) setSnapshot(next);
+        }).catch((error) => {
+          if (!cancelled && request === snapshotRequest.current) showToast(error instanceof Error ? error.message : '刷新扫描结果失败', 'error');
         });
       }
     });
     return () => { cancelled = true; unsubscribe?.(); };
   }, [deferredKeyword, inbox, monitorId, selectedId, status]);
 
-  async function load(preferredId?: string) {
-    const data = await bridge().getSnapshot({ keyword: deferredKeyword, status, monitorId, inbox });
-    setSnapshot(data);
-    const nextId = preferredId || (data.opportunities.some((item) => item.opportunityId === selectedId) ? selectedId : data.opportunities[0]?.opportunityId || '');
-    setSelectedId(nextId);
-    if (!nextId) {
-      setSelected(null);
-      return;
+  async function refreshList() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      await load();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '加载投标机会失败';
+      setLoadError(message);
+      showToast(message, 'error');
     }
+  }
 
-    // 总览只依赖快照，不应等待第一条机会的正文、事件和项目关联计算。
-    // 详情在后台预取，进入工作台时通常已经可直接使用。
-    if (viewMode === 'overview') {
-      void bridge().get(nextId).then((detail) => setSelected((current) => current && current.opportunityId !== nextId ? current : detail)).catch(() => undefined);
-      return;
+  async function load(preferredId?: string) {
+    const request = ++snapshotRequest.current;
+    try {
+      // 保存回执可能晚于用户切换筛选，刷新时以当前条件为准。
+      const data = await bridge().getSnapshot(currentFilters.current);
+      if (request !== snapshotRequest.current) return;
+      setSnapshot(data);
+      setLoadError('');
+      const preferred = preferredId || currentId.current;
+      const nextId = data.opportunities.some((item) => item.opportunityId === preferred)
+        ? preferred : data.opportunities[0]?.opportunityId || '';
+      // 总览无需等待详情。新请求接管选中项后，旧的预取结果不能覆盖它。
+      const detail = readDetail(nextId, viewMode === 'overview');
+      if (viewMode !== 'overview') await detail;
+    } catch (error) {
+      if (request === snapshotRequest.current) throw error;
+    } finally {
+      if (request === snapshotRequest.current) setLoading(false);
     }
-    setSelected(await bridge().get(nextId));
+  }
+
+  async function readDetail(opportunityId: string, prefetch = false) {
+    const request = ++detailRequest.current;
+    currentId.current = opportunityId;
+    setSelectedId(opportunityId);
+    setSelected((item) => item?.opportunityId === opportunityId ? item : null);
+    if (!opportunityId) return;
+    try {
+      const detail = await bridge().get(opportunityId);
+      if (request === detailRequest.current) setSelected(detail);
+    } catch (error) {
+      if (!prefetch && request === detailRequest.current) showToast(error instanceof Error ? error.message : '读取机会详情失败', 'error');
+    }
   }
 
   async function selectOpportunity(opportunityId: string) {
-    setSelectedId(opportunityId);
-    setSelected(await bridge().get(opportunityId));
     setDetailTab('summary');
+    await readDetail(opportunityId);
   }
 
   async function openOpportunityFromOverview(opportunityId: string) {
@@ -183,10 +246,8 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   async function showOverview() {
     setViewMode('overview');
     setKeyword(''); setStatus(''); setInbox(''); setMonitorId('');
-    try {
-      const data = await bridge().getSnapshot({});
-      setSnapshot(data);
-    } catch (error) { showToast(error instanceof Error ? error.message : '总览刷新失败', 'error'); }
+    // 有筛选时由筛选 effect 刷新，避免两次不同条件的请求交叉写回。
+    if (!deferredKeyword && !status && !inbox && !monitorId) await refreshList();
   }
 
   async function createWorkspaceBackup() {
@@ -245,11 +306,15 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   }
 
   async function changeStatus(next: OpportunityStatus) {
-    if (!selected) return;
-    const item = await bridge().updateStatus({ opportunityId: selected.opportunityId, status: next });
-    setSelected(item);
-    await load(item.opportunityId);
-    showToast(`已更新为“${statusLabels[next]}”`, 'success');
+    if (!selected || saving) return;
+    setSaving(true);
+    try {
+      await bridge().updateStatus({ opportunityId: selected.opportunityId, status: next });
+      await load();
+      showToast(`已更新为“${statusLabels[next]}”`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '更新机会状态失败', 'error');
+    } finally { setSaving(false); }
   }
 
   async function saveMonitor() {
@@ -277,7 +342,7 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     try {
       const result = await bridge().bulkUpdate({ opportunityIds: selectedIds, ...(batchStatus ? { status: batchStatus as OpportunityStatus } : {}), ...(batchOwner.trim() ? { owner: batchOwner.trim() } : {}) });
       setSelectedIds([]); setBatchStatus(''); setBatchOwner(''); setConfirmAction(null); await load(selectedId);
-      showToast(`已批量更新 ${result.updatedCount} 条机会`, 'success');
+      showToast(`已批量更新 ${result.updatedCount} 条机会`, 'success', { duration: 2600 });
     } catch (error) { showToast(error instanceof Error ? error.message : '批量更新失败', 'error'); }
     finally { setSaving(false); }
   }
@@ -287,8 +352,9 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     setSaving(true);
     try {
       await bridge().deleteMonitor(monitorDraft.monitorId);
+      setConfirmAction(null); setMonitorOpen(false); setMonitorDraft(emptyMonitor);
       if (monitorId === monitorDraft.monitorId) setMonitorId('');
-      setConfirmAction(null); setMonitorOpen(false); setMonitorDraft(emptyMonitor); await load();
+      else await load();
       showToast('监控方案已删除，现有机会已重新匹配', 'success');
     } catch (error) { showToast(error instanceof Error ? error.message : '删除监控方案失败', 'error'); }
     finally { setSaving(false); }
@@ -372,9 +438,24 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     if (!selected) return;
     if (decisionDraft.decisionOutcome === 'no_bid' && !decisionDraft.decisionReason.trim()) return showToast('决定不投标时需要填写原因', 'info');
     setSaving(true);
-    try { const item = await bridge().updateDecisionWorkflow({ opportunityId: selected.opportunityId, ...decisionDraft }); setSelected(item); await load(item.opportunityId); showToast('投标决策流程已保存', 'success'); }
-    catch (error) { showToast(error instanceof Error ? error.message : '保存决策流程失败', 'error'); }
-    finally { setSaving(false); }
+    try {
+      const { opportunityId } = selected;
+      const item = await bridge().updateDecisionWorkflow({ opportunityId, ...decisionDraft });
+      if (currentId.current === opportunityId) setSelected(item);
+      setDecisionEdits((edits) => {
+        // 保存期间仍可输入，只清理这次提交的版本。
+        if (!pendingDecision || edits.get(opportunityId) !== pendingDecision) return edits;
+        const next = new Map(edits);
+        next.delete(opportunityId);
+        return next;
+      });
+      await load();
+      showToast('投标决策流程已保存', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '保存决策流程失败', 'error');
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function importTenderFile() {
@@ -412,24 +493,51 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     await selectOpportunity(issue.opportunityId);
   }
 
-  return (
-    <div className={`bid-opportunity-page is-${viewMode}${getStoredUiAppearance() === 'modern' ? ' modern-opportunity-page' : ''}`}>
-      {getStoredUiAppearance() === 'modern' ? <header className="modern-opportunity-head"><div><span>OPPORTUNITY / WORKSPACE</span><h1>{viewMode === 'overview' ? '投标机会' : '机会研判'}</h1><p>{viewMode === 'overview' ? '掌握机会盘面与待办。' : '筛选、研判并推进具体机会。'}</p></div><div className="modern-opportunity-head-actions"><button type="button" onClick={viewMode === 'overview' ? () => void openDetails() : showOverview}>{viewMode === 'overview' ? '查看机会列表' : '返回总览'}</button><button type="button" onClick={startAllScans} disabled={snapshot.scanBatch.status === 'running'}>{snapshot.scanBatch.status === 'running' ? '扫描中…' : '扫描机会'}</button><button type="button" onClick={importFile} disabled={saving}>导入公告</button><button type="button" onClick={openCreate}>＋ 录入机会</button></div></header> : <header className="opportunity-command-bar">
-        <div><span className="section-kicker">招投标情报</span><h2>{viewMode === 'overview' ? '投标机会总览' : '机会详情'}</h2><p>{viewMode === 'overview' ? '集中查看商机盘面、扫描结果和投标推进情况。' : '筛选、研判并推进具体投标机会。'}</p></div>
-        <div className="opportunity-command-actions">
-          {viewMode === 'details' && <button type="button" className="opportunity-back-overview" onClick={showOverview}>返回总览</button>}
-          {viewMode === 'details' && <button type="button" className="scan-all-action" onClick={startAllScans} disabled={snapshot.scanBatch.status === 'running'}>{snapshot.scanBatch.status === 'running' ? `扫描中 ${snapshot.scanBatch.completed}/${snapshot.scanBatch.total}` : '扫描机会'}</button>}
-          {viewMode === 'details' && <button type="button" className="secondary-action" onClick={importFile} disabled={saving}>导入公告文件</button>}
-          {viewMode === 'details' && <button type="button" className="secondary-action" onClick={openProfile}>企业画像</button>}
-          {viewMode === 'details' && <button type="button" className="secondary-action" onClick={() => setSourcesOpen(true)}>数据源</button>}
-          {viewMode === 'details' && <button type="button" className="secondary-action" onClick={() => setOperationsOpen(true)}>经营视图</button>}
-          {viewMode === 'details' && <button type="button" className="secondary-action" onClick={() => setMaintenanceOpen(true)}>健康与备份</button>}
-          {viewMode === 'details' && <button type="button" className="secondary-action create-action" onClick={() => openMonitor()}>新建监控</button>}
-          {viewMode === 'details' && <button type="button" className="primary-action" onClick={openCreate}>录入机会</button>}
-        </div>
-      </header>}
+  const modern = getStoredUiAppearance() === 'modern';
+  const details = viewMode === 'details';
+  const scanning = snapshot.scanBatch.status === 'running';
+  const activeMonitor = snapshot.monitors.find((monitor) => monitor.monitorId === monitorId);
+  const inboxOptions = [
+    ['new', '新发现'], ['tasks', '今日待办'], ['changes', '重要变化'], ['due', '即将截止'], ['relation', '待确认关联'],
+  ] as const;
+  const actions = (
+    <div className={modern ? 'modern-opportunity-head-actions' : 'opportunity-command-actions'}>
+      {details && <>
+        <button type="button" className="opportunity-back-overview" onClick={showOverview}>返回总览</button>
+        <button type="button" className="scan-all-action" onClick={startAllScans} disabled={scanning}>
+          {scanning ? '扫描中…' : '扫描机会'}
+        </button>
+      </>}
+      <button type="button" className="secondary-action" onClick={importFile} disabled={saving}>导入公告</button>
+      {details && <Popover.Root>
+        <Popover.Trigger className="secondary-action opportunity-tools-trigger">更多工具<ChevronDownIcon aria-hidden /></Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className="opportunity-tools-popover" align="end" sideOffset={6} collisionPadding={12} aria-label="机会工具">
+            <Popover.Close onClick={() => openMonitor()}>新建监控</Popover.Close>
+            {activeMonitor && <>
+              <Popover.Close onClick={() => openMonitor(activeMonitor)}>编辑当前监控</Popover.Close>
+              <Popover.Close onClick={() => openMonitor(activeMonitor, true)}>复制当前监控</Popover.Close>
+            </>}
+            <Popover.Close onClick={() => setSourcesOpen(true)}>数据源</Popover.Close>
+            <Popover.Close onClick={openProfile}>企业画像</Popover.Close>
+            <Popover.Close onClick={() => setOperationsOpen(true)}>经营视图</Popover.Close>
+            <Popover.Close onClick={() => setMaintenanceOpen(true)}>健康与备份</Popover.Close>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>}
+      <button type="button" className="primary-action create-action" onClick={openCreate} disabled={saving}>录入机会</button>
+    </div>
+  );
 
-      {getStoredUiAppearance() === 'modern' && viewMode === 'details' && <nav className="modern-opportunity-tools" aria-label="机会工具"><button type="button" onClick={openProfile}>企业画像</button><button type="button" onClick={() => setSourcesOpen(true)}>数据源</button><button type="button" onClick={() => setOperationsOpen(true)}>经营视图</button><button type="button" onClick={() => setMaintenanceOpen(true)}>健康与备份</button><button type="button" onClick={() => openMonitor()}>新建监控</button></nav>}
+  return (
+    <div className={`bid-opportunity-page is-${viewMode}${modern ? ' modern-opportunity-page' : ''}`}>
+      {modern ? <header className="modern-opportunity-head">
+        <div><span>OPPORTUNITY / WORKSPACE</span><h1>{details ? '机会研判' : '投标机会'}</h1><p>{details ? '筛选、研判并推进具体机会。' : '掌握机会盘面与待办。'}</p></div>
+        {actions}
+      </header> : <header className="opportunity-command-bar">
+        <div><span className="section-kicker">招投标情报</span><h2>{details ? '机会详情' : '投标机会总览'}</h2><p>{details ? '筛选、研判并推进具体投标机会。' : '集中查看商机盘面、扫描结果和投标推进情况。'}</p></div>
+        {details && actions}
+      </header>}
 
       {viewMode === 'details' && (snapshot.scanBatch.status === 'running' || snapshot.diagnostics.interruptedAnalyses > 0 || snapshot.diagnostics.interruptedScans > 0 || snapshot.diagnostics.errorSources > 0 || snapshot.diagnostics.warningSources > 0) && <div className={`opportunity-health-strip ${snapshot.diagnostics.errorSources || snapshot.diagnostics.interruptedScans ? 'is-warning' : ''}`}>
         <strong>{snapshot.scanBatch.status === 'running' ? `正在扫描 ${snapshot.scanBatch.completed}/${snapshot.scanBatch.total}` : '运行状态需要关注'}</strong>
@@ -437,19 +545,28 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
         <button type="button" onClick={() => setMaintenanceOpen(true)}>查看诊断</button>
       </div>}
 
-      {viewMode === 'overview' ? <OpportunityOverview snapshot={snapshot} loading={loading} loadError={loadError} workflowLabels={workflowLabels} formatMoney={money} onScan={startAllScans} onOpenDetails={() => void openDetails()} onOpenOpportunity={openOpportunityFromOverview} onOpenSources={() => setSourcesOpen(true)} onOpenHealth={() => setMaintenanceOpen(true)} onRetry={() => { setLoading(true); setLoadError(''); load().catch((error) => setLoadError(error instanceof Error ? error.message : '重新加载失败')).finally(() => setLoading(false)); }} /> : <div className="opportunity-workbench">
-        {getStoredUiAppearance() === 'modern' ? <aside className="modern-opportunity-filters"><label><span>检索机会</span><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="项目、采购人、地区" /></label><div><strong>商机收件箱</strong>{[['new', '新发现', snapshot.inboxCounts.new], ['tasks', '今日待办', snapshot.inboxCounts.tasks], ['changes', '重要变化', snapshot.inboxCounts.changes], ['due', '即将截止', snapshot.inboxCounts.due], ['relation', '待确认关联', snapshot.inboxCounts.relation]].map(([value, label, count]) => <button key={String(value)} type="button" className={inbox === value ? 'is-active' : ''} onClick={() => { setInbox(inbox === value ? '' : String(value)); setStatus(''); }}>{label}<small>{count}</small></button>)}</div><div><strong>机会视图</strong>{[['', '全部机会', snapshot.counts.total], ['new', '今日待看', snapshot.counts.new], ['review', '待人工判断', snapshot.counts.review], ['following', '重点跟进', snapshot.counts.following], ['abandoned', '已放弃', snapshot.counts.abandoned]].map(([value, label, count]) => <button key={String(label)} type="button" className={!inbox && status === value ? 'is-active' : ''} onClick={() => { setStatus(String(value)); setInbox(''); }}>{label}<small>{count}</small></button>)}</div><div><strong>监控方案</strong><button type="button" className={!monitorId ? 'is-active' : ''} onClick={() => setMonitorId('')}>全部方案</button>{snapshot.monitors.map((monitor) => <div className="modern-opportunity-monitor" key={monitor.monitorId}><button type="button" className={monitorId === monitor.monitorId ? 'is-active' : ''} onClick={() => setMonitorId(monitor.monitorId)}>{monitor.name}</button><button type="button" onClick={() => openMonitor(monitor)} aria-label={`编辑${monitor.name}`}>编辑</button><button type="button" onClick={() => openMonitor(monitor, true)} aria-label={`复制${monitor.name}`}>复制</button></div>)}</div></aside> : <aside className="opportunity-nav-panel">
-          <div className="opportunity-search"><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索项目、采购人、地区" /></div>
-          <div className="opportunity-inbox-section"><div className="opportunity-sidebar-title"><h3>商机收件箱</h3></div>{[
-            ['new', '新发现', snapshot.inboxCounts.new], ['tasks', '今日待办', snapshot.inboxCounts.tasks], ['changes', '重要变化', snapshot.inboxCounts.changes], ['due', '即将截止', snapshot.inboxCounts.due], ['relation', '待确认关联', snapshot.inboxCounts.relation],
-          ].map(([value, label, count]) => <button key={String(value)} type="button" className={inbox === value ? 'is-active' : ''} onClick={() => { setInbox(inbox === value ? '' : String(value)); setStatus(''); }}><span>{label}</span><b>{count}</b></button>)}</div>
+      {viewMode === 'overview' ? <OpportunityOverview snapshot={snapshot} loading={loading} loadError={loadError} workflowLabels={workflowLabels} formatMoney={money} onScan={startAllScans} onOpenDetails={() => void openDetails()} onOpenOpportunity={openOpportunityFromOverview} onOpenSources={() => setSourcesOpen(true)} onOpenHealth={() => setMaintenanceOpen(true)} onRetry={refreshList} /> : <div className="opportunity-workbench">
+        <div className="opportunity-compact-filters">
+          <input type="search" aria-label="检索机会" placeholder="搜索项目、采购人、地区" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+          <select aria-label="商机收件箱" value={inbox} onChange={(event) => { setInbox(event.target.value); setStatus(''); }}>
+            <option value="">全部机会</option>
+            {inboxOptions.map(([value, label]) => <option key={value} value={value}>{label}（{snapshot.inboxCounts[value]}）</option>)}
+          </select>
+          <select aria-label="监控方案" value={monitorId} onChange={(event) => setMonitorId(event.target.value)}>
+            <option value="">全部监控方案</option>
+            {snapshot.monitors.map((monitor) => <option key={monitor.monitorId} value={monitor.monitorId}>{monitor.name}</option>)}
+          </select>
+        </div>
+        {modern ? <aside className="modern-opportunity-filters"><label><span>检索机会</span><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="项目、采购人、地区" /></label><div><strong>商机收件箱</strong>{inboxOptions.map(([value, label]) => <button key={String(value)} type="button" className={inbox === value ? 'is-active' : ''} onClick={() => { setInbox(inbox === value ? '' : String(value)); setStatus(''); }}>{label}<small>{snapshot.inboxCounts[value]}</small></button>)}</div><div><strong>机会视图</strong>{[['', '全部机会', snapshot.counts.total], ['new', '今日待看', snapshot.counts.new], ['review', '待人工判断', snapshot.counts.review], ['following', '重点跟进', snapshot.counts.following], ['abandoned', '已放弃', snapshot.counts.abandoned]].map(([value, label, count]) => <button key={String(label)} type="button" className={!inbox && status === value ? 'is-active' : ''} onClick={() => { setStatus(String(value)); setInbox(''); }}>{label}<small>{count}</small></button>)}</div><div><strong>监控方案</strong><button type="button" className={!monitorId ? 'is-active' : ''} onClick={() => setMonitorId('')}>全部方案</button>{snapshot.monitors.map((monitor) => <div className="modern-opportunity-monitor" key={monitor.monitorId}><button type="button" className={monitorId === monitor.monitorId ? 'is-active' : ''} onClick={() => setMonitorId(monitor.monitorId)}>{monitor.name}</button><button type="button" onClick={() => openMonitor(monitor)} aria-label={`编辑${monitor.name}`}>编辑</button><button type="button" onClick={() => openMonitor(monitor, true)} aria-label={`复制${monitor.name}`}>复制</button></div>)}</div></aside> : <aside className="opportunity-nav-panel">
+          <div className="opportunity-search"><input aria-label="检索机会" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索项目、采购人、地区" /></div>
+          <div className="opportunity-inbox-section"><div className="opportunity-sidebar-title"><h3>商机收件箱</h3></div>{inboxOptions.map(([value, label]) => <button key={String(value)} type="button" className={inbox === value ? 'is-active' : ''} onClick={() => { setInbox(inbox === value ? '' : String(value)); setStatus(''); }}><span>{label}</span><b>{snapshot.inboxCounts[value]}</b></button>)}</div>
           <nav className="opportunity-views" aria-label="机会视图">
             {[
               ['', '全部机会', snapshot.counts.total], ['new', '今日待看', snapshot.counts.new], ['review', '待人工判断', snapshot.counts.review],
               ['following', '重点跟进', snapshot.counts.following], ['abandoned', '已放弃', snapshot.counts.abandoned],
             ].map(([value, label, count]) => <button key={String(label)} type="button" className={!inbox && status === value ? 'is-active' : ''} onClick={() => { setStatus(String(value)); setInbox(''); }}><span>{label}</span><b>{count}</b></button>)}
           </nav>
-          <div className="opportunity-sidebar-section"><div className="opportunity-sidebar-title"><h3>监控方案</h3><button type="button" onClick={() => openMonitor()}>＋</button></div>
+          <div className="opportunity-sidebar-section"><div className="opportunity-sidebar-title"><h3>监控方案</h3></div>
             <button type="button" className={`opportunity-monitor-link ${!monitorId ? 'is-active' : ''}`} onClick={() => setMonitorId('')}><span>全部方案</span></button>
             {snapshot.monitors.map((monitor) => { const ruleSummary = monitor.optionalKeywords.slice(0, 2).join(' · ') || '自定义规则'; return <div key={monitor.monitorId} className={`opportunity-monitor-entry ${monitorId === monitor.monitorId ? 'is-active' : ''}`}><button type="button" className="opportunity-monitor-link" title={`${monitor.name}\n${ruleSummary}`} onClick={() => setMonitorId(monitor.monitorId)}><span>{monitor.name}</span><small>{ruleSummary}</small></button><div><button type="button" onClick={() => openMonitor(monitor)}>编辑</button><button type="button" onClick={() => openMonitor(monitor, true)}>复制</button></div></div>; })}
           </div>
@@ -457,29 +574,29 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
         </aside>}
 
         <main className="opportunity-list-panel">
-          <div className="opportunity-list-head"><div><strong>{inbox ? ({ new: '新发现', tasks: '今日待办', changes: '重要变化', due: '即将截止', relation: '待确认关联' }[inbox]) : status ? statusLabels[status as OpportunityStatus] : monitorId ? '方案匹配结果' : '全部机会'}</strong><span>共 {activeItems.length} 条{enterpriseProfileConfigured ? ' · 画像匹配优先' : ''}</span></div><div className="opportunity-list-tools"><button type="button" className={batchMode ? 'is-active' : ''} onClick={() => { setBatchMode(!batchMode); setSelectedIds([]); }}>{batchMode ? '退出批量' : '批量处理'}</button><select aria-label="状态筛选" value={status} onChange={(event) => { setStatus(event.target.value); setInbox(''); }}><option value="">全部状态</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div></div>
-          {batchMode && <div className="opportunity-batch-bar"><label><input type="checkbox" checked={activeItems.length > 0 && selectedIds.length === activeItems.length} onChange={(event) => setSelectedIds(event.target.checked ? activeItems.map((item) => item.opportunityId) : [])} />全选</label><span>已选 {selectedIds.length} 条</span><select aria-label="批量状态" value={batchStatus} onChange={(event) => setBatchStatus(event.target.value)}><option value="">状态不变</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><input aria-label="批量负责人" value={batchOwner} onChange={(event) => setBatchOwner(event.target.value)} placeholder="分配负责人" /><button type="button" onClick={() => { if (!selectedIds.length) return showToast('请先勾选需要处理的机会', 'info'); if (!batchStatus && !batchOwner.trim()) return showToast('请选择目标状态或填写负责人', 'info'); setConfirmAction('bulk'); }} disabled={saving || !selectedIds.length}>应用</button></div>}
+          <div className="opportunity-list-head"><div><strong>{inbox ? inboxOptions.find(([value]) => value === inbox)?.[1] : status ? statusLabels[status as OpportunityStatus] : monitorId ? '方案匹配结果' : '全部机会'}</strong><span>共 {activeItems.length} 条{enterpriseProfileConfigured ? ' · 画像匹配优先' : ''}</span></div><div className="opportunity-list-tools"><button type="button" className={batchMode ? 'is-active' : ''} onClick={() => { setBatchMode(!batchMode); setSelectedIds([]); }}>{batchMode ? '退出批量' : '批量处理'}</button><select aria-label="状态筛选" value={status} onChange={(event) => { setStatus(event.target.value); setInbox(''); }}><option value="">全部状态</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div></div>
+          {batchMode && !loading && !loadError && <div className="opportunity-batch-bar"><label><input type="checkbox" checked={activeItems.length > 0 && selectedIds.length === activeItems.length} onChange={(event) => setSelectedIds(event.target.checked ? activeItems.map((item) => item.opportunityId) : [])} />全选</label><span>已选 {selectedIds.length} 条</span><select aria-label="批量状态" value={batchStatus} onChange={(event) => setBatchStatus(event.target.value)}><option value="">状态不变</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><input aria-label="批量负责人" value={batchOwner} onChange={(event) => setBatchOwner(event.target.value)} placeholder="分配负责人" /><button type="button" onClick={() => { if (!selectedIds.length) return showToast('请先勾选需要处理的机会', 'info'); if (!batchStatus && !batchOwner.trim()) return showToast('请选择目标状态或填写负责人', 'info'); setConfirmAction('bulk'); }} disabled={saving || keyword !== deferredKeyword || !selectedIds.length}>应用</button></div>}
           <div className="opportunity-list-scroll">
-            {loading ? <div className="opportunity-list-skeleton" aria-label="正在加载本地机会库">{[0, 1, 2, 3].map((item) => <div key={item}><i /><span /><span /><small /></div>)}</div> : loadError ? <div className="opportunity-empty is-error"><strong>机会库加载失败</strong><span>{loadError}</span><button type="button" className="secondary-action" onClick={() => { setLoading(true); setLoadError(''); load().catch((error) => setLoadError(error instanceof Error ? error.message : '重新加载失败')).finally(() => setLoading(false)); }}>重新加载</button></div> : activeItems.length ? <>{visibleItems.map((item) => {
+            {loading ? <div className="opportunity-list-skeleton" aria-label="正在加载本地机会库">{[0, 1, 2, 3].map((item) => <div key={item}><i /><span /><span /><small /></div>)}</div> : loadError ? <div className="opportunity-empty is-error"><strong>机会库加载失败</strong><span>{loadError}</span><button type="button" className="secondary-action" onClick={refreshList}>重新加载</button></div> : activeItems.length ? <>{visibleItems.map((item) => {
               const due = deadline(item.bidDeadline);
               return <div key={item.opportunityId} className={`opportunity-list-row ${batchMode ? 'is-batch' : ''}`}>{batchMode && <label className="opportunity-row-check"><input type="checkbox" checked={selectedIds.includes(item.opportunityId)} onChange={(event) => setSelectedIds(event.target.checked ? [...selectedIds, item.opportunityId] : selectedIds.filter((id) => id !== item.opportunityId))} /><span className="sr-only">选择 {item.title}</span></label>}<button type="button" className={`opportunity-list-item ${selectedId === item.opportunityId ? 'is-selected' : ''}`} onClick={() => selectOpportunity(item.opportunityId)}>
                 <div className="opportunity-item-top"><span className={`opportunity-grade is-${item.valueScore >= 72 ? 'high' : item.valueScore >= 48 ? 'medium' : 'low'}`}>{item.valueScore}</span><div><strong title={item.title}>{item.title}</strong><span title={`${item.noticeType} · ${item.buyer || '采购人待确认'} · ${item.region || '地区待确认'}`}>{item.noticeType} · {item.buyer || '采购人待确认'} · {item.region || '地区待确认'}</span>{item.projectClusterId && <small>项目链路 · {item.announcementStage === 'intention' ? '意向阶段' : item.announcementStage === 'tender' ? '采购公告阶段' : item.noticeType}</small>}</div></div>
                 <div className="opportunity-item-meta"><span>{money(item.budget)}</span><span className={`is-${due.level}`}>{due.text}</span><em>{statusLabels[item.status]}</em></div>
                 <div className="opportunity-item-tags">{Boolean(item.enterpriseMatchScore) && <span className={`is-enterprise-match is-${item.enterpriseMatchLevel}`} title={item.enterpriseMatchReasons?.join('；')}>画像匹配 {item.enterpriseMatchScore}</span>}{item.matchedKeywords.slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}{item.riskFlags.slice(0, 1).map((risk) => <span key={risk} className="is-risk">{risk}</span>)}</div>
               </button></div>;
-            })}{visibleItems.length < activeItems.length && <button type="button" className="opportunity-load-more" onClick={() => setVisibleCount((count) => count + opportunityPageSize)}>继续加载（已显示 {visibleItems.length} / {activeItems.length}）</button>}</> : <div className="opportunity-empty"><strong>当前视图暂无机会</strong><span>可以录入公告、导入本地文件，或调整筛选条件。</span><button type="button" className="primary-action" onClick={openCreate}>录入第一条机会</button></div>}
+            })}{visibleItems.length < activeItems.length && <button type="button" className="opportunity-load-more" onClick={() => setVisibleCount((count) => count + opportunityPageSize)}>继续加载（已显示 {visibleItems.length} / {activeItems.length}）</button>}</> : <div className="opportunity-empty"><strong>当前视图暂无机会</strong><span>可以录入公告、导入本地文件，或调整筛选条件。</span></div>}
           </div>
         </main>
 
-        <aside className="opportunity-detail-panel">
+        <aside className="opportunity-detail-panel" key={selectedId}>
           {selected ? <>
             <div className="opportunity-decision-board">
             <div className="opportunity-detail-head"><div><span className={`opportunity-recommendation ${selected.recommendation.includes('过期') ? 'is-danger' : ''}`}>{selected.recommendation}</span><h3 title={selected.title}>{selected.title}</h3><p title={`${selected.sourceName} · ${selected.noticeType} · ${workflowLabels[selected.workflowStage]}`}>{selected.sourceName} · {selected.noticeType} · {workflowLabels[selected.workflowStage]}</p></div><button type="button" className="detail-edit-button" onClick={openEdit}>编辑</button></div>
             <div className="opportunity-decision-strip"><article><span>资格门槛</span><strong>{selected.qualificationStatus === 'unknown' ? '待核验' : selected.qualificationStatus}</strong></article><article><span>商机价值</span><strong>{selected.valueScore}</strong></article><article><span>投标准备</span><strong>{selected.feasibilityScore}</strong></article><article><span>截止时间</span><strong className={`is-${selectedDeadline?.level}`}>{selectedDeadline?.text}</strong></article></div>
-            <div className="opportunity-detail-actions"><button type="button" className="primary-action" onClick={() => changeStatus('following')}>跟进</button><button type="button" className="secondary-action" onClick={() => changeStatus('review')}>待判断</button><button type="button" className="secondary-action" onClick={() => changeStatus('abandoned')}>放弃</button></div>
+            <div className="opportunity-detail-actions"><button type="button" className="primary-action" disabled={saving} onClick={() => changeStatus('following')}>跟进</button><button type="button" className="secondary-action" disabled={saving} onClick={() => changeStatus('review')}>待判断</button><button type="button" className="secondary-action" disabled={saving} onClick={() => changeStatus('abandoned')}>放弃</button></div>
             </div>
             <nav className="opportunity-detail-tabs" role="tablist" aria-label="机会详情" onKeyDown={handleTabListKeyDown}>{[['summary', '决策概要'], ['decision', '投标决策'], ['timeline', `项目时间线${(selected.projectTimeline?.length || 0) > 1 ? ` ${selected.projectTimeline?.length}` : ''}`], ['content', '公告原文'], ['events', '跟进记录']].map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={detailTab === value} tabIndex={detailTab === value ? 0 : -1} className={detailTab === value ? 'is-active' : ''} onClick={() => setDetailTab(value as typeof detailTab)}>{label}</button>)}</nav>
-            <div className="opportunity-detail-scroll">
+            <div className="opportunity-detail-scroll" key={detailTab}>
               {detailTab === 'summary' && <div className="opportunity-detail-stack">
                 <section><h4>关键信息</h4><dl><div><dt>采购人</dt><dd>{selected.buyer || '待确认'}</dd></div><div><dt>预算</dt><dd>{money(selected.budget)}</dd></div><div><dt>项目编号</dt><dd>{selected.projectCode || '待确认'}</dd></div><div><dt>负责人</dt><dd>{selected.owner || '未分配'}</dd></div></dl></section>
                 {(selected.awardSupplier || selected.terminationReason || selected.changeSummary) && <section className={`opportunity-lifecycle-result is-${selected.announcementStage}`}><h4>{selected.announcementStage === 'result' ? '采购结果' : selected.announcementStage === 'terminated' ? '终止结论' : '公告变化'}</h4>{selected.awardSupplier && <dl><div><dt>中标供应商</dt><dd>{selected.awardSupplier}</dd></div><div><dt>成交金额</dt><dd>{money(selected.awardAmount)}</dd></div></dl>}<p>{selected.terminationReason || selected.changeSummary}</p></section>}
@@ -498,10 +615,10 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
               </div>}
               {detailTab === 'decision' && <div className="opportunity-decision-workspace">
                 <section><div className="opportunity-decision-section-head"><div><h4>投标决策流程</h4><p>从线索初筛推进到资格核验、决策评审和正式立项。</p></div><span>{workflowLabels[decisionDraft.workflowStage]}</span></div>
-                  <div className="opportunity-stage-track">{(Object.entries(workflowLabels) as Array<[OpportunityWorkflowStage, string]>).map(([value, label]) => <button type="button" key={value} className={decisionDraft.workflowStage === value ? 'is-active' : ''} onClick={() => setDecisionDraft({ ...decisionDraft, workflowStage: value })}><i />{label}</button>)}</div>
+                  <div className="opportunity-stage-track">{(Object.entries(workflowLabels) as Array<[OpportunityWorkflowStage, string]>).map(([value, label]) => <button type="button" key={value} className={decisionDraft.workflowStage === value ? 'is-active' : ''} onClick={() => editDecision({ workflowStage: value })}><i />{label}</button>)}</div>
                 </section>
-                <section><h4>决策结论</h4><div className="opportunity-decision-choices">{([['undecided', '暂未决策'], ['bid', '决定投标'], ['no_bid', '决定不投']] as Array<[OpportunityDecisionOutcome, string]>).map(([value, label]) => <button type="button" className={decisionDraft.decisionOutcome === value ? `is-active is-${value}` : ''} key={value} onClick={() => setDecisionDraft({ ...decisionDraft, decisionOutcome: value })}>{label}</button>)}</div><div className="opportunity-decision-fields"><label><span>决策完成期限</span><input type="datetime-local" value={decisionDraft.decisionDueAt} onChange={(event) => setDecisionDraft({ ...decisionDraft, decisionDueAt: event.target.value })} /></label><label className="is-wide"><span>{decisionDraft.decisionOutcome === 'no_bid' ? '不投标原因 *' : '决策依据与备注'}</span><textarea rows={3} value={decisionDraft.decisionReason} onChange={(event) => setDecisionDraft({ ...decisionDraft, decisionReason: event.target.value })} /></label></div></section>
-                <section><h4>下一步行动</h4><div className="opportunity-decision-fields"><label className="is-wide"><span>行动内容</span><input value={decisionDraft.nextAction} onChange={(event) => setDecisionDraft({ ...decisionDraft, nextAction: event.target.value })} placeholder="例如：核验信息安全资质有效期" /></label><label><span>行动期限</span><input type="datetime-local" value={decisionDraft.nextActionDueAt} onChange={(event) => setDecisionDraft({ ...decisionDraft, nextActionDueAt: event.target.value })} /></label></div></section>
+                <section><h4>决策结论</h4><div className="opportunity-decision-choices">{([['undecided', '暂未决策'], ['bid', '决定投标'], ['no_bid', '决定不投']] as Array<[OpportunityDecisionOutcome, string]>).map(([value, label]) => <button type="button" className={decisionDraft.decisionOutcome === value ? `is-active is-${value}` : ''} key={value} onClick={() => editDecision({ decisionOutcome: value })}>{label}</button>)}</div><div className="opportunity-decision-fields"><label><span>决策完成期限</span><input type="datetime-local" value={decisionDraft.decisionDueAt} onChange={(event) => editDecision({ decisionDueAt: event.target.value })} /></label><label className="is-wide"><span>{decisionDraft.decisionOutcome === 'no_bid' ? '不投标原因 *' : '决策依据与备注'}</span><textarea rows={3} value={decisionDraft.decisionReason} onChange={(event) => editDecision({ decisionReason: event.target.value })} /></label></div></section>
+                <section><h4>下一步行动</h4><div className="opportunity-decision-fields"><label className="is-wide"><span>行动内容</span><input value={decisionDraft.nextAction} onChange={(event) => editDecision({ nextAction: event.target.value })} placeholder="例如：核验信息安全资质有效期" /></label><label><span>行动期限</span><input type="datetime-local" value={decisionDraft.nextActionDueAt} onChange={(event) => editDecision({ nextActionDueAt: event.target.value })} /></label></div></section>
                 <section className="opportunity-tender-handoff"><div><h4>正式招标文件</h4>{selected.tenderFile ? <p><strong>{selected.tenderFile.fileName}</strong><span>{selected.tenderFile.parserLabel || '本地解析'} · {new Date(selected.tenderFile.importedAt).toLocaleString()}</span></p> : <p>导入正式招标文件后，可直接流转到资格分析和投标内容生产环节。</p>}</div><button type="button" className="secondary-action" onClick={importTenderFile} disabled={saving}>{selected.tenderFile ? '重新导入' : '导入文件'}</button></section>
                 {selected.tenderFile && <section className="opportunity-handoff-actions"><h4>进入投标生产</h4><p>同一份本地招标文件会写入目标模块，不重复解析。</p><div><button type="button" onClick={() => sendTender('technical-plan')} disabled={saving}>技术方案</button><button type="button" onClick={() => sendTender('rejection-check')} disabled={saving}>废标项检查</button><button type="button" onClick={createPresales} disabled={saving}>售前工作台</button></div></section>}
                 <button type="button" className="primary-action opportunity-save-decision" onClick={saveDecisionWorkflow} disabled={saving}>{saving ? '保存中…' : '保存决策流程'}</button>
@@ -544,7 +661,7 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
         <section className="opportunity-diagnostic-issues"><div className="opportunity-diagnostic-issues-head"><div><h4>具体问题</h4><p>按严重程度和发生时间排序</p></div><strong>{snapshot.diagnostics.issues.length} 项</strong></div>{snapshot.diagnostics.issues.length ? <div>{snapshot.diagnostics.issues.map((issue) => <article key={issue.issueId} className={`is-${issue.severity}`}><span className="opportunity-diagnostic-severity">{issue.severity === 'error' ? '异常' : '警告'}</span><div><strong>{issue.objectName}</strong><b>{issue.title}</b><p>{issue.detail}</p><small>{issue.occurredAt ? new Date(issue.occurredAt).toLocaleString() : '发生时间待确认'}{issue.affectedCount > 0 ? `　影响记录 ${issue.affectedCount} 条` : ''}</small></div><button type="button" disabled={issue.kind === 'source' && snapshot.scans[issue.sourceId]?.status === 'running'} onClick={() => handleDiagnosticIssue(issue)}>{issue.kind === 'source' ? snapshot.scans[issue.sourceId]?.status === 'running' ? '扫描中' : '重新扫描' : '查看机会'}</button></article>)}</div> : <div className="opportunity-diagnostic-empty"><strong>当前没有需要处理的异常</strong><span>数据源扫描和机会分析运行正常。</span></div>}</section>
       </Dialog.Content></Dialog.Portal></Dialog.Root>
 
-      <OpportunityConfirmDialog open={confirmAction === 'bulk'} title="确认批量更新" description={`将更新 ${selectedIds.length} 条机会${batchStatus ? `，状态改为“${statusLabels[batchStatus as OpportunityStatus]}”` : ''}${batchOwner.trim() ? `，负责人设为“${batchOwner.trim()}”` : ''}。每条机会都会保留操作记录。`} confirmLabel="确认更新" busy={saving} onOpenChange={(open) => !open && setConfirmAction(null)} onConfirm={runBulkUpdate} />
+      <OpportunityConfirmDialog open={confirmAction === 'bulk' && selectedIds.length > 0} title="确认批量更新" description={`将更新 ${selectedIds.length} 条机会${batchStatus ? `，状态改为“${statusLabels[batchStatus as OpportunityStatus]}”` : ''}${batchOwner.trim() ? `，负责人设为“${batchOwner.trim()}”` : ''}。每条机会都会保留操作记录。`} confirmLabel="确认更新" busy={saving} onOpenChange={(open) => !open && setConfirmAction(null)} onConfirm={runBulkUpdate} />
       <OpportunityConfirmDialog open={confirmAction === 'delete-monitor'} title="删除监控方案" description={`确定删除“${monitorDraft.name}”吗？对应的机会命中关系会同步清理并按剩余方案重新匹配。`} confirmLabel="确认删除" danger busy={saving} onOpenChange={(open) => !open && setConfirmAction(null)} onConfirm={deleteCurrentMonitor} />
 
       <Dialog.Root open={sourcesOpen} onOpenChange={setSourcesOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="opportunity-dialog source-dialog"><div className="opportunity-dialog-head"><div><Dialog.Title>公告数据源</Dialog.Title><Dialog.Description>扫描只在用户主动触发时执行。不会绕过登录、验证码或访问限制，也不会在失败时填充演示数据。</Dialog.Description></div><Dialog.Close className="dialog-close">×</Dialog.Close></div>

@@ -3,9 +3,15 @@ const path = require('node:path');
 const { getAiLogsDir, getKnowledgeBaseDir, getCredentialLibraryDir } = require('../utils/paths.cjs');
 
 // 分类和交互参考上游 storageSpaceService；路径、引用查询和任务保护适配本地版。
-function createStorageSpaceService({ app, db, taskService, browserSession }) {
+function createStorageSpaceService({ app, db, taskService, browserSession, shell }) {
   const root = path.resolve(app.getPath('userData'));
   let cleaning = false;
+  const bid = require('./bidStorage.cjs').createBidStorage({root, taskService, shell});
+  async function manageBid(action) {
+    if (cleaning) throw Error('正在核对或清理文件，请稍候。');
+    cleaning = true;
+    try { return await action(); } finally { cleaning = false; }
+  }
   async function children(directory) {
     try {
       if (!(await fsp.lstat(directory)).isDirectory()) return [];
@@ -100,7 +106,7 @@ function createStorageSpaceService({ app, db, taskService, browserSession }) {
       groups: [
         { id: 'legacy', label: '历史遗留文件', description: '已无数据库引用的知识库文档和资信图片', bytes: sum(legacyItems), items: legacyItems },
         { id: 'temporary', label: '临时、缓存、日志', description: '可重新产生的页面缓存和开发日志', bytes: sum(temporaryItems), items: temporaryItems },
-        { id: 'protected', label: '保留的数据', description: '业务资料、配置、数据库、智能体会话和更新文件', bytes: protectedBytes, items: [{ id: 'business', label: '业务与运行数据', description: '保留正在使用的资料；未确认引用关系的文件不参与清理', bytes: protectedBytes }] },
+        { id: 'protected', label: '保留的数据', description: '业务资料、配置、数据库、智能体会话和更新文件', bytes: protectedBytes, items: [{ id: 'business', label: '业务与运行数据', description: '保留正在使用的资料；生成配图和方案临时文件可单独预览后清理', bytes: protectedBytes }] },
       ],
     };
   }
@@ -141,6 +147,10 @@ function createStorageSpaceService({ app, db, taskService, browserSession }) {
       return { freedBytes, failedCount, skipped, usage };
     } finally { cleaning = false; }
   }
-  return { getUsage, clean };
+  return {
+    getUsage, clean,
+    previewBidFiles: () => manageBid(bid.previewFiles),
+    trashBidFiles: request => manageBid(() => bid.trashFiles(request)),
+  };
 }
 module.exports = { createStorageSpaceService };

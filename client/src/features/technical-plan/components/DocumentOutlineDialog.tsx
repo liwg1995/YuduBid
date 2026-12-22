@@ -1,12 +1,13 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
-import { useToast } from '../../../shared/ui';
+import { useAppDialog, useToast } from '../../../shared/ui';
 import type { BackgroundTaskState } from '../types';
 import './documentOutline.css';
 
 type Question = NonNullable<NonNullable<BackgroundTaskState['stats']>['outlineQuestion']>;
 
-export function DocumentOutlineDialog({taskId,question}:{taskId:string;question:Question}) {
+export function DocumentOutlineDialog({taskId,question,replacing}:{taskId:string;question:Question;replacing:boolean}) {
+  const { confirm } = useAppDialog();
   const [open,setOpen] = useState(true);
   const [items,setItems] = useState(question.items || []);
   const [checked,setChecked] = useState(()=>new Set(items.map(item=>item.id)));
@@ -37,6 +38,11 @@ export function DocumentOutlineDialog({taskId,question}:{taskId:string;question:
   async function submit(cancel=false) {
     setSaving(true);
     try {
+      if (review && replacing && !cancel && !await confirm({
+        title: '用文档目录替换当前目录？',
+        description: '应用后将清空事实大纲、全部正文（含手动修改）和生成进度，需要重新生成。取消可继续核对。',
+        confirmLabel: '确认替换并清空', danger: true,
+      })) return;
       await window.yibiao!.tasks.answerOutlineQuestion({
         taskId,questionId:question.id,
         answer:{items,selectedIds:[...checked],instructions,action:cancel?'stop':review?'apply':'generate'},

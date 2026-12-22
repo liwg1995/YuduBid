@@ -4,7 +4,7 @@ export type TechnicalPlanStep = 'document-analysis' | 'generation-settings' | 'b
 export type TechnicalPlanWorkflowKind = 'technical-plan' | 'existing-plan-expansion';
 export type BidAnalysisMode = 'key' | 'full';
 export type BidAnalysisTaskStatus = 'idle' | 'running' | 'success' | 'error';
-export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation';
+export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation' | 'content-revision' | 'industry-schedule';
 export type BackgroundTaskStatus = 'running' | 'pausing' | 'stopping' | 'stopped' | 'paused' | 'success' | 'error';
 export type ContentGenerationSectionStatus = 'idle' | 'running' | 'success' | 'error';
 export type ContentTableRequirement = 'none' | 'light' | 'moderate' | 'heavy';
@@ -15,10 +15,12 @@ export interface ContentGenerationOptions {
   parentMode?: 'auto' | 'leaves' | 'all';
   parentOverrides?: Record<string, 'write' | 'skip'>;
   overviewIds?: string[];
+  chapterModelIds?: Record<string, string>;
   overviewOverrides?: Record<string, {regular?:boolean; words?:number; figure?:boolean; table?:boolean}>;
   rebuildAutoSubchapters?: boolean;
   bidGenerationScope?: 'technical' | 'complete' | 'business';
   bidderCompanyId?: string;
+  bidderMaterials?: import('../../utils/bidderMaterials.mjs').BidderMaterial[];
   useSvgImages?: boolean;
   imageQuantity?: number;
   maxFiguresPerSection?: number;
@@ -77,7 +79,18 @@ export interface BackgroundTaskState {
   pause_requested?: boolean;
   stop_requested?: boolean;
   stats?: {
-    meter?: {tokens:number;input:number;output:number;unknown:number;reported:number;elapsedMs:number;remainingMs?:number};
+    meter?: {
+      tokens: number;
+      input: number;
+      output: number;
+      unknown: number;
+      reported: number;
+      elapsedMs: number;
+      remainingMs?: number;
+      phased?: boolean;
+      batchMs?: Record<string, number>;
+    };
+    scheduleId?: string;
     lastFactFailure?: string;
     bidReview?: { mode: BidAnalysisMode; scope: string; items: BidAnalysisTasks };
     outlineQuestion?: {
@@ -95,6 +108,10 @@ export interface BackgroundTaskState {
       phase: 'planning' | 'generating' | 'outline-expanding' | 'expanding' | 'auditing' | 'illustrating' | 'layout-checking' | 'validating-images' | 'done';
       planning_total: number;
       planning_completed: number;
+      retry_mode?: 'figure' | 'text';
+      retry_total?: number;
+      retry_completed?: number;
+      retry_success?: number;
       generation_total: number;
       generation_completed: number;
       outline_expansion_total?: number;
@@ -209,6 +226,7 @@ export interface ExpansionDraft {
   sectionOptions: Record<string, {words:number; direction:string}>;
 }
 export interface ExpansionPlanRow {
+  modelPresetId?: string;
   id: string;
   title: string;
   mode: string;
@@ -250,7 +268,17 @@ export interface ContentGenerationRuntimeState {
   expansionTaskId?: string;
   retryFiguresOnly?: boolean;
   draft?: ExpansionDraft;
-  review?: { figureFailures?: Record<string,string[]>; owners:Record<string,string>; versions: Record<string, ExpansionVersion[]>; records:Record<string,{model?:string;direction?:string;summarySourceWords?:number;summaryOnly?:boolean;sourceReplaced?:boolean;references?:ExpansionReference[]}> };
+  review?: {
+    figureFailures?: Record<string,string[]>;
+    figureFailureReasons?: Record<string,Record<string,string>>;
+    failedSvgModes?: Record<string,NonNullable<ContentGenerationOptions['svgMode']>>;
+    failedSvgDirections?: Record<string,string>;
+    figureDirections?: Record<string,string>;
+    flowTableFailures?: Record<string,boolean>;
+    owners:Record<string,string>;
+    versions: Record<string, ExpansionVersion[]>;
+    records:Record<string,{model?:string;direction?:string;summarySourceWords?:number;summaryOnly?:boolean;sourceReplaced?:boolean;references?:ExpansionReference[]}>;
+  };
   rebuildScopes?: Record<string,{ids:string[];count:number}>;
   section_phases?: Record<string,{ childIds?:string[]; warning?:string }>;
   summaryIds?: string[];
@@ -276,6 +304,8 @@ export interface ContentGenerationRuntimeState {
 }
 
 export interface TechnicalPlanTenderFile {
+  writing?: { id:string; title:string; lot:string; count:number; pending?:boolean };
+  fileCount?: number;
   fileName: string;
   markdownPath: string;
   markdownChars: number;
@@ -298,6 +328,7 @@ export interface TechnicalPlanOriginalPlanFile {
 }
 
 export interface TechnicalPlanState {
+  initialExportTemplateId?: string;
   projectId?: string;
   projectName?: string;
   workflowKind: TechnicalPlanWorkflowKind;
@@ -321,8 +352,10 @@ export interface TechnicalPlanState {
   globalFactsTask?: BackgroundTaskState;
   globalFacts: GlobalFactGroupState[];
   contentGenerationTask?: BackgroundTaskState;
+  revisionTask?: BackgroundTaskState;
+  scheduleTask?: BackgroundTaskState;
   contentGenerationOptions?: ContentGenerationOptions;
-  generationSettingsSnapshot?: { bidGenerationScope?: 'technical' | 'business' | 'complete'; minimumWords: number; maximumWords?: number; sectionWords?: number };
+  generationSettingsSnapshot?: { bidGenerationScope?: 'technical' | 'business' | 'complete'; minimumWords: number; maximumWords?: number; sectionWords?: number; preserveReviewedText?: boolean };
   contentGenerationSections: ContentGenerationSections;
   contentGenerationPlans: ContentGenerationPlans;
   contentGenerationRuntime?: ContentGenerationRuntimeState;
@@ -358,6 +391,55 @@ export interface TechnicalPlanProjectPayload {
   workflowKind?: TechnicalPlanWorkflowKind;
   projectId?: string;
   project_id?: string;
+}
+
+export interface TenderDocument {
+  id: string;
+  version: number;
+  fileName: string;
+  category: string;
+  scope: string;
+  contentHash: string;
+  sourceHash: string | null;
+  markdownChars: number;
+  parserLabel?: string;
+  importedAt?: string;
+}
+export interface TenderDraft {
+  token: string;
+  files: TenderDocument[];
+  original: TenderDocument[];
+  categories: string[];
+  selectedId?: string;
+  removed: string[];
+  primaryChanged: boolean;
+  hasReview: boolean;
+  usingBasis: boolean;
+  /** 当前写作版本对应清单开头的文件数。后续附件须另行核对启用。 */
+  basisFileCount: number;
+  message?: string;
+}
+export type TenderEdit = { action:'begin' } | { action:'add'; token:string; id?:string; droppedFiles?:File[] }
+  | { action:'replace'|'remove'|'primary'; token:string; id:string };
+type TenderFileChange = TechnicalPlanProjectPayload & {
+  token: string;
+  attributes: Pick<TenderDocument, 'id' | 'version' | 'category' | 'scope'>[];
+};
+export interface TenderFilesApi {
+  (payload:TechnicalPlanProjectPayload & TenderEdit):Promise<TenderDraft>;
+  (payload:TechnicalPlanProjectPayload & {action:'preview'; token:string; id:string}):Promise<{markdown:string}>;
+  (payload:TechnicalPlanProjectPayload & {action:'cancel'; token:string}):Promise<void>;
+  (payload:TenderFileChange & {action:'removal-impact'}):Promise<{
+    impact: import('./tenderRequirements').TenderRemovalImpact;
+  }>;
+  (payload:TenderFileChange & {action:'review-removal'; impactToken:string; confirmReview:true; scope:import('./tenderRequirements').TenderReviewScope}):Promise<
+    {cancelled:true} | {impact:import('./tenderRequirements').TenderRemovalImpact}
+  >;
+  (payload:TechnicalPlanProjectPayload & {action:'removal-review-progress'; token:string}):Promise<{batch:number; completed:number}>;
+  (payload:TechnicalPlanProjectPayload & {action:'stop-removal-review'; token:string}):Promise<void>;
+  (payload:TenderFileChange & {action:'apply'; confirmPrimary:boolean; confirmReset?:boolean;
+    impactToken?:string; indices?:number[]}):Promise<{state:TechnicalPlanState; markdown:string; message:string;
+      checks?: import('./tenderRequirements').TenderConsistencyCheck[]}>;
 }
 
 export type PlanExpansionPreviewBlock =

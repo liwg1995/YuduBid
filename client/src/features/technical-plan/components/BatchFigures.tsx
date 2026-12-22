@@ -1,8 +1,10 @@
+import { ContentToolAction } from './ContentTools';
 import { Pencil2Icon, UpdateIcon, MixerHorizontalIcon } from '@radix-ui/react-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OutlineItem } from '../../../shared/types';
 import type { TechnicalPlanProjectPayload } from '../types';
-import { figureBlocks, replaceFigure } from '../../../shared/utils/figureDocument.mjs';
+import { styleMermaid } from '../../../shared/utils/mermaidSource.mjs';
+import { illustrationBlocks, replaceFigure } from '../../../shared/utils/figureDocument.mjs';
 import type {
   FigureDraft,
   FigureResponse,
@@ -32,6 +34,7 @@ type EditSession = {
 type Result = {
   notices?: string[];
   preview?: string;
+  originalPreview?: string;
   draft?: FigureDraft;
   edited?: boolean;
   keepTable?: boolean;
@@ -48,11 +51,14 @@ interface Props extends TechnicalPlanProjectPayload {
 }
 function images(items: OutlineItem[]) {
   return items.flatMap((item) =>
-    figureBlocks(item.content || '').map((row) => ({
+    illustrationBlocks(item.content || '').map((row, index) => ({
       ...row,
+      index,
+      format: row.mermaid ? 'Mermaid' : isLocalFigure(row.url) ? 'SVG'
+        : /^yibiao-asset:\/\/generated-images\/html-[a-f\d-]{36}\.png$/.test(row.url) ? 'HTML' : '',
       item,
       title: row.title || item.title,
-      key: JSON.stringify([item.id, row.index, row.url]),
+      key: JSON.stringify([item.id, index, row.mermaid ? row.start : row.url]),
     })),
   );
 }
@@ -86,11 +92,16 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
   const [usage, setUsage] = useState({ tokens: 0, unknown: 0 });
   const palette = theme || defaults?.figureTheme || 'software';
   const signature = JSON.stringify(local ? [local, palette, style] : [local, theme, kind, direction]);
-  const eligible = local ? list.filter((row) => isLocalFigure(row.url)) : list;
+  const redrawable = list.filter(row => !row.mermaid);
+  const eligible = local ? list.filter(row => row.format) : redrawable;
+
   const visible = eligible.filter((row) =>
     (row.item.title + ' ' + row.title).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const picked = eligible.filter((row) => selected.includes(row.key));
+  const scope = picked.length ? picked : eligible;
+  const hasSvg = scope.some(row => row.format === 'SVG');
+  const mixed = scope.some(row => row.format !== 'SVG');
   const active = (key: string) => {
     // 手动编辑的图稿单独保留，切换批量参数不覆盖用户对节点和连线的修改。
     if (results[key]?.edited) return results[key];
@@ -102,7 +113,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
   const ready = picked.filter((row) => !!imageUrl(row.key));
   const outdated = local ? 0 : picked.filter((row) => results[row.key]?.figure && !active(row.key)).length;
   const [baseline, setBaseline] = useState<Map<string, string | undefined>>(new Map());
-  // 用无落盘的 SVG 预览响应选项变化，确认替换时才生成 PNG 和本地图稿。
+  // 本地预览不写文件，确认替换后才更新正文与图稿。
   const waiting = local ? pending.filter((row) => !active(row.key)?.error) : [];
   const nextSample = waiting[0];
   const nextExpected = nextSample ? baseline.get(nextSample.item.id) || '' : '';
@@ -116,19 +127,20 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
         debounce.current = signature;
         let sample: Result;
         try {
-          const { preview, draft, notices } = await window.yibiao!.technicalPlan.figureAction({
+          const { preview, originalPreview, draft, notices } = await window.yibiao!.technicalPlan.figureAction({
             projectId,
             workflowKind,
             nodeId: row.item.id,
             url: row.url,
             title: row.title,
             action: 'preview',
+            mermaidStart: row.mermaid ? row.start : undefined,
             expected: nextExpected,
             theme: palette,
             style,
           });
           if (!preview) throw Error('无法生成预览');
-          sample = { preview, draft, signature, keepTable: true, notices };
+          sample = { preview, originalPreview, draft, signature, keepTable: true, notices };
         } catch (error) {
           sample = { signature, error: error instanceof Error ? error.message : '预览失败' };
         }
@@ -159,7 +171,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
     setQuery('');
     setKind('auto');
     setTheme('');
-    setLocal(false);
+    setLocal(!redrawable.length);
     setStyle(defaults?.figureStyle || {});
     setResults({});
     setSamples({});
@@ -311,6 +323,10 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
         if (next !== item.content) throw Error('正文已更新，请重新打开。');
         for (const row of rows) {
           const result = active(row.key)!;
+          if (row.mermaid) {
+            next = next.slice(0, row.start) + styleMermaid(row.block, palette, style) + next.slice(row.end);
+            continue;
+          }
           const fig =
             result.figure ||
             (
@@ -327,13 +343,18 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
               })
             ).figure;
           if (!fig) throw Error('未返回配图');
+          if (fig.kind === 'html') {
+            next = next.slice(0,row.start) + row.block.replace(']('+row.url+')', ']('+fig.url+')') + next.slice(row.end);
+            continue;
+          }
           next = replaceFigure(next, row, result.keepTable ? { ...fig, paired: false } : fig, result.keepTable);
         }
+        if (next === item.content) continue;
         await save(item, next);
         setBaseline((prev) => new Map(prev).set(id, next));
         count += rows.length;
       }
-      showToast(`已替换 ${count} 张配图`, 'success');
+      showToast(count ? `已替换 ${count} 张配图` : '所选配图样式未变化', 'success');
       if (!pending.length) {
         setOpen(false);
         setSamples({});
@@ -348,9 +369,9 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
   const locked = !!busy || saving || editingBusy;
   return (
     <>
-      <button type="button" className="secondary-action" disabled={disabled} onClick={start}>
+      <ContentToolAction tool="figures" disabled={disabled} onClick={start}>
         批量配图（{list.length}）
-      </button>
+      </ContentToolAction>
       <AppDialog
         open={open}
         onOpenChange={(next) => {
@@ -362,7 +383,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
         title="批量配图"
         description={
           local
-            ? '勾选 SVG 后自动预览样式，保留图题和数据，不调用模型。确认替换后才写入正文。'
+            ? '勾选后在本地预览，确认替换才会写入正文。SVG、Mermaid 和有源文件的 HTML 图可统一主色与字体。'
             : '重新绘制会使用文本模型。单张 SVG 可直接编辑图形，确认替换后写入正文。'
         }
         actions={
@@ -418,7 +439,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
         <div className="bid-figure-tools">
           <fieldset disabled={locked || disabled} className="batch-figure-options">
             <div className="batch-figure-modes" role="group" aria-label="批量操作">
-              <button type="button" aria-pressed={!local} onClick={() => setLocal(false)}>
+              <button type="button" disabled={!redrawable.length} aria-pressed={!local} onClick={() => setLocal(false)}>
                 <UpdateIcon />
                 重新绘制
               </button>
@@ -451,6 +472,8 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
               <>
                 <FigureStyleFields
                   style={style}
+                  svg={hasSvg}
+                  mixed={mixed}
                   onChange={setStyle}
                   theme={(theme || defaults?.figureTheme) as FigureTheme}
                 />
@@ -459,7 +482,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
                   className="secondary-action"
                   onClick={() => setSelected(eligible.map((row) => row.key))}
                 >
-                  选中全文 SVG（{eligible.length}）
+                  全选可调整配图（{eligible.length}）
                 </button>
               </>
             ) : (
@@ -515,10 +538,10 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
             </div>
             <div className="batch-figure-list">
               {!visible.length && (
-                <p>{local && !eligible.length ? '当前没有可换样式的本地 SVG。' : '未找到匹配图片。'}</p>
+                <p>{local && !eligible.length ? '当前没有可调整样式的配图。' : '未找到匹配图片。'}</p>
               )}
               {visible.map((row) => (
-                <article key={row.key}>
+                <article key={row.key} data-format={row.format}>
                   <header>
                     <label>
                       <input
@@ -531,7 +554,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
                           )
                         }
                       />{' '}
-                      {row.item.title} · 图 {row.index + 1} · {row.title}
+                      {row.item.title} · 图 {row.index + 1} · {row.title}{local && row.format && !row.title.includes(row.format) && ' · ' + row.format}
                     </label>
                     {isLocalFigure(row.url) && (
                       <button
@@ -546,14 +569,16 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
                     )}
                   </header>
                   <div>
-                    <button
+                    {row.mermaid && !active(row.key)?.originalPreview ? (
+                      <span>勾选后对照原图</span>
+                    ) : <button
                       type="button"
                       aria-label={`查看原图 ${row.title}`}
-                      onClick={() => setPreview({ src: row.url, title: '原图 · ' + row.title })}
+                      onClick={() => setPreview({ src: active(row.key)?.originalPreview || row.url, title: '原图 · ' + row.title })}
                     >
                       <span className="figure-compare-label">原图</span>
-                      <img loading="lazy" src={row.url} alt="原图" />
-                    </button>
+                      <img loading="lazy" src={active(row.key)?.originalPreview || row.url} alt="原图" />
+                    </button>}
                     {drawingKey === row.key ? (
                       <FigureDrawProgress key={row.key} kind={kind} redraw compact />
                     ) : imageUrl(row.key) ? (

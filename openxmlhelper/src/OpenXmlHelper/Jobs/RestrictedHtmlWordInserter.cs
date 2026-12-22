@@ -84,7 +84,7 @@ static partial class RestrictedHtmlWordInserter
         var tempPath = $"{documentPath}.{Guid.NewGuid():N}.tmp.docx";
         try
         {
-            File.Copy(documentPath, tempPath, overwrite: true);
+            WordWorkspace.CopyForEditing(documentPath, tempPath);
             int blockCount;
             using (var wordDocument = WordprocessingDocument.Open(tempPath, true))
             {

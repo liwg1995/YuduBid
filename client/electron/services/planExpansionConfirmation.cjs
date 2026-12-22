@@ -3,7 +3,33 @@ const { createHash } = require('node:crypto');
 const { expansionWords } = require('../../src/shared/utils/expansionText.mjs');
 const { directedKinds } = require('../../src/shared/utils/softwareFigures.mjs');
 const { layouts } = require('./bidFigureLayouts.cjs');
-const { directionDetails } = require('../../src/shared/utils/expansionDirections.mjs');
+const { directionDetails, retrySvgMode } = require('../../src/shared/utils/expansionDirections.mjs');
+
+function validMode(mode) {
+  return typeof mode === 'string' && (['auto','info','diagram'].includes(mode) || Object.hasOwn(layouts,mode));
+}
+
+function readSvgRetries(ids, review, options, previousMode, overrides) {
+  const pending = new Set(ids.filter(id=>review.figureFailures?.[id]?.includes('svg')));
+  const rows = {};
+  for (const id of pending) {
+    const direction = review.failedSvgDirections?.[id] ?? review.figureDirections?.[id] ?? review.records[id]?.direction ?? '';
+    const paired = !!review.flowTableFailures?.[id];
+    const svgMode = retrySvgMode(options.svgMode, previousMode, review.failedSvgModes?.[id], paired, direction);
+    rows[id] = { direction, svgMode };
+  }
+  if (overrides === undefined) return rows;
+  if (!Array.isArray(overrides)) throw Error('请重新核对配图重试设置。');
+  for (const row of overrides) {
+    if (!row || !pending.delete(row.id) || !validMode(row.svgMode) ||
+        typeof row.direction !== 'string' || row.direction.length > 12000)
+      throw Error('待重试的章节或绘图要求无效，请重新核对。');
+    if (review.flowTableFailures?.[row.id] && !directedKinds.includes(row.svgMode))
+      throw Error('逐线说明表需要连线图，请选择支持发送方和接收方的图型。');
+    rows[row.id] = { direction:row.direction.trim(), svgMode:row.svgMode };
+  }
+  return rows;
+}
 
 function scopeSignature(selected, rebuilds) {
   const hash = createHash('sha256');
@@ -36,10 +62,11 @@ function readConfirmation(plan,selected,completed,options,rebuilds) {
     if (explicitSvg && (!options.useSvgImages || !options.imageQuantity))
       throw Error('请先开启本地 SVG 绘图并设置配图比例。');
     let svgMode = explicitSvg ? row.svgMode ?? options.svgMode ?? 'auto' : undefined;
-    if (explicitSvg && (typeof svgMode!=='string' || (!['auto','info','diagram'].includes(svgMode) && !Object.hasOwn(layouts,svgMode))))
+    if (explicitSvg && !validMode(svgMode))
       throw Error('本节 SVG 图型无效，请重新选择。');
     if (row.figure==='flow' && !directedKinds.includes(svgMode)) svgMode='sequence';
-    rows[item.id] = {direction:row.direction.trim(),words:row.words,figure:row.figure,svgMode,table:row.table,summary:row.summary===true};
+    const modelPresetId = require('./chapterTextModel.cjs').presetId(row.modelPresetId);
+    rows[item.id] = {...(modelPresetId && {modelPresetId}),direction:row.direction.trim(),words:row.words,figure:row.figure,svgMode,table:row.table,summary:row.summary===true};
   }
   return rows;
 }
@@ -56,7 +83,7 @@ function tableFor(options,index,count) {
   return index < Math.ceil(count*fraction) ? options.tableRequirement : 'none';
 }
 
-function previewConfirmation({selected,completed,options,summaries,phases,directions,figureIds,atLimit,preservedFigures,tables,batchReplace,replaceSource,rewriting,skippedWords,rebuilds}) {
+function previewConfirmation({selected,completed,confirmedRows,options,summaries,phases,directions,figureIds,atLimit,preservedFigures,tables,batchReplace,replaceSource,rewriting,skippedWords,rebuilds}) {
   const rows = [];
   const canDraw = options.imageQuantity && (options.useMermaidImages || options.useSvgImages || options.useTechnicalDiagrams ||
     (options.useAiImages && options.maxAiImages) || (options.useHtmlImages && options.maxHtmlImages));
@@ -83,7 +110,7 @@ function previewConfirmation({selected,completed,options,summaries,phases,direct
       : phase?.targetWords || 0;
     const figure = !canDraw || !figureIds.has(id) ? 'none'
       : options.useSvgImages && instruction.flowTable ? 'flow' : options.useSvgImages && preservedFigures.get(id)?.figure==='svg' ? 'svg' : 'auto';
-    rows.push({id,title:numberedTitle,summary:!!summary,replaceBody:replaceSource || !!summary?.replaceBody,retained,proseReady,
+    rows.push({id,title:numberedTitle,modelPresetId:confirmedRows?.[id]?.modelPresetId,summary:!!summary,replaceBody:replaceSource || !!summary?.replaceBody,retained,proseReady,
       ordinary:summary && !proseReady && !phase?.proseSaved ? {retained:ordinaryRetained,replaceBody:replaceSource,mode:ordinaryMode,removedFigures:ordinaryRemoved} : undefined,
       removedFigures:summary?.replaceBody ? figureBlocks(item.content || '').length : ordinaryRemoved,
       rebuild:rebuild ? {titles:rebuild.children.map(child=>child.title),count:rebuild.count} : undefined,
@@ -106,4 +133,4 @@ async function suggestExpansionDirection(aiService,{row,requirement}) {
     throw Error('未获得有效的本节扩写方向，已保留原有设置。');
   return result.direction.trim();
 }
-module.exports = { readConfirmation, confirmedDirection, previewConfirmation, tableFor, suggestExpansionDirection };
+module.exports = { readConfirmation, readSvgRetries, confirmedDirection, previewConfirmation, tableFor, suggestExpansionDirection };

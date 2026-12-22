@@ -302,6 +302,19 @@ const { runPlanExpansionTask } = require('../electron/services/planExpansionTask
     const rewrite = { targetItemIds: [rewriteId], rewriteDirection: '强调回退检查', requirement: '原全局方向' };
     const runRewrite = (payload, collectJsonResponse, taskControl = {}) =>
       runPlanExpansionTask({ workspaceStore: store, updateTask, payload, aiService: { collectJsonResponse }, taskControl });
+    state.tenderFile = {writing:{id:'v2'}};
+    store.readWritingBasis = () => ({title:'第一标段', entries:[
+      {title:'交付',text:'交付期限：45日',category:'交付验收',citations:['补遗.md v2'],sources:[{heading:'第一标段'}]},
+    ]});
+    assert(await runPlanExpansionTask({previousState:structuredClone(state),payload:rewrite,previewOnly:true}));
+    await assert.rejects(runRewrite({resume:true}),/写作依据/);
+    await assert.rejects(runRewrite(rewrite, async ({messages}) => {
+      assert.match(JSON.stringify(messages), /45日/);
+      assert.match(JSON.stringify(messages), /补遗.md v2/);
+      throw Error('验证扩写引用后停止');
+    }), /验证扩写引用后停止/);
+    delete store.readWritingBasis;
+    state = structuredClone(beforeRewrite);
     await assert.rejects(runRewrite({ ...rewrite, rewriteDirection: ' ' }), /请填写重新扩写方向/);
     await assert.rejects(runRewrite({ ...rewrite, targetItemIds: source.sections.map(item => item.id) }), /只能选择一个小节/);
     await assert.rejects(runRewrite(rewrite, async () => { throw Error('模拟生成失败'); }), /模拟生成失败/);

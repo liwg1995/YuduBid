@@ -231,6 +231,7 @@ export interface ExportFormatConfig {
 }
 
 export interface ExportTemplateRecord {
+  isDefault?: boolean;
   template_id: string;
   template_name: string;
   config: ExportFormatConfig;

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowUpIcon, ArrowDownIcon, PlusIcon, TrashIcon } from '@radix-ui/react-icons';
 import type { FigureDraft, FigureItem, FigureResponse } from '../../../shared/types/figure';
 import FigureStyleFields from './FigureStyleFields';
@@ -15,6 +15,7 @@ import { highlightFigure } from './figurePreview';
 interface EditState {
   draft: FigureDraft;
   active: number;
+  modulesActive: boolean;
 }
 
 interface Props {
@@ -44,6 +45,8 @@ export default function FigureStudio({
   const [future, setFuture] = useState<EditState[]>([]);
   const [draft, setDraft] = useState(initial);
   const [active, setActive] = useState(0);
+  const [modulesActive, setModulesActive] = useState(false);
+  const moduleRefs = useRef<{ from: boolean; to: boolean }[]>([]);
   const [large, setLarge] = useState(false);
   const [proof, setProof] = useState<{ draft: FigureDraft; result: FigureResponse }>();
   const [highlight, setHighlight] = useState(true);
@@ -51,10 +54,17 @@ export default function FigureStudio({
   const result = proof?.result;
   const [problem, setProblem] = useState('');
   const [pending, setPending] = useState(true);
-  const { items, kind } = draft;
-  const row = items[active];
-  const directed = isDirected(kind);
+  const { kind } = draft;
   const software = isSoftwareKind(kind) ? softwareFigures[kind] : undefined;
+  const grouped = !!software?.moduleFields;
+  const editingModules = grouped && modulesActive;
+  const fields = editingModules ? software.moduleFields : software?.fields;
+  const rowsKey = editingModules ? 'modules' : 'items';
+  const items = draft[rowsKey] || [];
+  const row = items[active];
+  const directed = isDirected(kind) && !editingModules;
+  const moduleName = kind === 'domainTopology' ? '安全域' : '模块';
+  const referenced = editingModules && draft.items.some((r) => r.from === row?.label || r.to === row?.label);
   const decisions = kind === 'activity' || kind === 'bpmn';
   function withDefaults(type: string, item: FigureItem) {
     if (!isSoftwareKind(type)) return item;
@@ -64,29 +74,38 @@ export default function FigureStudio({
     }
     return next;
   }
-  const { min, max } = figureItemLimits(kind);
+  const { min, max } = editingModules ? { min: 2, max: 6 } : figureItemLimits(kind);
   const itemName = draft.legacy
     ? '文字'
-    : kind === 'state'
-      ? '转换'
-      : kind === 'useCase'
-        ? '用例'
-        : directed
-          ? '连线'
-          : '节点';
+    : editingModules
+      ? moduleName
+      : kind === 'state'
+        ? '转换'
+        : kind === 'useCase'
+          ? '用例'
+          : directed
+            ? '连线'
+            : '节点';
   const unit = directed ? '条' : kind === 'state' ? '次' : '个';
   const limitHint =
-    items.length >= max ? `已达上限，最多 ${max} ${unit}${itemName}。删至 ${max - 1} ${unit}后可新增。` : '';
+    min === max
+      ? `本图固定 ${max} 个层级，可调整顺序。`
+      : items.length >= max
+        ? `已达上限，最多 ${max} ${unit}${itemName}。删至 ${max - 1} ${unit}后可新增。`
+        : '';
   // 重新排版期间仍显示上次有效图。增删和换序时按原条目定位，避免高亮错误的行。
-  const oldIndex = row && proof?.draft.items.indexOf(row);
-  const previewIndex =
+  const oldItems = proof?.draft[rowsKey] || [];
+  const oldIndex = row && oldItems.indexOf(row);
+  const rowIndex =
     proof?.draft.kind !== kind || problem
       ? -1
       : oldIndex !== undefined && oldIndex >= 0
         ? oldIndex
-        : proof.draft.items.length === items.length
+        : oldItems.length === items.length
           ? active
           : -1;
+  const previewIndex =
+    editingModules && rowIndex >= 0 ? (proof?.draft.items.length || 0) + rowIndex : rowIndex;
   const image = useMemo(
     () => (highlight ? highlightFigure(result?.preview, previewIndex) : result?.preview),
     [highlight, result?.preview, previewIndex],
@@ -127,7 +146,7 @@ export default function FigureStudio({
     };
   }, [draft, preview]);
   function change(patch: Partial<FigureDraft>) {
-    setPast((prev) => [...prev.slice(-79), { draft, active }]);
+    setPast((prev) => [...prev.slice(-79), { draft, active, modulesActive }]);
     setFuture([]);
     setDraft({ ...draft, ...patch });
   }
@@ -135,13 +154,23 @@ export default function FigureStudio({
     const value = next[next.length - 1];
     if (!value) return;
     (redo ? setFuture : setPast)(next.slice(0, -1));
-    (redo ? setPast : setFuture)([...previous, { draft, active }]);
+    (redo ? setPast : setFuture)([...previous, { draft, active, modulesActive }]);
     setDraft(value.draft);
+    setModulesActive(value.modulesActive);
     setActive(value.active);
   }
   function edit(patch: Partial<FigureItem>) {
     change({
-      items: items.map((item, i) => {
+      // 输入中间值可能暂时重名，按聚焦时的引用更新，避免串改另一个分组的连线。
+      ...(editingModules &&
+        patch.label !== undefined && {
+          items: draft.items.map((link, i) => ({
+            ...link,
+            ...(moduleRefs.current?.[i]?.from && { from: patch.label }),
+            ...(moduleRefs.current?.[i]?.to && { to: patch.label }),
+          })),
+        }),
+      [rowsKey]: items.map((item, i) => {
         if (i === active) return { ...item, ...patch };
         if (patch.label !== undefined && row.label) {
           if (software && item.target === row.label) return { ...item, target: patch.label };
@@ -157,7 +186,7 @@ export default function FigureStudio({
     const next = [...items];
     const at = active + by;
     [next[active], next[at]] = [next[at], next[active]];
-    change({ items: next });
+    change({ [rowsKey]: next });
     setActive(at);
   }
   function input(name: string, key: Exclude<keyof FigureItem, 'links'>, maxLength = 8) {
@@ -168,6 +197,13 @@ export default function FigureStudio({
           aria-label={name}
           value={row[key] || ''}
           maxLength={maxLength}
+          onFocus={() => {
+            if (editingModules && key === 'label')
+              moduleRefs.current = draft.items.map((link) => ({
+                from: link.from === row.label,
+                to: link.to === row.label,
+              }));
+          }}
           onChange={(e) =>
             edit({
               [key]: e.target.value,
@@ -177,6 +213,25 @@ export default function FigureStudio({
         />
       </label>
     );
+  }
+  function switchKind(nextKind: string) {
+    const next = isSoftwareKind(nextKind) ? softwareFigures[nextKind] : undefined;
+    const rows = draft.items.map((item) => withDefaults(nextKind, item));
+    const patch: Partial<FigureDraft> = {
+      kind: nextKind,
+      items: rows,
+      paired: isDirected(nextKind) && draft.paired,
+    };
+    if (next?.moduleFields && !draft.modules?.length) {
+      const names = [...new Set(rows.flatMap((r) => [r.from, r.to]).filter((s): s is string => !!s))];
+      for (let i = 1; names.length < 2; i++) {
+        if (!names.includes('新分组' + i)) names.push('新分组' + i);
+      }
+      patch.modules = names.map((label) => ({ label, detail: '' }));
+    }
+    change(patch);
+    setModulesActive(false);
+    setActive(0);
   }
   return (
     <div className="svg-studio">
@@ -206,6 +261,7 @@ export default function FigureStudio({
             disabled={busy || draft === initial}
             onClick={() => {
               change(initial);
+              setModulesActive(false);
               setActive(0);
             }}
           >
@@ -240,6 +296,7 @@ export default function FigureStudio({
                 const item = history[Number(e.target.value)];
                 if (item) {
                   change(item.draft);
+                  setModulesActive(false);
                   setActive(0);
                 }
               }}
@@ -292,19 +349,7 @@ export default function FigureStudio({
           <>
             <label>
               图型
-              <FigureOptions
-                label="编辑图型"
-                manual
-                value={kind}
-                disabled={busy}
-                onChange={(kind) =>
-                  change({
-                    kind,
-                    items: items.map((item) => withDefaults(kind, item)),
-                    paired: isDirected(kind) && draft.paired,
-                  })
-                }
-              />
+              <FigureOptions label="编辑图型" manual value={kind} disabled={busy} onChange={switchKind} />
             </label>
             {software?.subject && (
               <label>
@@ -318,6 +363,45 @@ export default function FigureStudio({
               </label>
             )}
             {software?.note && <small className="svg-status">{software.note}</small>}
+            {software?.bands && (
+              <details className="svg-style-fold svg-bands" key={kind} open={kind === 'fourByTwo'}>
+                <summary>{software.bands.map((f) => f.label).join(' · ')}</summary>
+                {software.bands.map(({ key, label, max, count, optional }) => (
+                  <label key={key}>
+                    {label}
+                    {optional && '（可选）'}
+                    <input
+                      aria-label={label}
+                      maxLength={max}
+                      value={draft.bands?.[key] || ''}
+                      placeholder={count ? `用顿号分隔，最多 ${count} 项` : undefined}
+                      onChange={(e) => change({ bands: { ...draft.bands, [key]: e.target.value } })}
+                    />
+                  </label>
+                ))}
+              </details>
+            )}
+            {grouped && (
+              <div className="svg-group-switch" role="group" aria-label="编辑内容">
+                {[true, false].map((showModules) => (
+                  <button
+                    type="button"
+                    key={String(showModules)}
+                    aria-pressed={editingModules === showModules}
+                    onClick={() => {
+                      if (editingModules !== showModules) {
+                        setModulesActive(showModules);
+                        setActive(0);
+                      }
+                    }}
+                  >
+                    {showModules
+                      ? `${moduleName}（${draft.modules?.length || 0}）`
+                      : `连线（${draft.items.length}）`}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="svg-studio-bar">
               <strong>
                 {itemName} {items.length} / {max}
@@ -329,7 +413,14 @@ export default function FigureStudio({
                 aria-describedby={limitHint ? limitId : undefined}
                 title={limitHint || `新增${itemName}，还可添加 ${max - items.length} ${unit}`}
                 onClick={() => {
-                  change({ items: [...items, withDefaults(kind, { label: '', detail: '' })] });
+                  const entry = editingModules
+                    ? { label: '', detail: '' }
+                    : withDefaults(kind, {
+                        label: '',
+                        detail: '',
+                        ...(grouped && { from: draft.modules?.[0].label, to: draft.modules?.[1].label }),
+                      });
+                  change({ [rowsKey]: [...items, entry] });
                   setActive(items.length);
                 }}
               >
@@ -358,11 +449,17 @@ export default function FigureStudio({
                 type="button"
                 aria-label="删除当前项"
                 className="danger-action"
-                disabled={items.length <= min}
-                title={items.length <= min ? `至少保留 ${min} ${unit}${itemName}` : '删除当前项'}
+                disabled={items.length <= min || referenced}
+                title={
+                  referenced
+                    ? '请先移除或改接关联的连线'
+                    : items.length <= min
+                      ? `至少保留 ${min} ${unit}${itemName}`
+                      : '删除当前项'
+                }
                 onClick={() => {
                   change({
-                    items: items
+                    [rowsKey]: items
                       .filter((_, i) => i !== active)
                       .map((item) =>
                         software && item.target === row.label ? { ...item, target: '' } : item,
@@ -379,6 +476,7 @@ export default function FigureStudio({
                 {limitHint}
               </small>
             )}
+            {referenced && <small className="svg-status">删除前请先移除或改接关联的连线。</small>}
             <select
               aria-label="选择编辑项"
               value={active}
@@ -390,7 +488,49 @@ export default function FigureStudio({
                 </option>
               ))}
             </select>
-            {software?.fields.map(({ key, label, max, choices, reference }) => {
+            {fields?.map(({ key, label, max, choices, reference, count }) => {
+              if (grouped && directed && (key === 'from' || key === 'to')) {
+                const other = key === 'from' ? 'to' : 'from';
+                return (
+                  <label key={key}>
+                    {label}
+                    <select
+                      aria-label={label}
+                      value={row[key] || ''}
+                      onChange={(e) => edit({ [key]: e.target.value })}
+                    >
+                      <option value="" disabled>
+                        请选择{moduleName}
+                      </option>
+                      {draft.modules?.map(({ label: name }, i) => (
+                        <option key={i} value={name} disabled={!name || row[other] === name}>
+                          {name || '未命名'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              }
+              if (count || (editingModules && (key === 'detail' || key === 'verb'))) {
+                const hint = count
+                  ? `用顿号分隔，最多 ${count} 项，每项最多 12 字`
+                  : key === 'detail'
+                    ? '用顿号分隔 1 至 6 步，同步执行的两个节点用 + 连接。'
+                    : '用顿号分隔，数量比步骤少一，每项最多 10 字。';
+                return (
+                  <label key={key}>
+                    {label}
+                    <textarea
+                      aria-label={label}
+                      value={row[key] || ''}
+                      rows={2}
+                      maxLength={max}
+                      onChange={(e) => edit({ [key]: e.target.value })}
+                    />
+                    <small className="svg-status">{hint}</small>
+                  </label>
+                );
+              }
               if (reference && decisions && !row.detail) return null;
               if (
                 ['er', 'umlClass', 'deployment'].includes(kind) &&

@@ -2082,7 +2082,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           <div className="settings-list">
             <TextModelRoutingSettings providerLabel={provider => textModelProviders.find(item => item.value === provider)?.label || provider} value={state.general.text_model_routing} models={state.textPresets.entries} activeId={state.textPresets.active_id} onChange={text_model_routing => setState(prev => ({ ...prev, general: { ...prev.general, text_model_routing } }))} />
             <div className="settings-row settings-action-row">
-              <div className="settings-row-copy"><strong>存储空间</strong><span>查看占用，清理历史残留、页面缓存与开发日志；保留业务资料和配置</span></div>
+              <div className="settings-row-copy"><strong>存储空间</strong><span>查看占用，预览方案文件，管理历史残留、页面缓存和开发日志</span></div>
               <div className="settings-action-cell"><button type="button" className="inline-action" onClick={() => setStorageOpen(true)}>管理存储空间</button></div>
             </div>
             {uiAppearance === 'modern' && (

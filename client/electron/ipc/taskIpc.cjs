@@ -51,6 +51,10 @@ function registerTaskIpc({ taskService }) {
     taskService.subscribe(event.sender);
     return taskService.startContentGeneration(payload);
   });
+  ipcMain.handle('tasks:retry-content-generation', (event, payload) => {
+    taskService.subscribe(event.sender);
+    return taskService.retryContentGeneration(payload);
+  });
   ipcMain.handle('tasks:pause-content-generation', (event, payload) => {
     taskService.subscribe(event.sender);
     return taskService.pauseContentGeneration(payload);
@@ -67,6 +71,7 @@ function registerTaskIpc({ taskService }) {
     taskService.subscribe(event.sender);
     return taskService.startRejectionCheck(payload);
   });
+  ipcMain.handle('tasks:stop-duplicate-analysis', (_event, taskId) => taskService.stopDuplicateAnalysis(taskId));
   ipcMain.handle('tasks:start-duplicate-analysis', (event, payload) => {
     taskService.subscribe(event.sender);
     return taskService.startDuplicateAnalysis(payload);

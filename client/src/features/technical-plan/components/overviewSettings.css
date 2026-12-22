@@ -1,7 +1,7 @@
 .content-section-rewrite { max-height: calc(100vh - 48px); overflow: auto; }
-.content-generation-config-row.overview-settings { display: block; min-width: 0; }
-.overview-settings summary { cursor: pointer; font-size: 13px; }
-.overview-settings[open] summary { margin-bottom: 12px; }
+.content-generation-config-row:is(.overview-settings, .chapter-model-settings) { display: block; min-width: 0; }
+:is(.overview-settings, .chapter-model-settings) summary { cursor: pointer; font-size: 13px; }
+:is(.overview-settings, .chapter-model-settings)[open] summary { margin-bottom: 12px; }
 .overview-fields { display: grid; gap: 12px; min-width: 0; }
 .overview-fields small { color: var(--yb-text-soft); font-size: 12px; line-height: 1.6; }
 .overview-fields-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 10px; align-items: end; }

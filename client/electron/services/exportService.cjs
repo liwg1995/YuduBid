@@ -7,6 +7,9 @@ const { app, dialog, nativeImage, shell } = require('electron');
 const AdmZip = require('adm-zip');
 const { neutralWordText, neutralizeWordBuffer, neutralizeWordPackage } = require('./wordNeutralText.cjs');
 const { ReferenceRun, collectReferenceRuns, createExpansionReferences, readCaption } = require('./planExpansionReferences.cjs');
+const { qualityBlocks } = require('./bidQualityWord.cjs');
+const { scheduleBlocks } = require('./industryScheduleWord.cjs');
+const { responseReferences, responseBlocks } = require('./tenderResponseWord.cjs');
 const { combineBidWord, openBusinessWord } = require('./combinedBidWord.cjs');
 const cheerio = require('cheerio');
 const mammoth = require('mammoth');
@@ -2228,6 +2231,14 @@ async function assertImageExportable(source) {
 }
 
 function figureExportStyle(url){
+  if (/^yibiao-asset:\/\/generated-images\/html-[\da-f-]{36}\.png$/.test(url)) {
+    const file = resolveAssetImagePath(url)?.replace(/\.png$/,'.json');
+    if (!file || !fs.existsSync(file)) return;
+    try {
+      const {numbering} = JSON.parse(fs.readFileSync(file,'utf8'));
+      return {caption:'outside', numbering:numbering === 'chapter' ? 'chapter' : 'continuous'};
+    } catch { return; }
+  }
   if(!/^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(url))return;
   const file=resolveAssetImagePath(url);
   return require('./bidFigure.cjs').metadata(file)?.draft?.style;
@@ -3017,6 +3028,7 @@ function basicExpansionCaptions(nodes) {
   const titles = new Map(), originals = new Map(), used = new Set();
   const media = nodes.map(node => {
     if (node.type === 'table') return '表';
+    if (node.type === 'code' && node.lang?.toLowerCase() === 'mermaid') return '图';
     if (node.type !== 'paragraph') return;
     if (!node.parts) return isImageOnlyParagraph(node) ? '图' : undefined;
     const images = node.parts.filter(part => part.type === 'image');
@@ -3289,11 +3301,19 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
           : node.value;
         try {
           const images = await localImageRenderService.renderMermaidToDocumentImages(mermaidCode);
+          const style = context.bidLayout ? require('../../src/shared/utils/mermaidSource.mjs').mermaidStyle(mermaidCode) : undefined;
+          const following = nodes[nodeIndex+1];
+          const caption = context.bidLayout && following?.type === 'paragraph'
+            ? readCaption('图',nodeText(following).trim()) : undefined;
+          const title = pairedTitle ?? caption?.title;
+          const auto = !context.fragmentOnly && (optimized || style) && (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled);
           for (let part = 0; part < images.length; part++) {
-            blocks.push(await imageParagraphFromSource(images[part], images.length > 1 ? `Mermaid 图（${part + 1}/${images.length}）` : 'Mermaid 图', context, { throwOnFailure: true, withCaption: context.autoFigureCaption && part === images.length - 1 }));
+            const label = title || 'Mermaid 图';
+            blocks.push(await imageParagraphFromSource(images[part], images.length > 1 ? `${label}（${part + 1}/${images.length}）` : label, context, { throwOnFailure: true, withCaption: auto && part === images.length - 1 }));
           }
-          if (optimized && (!context.customTemplateEnabled || context.exportFormat.image.caption_enabled)) {
-            blocks.push(createCaptionParagraph(context, 'figure', `Mermaid 图 ${nextIndex}`, 'Mermaid 图'));
+          if (auto || (captions && title)) {
+            if (caption && !captions) consumedCaption = nodeIndex + 1;
+            blocks.push(createCaptionParagraph(context, 'figure', `Mermaid 图 ${nextIndex}`, 'Mermaid 图', title, style?.numbering, captions?.originals.get(nodeIndex)));
           }
         } catch (error) {
           const message = addMermaidExportWarning(context, nextIndex, error?.message);
@@ -3730,13 +3750,14 @@ async function buildDocxResult(payload, options = {}) {
       }
     }
   }
+  if (options.responseTable) context.scoringReferences = responseReferences(options.responseTable);
   const structuredCoverChildren = projectManagementDocumentEnabled
     ? createProjectManagementCover(payload)
     : presalesProposalDocumentEnabled
     ? createPresalesProposalCover(payload)
     : [];
   const tocChildren = structuredDocumentEnabled ? createProjectManagementTocPage() : [];
-  const children = options.fragmentOnly ? [] : structuredDocumentEnabled
+  const children = options.fragmentOnly || ((options.responseTable || options.schedules || options.qualityReport) && !payload.outline.length) ? [] : structuredDocumentEnabled
     ? []
     : feasibilityReportEnabled && !customCoverEnabled
     ? [
@@ -3792,6 +3813,9 @@ async function buildDocxResult(payload, options = {}) {
   if (context.basicExpansion) context.references = createExpansionReferences(message => addWarning(context, message));
   await addOutlineItems(children, payload.outline || [], context);
   context.references?.finish();
+  if (options.qualityReport) children.push(...qualityBlocks(options.qualityReport));
+  if (options.schedules) children.push(...scheduleBlocks(options.schedules, !!payload.outline.length));
+  if (options.responseTable) children.push(...responseBlocks(options.responseTable, context.scoringReferences, !!payload.outline.length));
   if (scoringRows.length) {
     const cell = (paragraphs) => new TableCell({ children: paragraphs });
     const headings = ['评分项', '评分依据', '候选应答章节及起始页'];
@@ -4374,7 +4398,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         return exportOriginalTemplateWord(payload, onProgress);
       }
 
-      if (!Array.isArray(payload.outline) || !payload.outline.length) {
+      if (!Array.isArray(payload.outline) || (!payload.outline.length && !options.responseTable && !options.schedules?.length && !options.qualityReport)) {
         throw new Error('没有可导出的目录内容');
       }
 
@@ -4417,7 +4441,13 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       const feasibilityReport = payload.document_profile === 'feasibility-report' || payload.documentProfile === 'feasibility-report';
       const patentDisclosure = payload.document_profile === 'patent-disclosure' || payload.documentProfile === 'patent-disclosure';
       const documentProfile = payload.document_profile || payload.documentProfile;
-      const defaultFilename = feasibilityReport
+      const defaultFilename = options.qualityReport
+        ? sanitizeFilename(payload.project_name || '投标文件') + '-综合质量报告.docx'
+        : options.schedules
+        ? sanitizeFilename(payload.project_name || '投标文件') + '-专项附表' + (payload.outline.length ? '-含正文' : '') + '.docx'
+        : options.responseTable
+        ? sanitizeFilename(payload.project_name || '投标文件') + '-' + options.responseTable.kind + (payload.outline.length ? '-含正文' : '') + '.docx'
+        : feasibilityReport
         ? `${sanitizeFilename(payload.project_name || '建设项目')}-可行性研究报告.docx`
         : patentDisclosure
         ? `${sanitizeFilename(payload.project_name || '专利')}-技术交底书.docx`
@@ -4448,7 +4478,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       }
 
       const warnings = [];
-      const buildResult = await buildDocxResult(payload, { onProgress, warnings, config, textOnly: options.textOnly, reformattedExpansion });
+      const buildResult = await buildDocxResult(payload, { onProgress, warnings, config, textOnly: options.textOnly, reformattedExpansion, responseTable: options.responseTable, schedules: options.schedules, qualityReport: options.qualityReport });
       const imageWarnings = buildResult.warnings.filter((warning) => String(warning).startsWith('图片无法导出：'));
       if (imageWarnings.length) {
         const message = `有 ${imageWarnings.length} 处图片无法插入，Word 未导出。请回到正文生成阶段修复或替换图片后重试。`;
@@ -4469,6 +4499,8 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       if (documentScope === 'bid') {
         buildResult.warnings.push(...bidLayoutWarnings(output));
       }
+      const pendingWriteCheck = options.beforeWrite?.(result.filePath);
+      if (pendingWriteCheck) await pendingWriteCheck;
       fs.writeFileSync(result.filePath, output);
       const message = combineBusiness
         ? '合并文档已导出，请用 Microsoft Word 打开并另存，再复核商务标和页码。'
@@ -4482,6 +4514,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
 }
 
 module.exports = {
+  countMermaidBlocks,
   assertImageExportable,
   resolveAssetImagePath,figureExportStyle,
   buildDocxBuffer,

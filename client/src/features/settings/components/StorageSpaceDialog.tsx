@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './storageSpace.css';
+import BidStorageDialog from './BidStorageDialog';
 import { ChevronRightIcon } from '@radix-ui/react-icons';
 import type { StorageCleanGroupId, StorageCleanResult, StorageUsage, StorageUsageGroupId } from '../../../shared/types';
 import { AppDialog, InlineSpinner, useToast } from '../../../shared/ui';
@@ -28,6 +29,7 @@ function describeCleanResult(result: StorageCleanResult) {
 
 // 打开即统计占用；删除完成后直接使用 Main 返回的最新统计。分组默认折叠，展开查看明细。
 export default function StorageSpaceDialog({ onClose }: { onClose: () => void }) {
+  const [review, setReview] = useState(false);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -81,6 +83,9 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
     }
   };
 
+  if (review) return <BidStorageDialog onClose={onClose} formatBytes={formatBytes}
+    onBack={() => { setReview(false); setAttempt(value => value + 1); }} />;
+
   return (
     <AppDialog
       open
@@ -95,6 +100,7 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
           {status === 'error' && (
             <button type="button" className="primary-action" onClick={() => setAttempt((value) => value + 1)}>重试</button>
           )}
+          <button type="button" className="secondary-action" disabled={cleaningGroup !== null} onClick={() => setReview(true)}>预览方案清理</button>
           <button type="button" className="secondary-action" disabled={cleaningGroup !== null} onClick={onClose}>关闭</button>
         </>
       )}

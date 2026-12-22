@@ -43,3 +43,8 @@
 :root[data-ui-theme='dark'] body .template-delete-actions .danger-action:hover:not(:disabled) {
   color: #ffd0cb; background: #542d36; border-color: #c16a73;
 }
+.template-default-action {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

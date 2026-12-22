@@ -1,11 +1,19 @@
-param(
+﻿param(
   [string]$Executable = "",
   [string]$Installer = "",
   [int]$StartupSeconds = 8,
-  [switch]$KeepData
+  [switch]$KeepData,
+  [switch]$RequireNativeX64
 )
 
 $ErrorActionPreference = "Stop"
+if ($RequireNativeX64) {
+  # x64 进程在 ARM64 上也可能报告 AMD64，直接查询系统暴露的处理器架构。
+  $cpuTypes = @(Get-CimInstance -ClassName Win32_Processor | Select-Object -ExpandProperty Architecture -Unique)
+  if (![Environment]::Is64BitOperatingSystem -or $cpuTypes.Count -ne 1 -or $cpuTypes[0] -ne 9) {
+    throw "需要原生 Windows x64 测试机。检测到处理器架构 $($cpuTypes -join ',')（9 为 x64，12 为 ARM64）。"
+  }
+}
 $clientDir = Split-Path -Parent $PSScriptRoot
 $packageJson = Get-Content -LiteralPath (Join-Path $clientDir "package.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 $productName = $packageJson.build.productName
@@ -24,6 +32,18 @@ if (!(Test-Path -LiteralPath $Installer -PathType Leaf)) {
   throw "未找到 Windows 安装包：$Installer"
 }
 
+if ($RequireNativeX64) {
+  $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($Executable))
+  try {
+    $reader.BaseStream.Position = 0x3C
+    $reader.BaseStream.Position = $reader.ReadUInt32()
+    if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+      throw "主程序不是 x64 可执行文件。"
+    }
+  } finally {
+    $reader.Dispose()
+  }
+}
 $exeSignature = Get-AuthenticodeSignature -LiteralPath $Executable
 $installerSignature = Get-AuthenticodeSignature -LiteralPath $Installer
 if ($exeSignature.Status -ne "NotSigned") {
@@ -74,6 +94,7 @@ try {
     success = $true
     version = $packageJson.version
     mode = "unsigned"
+    nativeX64Verified = [bool]$RequireNativeX64
     executable = (Resolve-Path -LiteralPath $Executable).Path
     installer = (Resolve-Path -LiteralPath $Installer).Path
     executableSignature = $exeSignature.Status.ToString()

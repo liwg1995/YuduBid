@@ -54,7 +54,7 @@ async function main() {
     assert.equal(qualityCalls, 2, '排版质量警告不能直接接受，必须尝试修复');
     let failedQualityCalls = 0;
     const fallback = await generateHtmlIllustration({ app: { getPath: () => tempDir }, aiService: { chat: async () => { failedQualityCalls += 1; return '<div style="padding:40px;font-size:12px">始终很小的图</div>'; } }, title: '系统部署', content, chartType: '系统拓扑图', itemId: 'bad-quality' });
-    assert.equal(failedQualityCalls, 4, '多次排版失败时应继续尝试');
+    assert.equal(failedQualityCalls, 2, '排版不合格时仅再尝试一次，避免额外模型请求');
     assert.equal(fallback.fallback, true, '多次失败后应生成原文摘录备用图');
     assert.ok(fs.statSync(fallback.file_path).size > 0);
     let requestCalls = 0;
@@ -63,7 +63,7 @@ async function main() {
     assert.equal(recovered.fallback, undefined);
     let unavailableCalls = 0;
     const sourceOnly = await generateHtmlIllustration({ app: { getPath: () => tempDir }, aiService: { chat: async () => { unavailableCalls += 1; throw new Error('Connection closed'); } }, title: '系统部署', content: '网关负责访问控制，限制未经授权的访问。数据库与容器节点通过内网连接，并按权限校验请求。部署前核对容器节点的配置和资源配额。上线后监测网关、数据库和容器节点的运行状态。', chartType: '系统拓扑图', itemId: 'source-only' });
-    assert.equal(unavailableCalls, 4);
+    assert.equal(unavailableCalls, 2, '请求失败后只重试一次，再使用本地备用图');
     assert.equal(sourceOnly.fallback, true, '连续请求失败时应以原文信息图保留配图');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

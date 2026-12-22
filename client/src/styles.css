@@ -1622,6 +1622,7 @@ button {
 }
 
 .app-shell {
+  --yb-sidebar-width: 286px;
   position: relative;
   display: flex;
   width: 100vw;
@@ -1670,8 +1671,8 @@ button {
   position: relative;
   z-index: 2;
   display: flex;
-  width: 286px;
-  min-width: 286px;
+  width: var(--yb-sidebar-width);
+  min-width: var(--yb-sidebar-width);
   height: 100vh;
   flex-direction: column;
   overflow: visible;
@@ -2025,6 +2026,102 @@ button {
   width: 100%;
   justify-content: center;
   padding-top: 14px;
+}
+
+.app-shell:has(.sidebar.is-compact) {
+  --yb-sidebar-width: clamp(198px, 19vw, 226px);
+}
+
+.sidebar.is-compact {
+  padding: 14px 10px 10px;
+}
+
+.app-shell.is-mac .sidebar.is-compact {
+  padding-top: 46px;
+}
+
+.sidebar.is-compact .brand-block {
+  gap: 8px;
+  min-height: 40px;
+}
+
+.sidebar.is-compact .brand-mark {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+  padding: 2px;
+  border-radius: 12px;
+}
+
+.sidebar.is-compact .brand-mark img {
+  border-radius: 10px;
+}
+
+.sidebar.is-compact .brand-copy {
+  gap: 1px;
+}
+
+.sidebar.is-compact .collapse-button {
+  top: 20px;
+  width: 28px;
+  height: 28px;
+  right: -14px;
+}
+
+.app-shell.is-mac .sidebar.is-compact .collapse-button {
+  top: 52px;
+}
+
+.sidebar.is-compact .sidebar-nav {
+  gap: 8px;
+  margin: 16px 0 8px;
+  scrollbar-gutter: stable;
+}
+
+.sidebar.is-compact :is(.nav-group, .nav-group-items) {
+  flex-shrink: 0;
+  gap: 3px;
+}
+
+.sidebar.is-compact:not(.is-collapsed) .nav-group-items {
+  padding-left: 5px;
+}
+
+.sidebar.is-compact :is(.nav-group-trigger, .nav-item, .settings-trigger) {
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  min-height: 36px;
+}
+
+.sidebar.is-compact :is(.nav-copy small, .settings-copy small) {
+  display: none;
+}
+
+.sidebar.is-compact :is(.nav-group-trigger span, .nav-copy strong, .settings-copy strong, .brand-copy strong) {
+  font-size: 14px;
+}
+
+.sidebar.is-compact .nav-icon {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  border-radius: 8px;
+}
+
+.sidebar.is-compact .nav-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.sidebar.is-compact .sidebar-footer {
+  padding-top: 8px;
+}
+
+.sidebar.is-compact.is-collapsed :is(.nav-item, .settings-trigger) {
+  width: 44px;
+  height: 42px;
+  padding: 5px;
 }
 
 .main-area {
@@ -3871,7 +3968,7 @@ button {
   position: fixed;
   right: 42px;
   bottom: 28px;
-  left: calc(286px + 42px);
+  left: calc(var(--yb-sidebar-width, 286px) + 42px);
   z-index: 30;
 }
 
@@ -4474,7 +4571,7 @@ button {
   overflow: hidden;
 }
 
-.technical-workbench > .plan-step-body:not(.bid-analysis-page):not(.outline-generation-page):not(.content-generation-page):not(.existing-plan-analysis-page) {
+.technical-workbench:not(.plan-classic) > .plan-step-body:not(.bid-analysis-page):not(.outline-generation-page):not(.content-generation-page):not(.existing-plan-analysis-page) {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -11065,6 +11162,7 @@ button {
   .nav-group,
   .nav-group-items {
     width: auto;
+    flex: 0 0 auto;
     flex-direction: row;
     gap: 8px;
     padding-left: 0;
@@ -14275,8 +14373,8 @@ button {
   position: fixed;
   right: 42px;
   bottom: 28px;
-  left: calc(286px + 42px);
-  max-width: calc(100vw - 286px - 84px);
+  left: calc(var(--yb-sidebar-width, 286px) + 42px);
+  max-width: calc(100vw - var(--yb-sidebar-width) - 84px);
 }
 
 .app-shell:has(.sidebar.is-collapsed) :is(.duplicate-check-page, .rejection-check-page, .blind-check-page) > .floating-toolbar {

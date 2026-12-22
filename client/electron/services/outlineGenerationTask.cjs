@@ -1138,7 +1138,8 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
   const originalPlanContext = originalPlan ? '\n\n原技术方案（仅供技术章节组织参考，保留相关内容并补齐缺项。招标规定目录、表单和评分项优先。不要把原方案内容当作招标要求或纳入商务、资信、报价章节）：\n'
     + (originalPlanHeadings || originalPlan).slice(0, 12000) : '';
   if (scope !== 'technical') {
-    const plan = await generateScopedOutline(controlledAiService, scope, storedPlan, workspaceStore, taskControl, log, originalPlanContext);
+    const basis = storedPlan.tenderFile?.writing && scope === 'complete' ? '\n' + workspaceStore.readTenderMarkdownForGeneration() : '';
+    const plan = await generateScopedOutline(controlledAiService, scope, storedPlan, workspaceStore, taskControl, log, originalPlanContext + basis);
     const done = updateTask({ status: 'success', progress: 100, logs: ['响应文件目录生成完成。'] });
     const saved = workspaceStore.updateTechnicalPlan({ outlineGenerationTask: done });
     updateTask(done, saved || plan);
@@ -1173,11 +1174,13 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
     reference_knowledge_document_ids: referenceKnowledgeDocumentIds,
   };
   taskPayload.noTechnicalScoreMode = technicalScoreMissing;
-  if (payload.mode === 'free' && technicalScoreMissing) {
+  if (storedPlan.tenderFile?.writing) {
+    taskPayload.requirements += '\n\n' + workspaceStore.readTenderMarkdownForGeneration();
+  } else if (payload.mode === 'free' && technicalScoreMissing) {
     const tenderContent = String(workspaceStore.readTenderMarkdownForGeneration?.() || '').trim();
     if (tenderContent) taskPayload.requirements += '\n\n招标文件中的技术要求（只使用明确要求，不得编造评分项）：\n' + tenderContent;
   }
-  if (payload.mode === 'response-file' && responseFileAvailable) taskPayload.requirements = responseFileRequirements;
+  if (!storedPlan.tenderFile?.writing && payload.mode === 'response-file' && responseFileAvailable) taskPayload.requirements = responseFileRequirements;
   taskPayload.originalPlanContext = originalPlanContext;
   if (taskControl?.ask) {
     let confirmedRoots = null;

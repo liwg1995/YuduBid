@@ -2,13 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, nativeImage } = require('electron');
-const { mermaidRenderCandidates } = require('../../src/shared/utils/mermaidSource.mjs');
+const { mermaidAppearance, mermaidRenderCandidates } = require('../../src/shared/utils/mermaidSource.mjs');
 
-const RENDER_TIMEOUT_MS = 30000;
+const { createRenderWindowQueue } = require('./renderWindowQueue.cjs');
 const MAX_CAPTURE_DIMENSION = 8192;
-let renderWindow = null;
 let mermaidScriptPath = null;
-let renderQueue = Promise.resolve();
+const renderQueue = createRenderWindowQueue(createWindow, { label: 'Mermaid 图' });
 let lifecycleRegistered = false;
 
 function resolveMermaidScript() {
@@ -41,61 +40,10 @@ function createWindow() {
   return win;
 }
 
-function disposeRenderWindow() {
-  if (renderWindow && !renderWindow.isDestroyed()) {
-    renderWindow.destroy();
-  }
-  renderWindow = null;
-}
-
 function registerLifecycle() {
   if (lifecycleRegistered || !app?.once) return;
   lifecycleRegistered = true;
-  app.once('before-quit', disposeRenderWindow);
-}
-
-function enqueueRender(task) {
-  const next = renderQueue.then(task, task);
-  renderQueue = next.catch(() => undefined);
-  return next;
-}
-
-function waitForLoad(win) {
-  return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      clearTimeout(timer);
-      win.webContents.removeListener('did-finish-load', onFinish);
-      win.webContents.removeListener('did-fail-load', onFail);
-    };
-    const onFinish = () => {
-      cleanup();
-      resolve();
-    };
-    const onFail = (_event, code, description) => {
-      cleanup();
-      reject(new Error(`本地 Mermaid 页面加载失败：${code} ${description || ''}`.trim()));
-    };
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error('本地 Mermaid 渲染超时'));
-    }, RENDER_TIMEOUT_MS);
-    win.webContents.once('did-finish-load', onFinish);
-    win.webContents.once('did-fail-load', onFail);
-  });
-}
-
-async function withRenderTimeout(operation) {
-  let timer;
-  try {
-    return await Promise.race([
-      operation,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('本地 Mermaid 执行超时')), RENDER_TIMEOUT_MS);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  app.once('before-quit', renderQueue.shutdown);
 }
 
 function escapeHtml(value) {
@@ -114,20 +62,14 @@ function createRenderDocument() {
 async function renderMermaid(code, { capturePng = false, documentLayout = false } = {}) {
   const candidates = mermaidRenderCandidates(code);
   if (!candidates.length) throw new Error('Mermaid 内容为空');
-  return enqueueRender(async () => {
-    let needsLoad = false;
-    if (!renderWindow || renderWindow.isDestroyed()) {
-      renderWindow = createWindow();
-      needsLoad = true;
-    }
-
+  return renderQueue.run(async (renderWindow, needsLoad) => {
     let diagramError;
     try {
       if (needsLoad) {
         const url = `data:text/html;charset=utf-8,${encodeURIComponent(createRenderDocument())}`;
-        await Promise.all([waitForLoad(renderWindow), renderWindow.loadURL(url)]);
+        await renderWindow.loadURL(url);
       }
-      const result = await withRenderTimeout(renderWindow.webContents.executeJavaScript(`(async () => {
+      const result = await renderWindow.webContents.executeJavaScript(`(async () => {
           const api = window.mermaid && (window.mermaid.default || window.mermaid);
           if (!api) throw new Error('未加载 Mermaid 浏览器脚本');
           api.initialize({
@@ -137,6 +79,7 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
             htmlLabels: false,
             flowchart: { htmlLabels: false },
             ...(${JSON.stringify(documentLayout)} ? { fontSize: 20, themeVariables: { fontSize: '20px' }, flowchart: { htmlLabels: false, nodeSpacing: 24, rankSpacing: 36 } } : {}),
+            ...${JSON.stringify(mermaidAppearance(code))},
           });
           const candidates = ${JSON.stringify(candidates)};
           let rendered, renderedSource;
@@ -189,8 +132,18 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
           if (document.fonts?.ready) await document.fonts.ready;
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const bounds = root.getBoundingClientRect();
+          let smallestFont = 0;
+          if (${documentLayout}) {
+            for (const node of root.querySelectorAll('text, tspan')) {
+              if (!node.textContent.trim() || !node.getBoundingClientRect().height) continue;
+              const matrix = node.getScreenCTM();
+              const px = parseFloat(getComputedStyle(node).fontSize) * (matrix ? Math.hypot(matrix.c, matrix.d) : 1);
+              if (px > 0 && (!smallestFont || px < smallestFont)) smallestFont = px;
+            }
+          }
           return {
             svg: normalizedSvg,
+            smallestFont,
             nodeRanges: [...root.querySelectorAll('.node, .edgeLabel')].map(node=>{const box=node.getBoundingClientRect();return {top:box.top-bounds.top,bottom:box.bottom-bounds.top};}),
             clip: {
               x: Math.max(0, Math.floor(bounds.x)),
@@ -199,7 +152,7 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
               height: Math.max(1, Math.ceil(bounds.height)),
             },
           };
-        })()`));
+        })()`);
       if (result?.diagramError) {
         diagramError = new Error(result.diagramError);
         throw diagramError;
@@ -225,10 +178,10 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
         height: captureHeight,
       });
       if (!image || image.isEmpty()) throw new Error('Mermaid PNG 截图为空');
-      return { svg, png: image.toPNG(), nodeRanges: result.nodeRanges, clip: result.clip };
+      return { svg, png: image.toPNG(), nodeRanges: result.nodeRanges, clip: result.clip, smallestFont: result.smallestFont };
     } catch (error) {
       // Reuse the healthy renderer after a diagram's syntax fails.
-      if (error !== diagramError) disposeRenderWindow();
+      if (error !== diagramError) renderQueue.dispose(renderWindow);
       throw error;
     }
   });
@@ -244,6 +197,14 @@ function createLocalImageRenderService() {
     async renderMermaidToDataUrl(code) {
       const { png } = await renderMermaid(code, { capturePng: true });
       return `data:image/png;base64,${png.toString('base64')}`;
+    },
+    async previewMermaidForDocument(code) {
+      const { png, clip, smallestFont } = await renderMermaid(code, { capturePng: true, documentLayout: true });
+      const points = smallestFont * Math.min(0.75, 390 / clip.width);
+      const notices = points > 0 && points < 8
+        ? ['按常用版心估算，最小文字约 ' + points.toFixed(1) + ' 磅，建议减少并列节点或拆分配图。']
+        : [];
+      return { preview: 'data:image/png;base64,' + png.toString('base64'), notices };
     },
     async renderMermaidToDocumentImages(code) {
       const result=await renderMermaid(code,{capturePng:true,documentLayout:true});
@@ -267,7 +228,7 @@ function createLocalImageRenderService() {
       return pages;
     },
     dispose() {
-      disposeRenderWindow();
+      renderQueue.dispose();
     },
   };
 }

@@ -305,7 +305,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
         formSource = { name: neutralWordText(source.name), sourceKind: source.markdown !== undefined ? 'reconstructed' : 'original-word',
           candidates: candidates.map(({ id, title, tableCount, preview }) => ({ id, title: neutralWordText(title), tableCount, preview: neutralWordText(preview) })) };
       }
-      return { template, formSource, values: data.values, companyId: data.companyId, attachmentIds: data.attachmentIds, selectedForms: data.selectedForms, formDraft: data.formDraft };
+      return { template, formSource, values: data.values, companyId: data.companyId, attachmentIds: data.attachmentIds, selectedForms: data.selectedForms, preserveNumbers: data.preserveNumbers !== false, formDraft: data.formDraft };
     },
     saveSession(sender, key, payload) {
       const context = sessionContexts.get(sender);
@@ -326,7 +326,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       if (template) zip.addFile('template.docx', template.buffer);
       if (source?.buffer) zip.addFile('source.docx', source.buffer);
       const data = { version: context.version, values, attachmentIds, companyId: String(payload.companyId || ''),
-        selectedForms: payload.selectedForms, formDraft: payload.formDraft ?? null,
+        selectedForms: payload.selectedForms, preserveNumbers: payload.preserveNumbers !== false, formDraft: payload.formDraft ?? null,
         template: template ? { file: template.file, name: template.name } : null,
         source: source ? { file: source.file, name: source.name, markdown: source.markdown } : null };
       zip.addFile('session.json', Buffer.from(JSON.stringify(data), 'utf8'));
@@ -409,7 +409,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       if (source?.markdown === undefined) throw new Error('当前来源不需要重建整理稿');
       return extractMarkdownBusinessForms(source.markdown, ids);
     },
-    async useTenderForms(sender, ids, editedMarkdown) {
+    async useTenderForms(sender, ids, editedMarkdown, preserveNumbers = true) {
       const source = tenderSources.get(sender);
       if (!source) throw new Error('请先读取招标文件中的商务表单');
       let buffer;
@@ -427,7 +427,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
         }
         buffer = await buildWord({ documentScope: 'bid', exportMode: 'basic', project_name: '商务表单整理稿',
           outline: [{ id: 'business-forms', title: '商务表单', content }] });
-      } else buffer = extractBusinessForms(source.buffer, ids);
+      } else buffer = extractBusinessForms(source.buffer, ids, preserveNumbers !== false);
       return installTemplate(sender, source.file, buffer, source.name.replace(/\.[^.]+$/, '') + (source.markdown !== undefined ? '-商务表单整理稿.docx' : '-商务原表.docx'));
     },
     async export(sender, values, attachments, prepareKey) {

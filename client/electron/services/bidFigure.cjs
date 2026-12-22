@@ -3,9 +3,11 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { getGeneratedImagesDir } = require('../utils/paths.cjs');
 const { expansionText } = require('../../src/shared/utils/expansionText.mjs');
-const { isSoftwareKind, softwareMode, figureItemLimits } = require('../../src/shared/utils/softwareFigures.mjs');
+const { isSoftwareKind, softwareMode, figureItemLimits, panoramaKinds } = require('../../src/shared/utils/softwareFigures.mjs');
+const { drawPanorama } = require('./bidPanoramaFigures.cjs');
 const { validateSoftware, drawSoftware } = require('./bidSoftwareFigures.cjs');
-const { figureMessages } = require('../../src/shared/prompts/bidFigure.cjs');
+const { figureMessages, participantInstruction } = require('../../src/shared/prompts/bidFigure.cjs');
+const { participantProblem } = require('../../src/shared/utils/expansionDirections.mjs');
 
 const { layouts, autoLayout, renderLayout, chooseLayout, createLayoutPlan } = require('./bidFigureLayouts.cjs');
 const { createHash } = require('node:crypto');
@@ -162,8 +164,10 @@ function validate(raw, kind) {
   return { title, items };
 }
 async function compose(raw, kind, theme, source = '', styleInput, preview = false) {
-  const { title, items, subject } = validate(raw, kind);
+  const data = validate(raw, kind);
+  const { title, items, subject } = data;
   const style = normalizeStyle(styleInput);
+  if (panoramaKinds.includes(kind)) return drawPanorama(kind, data, theme, style, preview);
   if (isSoftwareKind(kind)) return drawSoftware(kind, items, title, subject, theme, style, preview);
   checkEvidence(kind, items, source);
   const smart = adaptive(kind, items, title, theme, style, preview);
@@ -300,29 +304,29 @@ function adjustLabels(body, style, kind) {
     );
   });
 }
-let queue = Promise.resolve(),
-  renderWindow;
-function rasterize(svg) {
-  const run = queue.then(async () => {
-    const { BrowserWindow } = require('electron');
-    const win =
-      renderWindow && !renderWindow.isDestroyed()
-        ? renderWindow
-        : (renderWindow = new BrowserWindow({
-            show: false,
-            width: 1240,
-            height: 700,
-            useContentSize: true,
-            webPreferences: {
-              sandbox: true,
-              contextIsolation: true,
-              nodeIntegration: false,
-              backgroundThrottling: false,
-            },
-          }));
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+let svgQueue;
+function rasterize(svg, signal) {
+  if (!svgQueue) {
+    const { app, BrowserWindow } = require('electron');
+    const { createRenderWindowQueue } = require('./renderWindowQueue.cjs');
+    svgQueue = createRenderWindowQueue(() => {
+      const win = new BrowserWindow({
+        show: false, width: 1240, height: 700, useContentSize: true,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+      });
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      return win;
+    }, { label: 'SVG 图' });
+    app.once('before-quit', svgQueue.shutdown);
+  }
+  return svgQueue.run(async win => {
     const html = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>body{margin:0}body>svg{display:block}</style>${svg}`;
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    try {
+      await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    } catch {
+      // Electron 的加载错误可能包含整份图稿。
+      throw Object.assign(new Error('SVG 图页面加载失败'), { code: 'RENDER_WINDOW_FAILED' });
+    }
     const problem = await win.webContents.executeJavaScript(`document.fonts.ready.then(()=>{
       const boxes=[];
       for(const text of document.querySelectorAll('svg text')){
@@ -352,9 +356,7 @@ function rasterize(svg) {
         return canvas.toDataURL('image/png').split(',')[1];
       })()`);
     return Buffer.from(encoded, 'base64');
-  });
-  queue = run.catch(() => {});
-  return run;
+  }, signal);
 }
 async function draw({
   app,
@@ -375,6 +377,7 @@ async function draw({
   originalText,
   keepTitle,
   previous,
+  onProgress,
 }) {
   const source = expansionText(figureSource(content));
   const parts = Array.isArray(selection) ? selection : [];
@@ -388,9 +391,13 @@ async function draw({
   kind =
     intent.kind ||
     (focus ? assign(autoLayout(title, text)) : layoutPlan?.get(nodeId) || assign(autoLayout(title, text)));
+  const problem = participantProblem(kind, intent.participants, text);
+  if (problem) throw Object.assign(Error(problem), { code: 'FIGURE_PARTICIPANTS', figureReason: problem });
   let failure;
   for (let attempt = 0; attempt < 3; attempt++) {
     signal?.throwIfAborted();
+    const report = phase => onProgress?.({ kind, phase, attempt: attempt + 1, total: 3 });
+    report('正在提取图稿');
     const messages = figureMessages(
       title,
       text,
@@ -398,6 +405,8 @@ async function draw({
       direction,
       kind,
     );
+    if (directed.has(kind) && intent.participants?.length)
+      messages.push({ role: 'user', content: participantInstruction(intent.participants, kind) });
     if (failure)
       messages.push({ role: 'user', content: '上次绘图不符合规范，请修正并严格按要求输出。' + failure.message });
     const data = await aiService.collectJsonResponse({
@@ -405,20 +414,22 @@ async function draw({
       temperature: 0.2,
       signal,
       logTitle: 'SVG 配图',
+      bid_stream: true,
       fail_on_truncated_output: true,
     });
+    signal?.throwIfAborted();
     if (Array.isArray(data?.items) && !data.items.length) {
       if (automatic && !['cards', 'mindmap', 'ring', 'diagram'].includes(kind)) {
         kind = assign('cards');
         failure = Error('原图型缺少依据，改用并列要点。');
         continue;
       }
-      throw Error(
-        kind === 'gantt'
-          ? '甘特图需要正文中至少三个明确的同单位起止区间。'
-          : '正文依据不足，请补充内容或选择其他图型。',
-      );
+      const reason = kind === 'gantt'
+        ? '甘特图需要正文中至少三个明确的同单位起止区间。'
+        : '正文依据不足，请补充内容或选择其他图型。';
+      throw Object.assign(Error(reason), { figureReason: reason });
     }
+    let rendering = false;
     try {
       const draft = makeDraft(keepTitle ? { ...data, title: keepTitle } : data, kind, theme, style, intent.paired);
       if (directed.has(kind) && intent.participants?.length) {
@@ -428,13 +439,21 @@ async function draw({
       }
       const warnings = checkEvidence(kind, draft.items, text);
       const svg = await compose(draft, kind, theme, text, draft.style);
-      const png = await rasterize(svg);
+      report('正在渲染并检查排版');
+      rendering = true;
+      const png = await rasterize(svg, signal);
       signal?.throwIfAborted();
       return persist(app, draft, svg, png, content, warnings, undefined, previous);
     } catch (error) {
       signal?.throwIfAborted();
       if (error.code) throw error;
-      console.warn('[svg] 绘图校验未通过', { kind, attempt: attempt + 1 });
+      // 仅向任务日志传递本地校验提示，不记录请求、原始图稿、路径或浏览器异常。
+      const reason = (!rendering && /^[\u4e00-\u9fff「]/.test(error.message)) || /^图中/.test(error.message)
+        ? error.message.replace(/[「“][^」”]*[」”]/g, '该项').slice(0, 120)
+        : rendering ? '本地渲染失败，请减少图中内容或更换图型。' : '图稿结构或字段不符合所选图型的要求。';
+      console.warn('[svg] 绘图校验未通过', { kind, attempt: attempt + 1, reason });
+      error.figureReason = reason;
+      if (attempt < 2) report('校验未通过，' + reason);
       if (
         automatic &&
         attempt === 1 &&
@@ -480,6 +499,25 @@ async function figureAction({ app, aiService, store, dialog }, input) {
   if (action === 'history') return { versions: store.chapterVersions(nodeId) };
   const content = item.content || '';
   if (content !== input.expected) throw Error('正文已变化，请重新打开配图管理。');
+  if (['preview','restyle'].includes(action) && !input.draft) {
+    if (input.mermaidStart !== undefined) {
+      const { illustrationBlocks } = require('../../src/shared/utils/figureDocument.mjs');
+      const block = illustrationBlocks(content).find(row => row.mermaid && row.start === input.mermaidStart);
+      if (!block || action !== 'preview') throw Error('找不到当前章节的 Mermaid 图。');
+      const { styleMermaid } = require('../../src/shared/utils/mermaidSource.mjs');
+      const renderer = require('./localImageRenderService.cjs').createLocalImageRenderService();
+      const original = await renderer.previewMermaidForDocument(block.block);
+      const next = styleMermaid(block.block, input.theme, input.style);
+      const updated = next === block.block ? original : await renderer.previewMermaidForDocument(next);
+      return { ...updated, originalPreview: original.preview };
+    }
+    if (input.url?.startsWith('yibiao-asset://generated-images/html-')) {
+      const block = figureBlocks(content).find(row => row.url === input.url);
+      if (!block) throw Error('仅可调整当前章节引用的 HTML 图。');
+      return require('./htmlIllustrationService.cjs').restyleHtmlChart(app, block.url, block.title,
+        {figureTheme:input.theme,figureStyle:input.style}, action === 'preview');
+    }
+  }
   // 原稿内容保存在 description。只用作绘图依据，不合并到可写正文和版本校验中。
   const originalText = state.originalPlanFile?.sourcePath && !item.expansionLevel ? expansionText(item.description || '') : '';
   if (['draft', 'preview', 'render', 'restyle'].includes(action)) {
@@ -569,7 +607,9 @@ async function figureAction({ app, aiService, store, dialog }, input) {
     }
     const png = await rasterize(svg);
     const keepSource =
-      !input.originalKey && (action === 'restyle' || JSON.stringify(draft.items) === JSON.stringify(old?.items));
+      !input.originalKey && (action === 'restyle' || ['items', 'modules', 'bands'].every(
+        key => JSON.stringify(draft[key]) === JSON.stringify(old?.[key]),
+      ));
     const figure = persist(
       app,
       draft,

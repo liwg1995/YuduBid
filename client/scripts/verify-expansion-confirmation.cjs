@@ -49,7 +49,13 @@ async function test(root,app,db) {
   let respond,draws=0;
   figures.draw = async()=>{draws++;throw Error('模拟绘图失败');};
   const tasks = createTaskService({technicalPlanStore:store,knowledgeBaseService:createKnowledgeBaseStore({app,db}),
-    aiService:{collectJsonResponse:async req=>respond(req.messages[0].content,req)}});
+    configStore:{load:()=>({text_model_presets:{entries:[{id:'special',config:{
+      provider:'custom',base_url:'http://127.0.0.1:1/v1',model_name:'detail-v1',api_key:'fixture',
+    }}]}})},
+    aiService:{
+      collectJsonResponse:async req=>respond(req.messages[0].content,req),
+      withTextConfig:cfg=>({collectJsonResponse:async req=>respond(req.messages[0].content,req,cfg.model_name)}),
+    }});
   const preview = payload=>tasks.previewPlanExpansion({...project,...payload});
   async function start(payload,stop=false) {
     tasks.startContentGeneration({...project,...payload});
@@ -77,18 +83,30 @@ async function test(root,app,db) {
   reset('旧稿');
   const replace={targetItemIds:[a],replaceExisting:true,generationOptions:{minimumWords:600}};
   let calls=0;
-  respond=(text)=>{
+  const initialPlan=await preview(replace);
+  initialPlan.rows[0].modelPresetId='removed';
+  respond=()=>{calls++;throw Error('不应切回默认模型');};
+  const unavailable=await start({...replace,confirmedPlan:initialPlan});
+  assert.equal(unavailable.status,'error');
+  assert.match(JSON.stringify(unavailable),/已不存在/);
+  assert.equal(load().outlineData.outline[1].content,'旧稿');
+  assert.equal(calls,0);
+  reset('旧稿');
+  initialPlan.rows[0].modelPresetId='special';
+  respond=(text,req,model)=>{
+    assert.equal(model,'detail-v1');
     calls++;
     if(calls===1) tasks.pauseContentGeneration(project);
     return {paragraphs:[(calls===1?'草':'补').repeat(calls===1?500:1100)]};
   };
-  const paused=await start({...replace,confirmedPlan:await preview(replace)});
+  const paused=await start({...replace,confirmedPlan:initialPlan});
   assert.equal(paused.status,'paused');
   assert.equal(load().outlineData.outline[1].content,'旧稿');
   assert.throws(()=>tasks.startContentGeneration({...project,resume:true,resumeTaskId:stopped.task_id}),/断点/);
   const resume={resume:true,resumeTaskId:paused.task_id,applyChanges:true,generationOptions:{minimumWords:1600}};
   const resumePlan=await preview(resume);
   assert.equal(resumePlan.rows[0].words,1600);
+  assert.equal(resumePlan.rows[0].modelPresetId,'special');
   assert.equal((await success({...resume,confirmedPlan:resumePlan})).current_words,1600);
   assert.equal(calls,2);
 
@@ -471,6 +489,36 @@ async function test(root,app,db) {
   reset();
   const autoRequest={targetItemIds:[a],replaceExisting:true,generationOptions:{imageQuantity:0,
     autoSubchapters:true,subchapterCount:2,planFirst:true,minimumWords:0,enableConsistencyAudit:false}};
+  const splitRequest={...autoRequest,generationOptions:{...autoRequest.generationOptions,planFirst:false}};
+  const splitPlan=await preview(splitRequest);
+  splitPlan.rows[0].modelPresetId='special';
+  respond=(text,req,model)=>{
+    assert.equal(model,'detail-v1');
+    assert.equal(req.logTitle,'方案扩写');
+    tasks.pauseContentGeneration(project);
+    return {paragraphs:['实施概述。'.repeat(70),'采集数据。'.repeat(70),'整理数据。'.repeat(70)]};
+  };
+  assert.equal((await start({...splitRequest,confirmedPlan:splitPlan})).status,'paused');
+  assert.equal(load().contentGenerationRuntime.section_phases[a].prose,true);
+  const splitModels=[];
+  respond=(text,req,model)=>{
+    assert.equal(req.logTitle,'方案扩写-下级目录');
+    splitModels.push(model);
+    return {headings:[{title:'采集',start:2},{title:'整理',start:3}]};
+  };
+  await success({resume:true});
+  assert.deepEqual(splitModels,['detail-v1']);
+  // 预览页选择重写自动子节时没有逐节确认窗口，模型从单节入口传入。
+  const childModels=[];
+  respond=(text,req,model)=>{
+    assert.equal(req.logTitle,'方案扩写-子节正文');
+    childModels.push(model);
+    return {paragraphs:['重写正文。'.repeat(80)]};
+  };
+  await success({...splitRequest,replaceExisting:false,rewriteDirection:'保留目录，补充交付依据',
+    rewriteScope:'keep',rewriteModelPresetId:'special'});
+  assert.deepEqual(childModels,['detail-v1','detail-v1']);
+  reset();
   respond=(text,req)=>req.logTitle==='方案扩写-目录规划' ? {intro:'旧版上级概述。',titles:['旧接收','旧处理']}
     : {paragraphs:[text.includes('章节：旧接收')?'旧接收正文。'.repeat(60):'旧处理正文。'.repeat(60)]};
   await success({...autoRequest,confirmedPlan:await preview(autoRequest)});
@@ -494,7 +542,9 @@ async function test(root,app,db) {
   assert.deepEqual(rebuildPlan.rows[0].rebuild,{titles:['旧接收','旧处理'],count:2});
   assert.equal((await preview({...rebuildRequest,generationOptions:{...rebuildRequest.generationOptions,subchapterCount:3}})).rows[0].rebuild.count,3);
   let generated=[];
-  respond=(text,req)=>{
+  rebuildPlan.rows[0].modelPresetId='special';
+  respond=(text,req,model)=>{
+    assert.equal(model,'detail-v1');
     if (req.logTitle==='方案扩写-目录规划') {
       assert.match(text,/现场手动补充/);
       assert.doesNotMatch(text,/旧接收|旧处理/);
@@ -516,7 +566,8 @@ async function test(root,app,db) {
   respond=()=>{throw Error('新反馈中断');};
   assert.match((await start({resume:true})).error,/新反馈中断/);
   assert.deepEqual(load().outlineData.outline,priorOutline);
-  respond=(text,req)=>{
+  respond=(text,req,model)=>{
+    assert.equal(model,'detail-v1');
     assert.equal(req.logTitle,'方案扩写-子节正文');
     assert.match(text,/章节：新反馈/);
     generated.push('反馈');

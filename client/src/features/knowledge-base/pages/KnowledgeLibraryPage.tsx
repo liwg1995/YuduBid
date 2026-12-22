@@ -16,21 +16,22 @@ interface KnowledgeLibraryPageProps {
 export default function KnowledgeLibraryPage({ initialType = 'document' }: KnowledgeLibraryPageProps) {
   const [activeType, setActiveType] = useState<KnowledgeLibraryType>(initialType);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [createRequest, setCreateRequest] = useState({ type: initialType, key: 0 });
+  // 两个资料页一直挂载，切换类型时不能把另一页的请求号重置为 0。
+  const [createRequest, setCreateRequest] = useState({ document: 0, image: 0 });
 
   const createKnowledgeBase = (type: KnowledgeLibraryType) => {
     setActiveType(type);
-    setCreateRequest((current) => ({ type, key: current.key + 1 }));
+    setCreateRequest((current) => ({ ...current, [type]: current[type] + 1 }));
     setCreateDialogOpen(false);
   };
 
   const libraryContent = (
     <div className="knowledge-library-content">
       <div className="knowledge-library-pane" hidden={activeType !== 'document'}>
-        <KnowledgeBasePage embedded createRequestKey={createRequest.type === 'document' ? createRequest.key : 0} />
+        <KnowledgeBasePage embedded createRequestKey={createRequest.document} />
       </div>
       <div className="knowledge-library-pane" hidden={activeType !== 'image'}>
-        <ImageKnowledgeBasePage embedded createRequestKey={createRequest.type === 'image' ? createRequest.key : 0} />
+        <ImageKnowledgeBasePage embedded createRequestKey={createRequest.image} />
       </div>
     </div>
   );

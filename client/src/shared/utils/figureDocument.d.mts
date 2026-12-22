@@ -27,3 +27,4 @@ export function originalFigures(content: string): { content: string; replacement
 type Block = import('../types/contracts/technicalPlan').PlanExpansionPreviewBlock;
 export function mapOriginalImages(blocks: Block[], replacements: FigureBlock[]): Block[];
 export function expansionArtwork(content?: string): { first: boolean; retained: string; removed: number };
+export function illustrationBlocks(text?: string): (FigureBlock & { mermaid?: boolean })[];

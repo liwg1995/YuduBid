@@ -1,0 +1,322 @@
+/* 按扣除应用侧栏后的工作区宽度排版。工具条默认占自己的行，拖动后沿用原有定位。 */
+.technical-workbench.plan-classic {
+  container: plan-classic / inline-size;
+  gap: 12px;
+}
+.technical-workbench.plan-classic > .technical-project-context {
+  padding: 10px 18px;
+}
+.technical-workbench.plan-classic > .technical-project-context > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.technical-workbench.plan-classic > .technical-project-context > div strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.technical-workbench.plan-classic > .technical-project-context :is(button,.section-kicker) { flex-shrink: 0; }
+.content-shell .technical-workbench.plan-classic > .floating-toolbar:not([style]) {
+  position: relative;
+  inset: auto;
+  align-self: center;
+  flex: none;
+  max-width: 100%;
+  width: max-content;
+  justify-content: flex-start;
+  overflow-x: auto;
+  padding: 6px 8px;
+  scrollbar-width: thin;
+}
+.content-shell .technical-workbench.plan-classic > :is(.outline-generation-page,.content-generation-page,.bid-analysis-page,.global-facts-page,.content-expand-page) {
+  min-width: 0;
+  height: auto;
+  gap: 12px;
+  overflow-y: auto;
+  grid-template-rows: auto minmax(278px, 1fr);
+}
+.content-shell .technical-workbench :is(.content-generation-command-bar,.outline-command-bar) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 14px 18px;
+}
+.content-shell .technical-workbench .content-generation-command-bar {
+  grid-template-columns: minmax(200px, 1fr) auto auto;
+  gap: 18px;
+}
+.technical-workbench :is(.content-generation-command-bar,.outline-command-bar) > div:first-child > strong {
+  display: inline-block;
+  margin: 0 0 4px 10px;
+  font-size: 21px;
+  white-space: nowrap;
+}
+.technical-workbench :is(.content-generation-command-bar,.outline-command-bar) .section-kicker { white-space: nowrap; }
+.technical-workbench :is(.content-generation-command-bar,.outline-command-bar) p { font-size: 13px; line-height: 1.6; }
+.technical-workbench .content-generation-command-bar .bid-task-meter { display: block; margin-top: 2px; }
+.technical-workbench .bid-task-meter > span { white-space: nowrap; }
+.technical-workbench .content-generation-stats { flex-wrap: wrap; gap: 6px; }
+.technical-workbench .content-generation-stats span { white-space: nowrap; padding: 6px 9px; }
+.technical-workbench :is(.content-generation-actions,.outline-command-actions,.content-reader-actions) {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+.technical-workbench :is(.content-generation-actions,.outline-command-actions,.content-reader-actions,.modern-content-top-actions) > button { white-space: nowrap; }
+.technical-workbench .content-generation-actions > button { min-height: 38px; }
+.content-shell .technical-workbench .content-generation-workspace {
+  grid-template-columns: clamp(255px, 29%, 336px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+.content-shell .technical-workbench .content-generation-workspace .content-reader-panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.technical-workbench .content-reader-panel > :is(.content-generation-output,.content-generation-empty,.content-editing-layout) {
+  flex: 1 0 145px;
+  min-height: 0;
+  overflow: auto;
+}
+.technical-workbench .content-reader-head {
+  padding: 12px 18px;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.technical-workbench .content-reader-head > div:first-child { min-width: 0; flex: 1 1 210px; }
+.technical-workbench .content-reader-head strong { display: block; font-size: 18px; margin: 5px 0; overflow-wrap: anywhere; }
+.technical-workbench .content-reader-head .section-kicker { display: none; }
+.technical-workbench .reader-details-toggle { padding: 0; font-size: 13px; color: var(--yb-primary); border: 0; background: none; }
+.technical-workbench .content-reader-actions { flex: 0 1 auto; }
+.technical-workbench .content-reader-actions > button { padding: 7px 10px; }
+.technical-workbench .content-outline-stats { max-height: 140px; overflow-y: auto; overflow-wrap: anywhere; }
+.technical-workbench .content-generation-page :is(.content-outline-list,.content-generation-output,.content-generation-empty,.markdown-editor-textarea),
+.technical-workbench .outline-generation-page :is(.outline-progress-log,.outline-tree-list,.outline-detail-body) {
+  min-height: 0;
+  max-height: none;
+  padding-bottom: 18px;
+  scroll-padding-bottom: 16px;
+  overflow-y: auto;
+}
+.technical-workbench .content-outline-panel { border-right: 1px solid var(--yb-border-soft); }
+.technical-workbench .modern-content-top { gap: 10px; }
+.technical-workbench .modern-content-top > div:first-child { min-width: 160px; flex: 1 1 200px; }
+.technical-workbench .modern-content-top-actions { flex: 0 1 auto; }
+.technical-workbench .modern-content-editor-heading { overflow-wrap: anywhere; max-height: 30%; overflow-y: auto; }
+.technical-workbench .modern-content-editor:has(.chapter-inline-details) { overflow-y: auto; }
+.technical-workbench .modern-content-editor:has(.chapter-inline-details) .modern-content-editor-body { min-height: 130px; }
+
+.content-shell .technical-workbench .outline-generation-workspace {
+  min-height: 0;
+  grid-template-columns: clamp(210px, 21%, 285px) minmax(0, 1fr) clamp(270px, 26%, 330px);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.technical-workbench .outline-generation-workspace .outline-tree-head,
+.technical-workbench .modern-outline-tree > header { flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.technical-workbench :is(.outline-count-summary,.outline-count-detail) {
+  display: block;
+  max-width: 100%;
+  color: var(--yb-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.technical-workbench .outline-count-summary { margin-top: 3px; font-size: 12px; line-height: 18px; }
+.technical-workbench .outline-detail-panel .outline-count-detail { font-size: 13px; }
+.technical-workbench :is(.outline-count-summary,.outline-count-detail) > span {
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+.technical-workbench :is(.outline-count-summary,.outline-count-detail) b {
+  color: light-dark(var(--yb-primary-deep), var(--yb-accent));
+  font: inherit;
+}
+.technical-workbench .outline-tree-tools { flex: 0 1 auto; max-width: 100%; align-items: center; }
+.technical-workbench .outline-tree-tools button { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.technical-workbench .outline-tree-tools button.outline-undo { color: var(--yb-primary); background: transparent; border-color: var(--yb-primary); }
+.technical-workbench .outline-tree-content { grid-template-columns: minmax(0,1fr); }
+.technical-workbench .outline-node-caption { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.technical-workbench .outline-tree-node { margin-left: 0; }
+.technical-workbench .outline-tree-node .outline-tree-item { margin-left: min(calc(var(--outline-level) * 14px), 26%); }
+.technical-workbench .outline-node-caption .outline-descendant-count,
+.technical-workbench .outline-structure-label .outline-descendant-count {
+  flex: none;
+  font-size: 12px;
+  line-height: 22px;
+  margin-left: auto;
+  color: light-dark(var(--yb-primary-deep), var(--yb-accent));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.technical-workbench .outline-detail-body,
+.technical-workbench .modern-outline-detail-body { overflow-wrap: anywhere; }
+.technical-workbench .modern-outline-detail > header,
+.technical-workbench .modern-outline-tree > header { flex-wrap: wrap; }
+.technical-workbench .modern-outline-detail > header { gap: 6px; }
+.technical-workbench .modern-outline-detail-body > div:last-child,
+.technical-workbench .outline-detail-actions { flex-wrap: wrap; flex-shrink: 0; }
+.technical-workbench .outline-progress-log p { overflow-wrap: anywhere; }
+.outline-structure-tools { max-height: var(--radix-popover-content-available-height); overflow: auto; }
+
+@container plan-classic (max-width: 1020px) {
+  .content-shell .technical-workbench .outline-generation-workspace {
+    grid-template-columns: minmax(0,1fr) clamp(255px,34%,320px);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 350px;
+    overflow: auto;
+  }
+  .technical-workbench .outline-progress-panel {
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(0,1fr);
+    grid-template-rows: auto auto;
+    border: 0;
+    border-bottom: 1px solid var(--yb-border-soft);
+  }
+  .technical-workbench .outline-progress-head { padding: 8px 14px; border: 0; }
+  .technical-workbench .outline-progress-head > div:first-child { display: flex; gap: 10px; align-items: center; }
+  .technical-workbench .outline-progress-panel .outline-progress-log { grid-column: 1 / -1; max-height: 96px; padding: 8px; }
+  .technical-workbench .outline-progress-panel:has(.is-collapsed) .outline-progress-log { display: none; }
+  .technical-workbench .outline-progress-panel .outline-progress-summary { padding: 8px 12px; max-height: 100px; }
+  .technical-workbench .outline-progress-panel .outline-progress-summary > button { padding: 4px; }
+  .content-shell .technical-workbench .content-generation-command-bar { grid-template-columns: minmax(180px,1fr) auto; gap: 4px 10px; }
+  .technical-workbench .content-generation-command-bar .content-generation-stats { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+  .technical-workbench .content-generation-command-bar .content-generation-stats span { border: none; background: none; padding: 0 8px 0 0; font-size: 12px; }
+  .technical-workbench .content-generation-stats span strong { font-size: 14px; }
+  .technical-workbench .content-generation-actions { grid-column: 2; grid-row: 1 / 3; max-width: 350px; }
+  .technical-workbench .outline-tree-head { padding: 10px 12px; }
+  .technical-workbench .outline-tree-tools { gap: 4px; }
+  .technical-workbench .outline-tree-tools button { padding-inline: 8px; }
+}
+@container plan-classic (max-width: 710px) {
+  .content-shell .technical-workbench :is(.content-generation-command-bar,.outline-command-bar) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .technical-workbench .content-generation-actions { max-width: 100%; }
+  .content-shell .technical-workbench :is(.outline-generation-workspace,.content-generation-workspace) {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: 250px 360px;
+    overflow-y: auto;
+  }
+  .content-shell .technical-workbench .outline-generation-workspace { grid-template-rows: auto 340px 300px; }
+}
+
+
+.technical-workbench .content-reader-panel .chapter-inline-details { max-height: 145px; padding: 8px 18px; }
+.technical-workbench .chapter-inline-details > .content-original-reference-body { overflow: visible; max-height: none; padding: 12px 0; }
+.technical-workbench .outline-detail-panel .outline-detail-body,
+.technical-workbench .modern-outline-detail-body { padding: 14px 16px 0; scroll-padding-bottom: 72px; }
+.technical-workbench .outline-detail-panel .outline-detail-actions,
+.technical-workbench .modern-outline-detail-body > div:last-child {
+  position: sticky;
+  bottom: 0;
+  margin-inline: -16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--yb-border-soft);
+  background: var(--yb-surface);
+  gap: 6px;
+}
+.technical-workbench .outline-detail-panel .outline-detail-actions button { white-space: nowrap; padding-inline: 10px; }
+.technical-workbench .outline-detail-panel .outline-detail-body { display: flex; flex-direction: column; }
+.technical-workbench .outline-detail-panel .outline-detail-actions { margin-top: auto; }
+.technical-workbench .outline-detail-body h3 { font-size: 18px; line-height: 1.5; }
+.technical-workbench .outline-detail-body p { font-size: 14px; line-height: 1.7; }
+
+/* 守矩保留并排工作区，空间不足时为每个面板留出可操作的高度，再在步骤内滚动。 */
+.plan-classic .document-analysis-page .analysis-import-card {
+  flex-flow: row wrap;
+  align-items: center;
+  padding: 12px 18px;
+  gap: 10px;
+}
+.plan-classic .analysis-import-card > div:first-child { flex: 1 1 300px; }
+.plan-classic .generation-settings-tabs button { flex: 1 0 82px; padding-inline: 6px; }
+.plan-classic .generation-settings-page .generation-settings-panel { padding-bottom: 20px; }
+.content-shell .plan-classic .bid-analysis-page .bid-analysis-command-bar,
+.content-shell .plan-classic .global-facts-command-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+}
+.plan-classic :is(.bid-analysis-page .bid-analysis-command-bar,.global-facts-command-bar) > div:first-child { flex: 1 1 230px; }
+.plan-classic :is(.bid-analysis-page .bid-analysis-command-bar,.global-facts-command-bar,.analysis-import-card) > div:first-child > strong {
+  display: inline-block;
+  font-size: 20px;
+  margin: 0 0 4px 10px;
+}
+.plan-classic :is(.bid-analysis-page .bid-analysis-command-bar,.global-facts-command-bar,.analysis-import-card) p { font-size: 13px; }
+.plan-classic .bid-analysis-mode-pill.is-active small { color: inherit; }
+.content-shell .plan-classic :is(.bid-analysis-workspace,.global-facts-workspace) {
+  grid-template-columns: clamp(224px, 28%, 320px) minmax(0,1fr);
+  grid-template-rows: minmax(0,1fr);
+  min-height: 328px;
+  overflow-y: auto;
+}
+.plan-classic :is(.global-facts-panel,.bid-analysis-task-pane) { overflow-y: auto; border-right: 1px solid var(--yb-border-soft); }
+.plan-classic :is(.global-facts-list,.bid-analysis-task-list) { min-height: 112px; }
+.plan-classic :is(.bid-analysis-reader,.global-facts-reader) { overflow-y: auto; grid-template-rows: auto minmax(158px,1fr); }
+.plan-classic :is(.bid-analysis-reader-head,.global-facts-reader-head,.global-facts-panel-head,.bid-analysis-task-head) {
+  padding: 12px 14px;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.plan-classic :is(.bid-analysis-reader-head,.global-facts-reader-head) > div:first-child { flex: 1 1 190px; }
+.plan-classic :is(.bid-analysis-reader-head,.global-facts-reader-head) strong { font-size: 18px; margin: 3px 0; }
+.plan-classic :is(.bid-analysis-reader-actions,.global-facts-reader-actions) { flex-wrap: wrap; max-width: 100%; }
+.content-shell .plan-classic .global-facts-editor-grid {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  min-height: 220px;
+  overflow-y: auto;
+}
+.plan-classic .global-facts-edit-pane label { padding: 8px 12px; gap: 4px; }
+.plan-classic :is(.bid-analysis-task-list,.bid-analysis-output,.bid-analysis-json-table-wrap,.bid-analysis-empty,
+  .global-facts-list,.global-facts-preview-pane,.global-facts-empty,.markdown-editor-textarea,.content-expand-tree,.content-expand-options) {
+  padding-bottom: 14px;
+  scroll-padding-bottom: 14px;
+  max-height: none;
+}
+.content-shell .plan-classic > .plan-step-body.content-expand-page {
+  grid-template-rows: auto minmax(382px,1fr);
+  padding-bottom: 0;
+}
+.content-shell .plan-classic .content-expand-page .content-generation-command-bar { grid-template-columns: minmax(0,1fr) auto; }
+.plan-classic .content-expand-status-strip { grid-template-columns: auto minmax(0,1fr) minmax(120px,1fr) auto; gap: 8px; }
+.plan-classic .content-expand-status-strip .content-generation-progress-track { grid-column: auto; }
+.plan-classic .content-expand-main { padding: 10px; overflow-y: auto; grid-template-rows: auto auto minmax(208px,1fr); }
+.content-shell .plan-classic .content-expand-body {
+  grid-template-columns: minmax(0,1.2fr) minmax(300px,1fr);
+  grid-template-rows: minmax(0,1fr);
+  gap: 10px;
+  overflow-y: auto;
+}
+.plan-classic .content-expand-body > * { min-width: 0; padding: 10px; }
+.plan-classic .content-expand-selection-panel { grid-template-rows: auto minmax(105px,1fr); overflow-y: auto; }
+.plan-classic .content-expand-options .content-generation-config-row { grid-template-columns: minmax(0,1fr) minmax(80px,32%); }
+.plan-classic .content-expand-options :is(input[type="number"],select) { width: 100%; min-width: 0; }
+@container plan-classic (max-width: 1040px) {
+  .content-shell .plan-classic .global-facts-editor-grid {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(220px,1fr) minmax(140px,auto);
+  }
+  .plan-classic .bid-analysis-mode-pill { min-width: 0; padding: 9px; }
+  .plan-classic .content-expand-page .analysis-result-head { padding: 4px 6px; }
+  .plan-classic .content-expand-section-head { align-items: center; gap: 6px; }
+  .plan-classic .content-expand-section-head .content-expand-title-block span { display: none; }
+  .plan-classic .content-expand-section-head .secondary-action { padding: 6px 10px; white-space: nowrap; }
+  .plan-classic .content-expand-page .content-generation-command-bar .content-generation-stats { grid-column: 2; grid-row: 1; }
+  .plan-classic .content-expand-status-strip .secondary-action { grid-row: 1; grid-column: 4; }
+  .plan-classic .content-expand-options .content-generation-config-row { grid-template-columns: minmax(0,1fr); }
+}
+@container plan-classic (max-width: 710px) {
+  .plan-classic .content-expand-page .content-generation-command-bar .content-generation-stats { grid-column: 1; grid-row: 2; }
+  .plan-classic .content-expand-status-strip { grid-template-columns: auto minmax(0,1fr) auto; }
+  .plan-classic .content-expand-status-strip .secondary-action { grid-column: 3; }
+  .plan-classic .content-expand-status-strip .content-generation-progress-track { grid-column: 1 / -1; }
+  .content-shell .plan-classic :is(.bid-analysis-workspace,.global-facts-workspace,.content-expand-body) {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: 320px 360px;
+  }
+}

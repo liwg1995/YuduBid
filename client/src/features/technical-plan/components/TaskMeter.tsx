@@ -1,16 +1,50 @@
 import { useEffect, useState } from 'react';
 import type { BackgroundTaskState } from '../types';
+import './taskMeter.css';
 
-function duration(ms: number) {
-  const seconds = Math.ceil(ms / 1000);
+function duration(seconds: number) {
   if (seconds < 60) return seconds + ' 秒';
-  const minutes = Math.ceil(seconds / 60);
-  return minutes < 60 ? minutes + ' 分钟' : Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分钟';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const twoDigits = (value: number) => String(value).padStart(2, '0');
+  const prefix = hours ? hours + '时' + twoDigits(minutes) : String(minutes);
+  return prefix + '分' + twoDigits(seconds % 60) + '秒';
 }
+
+// 正在运行的旧主进程没有分阶段计时。只使用本次观察到的进度估算当前阶段，不推断全任务耗时。
+function useStageDeadline(task?: BackgroundTaskState) {
+  const stats = task?.stats?.content;
+  const meter = task?.stats?.meter;
+  const phase = stats?.phase;
+  const [stage, done, total] = !stats ? [] :
+    phase === 'illustrating' ? [phase, stats.illustration_completed, stats.illustration_total] :
+    phase === 'auditing' && stats.audit_fix_total ? ['fixing', stats.audit_fix_completed, stats.audit_fix_total] :
+    phase === 'auditing' ? [phase, stats.audit_group_completed, stats.audit_group_total] :
+    phase === 'expanding' ? [phase, stats.word_repair_completed, stats.word_repair_total] :
+    phase === 'planning' ? [phase, stats.planning_completed, stats.planning_total] : [];
+  const key = task?.status === 'running' && meter && !meter.phased && meter.remainingMs == null && stage
+    ? task.task_id + '/' + stage : '';
+  const elapsed = meter?.elapsedMs;
+  const [sample, setSample] = useState<{ key: string; start: number; initial: number; done: number; deadline?: number }>();
+  useEffect(() => {
+    if (!key || elapsed == null || done == null || !total || done >= total) {
+      setSample(undefined);
+      return;
+    }
+    setSample(prev => {
+      if (!prev || prev.key !== key || done < prev.done) return { key, start: elapsed, initial: done, done };
+      if (prev.done === done || elapsed <= prev.start) return prev;
+      return { ...prev, done, deadline: elapsed + (elapsed - prev.start) * (total - done) / (done - prev.initial) };
+    });
+  }, [key, elapsed, done, total]);
+  return sample?.key === key ? sample.deadline : undefined;
+}
+
 export default function TaskMeter({ task }: { task?: BackgroundTaskState }) {
   const [now, setNow] = useState(Date.now);
   const active = task?.status === 'running';
   const data = task?.stats?.meter;
+  const stageDeadline = useStageDeadline(task);
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -18,19 +52,28 @@ export default function TaskMeter({ task }: { task?: BackgroundTaskState }) {
   }, [active]);
   if (!data || !task) return null;
   const since = active ? Math.max(0, now - Date.parse(task.updated_at) || 0) : 0;
-  const remaining = (data.remainingMs || 0) - since;
+  const elapsed = data.elapsedMs + since;
+  const remaining = stageDeadline != null ? stageDeadline - elapsed : (data.remainingMs ?? 0) - since;
+  // 统一用秒展示，避免三项分别向上取整到分钟后无法相加。
+  const elapsedSeconds = Math.floor(elapsed / 1000);
+  const remainingSeconds = Math.ceil(remaining / 1000);
+  const phase = task.stats?.content?.phase;
+  const waiting = data.remainingMs != null || stageDeadline != null ? '已超出预估，等待进度更新'
+    : phase === 'validating-images' ? '正在校验配图'
+    : phase === 'layout-checking' ? '正在检查排版'
+    : phase === 'done' ? '正在收尾' : '等待本阶段首批结果';
   const tokens = data.reported ? (data.unknown ? '≥ ' : '') + data.tokens.toLocaleString('zh-CN') : '未知';
   return (
     <small
       className="bid-task-meter"
-      title={`仅统计本任务文本模型返回的用量。已上报输入 ${data.input}，输出 ${data.output}，${data.unknown} 次用量不完整。剩余时间按实际进度估算，不含暂停时间。`}
+      title={`仅统计本任务文本模型返回的用量。已上报输入 ${data.input}，输出 ${data.output}，${data.unknown} 次用量不完整。剩余时间根据已知工作量、并发数和实际速度动态估算，不含暂停时间。新增修复或配图任务会影响估时。`}
     >
       <span>Token <span className="meter-tokens">{tokens}</span></span>
-      {' · '}<span>用时 <span className="meter-elapsed">{duration(data.elapsedMs + since)}</span></span>
+      {' · '}<span>用时 <span className="meter-elapsed">{duration(elapsedSeconds)}</span></span>
       {active && <>{' · '}{remaining > 0
-        ? <><span>预计还需 <span className="meter-remaining">{duration(remaining)}</span></span>
-            <span>（总计约 {duration(data.elapsedMs + since + remaining)}）</span></>
-        : <span>剩余时间<span className="meter-remaining">估算中</span></span>}</>}
+        ? <><span>{stageDeadline != null ? '本阶段还需' : '预计还需'} <span className="meter-remaining">{duration(remainingSeconds)}</span></span>
+            {stageDeadline == null && <span>（总计约 <b className="meter-estimate">{duration(elapsedSeconds + remainingSeconds)}</b>）</span>}</>
+        : <span className="meter-remaining">{waiting}</span>}</>}
     </small>
   );
 }

@@ -87,12 +87,16 @@ function createExpansionFormatter(source) {
       } else if (block.find('w\\:drawing,w\\:pict').length) {
         const props = block.find('wp\\:docPr');
         const alt = decode(props.attr('descr') || props.attr('title') || '').trim();
-        const found=styles.findIndex(s=>s.alt===alt);
+        // 长 Mermaid 可能分片跨页，最后一片才添加题注，避免同一幅图占用多个编号。
+        const slice = alt.match(/^(.+)（(\d+)\/(\d+)）$/u);
+        const found=styles.findIndex(s=>s.alt===alt || (s.mermaid && s.alt===slice?.[1]));
+        const splitDiagram = slice && styles[found]?.mermaid && styles[found].alt === slice[1];
+        if (splitDiagram && Number(slice[2]) < Number(slice[3])) continue;
         const style=found<0?undefined:styles.splice(found,1)[0].style;
         if(style?.caption==='inside')continue;
         const requested = takeCaption(block.next(), '图');
-        const name = requested?.title || (/^(图片|文档图片|image)$/i.test(alt) ? '' : alt);
-        const part = alt.match(/（\d+\/\d+）/u)?.[0] || '';
+        const name = requested?.title || (splitDiagram ? slice[1] : /^(图片|文档图片|image)$/i.test(alt) ? '' : alt);
+        const part = splitDiagram ? '' : alt.match(/（\d+\/\d+）/u)?.[0] || '';
         const label = name.replace(/^图\s*[:：]\s*/, '') || `${title}示意图`;
         block.after(caption(anchor, '图', label.includes(part) ? label : label + part,style?.numbering==='chapter'?chapter:0,requested?.number));
       }

@@ -22,6 +22,21 @@ export interface StorageUsage {
   scannedAt: string;
 }
 
+export interface BidStorageItem {
+  id: string;
+  kind: 'image' | 'temporary';
+  project: string;
+  bytes: number;
+  reason: string;
+  files: Array<{ name: string; bytes: number }>;
+}
+
+export interface BidStoragePreview {
+  token: string;
+  items: BidStorageItem[];
+  warning?: string;
+}
+
 export interface StorageCleanResult {
   freedBytes: number;
   /** 被占用或无权限而未删除的条目数。 */

@@ -5,11 +5,15 @@ const path = require('node:path');
 const clientDir = path.resolve(__dirname, '..');
 const packageJson = JSON.parse(fs.readFileSync(path.join(clientDir, 'package.json'), 'utf-8'));
 const rendererOnlyDependencies = [
+  '@docx-editor.dev/react',
   '@radix-ui/react-dialog',
+  '@radix-ui/react-icons',
   '@radix-ui/react-popover',
   '@radix-ui/react-switch',
   '@radix-ui/react-toast',
   '@radix-ui/react-tooltip',
+  'antd',
+  'highlight.js',
   'react',
   'react-dom',
   'react-markdown',

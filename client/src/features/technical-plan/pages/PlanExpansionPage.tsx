@@ -13,6 +13,7 @@ import ModernTechnicalWorkflow, { type WorkflowAction, type WorkflowStepStatus }
 import ClassicExpansionWorkflow from '../components/ClassicExpansionWorkflow';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import ExpansionSettings from '../components/ExpansionSettings';
+import useTenderFiles, { tenderImportHint, writingStatus } from '../components/TenderFiles';
 import type { ContentGenerationOptions } from '../types';
 import './modernExpand.css';
 import ExpansionDirectoryWorkspace from '../components/ExpansionDirectoryWorkspace';
@@ -32,7 +33,10 @@ import type { TechnicalPlanStep } from '../types';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import useExpansionOriginalPreview from '../hooks/useExpansionOriginalPreview';
+import { SingleChapterModel } from '../components/ChapterModels';
 import ExpansionTaskDialog from '../components/ExpansionTaskDialog';
+import ExpansionFigureRetry, { type FigureRetryPlan, type SvgRetry } from '../components/ExpansionFigureRetry';
+import { retrySvgMode } from '../../../shared/utils/expansionDirections.mjs';
 import type { ExpansionConfirmation } from '../types';
 import { automaticChildren, expansionChapterLabels, expansionScope, isOverviewTitle, overviewWords } from '../../../shared/utils/expansionChapterLabels.mjs';
 import { canContinuePlanExpansionAnalysis } from '../services/bidAnalysisWorkflow';
@@ -60,9 +64,11 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
   const [availability,setAvailability] = useState({technicalDiagram:false,imageModel:false});
   const [matches, setMatches] = useState<string[]>();
   const [reviewOpen,setReviewOpen] = useState(false);
+  const [retryPlan,setRetryPlan] = useState<FigureRetryPlan>();
   const [view,setView] = useState('merged');
   const [versionKey,setVersionKey] = useState('');
   const [rewriteScope,setRewriteScope] = useState('current');
+  const [rewriteModelId,setRewriteModelId] = useState('');
   const [rewriteWords,setRewriteWords] = useState('');
   const [rebuildSelected,setRebuildSelected] = useState(false);
   const [existingMode,setExistingMode] = useState<'auto'|'append'|'skip'|'replace'>('auto');
@@ -117,6 +123,10 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
   const otherRunning = [state.bidAnalysisTask, state.bidSectionExtractionTask, state.outlineGenerationTask, state.globalFactsTask]
     .some(item => ['running', 'pausing', 'stopping'].includes(item?.status || ''));
   const blocked = Boolean(action) || running || otherRunning || !hydrated || !backendReady;
+  const { actions: fileManager, dropZone } = useTenderFiles({
+    ...payload, disabled: blocked, tenderFile: state.tenderFile,
+    onApplied: (next, text) => { setState(next); setTenderText(text); },
+  });
   const analysisReady = canContinuePlanExpansionAnalysis(state.bidAnalysisTasks, state.bidAnalysisTask?.status);
   const blockedStageReason = (next: TechnicalPlanStep) => {
     if (next === 'document-analysis') return '';
@@ -216,13 +226,15 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       const failedFigures = review?.figureFailures?.[id];
       if (failedFigures?.length) {
         const names:Record<string,string> = {mermaid:'Mermaid 图',html:'HTML 配图',image:'AI 生图',diagram:'技术图谱',svg:'SVG 绘图'};
-        list.push({id,title,kind:'配图',detail:failedFigures.map(key=>names[key]).join('、')+'未完成，已保留正文。请核对配图设置后重试。'});
+        const details = review?.figureFailureReasons?.[id];
+        list.push({id,title,kind:'配图',detail:failedFigures.map(key=>
+          `${names[key]} · ${details?.[key] || '未完成，请核对配图设置后重试。'}`).join('　')});
       }
       const warning = runtime?.section_phases?.[id]?.warning;
       if (warning) list.push({id,title,kind:'目录',detail:warning});
     }
     return list;
-  },[chapters,titles,state.contentGenerationSections,runtime?.section_phases,review?.figureFailures]);
+  },[chapters,titles,state.contentGenerationSections,runtime?.section_phases,review?.figureFailures,review?.figureFailureReasons]);
   const tenderHash = state.tenderFile?.contentHash;
   useEffect(() => {
     if (!hydrated || stage !== 'document-analysis' || tenderHash === undefined) return;
@@ -300,6 +312,22 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
     setFactsDirty(false);
     showToast('方案扩写已重置', 'success');
   });
+  const importTender = () => perform('tender', async () => {
+    if (state.tenderFile && !await confirm({
+      title: '更换技术要求文件？',
+      description: '更换后需重新解析技术要求，原事实大纲会清空。原方案、目录和已扩写正文会保留，请按新要求复核。更换前会自动保存项目快照。',
+      confirmLabel: '继续选择文件',
+      danger: true,
+    })) return;
+    const result = await window.yibiao?.technicalPlan.importTenderDocument(payload);
+    if (!result?.success) {
+      if (result?.message === '已取消选择') return;
+      throw new Error(result?.message || '技术要求导入失败');
+    }
+    setState(result.state);
+    setTenderText(result.markdown);
+    showToast(result.message || '技术要求已导入', 'success');
+  });
   const importOriginal = () => perform('import', async () => {
     const reason = blockedStageReason('outline-generation');
     if (reason) throw new Error(reason);
@@ -326,6 +354,13 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
     return accepted;
   };
   const startPlanTask: LaunchGeneration = (method, request) => launchGeneration(method, request, acceptMissing);
+  const submitRetry = async (targetItemIds:string[], svgRetries?:SvgRetry[]) => {
+    if (!window.yibiao) throw Error('配图服务尚未就绪');
+    await window.yibiao.tasks.startContentGeneration({...payload, expandOnly:true, retryFiguresOnly:true,
+      targetItemIds, svgRetries, draft, generationOptions:generationSettings});
+    setRetryPlan(undefined);
+    await reload();
+  };
   const retryFigures = () => perform('retryFigures', async () => {
     const kinds = pendingFigures.flatMap(item=>review?.figureFailures?.[item.id] || []);
     const enabled: Record<string,boolean> = {
@@ -337,10 +372,19 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
     const targets = pendingFigures.filter(item=>review?.figureFailures?.[item.id]?.some(key=>enabled[key]));
     if (!targets.length || settings.imageQuantity === 0) throw Error('请先开启需要重试的配图类型，并将配图比例和数量上限调至大于 0。');
     const paid = kinds.includes('image') && enabled.image;
-    if (!await confirm({title:'重试失败配图？', description:`仅重试 ${targets.length} 节中未完成且已启用的配图，保留现有正文和图片。会调用文本模型。${paid?'本次还可能调用图片模型并产生费用。':''}`,confirmLabel:'确认重试'})) return;
-    await window.yibiao?.tasks.startContentGeneration({...payload, expandOnly:true, retryFiguresOnly:true,
-      targetItemIds:targets.map(item=>item.id), draft, generationOptions:generationSettings});
-    await reload();
+    const description = `仅重试 ${targets.length} 节中未完成且已启用的配图，保留现有正文和图片。会调用文本模型。${paid?'本次还可能调用图片模型并产生费用。':''}`;
+    const ids = targets.map(item=>item.id);
+    const rows = targets.filter(item=>enabled.svg && review?.figureFailures?.[item.id]?.includes('svg')).map(item=>{
+      const {id} = item;
+      const direction = review?.failedSvgDirections?.[id] ?? review?.figureDirections?.[id] ?? review?.records[id]?.direction ?? '';
+      const previous = review?.failedSvgModes?.[id];
+      const paired = !!review?.flowTableFailures?.[id];
+      return {id, title:titles.get(id) || item.title, content:item.content || '', previous, paired, direction,
+        reason:review?.figureFailureReasons?.[id]?.svg,
+        svgMode:retrySvgMode(settings.svgMode, state.contentGenerationOptions?.svgMode, previous, paired, direction)};
+    });
+    if (rows.length) return setRetryPlan({targets:ids,description,rows});
+    if (await confirm({title:'重试失败配图？', description,confirmLabel:'确认重试'})) await submitRetry(ids);
   });
   const start = (resume = false, rewrite?: { id: string; direction: string }) => perform('start', async () => {
     if (!state.tenderFile) throw new Error('请先导入技术要求或招标文件');
@@ -377,6 +421,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       replaceExisting:!rewrite && existingMode==='replace', rewriteScope:rewrite ? rewriteScope : 'current',
       rewriteWords:rewrite && rewriteWords ? Number(rewriteWords) : undefined,
       rewriteDirection: rewrite?.direction, requirement, generationOptions,
+      rewriteModelPresetId: rewrite && !reviewSingle ? rewriteModelId : undefined,
       sectionOptions:settings.allocation==='manual' ? sectionOptions : {},
     };
     if (reviewSingle || (!rewrite && (!resume || (applyChanges && !runtime?.rewriteDirection && !runtime?.retryFiguresOnly)))) {
@@ -517,7 +562,9 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
     )}
     {generationActions}
   </>;
-  const latestMessage = task?.error || task?.logs?.at(-1) || '';
+  const incompleteFigures = task?.status==='success' && pendingFigures.length > 0;
+  const failure = incompleteFigures && pendingFigures.length===1 && review?.figureFailureReasons?.[pendingFigures[0].id];
+  const latestMessage = failure && Object.values(failure).length ? `正文已保留。${Object.values(failure).join(' ')}` : task?.error || task?.logs?.at(-1) || '';
   // 旧项目可能已保存网关返回的完整错误页。
   const taskMessage = /<!doctype\s+html\b|<html\b/i.test(latestMessage)
     ? '模型服务返回了网页。请检查模型 API 地址或网关状态，再点击“继续未完成章节”。'
@@ -529,7 +576,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
     {!!progressStats.expansion_failed && <>{' · '}<span className="expansion-failed">失败 <b>{progressStats.expansion_failed}</b> 节</span></>}
   </> : undefined;
   const taskProgress = task ? <section className={modern ? 'modern-expand-progress expansion-task-strip' : 'classic-expansion-progress'} data-expansion-status={task.status} aria-label="扩写任务状态">
-    <span className="expansion-state">{task.status === 'success' ? '已完成' : task.status === 'pausing' ? '暂停中' : task.status === 'stopping' ? '停止中' : running ? '扩写中' : task.status === 'error' ? '扩写失败' : task.status==='stopped' ? '已停止' : '已暂停'}</span>
+    <span className="expansion-state">{incompleteFigures ? `${pendingFigures.length} 节待配图` : task.status === 'success' ? '已完成' : task.status === 'pausing' ? '暂停中' : task.status === 'stopping' ? '停止中' : running ? '扩写中' : task.status === 'error' ? '扩写失败' : task.status==='stopped' ? '已停止' : '已暂停'}</span>
     <p title={taskMessage} role={task.status === 'error' ? 'alert' : 'status'}>{taskMessage}</p>
     <TaskMeter task={task}/>
     {running && <div className="expansion-progress-meter" data-waiting={task.progress === 0 || undefined}>
@@ -668,6 +715,9 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
   const page = (
     <div className={`plan-expansion-page${modern ? '' : ' is-classic'}`}>
       {figureCheck.dialog}
+      {retryPlan && <ExpansionFigureRetry plan={retryPlan} busy={blocked || interrupted}
+        onCancel={()=>setRetryPlan(undefined)}
+        onConfirm={rows=>void perform('retryFigures',()=>submitRetry(retryPlan.targets,rows))}/>}
       {confirmation && <ExpansionTaskDialog plan={confirmation.plan} options={generationSettings} requirement={requirement}
         busy={!!action} onCancel={()=>{if(confirmation.request.rewriteDirection) setPreviewOpen(true);setConfirmation(undefined);}}
         onConfirm={confirmedPlan=>void perform('confirmExpansion',async()=>{
@@ -695,7 +745,15 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       <BidWordExportDialog toc={{enabled:includeToc,change:setIncludeToc}} open={exportOpen} onOpenChange={setExportOpen} allowOriginal={locked} originalAvailable={locked} preferredMode={locked?'original-template':'basic'} disabled={blocked} onOriginal={() => exportPlanWord('original-template')} onConfirm={exportPlanWord} description="原方案格式保留原稿版式。选择模板、优化排版或基础格式时，正文、内嵌图片和表格会一起重新排版。"/>
       {exportProgress && <ExpansionWordExportProgress progress={exportProgress} onClose={() => setExportProgress(undefined)} />}
 
-      {stage==='document-analysis'?<section className="plan-expansion-import-panel"><h2>导入技术要求</h2><p>导入技术要求或招标文件，为已有技术方案提供扩写依据。</p><button type="button" className="primary-action" disabled={blocked} onClick={()=>void perform('tender',async()=>{const result=await window.yibiao?.technicalPlan.importTenderDocument(payload);if(result?.success){if(result.state)setState(result.state);else await reload();}})}>{state.tenderFile?'更换技术要求文件':'导入技术要求文件'}</button><p>{state.tenderFile?.fileName}</p><div className="plan-expansion-source-preview"><MarkdownRenderer>{tenderText||'尚未导入技术要求。'}</MarkdownRenderer></div></section>
+      {stage==='document-analysis'?<section className="plan-expansion-import-panel" {...dropZone}>
+        <h2>导入技术要求</h2>
+        <p>{(state.tenderFile?.fileCount || 0) > 1 ? writingStatus(state.tenderFile) : state.tenderFile ? '可继续添加技术要求或招标附件。' : tenderImportHint}</p>
+        <div className="tender-files-actions">
+          {state.tenderFile && (state.tenderFile.fileCount || 1) === 1 && <button type="button" className="secondary-action" disabled={blocked} onClick={() => void importTender()}>更换技术要求文件</button>}
+          {fileManager}
+        </div>
+        {state.tenderFile && <p>{(state.tenderFile.fileCount || 0)>1 && '当前主文件 · '}{state.tenderFile.fileName}</p>}
+        <div className="plan-expansion-source-preview"><MarkdownRenderer allowRawHtml={false}>{tenderText||'尚未导入技术要求。'}</MarkdownRenderer></div></section>
       :stage==='bid-analysis'?<BidAnalysisPage projectId={projectId} workflowKind="existing-plan-expansion" generationScope="technical" hasTenderFile={Boolean(state.tenderFile)} mode="key" tasks={state.bidAnalysisTasks} task={state.bidAnalysisTask} progress={state.bidAnalysisProgress} onModeChange={()=>{}} onTasksChange={updater=>setState(prev=>({...prev,bidAnalysisTasks:updater(prev.bidAnalysisTasks)}))} onProgressChange={progress=>setState(prev=>({...prev,bidAnalysisProgress:progress}))} onRequiredResultChange={(projectOverview,techRequirements)=>setState(prev=>({...prev,projectOverview,techRequirements}))}/>
       :stage==='global-facts'?<GlobalFactsPage startPlanTask={startPlanTask} projectId={projectId} workflowKind="existing-plan-expansion" outlineData={state.outlineData} globalFacts={state.globalFacts} task={state.globalFactsTask} missingFactPolicy="placeholder" onDraftDirtyChange={setFactsDirty} onGlobalFactsSaved={async globalFacts=>{const saved=await window.yibiao?.technicalPlan.saveGlobalFacts({...payload,globalFacts});if(saved)setState(saved);}}/>
       :!hydrated?<p>正在读取项目…</p>:!state.originalPlanFile?<div className="plan-expansion-empty"><h2>导入已有技术方案</h2><p>从 DOCX 原稿自动提取目录、正文、表格与图片。</p><button className="primary-action" disabled={blocked} onClick={()=>void importOriginal()}>选择原方案</button></div>
@@ -798,7 +856,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
                   {sources.length > 0 && <button type="button" className="secondary-action" onClick={()=>setSourcesOpen(true)}>参考资料（{sources.length}）</button>}
                   <FigureTools key={activeId} {...payload} nodeId={activeId} content={expandedContent} sourceBlocks={hideSource ? undefined : sourceBlocks} chapterTitle={readingActive.title} defaults={settings} disabled={blocked || interrupted || previewLoading || mode==='source'} save={content=>saveChange({action:'figure',id:activeId,content,expected:expandedContent})}/>
                   <button type="button" className="secondary-action" disabled={!!previewBusy} title={previewBusy || undefined}
-                    onClick={() => setRewriteDirection('')}>{firstExpansion ? '扩写本节' : '重新扩写'}</button>
+                    onClick={() => { setRewriteModelId(''); setRewriteDirection(''); }}>{firstExpansion ? '扩写本节' : '重新扩写'}</button>
                 </>}
               </>
               : <>
@@ -808,6 +866,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
                   {Object.values(review?.owners || {}).includes(activeId) && <option value="keep">保留目录并重写自动子节</option>}
                 </select>
                 <input type="number" aria-label="重写目标字数" placeholder={firstExpansion ? '新增字数（可选）' : '沿用原篇幅'} min={100} max={200000} value={rewriteWords} onChange={event=>setRewriteWords(event.target.value)}/>
+                {rewriteScope !== 'current' && <SingleChapterModel value={rewriteModelId} onChange={setRewriteModelId} disabled={blocked}/>}
                 <label>{firstExpansion ? '本节扩写方向' : '重新扩写方向'}
                   <textarea autoFocus required rows={3} maxLength={4000} disabled={blocked}
                     placeholder={rewriteScope==='current' && overviewSections.has(activeId) ? '用一段话概括本节目标和整体思路，细节留给下文。' : '例如：减少背景介绍，重点写实施步骤和验收方法。'}

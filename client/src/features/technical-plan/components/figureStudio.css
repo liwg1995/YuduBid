@@ -159,7 +159,7 @@
   .svg-style-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .svg-style-fields label select,
-.svg-inspector :is(input, select) {
+.svg-inspector :is(input, select, textarea) {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -169,6 +169,34 @@
   color: var(--yb-text);
   padding: 7px 8px;
   min-height: 36px;
+}
+.svg-inspector textarea {
+  resize: vertical;
+  font: inherit;
+  line-height: 1.65;
+}
+.svg-bands label { margin-top: 10px; }
+.svg-group-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--yb-border);
+  border-radius: 8px;
+}
+.svg-group-switch button {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 7px 4px;
+  background: transparent;
+  color: var(--yb-text-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.svg-group-switch button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--yb-primary) 14%, transparent);
+  color: var(--yb-primary);
+  border-color: color-mix(in srgb, var(--yb-primary) 45%, transparent);
 }
 .svg-color,
 .svg-studio-bar,

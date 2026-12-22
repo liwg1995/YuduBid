@@ -1,3 +1,4 @@
+import './planWorkspace.css';
 import { contentChapters } from '../../../shared/utils/planChapters.mjs';
 import { launchGeneration, type LaunchGeneration } from '../services/generationLaunch';
 import { useFigureCheck } from '../components/useFigureCheck';
@@ -245,7 +246,6 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     if (state.step === 'generation-settings' && generationSettingsSaveRef.current) {
       return generationSettingsSaveRef.current();
     }
-    if (state.step !== 'global-facts' && getStoredUiAppearance() !== 'modern') return true;
     return confirm({
       title: '当前内容尚未保存',
       description: '离开后，本次尚未保存的修改会丢失。',
@@ -253,7 +253,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     });
   }, [confirm, state.step]);
   useEffect(() => {
-    if (!draftDirty || (state.step !== 'generation-settings' && state.step !== 'global-facts' && getStoredUiAppearance() !== 'modern')) return undefined;
+    if (!draftDirty) return undefined;
     return registerNavigationBlocker(() => confirmDiscardDraft());
   }, [draftDirty, state.step, confirmDiscardDraft]);
 
@@ -527,7 +527,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         .finally(() => { stepPromptPendingRef.current = false; });
       return;
     }
-    if (draftDirtyRef.current && (state.step === 'generation-settings' || state.step === 'global-facts' || getStoredUiAppearance() === 'modern')) {
+    if (draftDirtyRef.current) {
       stepPromptPendingRef.current = true;
       void confirmDiscardDraft().then((accepted) => { if (accepted) applyStep(step); }).finally(() => { stepPromptPendingRef.current = false; });
       return;
@@ -669,6 +669,14 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   useEffect(() => {
     if (agentContinuousStatus !== 'running' || !projectId || agentContinuousLaunchingRef.current) return;
 
+    if (state.scheduleTask && ['running', 'pausing', 'stopping'].includes(state.scheduleTask.status)) {
+      setAgentContinuousMessage('正在生成专项附表…');
+      return;
+    }
+    if (state.revisionTask && ['running', 'pausing', 'stopping'].includes(state.revisionTask.status)) {
+      setAgentContinuousMessage('正在生成全文调整预览…');
+      return;
+    }
     const taskStates = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask];
     const activeTask = taskStates.find((task) => task && ['running', 'pausing', 'stopping'].includes(task.status));
     if (activeTask) {
@@ -766,7 +774,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         agentContinuousLaunchingRef.current = false;
       }
     })();
-  }, [agentContinuousStatus, bidAnalysisReady, generatedLeaves.length, globalFactsReady, outlineLeaves.length, projectId, hasOriginalPlan, scope, state.bidAnalysisMode, state.bidAnalysisTask, state.contentGenerationOptions, state.contentGenerationTask, state.globalFactsTask, state.outlineData, state.outlineGenerationTask, state.outlineMode, state.referenceKnowledgeDocumentIds, state.responseFileRequirements, workflowKind]);
+  }, [agentContinuousStatus, bidAnalysisReady, generatedLeaves.length, globalFactsReady, outlineLeaves.length, projectId, hasOriginalPlan, scope, state.bidAnalysisMode, state.bidAnalysisTask, state.contentGenerationOptions, state.contentGenerationTask, state.revisionTask, state.scheduleTask, state.globalFactsTask, state.outlineData, state.outlineGenerationTask, state.outlineMode, state.referenceKnowledgeDocumentIds, state.responseFileRequirements, workflowKind]);
 
   const startExpandOnly = async () => {
     if (!state.outlineData?.outline?.length) {
@@ -888,6 +896,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       }
 
       setState((prev) => {
+        if (taskType === 'industry-schedule') return { ...prev, scheduleTask: latestTask || technicalPlan.scheduleTask };
+        if (taskType === 'content-revision') return { ...prev, revisionTask: latestTask || technicalPlan.revisionTask };
         if (taskType === 'bid-section-extraction') {
           return {
             ...prev,
@@ -897,6 +907,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         }
         if (taskType === 'bid-analysis') {
           const outlineDataReset = hasOwnField(technicalPlan, 'outlineData') && technicalPlan.outlineData === null;
+          const analysisApplied = outlineDataReset || hasOwnField(technicalPlan, 'globalFacts');
           return {
             ...prev,
             bidAnalysisTask: trimTaskLogs(technicalPlan.bidAnalysisTask) || latestTask,
@@ -911,13 +922,13 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             projectOverview: technicalPlan.projectOverview ?? prev.projectOverview,
             techRequirements: technicalPlan.techRequirements ?? prev.techRequirements,
             responseFileRequirements: technicalPlan.responseFileRequirements ?? prev.responseFileRequirements,
-            outlineGenerationTask: outlineDataReset ? undefined : prev.outlineGenerationTask,
-            globalFactsTask: outlineDataReset ? undefined : prev.globalFactsTask,
-            globalFacts: outlineDataReset ? [] : prev.globalFacts,
-            contentGenerationTask: outlineDataReset ? undefined : prev.contentGenerationTask,
-            contentGenerationSections: outlineDataReset ? {} : prev.contentGenerationSections,
-            contentGenerationPlans: outlineDataReset ? {} : prev.contentGenerationPlans,
-            contentGenerationRuntime: outlineDataReset ? undefined : prev.contentGenerationRuntime,
+            outlineGenerationTask: analysisApplied ? technicalPlan.outlineGenerationTask : prev.outlineGenerationTask,
+            globalFactsTask: analysisApplied ? technicalPlan.globalFactsTask : prev.globalFactsTask,
+            globalFacts: analysisApplied ? technicalPlan.globalFacts || [] : prev.globalFacts,
+            contentGenerationTask: analysisApplied ? technicalPlan.contentGenerationTask : prev.contentGenerationTask,
+            contentGenerationSections: analysisApplied ? technicalPlan.contentGenerationSections || {} : prev.contentGenerationSections,
+            contentGenerationPlans: analysisApplied ? technicalPlan.contentGenerationPlans || {} : prev.contentGenerationPlans,
+            contentGenerationRuntime: analysisApplied ? technicalPlan.contentGenerationRuntime : prev.contentGenerationRuntime,
             outlineData: hasOwnField(technicalPlan, 'outlineData') ? (technicalPlan.outlineData || null) : prev.outlineData,
           };
         }
@@ -1410,7 +1421,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     if (task && ['running', 'pausing', 'stopping'].includes(task.status)) return 'running';
     if (task?.status === 'paused') return 'paused';
     const leaves = contentChapters(state.outlineData?.outline || []);
-    const complete = step === 'document-analysis' ? Boolean(state.tenderFile || state.originalPlanFile)
+    const complete = step === 'document-analysis' ? Boolean(state.tenderFile)
       : step === 'generation-settings' ? Boolean(state.generationSettingsSnapshot)
       : step === 'outline-generation' ? Boolean(state.outlineData?.outline?.length)
       : step === 'global-facts' ? Boolean(state.globalFacts.length) && task?.status === 'success'
@@ -1466,12 +1477,12 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       return;
     }
     try {
-      const configuredMode = state.contentGenerationOptions?.wordExportMode;
+      const configuredMode = state.contentGenerationOptions?.wordExportMode || (state.initialExportTemplateId ? 'custom-template' : undefined);
       const config = configuredMode ? null : await window.yibiao?.config.load();
       const mode = configuredMode || (config?.skill_settings?.skills?.['word-optimization']?.enabled ? 'word-optimization' : 'basic');
       let template: BidExportTemplateRecord | undefined;
       if (mode === 'custom-template') {
-        const templateId = state.contentGenerationOptions?.wordExportTemplateId;
+        const templateId = state.contentGenerationOptions?.wordExportTemplateId || state.initialExportTemplateId;
         template = templateId ? await window.yibiao?.bidTemplates.get(templateId) || undefined : undefined;
         if (!template) {
           showToast('已选的 Word 模板不存在，请到生成设置重新选择', 'info');
@@ -1601,7 +1612,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   for (const group of toolbarGroups) workflowActions.push(...group.actions);
 
   return (
-    <div className={`page-stack technical-workbench${modernAppearance ? ' modern-technical-workbench' : ''}`}>
+    <div className={`page-stack technical-workbench${modernAppearance ? ' modern-technical-workbench' : ' plan-classic'}`}>
       {!modernAppearance && projectId && state.step !== 'generation-settings' && (
         <section className="technical-project-context">
           <div>
@@ -1674,6 +1685,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         <GenerationSettingsPage
           openKnowledge={openKnowledge}
           options={state.contentGenerationOptions}
+          initialTemplateId={state.initialExportTemplateId}
           projectName={projectName || state.projectName}
           onBackToProjects={onBackToProjects ? () => void returnToProjects() : undefined}
           originalPlanFile={state.originalPlanFile}
@@ -1690,8 +1702,9 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             const knowledgeChanged = JSON.stringify([...referenceKnowledgeDocumentIds].sort()) !== JSON.stringify([...state.referenceKnowledgeDocumentIds].sort());
             if (knowledgeChanged && state.outlineData && !await confirm({ title: '更改参考知识库', description: '更改参考文档会清空已生成目录、全局事实和正文，需要重新生成。是否继续？', danger: true })) return false;
             if ((options.bidGenerationScope ?? 'technical') !== scope && state.outlineData && !await confirm({ title: '更改生成范围', description: '切换范围会清空现有目录、全局事实及正文，需要按新范围重新生成。', danger: true })) return false;
-            const bidderChanged = (options.bidderCompanyId || '') !== (state.contentGenerationOptions?.bidderCompanyId || '');
-            if (bidderChanged && (state.globalFacts.length || generatedLeaves.length) && !await confirm({ title: '更换投标企业', description: '更换后需要重新生成全局事实和正文，原有目录保留。', danger: true })) return false;
+            const bidderChanged = (options.bidderCompanyId || '') !== (state.contentGenerationOptions?.bidderCompanyId || '')
+              || JSON.stringify(options.bidderMaterials || []) !== JSON.stringify(state.contentGenerationOptions?.bidderMaterials || []);
+            if (bidderChanged && (state.globalFacts.length || generatedContentCount) && !await confirm({ title: '更改投标企业或资信资料', description: '保存后会清空全局事实、正文及生成进度，保留原有目录。是否继续？', danger: true })) return false;
             const policyChanged = (options.missingFactPolicy || 'infer') !== (state.contentGenerationOptions?.missingFactPolicy || 'infer');
             if (policyChanged && generatedContentCount && !await confirm({ title: '更改资料缺失处理方式',
               description: `将清空已有正文的 ${generatedContentCount} 个小节及生成进度，需重新解析全局事实。可从项目列表的“项目快照”恢复。`,
@@ -1713,6 +1726,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
 
       {state.step === 'bid-analysis' && (
         <BidAnalysisPage
+          keepText={!!state.tenderFile?.writing || state.generationSettingsSnapshot?.preserveReviewedText}
           generationScope={scope}
           projectId={projectId}
           workflowKind={workflowKind}
@@ -1733,6 +1747,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
       {state.step === 'outline-generation' && (
         <OutlineEditPage
+          hasDependentResults={Boolean(state.globalFacts.length || state.globalFactsTask || generatedContentCount ||
+            state.contentGenerationTask || Object.keys(state.contentGenerationSections).length)}
           startPlanTask={startPlanTask}
           generationScope={scope}
           projectId={projectId}
@@ -1743,7 +1759,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           outlineMode={state.outlineMode}
           referenceKnowledgeDocumentIds={state.referenceKnowledgeDocumentIds}
           outlineData={state.outlineData}
-          mutationLocked={[state.contentGenerationTask, state.globalFactsTask].some(task => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status || ''))}
+          mutationLocked={[state.bidAnalysisTask, state.contentGenerationTask, state.globalFactsTask, state.revisionTask, state.scheduleTask].some(task => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status || ''))}
           task={state.outlineGenerationTask}
           onDraftDirtyChange={reportDraftDirty}
           openGenerationConfigRequestId={navigationTarget?.panelId === 'outline-generation-config' ? navigationTarget.requestId : undefined}
@@ -1752,16 +1768,24 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             if (!saved) throw new Error('目录生成配置未能写入当前项目，请重试');
             setState((prev) => ({ ...prev, ...saved }));
           }}
-          onOutlineGenerated={async (outlineData) => {
+          onOutlineGenerated={async (outlineData, removedKey) => {
             const nextOutlineData = resetGeneratedContent(outlineData);
-            const saved = await window.yibiao?.technicalPlan.saveOutline({ workflowKind, projectId, outlineData: nextOutlineData });
-            if (!saved) throw new Error('目录未能保存，请重试');
+            const result = await window.yibiao?.technicalPlan.saveOutline({ workflowKind, projectId, outlineData: nextOutlineData, removedKey });
+            if (!result) throw new Error('目录未能保存，请重试');
+            const { undoDeletionToken, ...saved } = result;
+            setState((prev) => ({ ...prev, ...saved }));
+            return undoDeletionToken;
+          }}
+          onUndoDeletion={async undoDeletionToken => {
+            const saved = await window.yibiao?.technicalPlan.saveOutline({ workflowKind, projectId, undoDeletionToken });
+            if (!saved) throw new Error('目录未能恢复，请重试');
             setState((prev) => ({ ...prev, ...saved }));
           }}
         />
       )}
       {state.step === 'global-facts' && (
         <GlobalFactsPage
+          keepText={!!state.tenderFile?.writing || state.generationSettingsSnapshot?.preserveReviewedText}
           startPlanTask={startPlanTask}
           projectId={projectId}
           workflowKind={workflowKind}
@@ -1777,6 +1801,9 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
       {state.step === 'content-edit' && (
         <ContentEditPage
+          scheduleTask={state.scheduleTask}
+          revisionTask={state.revisionTask}
+          onRevisionSaved={saved => setState(prev => ({ ...prev, ...saved, revisionTask: saved.revisionTask }))}
           startPlanTask={startPlanTask}
           hasOriginalPlan={hasOriginalPlan && scope === 'technical'}
           projectId={projectId}
@@ -1806,6 +1833,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           reviewProgress={state.bidAnalysisTask?.logs?.at(-1)}
           reviewPercent={state.bidAnalysisTask?.progress}
           deviationReview={state.bidAnalysisTasks.deviationReview}
+          onQualityNavigate={switchStep}
           onCheckScoringCoverage={async (kind) => {
             const tasks = window.yibiao?.tasks;
             if (!tasks) throw new Error('请在桌面客户端中运行检查');
@@ -2091,8 +2119,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         onOpenChange={setExportChoiceOpen}
         allowOriginal={hasOriginalPlan && scope === 'technical'}
         originalAvailable={state.originalPlanFile?.sourceExt === '.docx' && Boolean(state.originalPlanFile?.sourcePath)}
-        preferredMode={state.contentGenerationOptions?.wordExportMode}
-        preferredTemplateId={state.contentGenerationOptions?.wordExportTemplateId}
+        preferredMode={state.contentGenerationOptions?.wordExportMode || (state.initialExportTemplateId ? 'custom-template' : undefined)}
+        preferredTemplateId={state.contentGenerationOptions?.wordExportTemplateId || state.initialExportTemplateId}
         disabled={isExporting}
         onConfirm={exportWord}
         onOriginal={exportOriginalFormatWord}

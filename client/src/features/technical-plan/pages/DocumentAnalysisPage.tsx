@@ -1,9 +1,10 @@
 import { toChineseErrorMessage } from '../../../shared/utils/userFacingError';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { isLibreOfficeRequiredMessage, MarkdownRenderer, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { FileParserProvider, OutlineItem } from '../../../shared/types';
 import type { BackgroundTaskState, TechnicalPlanState, TechnicalPlanTenderFile, TechnicalPlanWorkflowKind } from '../types';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
+import useTenderFiles, { tenderImportHint, writingStatus } from '../components/TenderFiles';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import './documentAnalysis.css';
 import './modernDocumentAnalysis.css';
@@ -50,18 +51,20 @@ function DocumentAnalysisPage({
   const [parserLabel, setParserLabel] = useState(parserLabels.local);
   const [busy, setBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<'tender' | 'generated' | 'sections' | 'selection' | null>(null);
-  const previewRef = useRef<HTMLElement>(null);
   const [showExpansionBidSection, setShowExpansionBidSection] = useState(false);
   const [canImportGeneratedPlan, setCanImportGeneratedPlan] = useState(false);
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const { showDocumentParseNotice } = useDocumentParseNotice();
   const isExpansionWorkflow = workflowKind === 'existing-plan-expansion';
+  const scopeChangeHint = (tenderFile?.writing ? '投标范围变化后将改回仅使用主文件。' : '') + (isExpansionWorkflow
+    ? '需重新解析招标要求和事实大纲，原方案、目录和扩写正文保留。'
+    : '将清空当前招标解析、目录、全局事实和正文。可从项目快照恢复。');
   const sectionExtractionRunning = bidSectionExtractionTask?.status === 'running';
   const tenderLines = useMemo(() => tenderMarkdown.split(/\r?\n/), [tenderMarkdown]);
 
   const extractBidSections = async () => {
-    if (hasDownstreamResults && !await confirm({ title: '重新识别投标标段', description: '新的标段范围会清空当前招标解析、目录、全局事实和正文结果，请确认。', danger: true })) return;
+    if ((hasDownstreamResults || tenderFile?.writing) && !await confirm({ title: '重新识别投标标段', description: scopeChangeHint, danger: true })) return;
     try {
       setBusy(true);
       setBusyAction('sections');
@@ -77,7 +80,7 @@ function DocumentAnalysisPage({
 
   const selectBidSection = async (sectionId: string) => {
     if (sectionId === selectedBidSectionId) return;
-    if (hasDownstreamResults && !await confirm({ title: '切换投标范围', description: '切换后将清空当前招标解析、目录、全局事实和正文结果，请确认。', danger: true })) return;
+    if ((hasDownstreamResults || tenderFile?.writing) && !await confirm({ title: '切换投标范围', description: scopeChangeHint, danger: true })) return;
     try {
       setBusy(true);
       setBusyAction('selection');
@@ -146,6 +149,14 @@ function DocumentAnalysisPage({
   }, [isExpansionWorkflow]);
 
   const importDocument = async () => {
+    if (tenderFile && !await confirm({
+      title: '更换招标文件？',
+      description: isExpansionWorkflow
+        ? '更换后将重新解析技术要求并清空事实大纲，原方案、目录和已扩写正文会保留。'
+        : '选择新文件后将替换当前招标文件，清空已有解析、目录、全局事实、正文和商务草稿。更换前会自动保存，可从项目快照恢复。',
+      confirmLabel: '继续选择文件',
+      danger: true,
+    })) return;
     try {
       setBusy(true);
       setBusyAction('tender');
@@ -223,23 +234,35 @@ function DocumentAnalysisPage({
         </section>
   ) : null;
 
+  const { actions: fileManager, dropZone } = useTenderFiles({
+    workflowKind, projectId, tenderFile, disabled: busy || sectionExtractionRunning,
+    onApplied: (state, text) => onFileImported({ ...state, step: 'document-analysis' }, text),
+  });
+  const multiple = (tenderFile?.fileCount || 0)>1;
   if (getStoredUiAppearance() === 'modern') {
     return <div className="modern-document-workspace">
       <div className="modern-document-controls">
-        <header><h2>准备招标文件</h2><p>导入完整招标文件，核对解析内容和投标范围；如有原方案，可在下一步上传。</p></header>
-        <section className={`modern-document-source${tenderFile ? ' is-imported' : ''}`} aria-label="招标文件">
-          <div className="modern-document-source-top"><span>招标文件</span><strong>{tenderFile ? '已导入' : '待导入'}</strong></div>
-          <h3>{tenderFile?.fileName || '选择招标文件'}</h3>
+        <header><h2>准备招标文件</h2><p>{multiple ? writingStatus(tenderFile) : '核对招标文件内容和投标范围。如有原方案，可在下一步上传。'}</p></header>
+        <section className={`modern-document-source${tenderFile ? ' is-imported' : ''}`} aria-label="招标文件" {...dropZone}>
+          <div className="modern-document-source-top"><span>{multiple ? '主文件' : '招标文件'}</span>
+            <strong>{tenderFile ? '已导入' : '待导入'}</strong>
+          </div>
+          <h3>{tenderFile?.fileName || tenderImportHint}</h3>
           <p>{tenderFile ? `${tenderFile.parserLabel || parserLabel} · ${tenderFile.markdownChars} 字` : `当前解析方案：${parserLabel}`}</p>
-          <div><button type="button" onClick={() => previewRef.current?.focus()} disabled={!tenderFile}>查看内容</button><button type="button" className="is-primary" onClick={importDocument} disabled={busy}>{busyAction === 'tender' ? '正在导入…' : tenderFile ? '替换文件' : '选择文件'}</button></div>
+          <div className="tender-files-actions">
+            {tenderFile && !multiple && <button type="button" className="secondary-action" onClick={importDocument} disabled={busy || sectionExtractionRunning}>{busyAction === 'tender' ? '正在导入…' : '替换文件'}</button>}
+            {fileManager}
+          </div>
         </section>
         {isExpansionWorkflow && canImportGeneratedPlan && <button type="button" className="modern-document-import-existing" onClick={importGeneratedOriginalPlan} disabled={busy}>{busyAction === 'generated' ? '正在导入…' : '从方案生成项目导入已有内容'}</button>}
         {isExpansionWorkflow && tenderFile && bidSections.length < 2 && !showExpansionBidSection && <button type="button" className="modern-document-bid-trigger" onClick={() => setShowExpansionBidSection(true)}>包含多个标段？识别本次投标范围 <span aria-hidden="true">→</span></button>}
-        {hasDownstreamResults && <p className="modern-document-replace-hint">替换文件或切换投标范围会清空后续解析、目录和正文结果。</p>}
+        {hasDownstreamResults && <p className="modern-document-replace-hint">{tenderFile?.writing ? '更改招标文件后需重新核对并启用写作依据。' : isExpansionWorkflow
+          ? '更换主文件后需重新解析，原方案、目录和扩写正文会保留。'
+          : '替换主文件或切换投标范围会清空后续解析、目录和正文。添加附件不影响已有成果。'}</p>}
         {renderBidSection()}
       </div>
-      <section className="modern-document-preview" ref={previewRef} tabIndex={-1} aria-label="招标文件内容预览">
-        <header><div><h2>招标文件内容</h2></div><small>{tenderFile ? `${tenderFile.markdownChars} 字` : '等待导入'}</small></header>
+      <section className="modern-document-preview" aria-label="招标文件内容预览">
+        <header><div><h2>{multiple?'主文件内容':'招标文件内容'}</h2></div><small>{tenderFile ? `${tenderFile.markdownChars} 字` : '等待导入'}</small></header>
         {busy && <p className="modern-document-import-status" role="status">{busyAction === 'selection' ? '正在保存投标范围…' : busyAction === 'sections' ? '正在启动标段识别…' : busyAction === 'tender' ? '正在导入招标文件…' : '正在导入已有内容…'}</p>}
         <div className="modern-document-preview-body">{tenderMarkdown ? <div className="markdown-viewer"><MarkdownRenderer allowRawHtml={false}>{tenderMarkdown}</MarkdownRenderer></div> : <div className="modern-document-empty"><strong>尚未导入招标文件</strong><p>选择招标文件后，解析内容会显示在这里。</p></div>}</div>
       </section>
@@ -248,11 +271,11 @@ function DocumentAnalysisPage({
 
   return (
     <div className={`plan-step-body document-analysis-page${isExpansionWorkflow ? ' existing-plan-analysis-page' : ''}`}>
-      <section className="analysis-import-card">
+      <section className="analysis-import-card" {...dropZone}>
         <div>
           <span className="section-kicker">STEP 01</span>
           <strong>上传招标文件</strong>
-          <p>当前解析方案：{parserLabel}。如有原方案，可在下一步上传。</p>
+          <p>{multiple ? writingStatus(tenderFile) : `当前解析方案：${parserLabel}。${tenderFile ? '可继续添加附件。' : tenderImportHint}如有原方案，可在下一步上传。`}</p>
         </div>
         <div className="analysis-actions">
           {isExpansionWorkflow && canImportGeneratedPlan && (
@@ -260,9 +283,10 @@ function DocumentAnalysisPage({
               {busyAction === 'generated' ? '导入中…' : '导入方案生成项目内容'}
             </button>
           )}
-          <button type="button" className="primary-action" onClick={importDocument} disabled={busy}>
-            {busyAction === 'tender' ? '解析中…' : tenderFile ? '重新选择文件' : '选择文件'}
-          </button>
+          {tenderFile && !multiple && <button type="button" className="secondary-action" onClick={importDocument} disabled={busy || sectionExtractionRunning}>
+            {busyAction === 'tender' ? '解析中…' : '替换文件'}
+          </button>}
+          {fileManager}
         </div>
       </section>
 
@@ -280,7 +304,7 @@ function DocumentAnalysisPage({
 
       <section className="analysis-markdown-card">
         <div className="analysis-result-head">
-          <strong>招标文件内容</strong>
+          <strong>{multiple?'主文件内容':'招标文件内容'}</strong>
           <span>{tenderFile ? `${tenderFile.fileName} · ${tenderFile.markdownChars} 字` : '等待上传'}</span>
         </div>
 

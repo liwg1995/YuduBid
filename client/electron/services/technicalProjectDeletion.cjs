@@ -4,7 +4,7 @@ function deleteTechnicalProject({ app, workflowKind, projectId, registry, store,
   if (projectId === 'default' && workflowKind !== 'existing-plan-expansion') throw new Error('历史技术方案项目不能直接删除，可以进入后重置内容');
   if (!registry.projects.some(project => project.workflowKind === workflowKind && project.id === projectId)) return registry;
   const state = store.loadTechnicalPlan();
-  const tasks = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask, ...Object.values(state.bidAnalysisTasks || {}), ...Object.values(state.contentGenerationSections || {})];
+  const tasks = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask, state.revisionTask, state.scheduleTask, ...Object.values(state.bidAnalysisTasks || {}), ...Object.values(state.contentGenerationSections || {})];
   if (tasks.some(task => ['running', 'pausing', 'stopping'].includes(task?.status))) throw new Error('此项目有任务正在运行，请先暂停或停止任务后再删除');
   if (projectId === 'default') { store.clearTechnicalPlan({ deleting:true }); store.deleteSnapshots?.(); }
   else {

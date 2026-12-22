@@ -1,6 +1,8 @@
 const { ipcMain } = require('electron');
 
 function registerTechnicalPlanIpc({ technicalPlanStore, taskService }) {
+  ipcMain.handle('technical-plan:industry-schedules', (_event, request) => taskService.industrySchedules(request));
+  ipcMain.handle('technical-plan:content-revision', (_event, request) => taskService.contentRevision(request));
   ipcMain.handle('technical-plan:snapshots', (_event, payload) => technicalPlanStore.projectSnapshots(payload));
   ipcMain.handle('technical-plan:list-projects', (_event, workflowKind) => technicalPlanStore.listProjects(workflowKind));
   ipcMain.handle('technical-plan:create-project', (_event, payload) => technicalPlanStore.createProject(payload));
@@ -9,6 +11,8 @@ function registerTechnicalPlanIpc({ technicalPlanStore, taskService }) {
   ipcMain.handle('technical-plan:switch-project', (_event, payload) => technicalPlanStore.switchProject(payload));
   ipcMain.handle('technical-plan:load-state', (_event, workflowKind) => technicalPlanStore.loadTechnicalPlan(workflowKind));
   ipcMain.handle('technical-plan:import-tender-document', (_event, workflowKind) => technicalPlanStore.importTenderDocument(workflowKind));
+  ipcMain.handle('technical-plan:tender-files', (_event, payload) => technicalPlanStore.manageTenderFiles(payload));
+  ipcMain.handle('technical-plan:tender-requirements', (_event, payload) => technicalPlanStore.reviewTenderRequirements(payload));
   ipcMain.handle('technical-plan:remove-original-plan', (_event, payload) => technicalPlanStore.removeOriginalPlan(payload));
   ipcMain.handle('technical-plan:read-plan-expansion-preview', (_event, payload) => technicalPlanStore.readPlanExpansionPreview(payload));
   ipcMain.handle('technical-plan:manage-plan-expansion', (_event, payload) => technicalPlanStore.managePlanExpansion(payload));

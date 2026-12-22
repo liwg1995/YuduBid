@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { copyWorkspaceFile } = require('../utils/workspaceCopy.cjs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { dialog } = require('electron');
@@ -761,7 +762,7 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
 
       updateDocument(documentId, { status: 'copying', progress: 5, message: '正在复制原始文件' }, webContents);
       ensureDir(documentDir);
-      await fsp.copyFile(sourceFilePath, sourcePath);
+      await copyWorkspaceFile(sourceFilePath, sourcePath);
       debugLog(documentId, 'prepare:copied-source', { source_path: sourcePath });
 
       updateDocument(documentId, { status: 'converting', progress: 15, message: '正在转换为 Markdown' }, webContents);

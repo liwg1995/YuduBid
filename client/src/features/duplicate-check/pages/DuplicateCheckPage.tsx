@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../duplicateCheck.css';
 import './modernDuplicateCheck.css';
 import './duplicateDesign.css';
+import DuplicateFileGroup, { fileIndexLabel, formatFileSize, type FileRole } from '../components/DuplicateFileGroup';
 import DuplicateAnalysisFeedback from '../components/DuplicateAnalysisFeedback';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
@@ -12,7 +13,8 @@ import type { DuplicateAnalysisStatus, DuplicateAnalysisTabId, DuplicateCheckSte
 
 const guideItems = [
   '元数据中的账号、作者和编辑时间可提供复核线索，需结合文件内容判断。',
-  '可选上传招标文件，多份投标文件都引用了招标文件中的内容，不算重复。',
+  '可一次选择或分批添加招标书、技术要求和补遗等文件，排除投标文件共同引用的目录、正文和原图。',
+  'Excel 招标文件在本地读取可见工作表，公式取已保存的结果。仅 XLSX 支持比对工作表内嵌原图。',
   '图片基于哈希校验，只能识别同一张图片，截图、压缩等相似图片筛不出来。',
 ];
 
@@ -38,63 +40,25 @@ function sameFile(a: LocalFileSelection, b: LocalFileSelection) {
   return a.id === b.id || a.file_path === b.file_path;
 }
 
-function selectionKey(tender: LocalFileSelection | null, bids: LocalFileSelection[]) {
-  return JSON.stringify([tender?.id, ...bids.map(file => file.id)]);
+function tenderDocuments(state: DuplicateCheckWorkspaceState) {
+  return state.tenderFile ? [state.tenderFile, ...(state.tenderAttachments || [])] : [];
 }
 
-function formatFileSize(size: number) {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleString('zh-CN', { hour12: false });
-}
-
-function FilePill({ file, code, onRemove, disabled = false }: { file: LocalFileSelection; code?: string; onRemove: () => void; disabled?: boolean }) {
-  return (
-    <article className="duplicate-file-pill">
-      <div className="duplicate-file-icon">{file.extension.replace('.', '').slice(0, 4).toUpperCase() || 'DOC'}</div>
-      <div className="duplicate-file-info">
-        <strong title={file.display_name || file.file_name}>{code && code + ' · '}{file.display_name || file.file_name}</strong>
-        <span>{formatFileSize(file.size)} · {formatDate(file.modified_at)}</span>
-      </div>
-      <button type="button" onClick={onRemove} aria-label={`删除 ${file.file_name}`} disabled={disabled}>删除</button>
-    </article>
-  );
-}
-
-function ModernFileRow({ file, code, onRemove, disabled = false }: { file: LocalFileSelection; code: string; onRemove: () => void; disabled?: boolean }) {
-  return <div className="modern-duplicate-file-row">
-    <span className="modern-duplicate-file-code">{code}</span>
-    <div><strong title={file.display_name || file.file_name}>{file.display_name || file.file_name}</strong><small>{formatFileSize(file.size)} · {formatDate(file.modified_at)}</small></div>
-    <button type="button" onClick={onRemove} disabled={disabled} aria-label={`移除 ${file.file_name}`}>移除</button>
-  </div>;
+function selectionKey(state: DuplicateCheckWorkspaceState) {
+  return JSON.stringify([tenderDocuments(state).map(file => file.id), state.bidFiles.map(file => file.id)]);
 }
 
 function statusLabel(status: DuplicateAnalysisStatus) {
   if (status === 'running') return '分析中';
   if (status === 'success') return '已完成';
   if (status === 'error') return '未完成';
+  if (status === 'stopped') return '已取消';
   return '待分析';
 }
 
 function progressText(progress?: { completed: number; total: number }) {
   if (!progress?.total) return '等待处理';
   return `${progress.completed}/${progress.total}`;
-}
-
-function fileIndexLabel(index: number) {
-  let value = index;
-  let label = '';
-  do {
-    label = String.fromCharCode(65 + (value % 26)) + label;
-    value = Math.floor(value / 26) - 1;
-  } while (value >= 0);
-  return label;
 }
 
 function buildFileLabelMap(files: LocalFileSelection[]) {
@@ -116,8 +80,9 @@ function formatImageLocationSentence(value: string) {
   return value.length > 72 ? `${value.slice(0, 72)}...` : value;
 }
 
-function createDuplicateCheckSignature(files: LocalFileSelection[]) {
-  const source = files
+function createDuplicateCheckSignature(files: LocalFileSelection[], tenderCount: number) {
+  const hasWorkbook = files.slice(0, tenderCount).some(file => /\.xlsx?$/i.test(file.file_path));
+  const source = (hasWorkbook ? 'excel=cells-v1\n' : '') + (tenderCount > 1 ? 'tenders=' + tenderCount + '\n' : '') + files
     .map((file) => `${file.file_path}|${file.size}|${file.modified_at}`)
     .join('\n');
   const bytes = new TextEncoder().encode(source);
@@ -281,6 +246,22 @@ function DuplicateMetadataPane({ analysis, bidFiles }: { analysis?: DuplicateMet
   );
 }
 
+function ExcludedReferences({ entries, files, title }: {
+  entries?: DuplicateContentAnalysisState['exclusions']; files: LocalFileSelection[]; title: string;
+}) {
+  const [visible, setVisible] = useState(20);
+  if (!entries?.length) return null;
+  const labels = new Map(files.map((file, index) => [file.id, fileIndexLabel(index)]));
+  return <details className="duplicate-match-card duplicate-public-fields" onToggle={e => { if (!e.currentTarget.open) setVisible(20); }}>
+    <summary>{title} · 已排除 {entries.length} 项</summary>
+    {entries.slice(0, visible).map(item => <p key={item.text}>
+      {item.text}<small>{item.reason} · 投标文件 {item.file_ids.map(id => labels.get(id) || id).join('、')}</small>
+      {item.sources?.length ? <small>来源　{item.sources.join('、')}</small> : null}
+    </p>)}
+    {visible < entries.length && <button type="button" className="secondary-action" onClick={() => setVisible(n => n + 20)}>查看更多</button>}
+  </details>;
+}
+
 function DuplicateOutlinePane({ analysis, bidFiles }: { analysis?: DuplicateOutlineAnalysisState; bidFiles: LocalFileSelection[] }) {
   const { showToast } = useToast();
   const [page, setPage] = useState(1);
@@ -314,6 +295,7 @@ function DuplicateOutlinePane({ analysis, bidFiles }: { analysis?: DuplicateOutl
   return (
     <div className="duplicate-match-panel">
       <DuplicateFileCodeBar files={bidFiles} />
+      <ExcludedReferences entries={analysis.exclusions} files={bidFiles} title="招标目录引用" />
       {duplicateGroups.length ? (
         <section className="duplicate-match-card">
           <div className="duplicate-match-card-head">
@@ -391,6 +373,8 @@ function DuplicateContentPane({ analysis, bidFiles }: { analysis?: DuplicateCont
   return (
     <div className="duplicate-match-panel">
       <DuplicateFileCodeBar files={bidFiles} />
+      <ExcludedReferences entries={analysis.publicFields} files={bidFiles} title="招标公共字段" />
+      <ExcludedReferences entries={analysis.exclusions} files={bidFiles} title="招标正文引用" />
       {duplicateSentences.length ? (
         <section className="duplicate-match-card">
           <div className="duplicate-match-card-head">
@@ -497,6 +481,7 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
                       </span>
                     ))}
                   </div>
+                  {viewingExcluded && item.sources?.length ? <small>来源　{item.sources.join('、')}</small> : null}
                   {locationEntries.length > 0 && (
                     <div className="duplicate-image-locations">
                       {locationEntries.map((entry) => (
@@ -523,10 +508,18 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
   );
 }
 
-function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis, bidFiles, startingAnalysis, onRerun }: { activeTab: DuplicateAnalysisTabId; onTabChange: (tab: DuplicateAnalysisTabId) => void; metadataAnalysis?: DuplicateMetadataAnalysisState; outlineAnalysis?: DuplicateOutlineAnalysisState; contentAnalysis?: DuplicateContentAnalysisState; imageAnalysis?: DuplicateImageAnalysisState; bidFiles: LocalFileSelection[]; startingAnalysis: boolean; onRerun: () => void }) {
+function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis, tenders, bidFiles, taskStatus, startingAnalysis, onCancel, onRerun }: { activeTab: DuplicateAnalysisTabId; onTabChange: (tab: DuplicateAnalysisTabId) => void; metadataAnalysis?: DuplicateMetadataAnalysisState; outlineAnalysis?: DuplicateOutlineAnalysisState; contentAnalysis?: DuplicateContentAnalysisState; imageAnalysis?: DuplicateImageAnalysisState; tenders: LocalFileSelection[]; bidFiles: LocalFileSelection[]; taskStatus?: DuplicateCheckTaskState['status']; startingAnalysis: boolean; onCancel: () => void; onRerun: () => void }) {
   const activeItem = analysisTabs.find((item) => item.id === activeTab) || analysisTabs[0];
   const metadataStatus = metadataAnalysis?.status || 'pending';
   const analysisRunning = startingAnalysis || metadataStatus === 'running' || outlineAnalysis?.status === 'running' || contentAnalysis?.status === 'running' || imageAnalysis?.status === 'running';
+
+  const action = analysisRunning ? (
+    <button type="button" className="secondary-action" onClick={onCancel} disabled={taskStatus !== 'running'}>
+      {taskStatus === 'stopping' ? '取消中…' : taskStatus === 'running' ? '取消查重' : '启动中…'}
+    </button>
+  ) : (
+    <button type="button" className="secondary-action" onClick={onRerun} disabled={!bidFiles.length}>重新查重</button>
+  );
 
   const analyses = { metadata: metadataAnalysis, outline: outlineAnalysis, content: contentAnalysis, image: imageAnalysis };
   const activeAnalysis = analyses[activeTab];
@@ -538,7 +531,9 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
     outcome={activeAnalysis?.coverage?.label} progress={activeAnalysis?.progress} message={activeAnalysis?.message}
     failures={failures.map(file => {
       const index = bidFiles.findIndex(bid => bid.id === file.file_id);
-      return { ...file, file_name: index < 0 ? '招标文件 · ' + file.file_name : fileIndexLabel(index) + ' · ' + (bidFiles[index].display_name || file.file_name) };
+      if (index >= 0) return { ...file, file_name: fileIndexLabel(index) + ' · ' + (bidFiles[index].display_name || file.file_name) };
+      const source = tenders.findIndex(tender => tender.id === file.file_id);
+      return source < 0 ? file : { ...file, file_name: '招' + (source + 1) + ' · ' + (tenders[source].display_name || file.file_name) };
     })} />;
 
   if (getStoredUiAppearance() === 'modern') {
@@ -550,7 +545,7 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
           ? <DuplicateContentPane analysis={contentAnalysis} bidFiles={bidFiles} />
           : <DuplicateImagePane analysis={imageAnalysis} bidFiles={bidFiles} />;
     return <div className="modern-duplicate-results">
-      <header className="modern-duplicate-result-header"><div><h2>查重结果</h2><p>{bidFiles.length === 1 ? '当前只有一份投标文件，添加第二份后才能跨文件比对。' : '从四个维度查看投标文件之间的重复线索。'}</p></div><button type="button" onClick={onRerun} disabled={!bidFiles.length || analysisRunning}>{analysisRunning ? '分析进行中…' : '重新查重'}</button></header>
+      <header className="modern-duplicate-result-header"><div><h2>查重结果</h2><p>{bidFiles.length === 1 ? '当前只有一份投标文件，添加第二份后才能跨文件比对。' : '从四个维度查看投标文件之间的重复线索。'}</p></div>{action}</header>
       <div className="modern-duplicate-result-workspace">
         <nav className="modern-duplicate-dimensions" role="tablist" aria-orientation="vertical" aria-label="查重维度" onKeyDown={handleTabListKeyDown}><div><span>检查维度</span></div>{analysisTabs.map((item) => {
           const analysis = analyses[item.id];
@@ -569,9 +564,7 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
           <span className="section-kicker">STEP 02</span>
           <h2>查重结果</h2>
         </div>
-        <button type="button" className="secondary-action" onClick={onRerun} disabled={!bidFiles.length || analysisRunning}>
-          {analysisRunning ? '分析中...' : '重新查重'}
-        </button>
+        {action}
       </div>
 
       <div className="duplicate-analysis-tabs" role="tablist" aria-label="标书查重维度" onKeyDown={handleTabListKeyDown}>
@@ -629,7 +622,8 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
 }
 
 function DuplicateCheckPage() {
-  const [tenderFile, setTenderFile] = useState<LocalFileSelection | null>(null);
+  const [tenders, setTenders] = useState<LocalFileSelection[]>([]);
+  const tenderFile = tenders[0] || null;
   const [bidFiles, setBidFiles] = useState<LocalFileSelection[]>([]);
   const [step, setStep] = useState<DuplicateCheckStep>('upload');
   const [activeAnalysisTab, setActiveAnalysisTab] = useState<DuplicateAnalysisTabId>(defaultAnalysisTab);
@@ -640,7 +634,7 @@ function DuplicateCheckPage() {
   const [analysisTask, setAnalysisTask] = useState<DuplicateCheckTaskState | undefined>();
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const startingAnalysisRef = useRef(false);
-  const [busy, setBusy] = useState<'tender' | 'bid' | 'files' | 'reset' | 'export' | null>(null);
+  const [busy, setBusy] = useState<FileRole | 'files' | 'reset' | 'export' | null>(null);
   const operationRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -657,9 +651,9 @@ function DuplicateCheckPage() {
   const { confirm } = useAppDialog();
 
   function applyDuplicateCheckState(state: DuplicateCheckWorkspaceState) {
-    selectedFilesRef.current = selectionKey(state.tenderFile, state.bidFiles);
+    selectedFilesRef.current = selectionKey(state);
     setSourceWarning(state.sourceWarning || '');
-    setTenderFile(state.tenderFile || null);
+    setTenders(tenderDocuments(state));
     setBidFiles(Array.isArray(state.bidFiles) ? state.bidFiles : []);
     setStep(state.step === 'analysis' ? 'analysis' : 'upload');
     setActiveAnalysisTab(analysisTabs.some((item) => item.id === state.activeAnalysisTab) ? state.activeAnalysisTab as DuplicateAnalysisTabId : defaultAnalysisTab);
@@ -670,9 +664,9 @@ function DuplicateCheckPage() {
     setAnalysisTask(state.analysisTask);
   }
 
-  const totalSize = useMemo(() => bidFiles.reduce((sum, file) => sum + file.size, tenderFile?.size || 0), [bidFiles, tenderFile]);
+  const totalSize = useMemo(() => [...tenders, ...bidFiles].reduce((sum, file) => sum + file.size, 0), [bidFiles, tenders]);
   const isAnalysisRunning = startingAnalysis
-    || analysisTask?.status === 'running'
+    || analysisTask?.status === 'running' || analysisTask?.status === 'stopping'
     || metadataAnalysis?.status === 'running'
     || outlineAnalysis?.status === 'running'
     || contentAnalysis?.status === 'running'
@@ -680,7 +674,7 @@ function DuplicateCheckPage() {
   const canGoNext = bidFiles.length > 0 && busy === null && loaded && !loadError;
   const hasResults = [metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis].some(item => item && item.status !== 'pending');
   const fileActionsDisabled = busy !== null || isAnalysisRunning;
-  const exportDisabled = fileActionsDisabled || !hasResults || Boolean(sourceWarning);
+  const exportDisabled = analysisTask?.status === 'stopped' || fileActionsDisabled || !hasResults || Boolean(sourceWarning);
   const nextLabel = hasResults ? '查看结果' : bidFiles.length === 1 ? '查看单份分析' : '开始查重';
   const exportLabel = busy === 'export' ? '导出中…' : '导出 Excel';
 
@@ -690,7 +684,7 @@ function DuplicateCheckPage() {
     const checkSources = async () => {
       try {
         const state = await window.yibiao?.duplicateCheck.loadState();
-        if (state && !canceled && !startingAnalysisRef.current && selectionKey(state.tenderFile, state.bidFiles) === selectedFilesRef.current) {
+        if (state && !canceled && !startingAnalysisRef.current && selectionKey(state) === selectedFilesRef.current) {
           setSourceWarning(state.sourceWarning || '');
         }
       } catch {
@@ -744,11 +738,11 @@ function DuplicateCheckPage() {
     const unsubscribe = window.yibiao?.tasks?.onTaskEvent<unknown, unknown, DuplicateCheckWorkspaceState>((event) => {
       if (!event?.duplicateCheck) return;
       taskEventVersionRef.current += 1;
-      const { tenderFile: tender, bidFiles: bids } = event.duplicateCheck;
-      if (selectionKey(tender, bids) !== selectedFilesRef.current) return;
+      const { bidFiles: bids } = event.duplicateCheck;
+      if (selectionKey(event.duplicateCheck) !== selectedFilesRef.current) return;
       // Main 启动时会根据磁盘修正属性，同一批文件的签名可能因此改变。
       setSourceWarning('');
-      setTenderFile(tender);
+      setTenders(tenderDocuments(event.duplicateCheck));
       setBidFiles(bids);
       startingAnalysisRef.current = false; setStartingAnalysis(false);
       event.duplicateCheck.metadataAnalysis?.contentFiles?.forEach((file) => {
@@ -773,9 +767,17 @@ function DuplicateCheckPage() {
   }, []);
 
   const currentAnalysisSignature = useMemo(() => {
-    const files: LocalFileSelection[] = tenderFile ? [tenderFile, ...bidFiles] : bidFiles;
-    return createDuplicateCheckSignature(files);
-  }, [bidFiles, tenderFile]);
+    return createDuplicateCheckSignature([...tenders, ...bidFiles], tenders.length);
+  }, [bidFiles, tenders]);
+
+  const cancelAnalysis = async () => {
+    if (analysisTask?.status !== 'running') return;
+    try {
+      await window.yibiao?.tasks.stopDuplicateAnalysis(analysisTask.task_id);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '取消查重失败，请重试。', 'error');
+    }
+  };
 
   const startDuplicateAnalysis = (force = false) => {
     if (startingAnalysisRef.current || isAnalysisRunning || operationRef.current || !loaded || loadError) return;
@@ -788,10 +790,7 @@ function DuplicateCheckPage() {
     }
     startedMetadataSignatureRef.current = currentAnalysisSignature;
     startingAnalysisRef.current = true; setStartingAnalysis(true); setOperationError('');
-    void window.yibiao?.tasks?.startDuplicateAnalysis({ tenderFile, bidFiles, force })
-      .then(() => {
-        showToast(force ? '标书查重重新分析任务已在后台启动' : '标书查重分析任务已在后台启动', 'success');
-      })
+    void window.yibiao?.tasks?.startDuplicateAnalysis({ tenderFile, tenderAttachments: tenders.slice(1), bidFiles, force })
       .catch((error) => {
         startedMetadataSignatureRef.current = null;
         startingAnalysisRef.current = false; setStartingAnalysis(false);
@@ -806,7 +805,7 @@ function DuplicateCheckPage() {
   };
 
   useEffect(() => {
-    if (!loaded || loadError || isAnalysisRunning || step !== 'analysis' || !bidFiles.length || analysisTask?.status === 'error') return;
+    if (!loaded || loadError || isAnalysisRunning || step !== 'analysis' || !bidFiles.length || analysisTask?.status === 'error' || analysisTask?.status === 'stopped') return;
     if ([metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis].some(item => item?.signature === currentAnalysisSignature && item.status === 'error')) return;
     if (metadataAnalysis?.status === 'success'
       && metadataAnalysis.signature
@@ -817,116 +816,66 @@ function DuplicateCheckPage() {
     startDuplicateAnalysis(false);
   }, [loaded, loadError, isAnalysisRunning, analysisTask?.status, bidFiles, contentAnalysis?.status, currentAnalysisSignature, imageAnalysis?.status, metadataAnalysis?.signature, metadataAnalysis?.status, outlineAnalysis?.status, showToast, step, tenderFile]);
 
-  const selectFiles = async (multiple: boolean) => {
-    const selector = window.yibiao?.file?.selectDuplicateCheckFiles;
-    if (typeof selector !== 'function') {
-      throw new Error('文件选择接口尚未加载，请重启应用后重试');
-    }
-    return selector({ multiple });
-  };
-
-  const persistSelectedFiles = async (nextTenderFile: LocalFileSelection | null, nextBidFiles: LocalFileSelection[], nextStep: DuplicateCheckStep = step) => {
+  const persistSelectedFiles = async (nextTenders: LocalFileSelection[], nextBidFiles: LocalFileSelection[], nextStep: DuplicateCheckStep = step) => {
     const saver = window.yibiao?.duplicateCheck?.saveFiles;
     if (typeof saver !== 'function') {
       throw new Error('标书查重缓存接口尚未加载，请重启应用后重试');
     }
-    const state = await saver({ tenderFile: nextTenderFile, bidFiles: nextBidFiles, step: nextStep, activeAnalysisTab });
+    const state = await saver({ tenderFile: nextTenders[0] || null, tenderAttachments: nextTenders.slice(1), bidFiles: nextBidFiles, step: nextStep, activeAnalysisTab });
     applyDuplicateCheckState(state);
     setStartingAnalysis(false);
     startedMetadataSignatureRef.current = null;
     return state;
   };
 
-  const uploadTenderFile = async () => {
-    if (operationRef.current) return;
-    if (isAnalysisRunning) {
-      showToast('标书查重分析正在运行，请完成后再调整文件', 'info');
-      return;
-    }
+  const addFiles = async (role: FileRole, droppedFiles?: File[]) => {
+    if (operationRef.current || fileActionsDisabled) return;
+    operationRef.current = true;
+    setOperationError('');
+    setBusy(role);
     try {
-      operationRef.current = true; setOperationError(''); setBusy('tender');
-      const result = await selectFiles(false);
-      if (!result?.success || !result.files?.length) {
-        const message = result?.message || '未选择招标文件';
-        if (message !== '已取消选择') setOperationError(message);
-        if (isLibreOfficeRequiredMessage(message)) {
-          showDocumentParseNotice(message);
-          return;
+      const select = window.yibiao?.file?.selectDuplicateCheckFiles;
+      if (!select) throw new Error('文件选择接口尚未加载，请重启应用后重试');
+      const result = await select({ multiple: true, role, droppedFiles });
+      if (!result.success) {
+        if (result.message === '已取消选择') return;
+        throw new Error(result.message);
+      }
+
+      const isTender = role === 'tender';
+      const existing = isTender ? tenders : bidFiles;
+      const other = isTender ? bidFiles : tenders;
+      const next = [...existing];
+      const skipped = [...(result.skipped || [])];
+      for (const file of result.files || []) {
+        if (other.some(item => sameFile(item, file))) {
+          skipped.push(file.file_name + (isTender ? '（已作为投标文件）' : '（已作为招标文件）'));
+        } else if (next.some(item => sameFile(item, file))) {
+          skipped.push(file.file_name + '（已添加）');
+        } else {
+          next.push(file);
         }
-        showToast(message, message === '已取消选择' ? 'info' : 'error');
-        return;
       }
-      const [selected] = result.files;
-      if (bidFiles.some(file => sameFile(file, selected))) {
-        setOperationError('该文件已作为投标文件添加，请改选其他招标文件。');
-        return;
+      const added = next.length - existing.length;
+      if (added) await persistSelectedFiles(isTender ? next : tenders, isTender ? bidFiles : next);
+      if (skipped.length) {
+        const names = skipped.slice(0, 3).join('、') + (skipped.length > 3 ? '等' : '');
+        showToast('新增 ' + added + ' 份，跳过 ' + skipped.length + ' 份。' + names, 'info');
       }
-      await persistSelectedFiles(selected, bidFiles);
-      showToast('招标文件已加入，暂不执行解析', 'success');
     } catch (error) {
-      const message = error instanceof Error ? error.message : '选择招标文件失败';
+      const message = error instanceof Error ? error.message : '添加文件失败';
       setOperationError(message);
-      if (isLibreOfficeRequiredMessage(message)) {
-        showDocumentParseNotice(message);
-        return;
-      }
       showToast(message, 'error');
     } finally {
-      operationRef.current = false; setBusy(null);
+      operationRef.current = false;
+      setBusy(null);
     }
   };
 
-  const uploadBidFiles = async () => {
-    if (operationRef.current) return;
-    if (isAnalysisRunning) {
-      showToast('标书查重分析正在运行，请完成后再调整文件', 'info');
-      return;
-    }
-    try {
-      operationRef.current = true; setOperationError(''); setBusy('bid');
-      const result = await selectFiles(true);
-      if (!result?.success || !result.files?.length) {
-        const message = result?.message || '未选择投标文件';
-        if (message !== '已取消选择') setOperationError(message);
-        if (isLibreOfficeRequiredMessage(message)) {
-          showDocumentParseNotice(message);
-          return;
-        }
-        showToast(message, message === '已取消选择' ? 'info' : 'error');
-        return;
-      }
-
-      const exists = new Set(bidFiles.map(file => file.id));
-      let tenderSkipped = false;
-      const nextFiles = result.files.filter(file => {
-        if (tenderFile && sameFile(file, tenderFile)) { tenderSkipped = true; return false; }
-        if (exists.has(file.id)) return false;
-        exists.add(file.id);
-        return true;
-      });
-      if (tenderSkipped) setOperationError('已跳过招标文件，同一文件不能用作投标文件。');
-      else if (nextFiles.length < result.files.length) showToast('已跳过重复选择的投标文件', 'info');
-      if (nextFiles.length > 0) {
-        await persistSelectedFiles(tenderFile, [...bidFiles, ...nextFiles]);
-        showToast('投标文件已加入，暂不执行解析', 'success');
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '选择投标文件失败';
-      setOperationError(message);
-      if (isLibreOfficeRequiredMessage(message)) {
-        showDocumentParseNotice(message);
-        return;
-      }
-      showToast(message, 'error');
-    } finally {
-      operationRef.current = false; setBusy(null);
-    }
-  };
-
-  const changeSelectedFiles = async (nextTenderFile: LocalFileSelection | null, nextBidFiles: LocalFileSelection[]) => {
+  const changeSelectedFiles = async (nextTenders: LocalFileSelection[], nextBidFiles: LocalFileSelection[]) => {
     if (operationRef.current || isAnalysisRunning) return;
     operationRef.current = true; setBusy('files'); setOperationError('');
-    try { await persistSelectedFiles(nextTenderFile, nextBidFiles); }
+    try { await persistSelectedFiles(nextTenders, nextBidFiles); }
     catch (error) { const message = error instanceof Error ? error.message : '移除文件失败'; setOperationError(message); showToast(message, 'error'); }
     finally { operationRef.current = false; setBusy(null); }
   };
@@ -935,7 +884,7 @@ function DuplicateCheckPage() {
     if (operationRef.current || isAnalysisRunning) return;
     operationRef.current = true;
     try {
-      const fileCount = bidFiles.length + Number(Boolean(tenderFile));
+      const fileCount = bidFiles.length + tenders.length;
       const results = [metadataAnalysis, outlineAnalysis, contentAnalysis, imageAnalysis].filter(item => item && item.status !== 'pending');
       const scope = results.length ? '及 ' + results.length + ' 项分析结果' : '';
       if (!await confirm({
@@ -988,27 +937,40 @@ function DuplicateCheckPage() {
   if (!loaded || loadError) return <div className="duplicate-load-state" role={loadError ? 'alert' : 'status'}><strong>{loadError ? '查重工作区读取失败' : '正在读取查重工作区…'}</strong>{loadError && <><p>{loadError}</p><button type="button" className="secondary-action" onClick={() => setLoadRevision(value => value + 1)}>重新读取</button></>}</div>;
   const errorMessage = operationError || sourceWarning || (analysisTask?.status === 'error' ? analysisTask.error || '部分分析未完成，请查看各维度结果后重新查重。' : '');
   const operationNotice = busy === 'files' || busy === 'reset' ? <div className="duplicate-operation-status" role="status">{busy === 'files' ? '正在更新文件列表…' : '正在重置查重工作区…'}</div> : null;
-  const errorNotice = errorMessage ? <div className="duplicate-operation-error" role="alert"><strong>{sourceWarning && !operationError ? '结果待更新' : '操作未完成'}</strong><span>{errorMessage}</span></div> : null;
+  const errorNotice = !errorMessage && analysisTask?.status === 'stopped'
+    ? <div className="duplicate-operation-status" role="status">查重已取消。已完成的结果可查看，重新查重后可导出。</div>
+    : errorMessage ? <div className="duplicate-operation-error" role="alert"><strong>{sourceWarning && !operationError ? '结果待更新' : '操作未完成'}</strong><span>{errorMessage}</span></div> : null;
 
-  if (getStoredUiAppearance() === 'modern') {
+  const modern = getStoredUiAppearance() === 'modern';
+  const fileGroups = (['tender', 'bid'] as const).map(role => {
+    const files = role === 'tender' ? tenders : bidFiles;
+    return <DuplicateFileGroup key={role} role={role} modern={modern} files={files}
+      extraction={metadataAnalysis?.contentFiles} disabled={fileActionsDisabled} choosing={busy === role}
+      onAdd={addFiles} onRemove={id => {
+        const remaining = files.filter(file => file.id !== id);
+        void changeSelectedFiles(role === 'tender' ? remaining : tenders, role === 'bid' ? remaining : bidFiles);
+      }} />;
+  });
+
+  if (modern) {
     return <div className="modern-duplicate-page">
       {operationNotice}{errorNotice}
       <div className="modern-duplicate-stepbar" role="tablist" aria-label="标书查重步骤" onKeyDown={handleTabListKeyDown}>
         <button type="button" role="tab" id="modern-duplicate-step-upload" aria-selected={step === 'upload'} aria-controls="modern-duplicate-page-content" tabIndex={step === 'upload' ? 0 : -1} className={step === 'upload' ? 'is-active' : ''} onClick={() => switchStep('upload')}><span>01</span>选择标书</button>
         <button type="button" role="tab" id="modern-duplicate-step-analysis" aria-selected={step === 'analysis'} aria-controls="modern-duplicate-page-content" tabIndex={step === 'analysis' ? 0 : -1} className={step === 'analysis' ? 'is-active' : ''} onClick={() => canGoNext && switchStep('analysis')} disabled={!canGoNext}><span>02</span>查重结果</button>
-        <strong role="status">{isAnalysisRunning ? '后台分析中' : step === 'analysis' ? analysisTask?.status === 'error' ? '分析未完成' : '分析工作区' : '准备分析文件'}</strong>
+        <strong role="status">{isAnalysisRunning ? '后台分析中' : analysisTask?.status === 'stopped' ? '已取消' : step === 'analysis' ? analysisTask?.status === 'error' ? '分析未完成' : '分析工作区' : '准备分析文件'}</strong>
       </div>
       <div className="modern-duplicate-page-content" id="modern-duplicate-page-content" role="tabpanel" aria-labelledby={`modern-duplicate-step-${step}`}>
         {step === 'upload' ? <div className="modern-duplicate-upload">
-          <header className="modern-duplicate-upload-header"><div><h2>选择标书</h2><p>上传需要比较的投标文件；招标文件可辅助排除共同引用内容。</p></div><div><strong>{bidFiles.length}</strong><span>份投标文件</span><small>合计 {formatFileSize(totalSize)}</small></div></header>
+          <header className="modern-duplicate-upload-header">
+            <div><h2>选择标书</h2><p>可多选或分批拖入文件。招标文件用于排除共同引用。</p></div>
+            <div><strong>{tenders.length}</strong><span>份招标文件</span><strong>{bidFiles.length}</strong><span>份投标文件</span><small>合计 {formatFileSize(totalSize)}</small></div>
+          </header>
           <div className="modern-duplicate-upload-workspace">
-            <div className="modern-duplicate-file-stage">
-              <section className="modern-duplicate-file-section"><header><div><span>可选</span><h3>招标文件</h3><p>可选，仅保留一份。共同引用的目录、正文和相同原图将被排除。</p></div><button type="button" onClick={uploadTenderFile} disabled={fileActionsDisabled}>{busy === 'tender' ? '选择中…' : tenderFile ? '替换文件' : '添加文件'}</button></header><div>{tenderFile ? <ModernFileRow file={tenderFile} code="招" disabled={fileActionsDisabled} onRemove={() => { void changeSelectedFiles(null, bidFiles); }} /> : <p className="modern-duplicate-file-empty">尚未选择招标文件。可以直接添加投标文件。</p>}</div></section>
-              <section className="modern-duplicate-file-section is-required"><header><div><span>必选</span><h3>投标文件</h3><p>单份可查看元数据，两份及以上可查重。</p></div><button type="button" onClick={uploadBidFiles} disabled={fileActionsDisabled}>{busy === 'bid' ? '选择中…' : '添加投标文件'}</button></header><div>{bidFiles.length ? bidFiles.map((file, index) => <ModernFileRow key={file.file_path} file={file} code={fileIndexLabel(index)} disabled={fileActionsDisabled} onRemove={() => { void changeSelectedFiles(tenderFile, bidFiles.filter((item) => item.file_path !== file.file_path)); }} />) : <p className="modern-duplicate-file-empty">还没有投标文件。添加后即可进入查重结果。</p>}</div></section>
-            </div>
+            <div className="modern-duplicate-file-stage">{fileGroups}</div>
             <aside className="modern-duplicate-guide"><span>分析范围</span><h3>四个维度，一处查看</h3><div>{dimensions.map((item) => <section key={item.title}><strong>{item.title}</strong><p>{item.text}</p></section>)}</div><details><summary>使用说明</summary><ul>{guideItems.map((item) => <li key={item}>{item}</li>)}</ul></details></aside>
           </div>
-        </div> : <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} bidFiles={bidFiles} startingAnalysis={startingAnalysis || analysisTask?.status === 'running'} onRerun={() => startDuplicateAnalysis(true)} />}
+        </div> : <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} tenders={tenders} bidFiles={bidFiles} startingAnalysis={isAnalysisRunning} taskStatus={analysisTask?.status} onCancel={cancelAnalysis} onRerun={() => startDuplicateAnalysis(true)} />}
       </div>
       <footer className="modern-duplicate-footer">
         <button type="button" className="is-danger" onClick={resetFiles} disabled={fileActionsDisabled || (!bidFiles.length && !tenderFile)}>重置</button>
@@ -1032,57 +994,13 @@ function DuplicateCheckPage() {
                 <h2>选择标书</h2>
               </div>
               <div className="duplicate-upload-summary">
-                <span>{tenderFile ? '1 份招标文件' : '未上传招标文件'}</span>
+                <strong>{tenders.length} 份招标文件</strong>
                 <strong>{bidFiles.length} 份投标文件</strong>
                 <small>{formatFileSize(totalSize)}</small>
               </div>
             </div>
 
-            <div className="duplicate-upload-stack">
-              <article className="duplicate-upload-row">
-                <div className="duplicate-upload-label">
-                  <span>01</span>
-                  <strong>招标文件</strong>
-                  <small>可选，仅一份</small>
-                </div>
-                <div className="duplicate-upload-content">
-                  {tenderFile ? (
-                    <FilePill file={tenderFile} disabled={fileActionsDisabled} onRemove={() => {
-                      void changeSelectedFiles(null, bidFiles);
-                    }} />
-                  ) : (
-                    <div className="duplicate-empty-upload" />
-                  )}
-                </div>
-                <button type="button" className="primary-action duplicate-upload-button" onClick={uploadTenderFile} disabled={fileActionsDisabled}>
-                  {busy === 'tender' ? '选择中...' : tenderFile ? '替换' : '上传'}
-                </button>
-              </article>
-
-              <article className="duplicate-upload-row bid-row">
-                <div className="duplicate-upload-label">
-                  <span>02</span>
-                  <strong>投标文件</strong>
-                  <small>单份查看属性，多份查重</small>
-                </div>
-                <div className="duplicate-upload-content">
-                  {bidFiles.length ? (
-                    <div className="duplicate-file-list">
-                      {bidFiles.map((file, index) => (
-                        <FilePill code={fileIndexLabel(index)} key={file.file_path} file={file} disabled={fileActionsDisabled} onRemove={() => {
-                          void changeSelectedFiles(tenderFile, bidFiles.filter((item) => item.file_path !== file.file_path));
-                        }} />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="duplicate-empty-upload" />
-                  )}
-                </div>
-                <button type="button" className="primary-action duplicate-upload-button" onClick={uploadBidFiles} disabled={fileActionsDisabled}>
-                  {busy === 'bid' ? '选择中...' : '上传'}
-                </button>
-              </article>
-            </div>
+            <div className="duplicate-upload-stack">{fileGroups}</div>
           </section>
 
           <section className="duplicate-guide-panel">
@@ -1107,7 +1025,7 @@ function DuplicateCheckPage() {
           </section>
         </>
       ) : (
-        <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} bidFiles={bidFiles} startingAnalysis={startingAnalysis || analysisTask?.status === 'running'} onRerun={() => startDuplicateAnalysis(true)} />
+        <DuplicateAnalysisPane activeTab={activeAnalysisTab} onTabChange={setActiveAnalysisTab} metadataAnalysis={metadataAnalysis} outlineAnalysis={outlineAnalysis} contentAnalysis={contentAnalysis} imageAnalysis={imageAnalysis} tenders={tenders} bidFiles={bidFiles} startingAnalysis={isAnalysisRunning} taskStatus={analysisTask?.status} onCancel={cancelAnalysis} onRerun={() => startDuplicateAnalysis(true)} />
       )}
 
       </div>

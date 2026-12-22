@@ -54,10 +54,10 @@ after(async () => {
   fs.rmSync(inputDir, { recursive: true, force: true });
 });
 
-test('迁移到 v34，暗标检查、修复与 AI 复核表齐全且初始状态正确', () => {
-  assert.equal(Number(database.db.pragma('user_version', { simple: true })), 34);
+test('迁移到当前版本，暗标检查、修复与 AI 复核表齐全且初始状态正确', () => {
+  assert.ok(database.schemaVersion >= 34, '暗标复核至少需要 v34');
   // 客户端声明的版本要等于最新迁移，否则已是上一版本的数据库启动时不会执行新迁移。
-  assert.equal(database.schemaVersion, 34);
+  assert.equal(Number(database.db.pragma('user_version', { simple: true })), database.schemaVersion);
   const columns = (table) => database.db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name);
   assert.ok(columns('blind_check_presets').includes('source_json'));
   assert.ok(['ai_review_enabled', 'fix_ai_enabled'].every((name) => columns('blind_check_meta').includes(name)));
@@ -80,8 +80,20 @@ test('迁移到 v34，暗标检查、修复与 AI 复核表齐全且初始状态
 
 test('导入只接受 .docx，副本落在工作区，换文件清理旧副本', async () => {
   await assert.rejects(store.importFile(path.join(inputDir, '技术标.doc')), /仅支持 \.docx/);
-  const first = await store.importFile(writeDocx('第一份技术标.docx', ['第一份']));
-  assert.equal(first.file.fileName, '第一份技术标.docx');
+  const source = writeDocx('第一份技术标.docx', ['第一份']);
+  const original = fs.readFileSync(source);
+  fs.chmodSync(source, 0o400);
+  try {
+    const first = await store.importFile(source);
+    assert.equal(first.file.fileName, '第一份技术标.docx');
+    const copy = path.join(userData, 'workspace', 'blind-check', 'source', first.file.id + '.docx');
+    assert.ok(fs.statSync(copy).mode & 0o200);
+    assert.deepEqual(fs.readFileSync(copy), original);
+    assert.equal(fs.statSync(source).mode & 0o200, 0);
+    assert.deepEqual(fs.readFileSync(source), original);
+  } finally {
+    fs.chmodSync(source, 0o600);
+  }
   let canceled = 0;
   const second = await store.importFile(writeDocx('第二份技术标.docx', ['第二份']), { beforeCommit: async () => { canceled += 1; } });
   assert.equal(canceled, 1, '提交前先取消运行中的检查');

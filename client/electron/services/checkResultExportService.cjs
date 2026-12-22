@@ -148,7 +148,8 @@ function duplicateSheets(state) {
   const fileNames = new Map(labelBidFiles(state?.bidFiles || []).map((file, index) => [
     file.id, columnName(index) + ' · ' + (file.display_name || file.file_name || file.id),
   ]));
-  if (state?.tenderFile) fileNames.set(state.tenderFile.id, '招标文件 · ' + state.tenderFile.file_name);
+  labelBidFiles([state?.tenderFile, ...(state?.tenderAttachments || [])].filter(Boolean))
+    .forEach((file, i) => fileNames.set(file.id, '招' + (i + 1) + ' · ' + (file.display_name || file.file_name)));
   const names = ids => (ids || []).map(id => fileNames.get(id) || id).join('；');
   const summary = (label, section, count) => {
     const { coverage } = section;
@@ -179,7 +180,13 @@ function duplicateSheets(state) {
     { name: '文件相似度', widths: [36, 36, 16, 14], rows: [['文件 A', '文件 B', '综合相似度', '风险'], ...(outline.pairwiseSimilarities || []).map((item) => [fileNames.get(item.file_a_id) || item.file_a_id, fileNames.get(item.file_b_id) || item.file_b_id, item.score, ({ high: '高', medium: '中', low: '低', none: '无' })[item.risk] || '无'])] },
     { name: '重复句子', widths: [8, 72, 48, 12], rows: [['序号', '重复句子', '涉及文件', '分段'], ...sentences] },
     { name: '重复图片', widths: [8, 70, 48], rows: [['序号', '图片 Hash', '涉及文件'], ...(image.duplicateImages || []).map((item, index) => [index + 1, item.hash, names(item.file_ids)])] },
-    { name: '招标共有图片', widths: [8, 70, 48], rows: [['序号', '已排除图片 Hash', '涉及文件'], ...(image.tenderImages || []).map((item, index) => [index + 1, item.hash, names(item.file_ids)])] },
+    { name: '招标共有图片', widths: [8, 70, 48, 50], rows: [['序号', '已排除图片 Hash', '涉及文件', '招标来源'],
+      ...(image.tenderImages || []).map((item, index) => [index + 1, item.hash, names(item.file_ids), item.sources?.join('；')])] },
+    { name: '招标公共字段', widths: [8, 64, 36, 48, 50], rows: [['序号', '公共字段（不计入重复句）', '判断依据', '涉及文件', '招标来源'],
+      ...(content.publicFields || []).map((item, index) => [index + 1, item.text, item.reason, names(item.file_ids), item.sources?.join('；')])] },
+    { name: '招标引用', widths: [8, 24, 72, 48, 50], rows: [['序号', '判断依据', '已排除内容', '涉及文件', '招标来源'],
+      ...[...(outline.exclusions || []), ...(content.exclusions || [])].flatMap((item, index) =>
+        (item.text.match(/[\s\S]{1,16000}/gu) || []).map(text => [index + 1, item.reason, text, names(item.file_ids), item.sources?.join('；')]))] },
   ];
 }
 
@@ -201,7 +208,8 @@ function createCheckResultExportService({ app, dialog, rejectionCheckStore, dupl
     async exportDuplicateExcel() {
       const state = await checkResultSources(duplicateCheckStore.loadDuplicateCheck());
       if (state.sourceWarning) return { success: false, message: state.sourceWarning };
-      if (state.analysisTask?.status === 'running') return { success: false, message: '查重尚未结束，请稍后再导出' };
+      if (['running', 'stopping'].includes(state.analysisTask?.status)) return { success: false, message: '查重尚未结束，请稍后再导出' };
+      if (state.analysisTask?.status === 'stopped') return { success: false, message: '查重已取消，请重新查重后导出' };
       return save('标书查重', duplicateSheets(state));
     },
   };

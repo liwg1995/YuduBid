@@ -1,11 +1,11 @@
-const { readConfirmation, confirmedDirection, previewConfirmation, tableFor } = require('./planExpansionConfirmation.cjs');
+const { readConfirmation, readSvgRetries, confirmedDirection, previewConfirmation, tableFor } = require('./planExpansionConfirmation.cjs');
 const { expansionDirections, directionDetails } = require('../../src/shared/utils/expansionDirections.mjs');
 const { isOverviewTitle, overviewWords, hasExpansionText } = require('../../src/shared/utils/expansionChapterLabels.mjs');
 const { generateChildren } = require('./planExpansionChildren.cjs');
 const { figureSource, originalFigures, expansionArtwork } = require('../../src/shared/utils/figureDocument.mjs');
 const { expansionWords: wordCount } = require('../../src/shared/utils/expansionText.mjs');
 const { chapterContexts, chapterContext, chapterKnowledge, allocate, illustrationOrder } = require('./planExpansionPlanning.cjs');
-const { reviewState, prepareRebuilds, ownedChildren, snapshot, replaceChildren, success } = require('./planExpansionReview.cjs');
+const { reviewState, prepareRebuilds, ownedChildren, snapshot, replaceChildren, success, clearPendingFigures } = require('./planExpansionReview.cjs');
 const { planSubchapters, insertSubchapters } = require('./planExpansionSubchapters.cjs');
 const {availableFigures,countFigures,normalizeExpansionOptions,confirmedFacts,tableMarkdown,augmentExpansion}=require('./planExpansionOptions.cjs');
 const { inspectOriginalDocx, validateAdditions, planExpansionLayout, isNewExpansionChapter } = require('./planExpansion.cjs');
@@ -21,6 +21,8 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
   const available = new Map(layout.map(({ item }) => [item.id, item]));
   const stored = state.contentGenerationRuntime;
   const runtime = payload.resume ? stored : null;
+  const writingVersion = state.tenderFile?.writing?.id;
+  if (payload.resume && runtime?.writingVersion !== writingVersion) throw Error('写作依据已变化，请重新选择扩写章节。');
   const review = reviewState(stored);
   const retryFiguresOnly = Boolean(runtime ? runtime.retryFiguresOnly : payload.retryFiguresOnly);
   const figureFailures = review.figureFailures ||= {};
@@ -83,6 +85,8 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     options.enableConsistencyAudit = false;
     if (rewriting || ids.some(id => !completed.has(id) && !figureFailures[id]?.length)) throw Error('没有可重试的失败配图。');
   }
+  const svgRetries = retryFiguresOnly ? runtime?.svgRetries ?? readSvgRetries(ids, review, options,
+    state.contentGenerationOptions?.svgMode, runtime ? undefined : payload.svgRetries) : undefined;
   if (options.allocation === 'manual') options.minimumWords = 0;
   // 整节重写的篇幅从零开始，普通追加从已有内容开始。
   let replaceToTarget = batchReplace && options.minimumWords > 0;
@@ -115,6 +119,11 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
   if (runtime && runtime.skippedWords == null && !applyChanges && options.minimumWords) options.minimumWords += skippedWords;
   const confirmed = !applyChanges && runtime ? runtime.confirmedRows : readConfirmation(payload.confirmedPlan,selected,completed,options,rebuilds);
   const confirmedRows = {...runtime?.confirmedRows,...confirmed};
+  const { createChapterWriters, presetId } = require('./chapterTextModel.cjs');
+  const resolveWriter = createChapterWriters(aiService, configStore);
+  // 包含原有自动子节的重写直接从单节弹窗启动，没有逐节确认页。
+  const rewriteModelPresetId = rewriteDirection !== undefined && rewriteScope !== 'current'
+    ? presetId(runtime ? runtime.rewriteModelPresetId : payload.rewriteModelPresetId) : undefined;
   const legacy = runtime && runtime.existingMode == null;
   if (!legacy) for (const [id,row] of Object.entries(confirmedRows)) {
     if (row.summary === false) overviewIds.delete(id);
@@ -130,7 +139,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     let instruction = directions.get(id);
     if (retryFiguresOnly) {
       instruction = directionDetails(figureDirections[id] ?? review.records[id]?.direction ?? '');
-      // 用户已在独立重试框明确选择重试，沿用原失败图的类型。
+      // 重试不改动已保存的扩写要求，SVG 的逐节调整只用于本次绘图。
       instruction.flowTable = !!review.flowTableFailures?.[id];
       instruction.noFigure = false;
     }
@@ -238,6 +247,8 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
   const persist = (status, message, { phase = 'expanding', contentSection } = {}) => {
     logs = [...logs.slice(-80), message];
     const work = ids.reduce((sum, id) => sum + (completed.has(id) ? 1 : phases[id]?.prose ? 0.65 : phases[id]?.proseSaved ? 0.35 + 0.3 * (phases[id].proseFraction || 0) : 0), 0);
+    // 同时运行的小节可能处在不同阶段，保持已有的按小节加权口径，不随回调切换阶段。
+    taskControl?.setMeterWork?.([{ stage: 'expansion', completed: work, total: ids.length, concurrency: options.contentConcurrency, fractional: true }]);
     const progress = status === 'success' ? 100 : Math.min(99, Math.floor(work / ids.length * 100));
     task = updateTask({ status, progress, logs, stats: { content: {
       phase, current_words:totalWords(), minimum_words:rewriting && !replaceToTarget ? undefined : options.minimumWords,
@@ -247,9 +258,10 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       contentGenerationOptions: retryFiguresOnly ? state.contentGenerationOptions : options,
       outlineData, contentGenerationSections:sections, contentGenerationTask:task,
       contentGenerationRuntime:{
+        writingVersion,
         expansionTaskId:task.task_id, skippedWords, manualOptions, rebuildScopes:scopes, confirmedRows:confirmed ? confirmedRows : undefined,
         existingMode:legacy ? undefined : existingMode, replaceSource,
-        summaryIds:[...summaryIds], review, draft, retryFiguresOnly, rewriteScope, replaceExisting, rewriteWords,
+        summaryIds:[...summaryIds], review, draft, retryFiguresOnly, svgRetries, rewriteScope, replaceExisting, rewriteWords, rewriteModelPresetId,
         expand_only:true, expand_target_item_ids:ids, completed_item_ids:[...completed], rewriteDirection,
         requirement, sectionOptions, skipReferenceIds,
         context: status === 'success' || status === 'stopped' ? undefined : context,
@@ -337,8 +349,9 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       const previousWords=wordCount(figureSource(available.get(id).content || ''));
       phases[id].targetWords = rewriteWords ?? (options.allocation==='manual' ? sectionOptions[id].words : previousWords || sectionOptions[id].words);
     }
-    return previewConfirmation({selected,completed,options,summaries,phases,directions,figureIds,atLimit,preservedFigures,tables,batchReplace,replaceSource,rewriting,skippedWords,rebuilds});
+    return previewConfirmation({selected,completed,confirmedRows,options,summaries,phases,directions,figureIds,atLimit,preservedFigures,tables,batchReplace,replaceSource,rewriting,skippedWords,rebuilds});
   }
+  const evidence = require('./tenderWritingBasis.cjs').chapterEvidence(workspaceStore.readWritingBasis?.());
   if (payload.confirmedPlan && confirmed) {
     for (const id of ids) {
       if (!confirmed[id] || completed.has(id)) continue;
@@ -367,6 +380,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     const {direction} = instruction;
     const summary = summaries.get(id);
     const scoped = chapterContext(context, paths.get(id), item);
+    if (writingVersion) scoped.technicalRequirements = evidence(item,scoped.chapterPath);
     const references = (knowledgeBySection[id] || []).map(({document,title,offset,content}) => ({
       document, title, start:(offset || 0) + 1, end:(offset || 0) + content.length,
     }));
@@ -382,6 +396,10 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     // 批量重建只处理确认页列出的自动子节，全部写完后才替换原目录。
     const allowSplit = !overview && (replaceTree || (createChildren && !(batchReplace && existing.length))) && !phase.supplement;
     const planned = allowSplit && canSplit && (rebuild || phase.plan || keep || (options.planFirst && options.subchapterCount));
+    // 暂停可能发生在正文完成与整理下级目录之间，后者仍需使用本节模型。
+    const needsWriter = !retryFiguresOnly && (!phase.prose || planned || (allowSplit && !phase.split));
+    const writer = resolveWriter(needsWriter ? rewriteModelPresetId || confirmedRows[id]?.modelPresetId : undefined);
+    if (writer.name) persist('running', '所选第 ' + (index+1) + ' 节「' + item.title + '」指定模型 ' + writer.name + '（本节写作不自动切换）');
     console.debug('[plan-expansion:settings]', { section:index+1, batchReplace, allowSplit, canSplit,
       planFirst:Boolean(planned), directionLength:direction.length, audit:options.enableConsistencyAudit });
     const previousContent = String(item.content || '').trim();
@@ -401,7 +419,8 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       phase.targetWords = rewriteWords || (options.allocation === 'manual' ? sectionOptions[id].words :
         (wordCount(previousText) + (replaceTree ? existing.reduce((total,child)=>total+wordCount(child.content),0) : 0)) || sectionOptions[id].words);
     }
-    const svgMode = (retryFiguresOnly ? review.failedSvgModes?.[id] : confirmedRows[id]?.svgMode) ?? options.svgMode ?? 'auto';
+    const svgMode = svgRetries?.[id]?.svgMode ?? confirmedRows[id]?.svgMode ?? options.svgMode ?? 'auto';
+    const svgDirection = svgRetries?.[id]?.direction ?? direction;
     const onlySvg = confirmedRows[id]?.figure === 'svg';
     const paired = instruction.flowTable && options.imageQuantity > 0 && options.useSvgImages && figureIds.has(id);
     console.debug('[plan-expansion:assignment]', { section:index+1, overview, summaryWords:summary?.words,
@@ -418,7 +437,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       }
       split = await generateChildren({item,level:parent.level,existing,excluded,count:rebuild?.count ?? options.subchapterCount,
         rebuild:!!rebuild,
-        phase,scoped,aiService,signal:taskControl?.signal,interrupt:()=>stopped()||paused(),keep,
+        phase,scoped,aiService:writer.service,signal:taskControl?.signal,interrupt:()=>stopped()||paused(),keep,
         report:message=>persist('running',message),direction,
         words:phase.targetWords,tableRequirement,prefix:rewriting?'':previousContent});
       if (!split || stopped() || paused()) return;
@@ -452,7 +471,8 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
             autoSubchapters:allowSplit, subchapterCount:allowSplit ? options.subchapterCount : undefined,
             words:target, tableRequirement, paired, participants:instruction.participants, correction,
           });
-          result=await aiService.collectJsonResponse({messages,temperature:.2,logTitle:'方案扩写',
+          result=await writer.service.collectJsonResponse({messages,temperature:.2,logTitle:'方案扩写',
+            fail_on_truncated_output:true,progressLabel:'扩写正文',
             onExpansionModel:model=>{if(model) phase.model=model;},progressCallback,signal:taskControl?.signal});
           try {
             paragraphs=validateAdditions(result).filter(text=>!content.includes(text)&&(added||summary||!item.description?.includes(text)));
@@ -510,7 +530,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     if (allowSplit && !split) {
       try {
         split = await planSubchapters({
-          aiService, signal: taskControl?.signal, layout: replaceTree ? layout.filter(entry => !existing.includes(entry.item)) : layout, item, content, offset: phase.originalLength, count: options.subchapterCount, direction,
+          aiService:writer.service, signal: taskControl?.signal, layout: replaceTree ? layout.filter(entry => !existing.includes(entry.item)) : layout, item, content, offset: phase.originalLength, count: options.subchapterCount, direction,
           onStart: () => persist('running', `正在按主题整理下级目录：${item.title}`),
         });
       } catch (error) {
@@ -525,7 +545,9 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     if (split) delete phase.warning;
     if (allowSplit && !split) phase.warning ||= '未拆分下级目录，正文已保留。';
     const figureErrors = new Set(replaceSection && !phase.supplement ? [] : figureFailures[id] || []);
+    const reasons = {...review.figureFailureReasons?.[id]};
     let failedDirection = figureDirections[id];
+    let failedSvgDirection = review.failedSvgDirections?.[id];
     let failedFlowTable = !!review.flowTableFailures?.[id];
     let failedSvgMode = review.failedSvgModes?.[id];
     const rank = otherRank.get(id) ?? ranking.indexOf(id);
@@ -539,13 +561,18 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     };
     if (retained) content += '\n\n' + retained;
     const enriched = await augmentExpansion({
-      layoutPlan, direction, preferSvg:onlySvg, flowTable:paired, participants:instruction.participants, onlyFigures: retryFiguresOnly ? figureFailures[id] : undefined,
-      onFigureFailure: key => {
+      layoutPlan, direction, svgDirection, preferSvg:onlySvg, flowTable:paired, onlyFigures: retryFiguresOnly ? figureFailures[id] : undefined,
+      onFigureFailure: (key, reason) => {
         figureErrors.add(key);
-        failedDirection = direction;
-        if (key === 'svg') { failedFlowTable = paired; failedSvgMode = svgMode; }
+        reasons[key] = reason;
+        logs = [...logs.slice(-80), `「${item.title}」配图失败，${reason}`];
+        if (key === 'svg') {
+          failedFlowTable = paired;
+          failedSvgMode = svgMode;
+          failedSvgDirection = svgDirection;
+        } else failedDirection = direction;
       },
-      onFigureSuccess: key => figureErrors.delete(key),
+      onFigureSuccess: key => { figureErrors.delete(key); delete reasons[key]; },
       onFigureLimit: () => {
         if (!limitedFigures.includes(id)) limitedFigures.push(id);
         logs.push('「' + item.title + '」已达到每节配图上限，请提高上限或移除多余配图后重试。');
@@ -554,6 +581,11 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       onCheckpoint:()=>persist('running',`已保存 ${item.title} 的配图进度。`,{phase:'illustrating'}),
       app, aiService, technicalDiagramService, configStore, item, content, options:sectionFigures, index:rank, context:scoped, stopped, signal:taskControl?.signal,
       onStage: (phase, label) => persist('running', `正在处理 ${item.title}：${label}。`, { phase }),
+      onFigureProgress: label => {
+        // 细分阶段只更新任务日志，避免每轮绘图重复写入整份方案。
+        logs = [...logs.slice(-80), `${label} · ${item.title}`];
+        task = updateTask({ logs }, state);
+      },
     });
     if(stopped())return;
     if (options.enableConsistencyAudit) phase.auditConflicts = enriched.conflicts.length;
@@ -571,10 +603,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       item.summaryOnly = summary?.replaceBody && !added ? true : undefined;
     }
     let figureOwner = item;
-    delete figureFailures[id];
-    delete figureDirections[id];
-    delete review.flowTableFailures?.[id];
-    delete review.failedSvgModes?.[id];
+    clearPendingFigures(review,id);
     delete phase.draft;
     delete phase.plan;
     delete phase.split;
@@ -598,7 +627,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       else insertSubchapters(layout, outlineData.outline, item, children);
       phase.childIds = children.map(child => child.id);
       for (const child of children) {
-        delete figureFailures[child.id];
+        clearPendingFigures(review,child.id);
         review.owners[child.id] = id;
         sections[child.id] = success(child);
         review.records[child.id] = { model:phase.model, direction, references };
@@ -610,9 +639,16 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     }
     if (figureErrors.size) {
       figureFailures[figureOwner.id] = [...figureErrors];
+      (review.figureFailureReasons ||= {})[figureOwner.id] = Object.fromEntries(
+        [...figureErrors].filter(key=>reasons[key]).map(key=>[key,reasons[key]]));
       figureDirections[figureOwner.id] = failedDirection ?? direction;
-      if (figureErrors.has('svg')) (review.failedSvgModes ||= {})[figureOwner.id] = failedSvgMode;
-      if (figureErrors.has('svg') && failedFlowTable) (review.flowTableFailures ||= {})[figureOwner.id] = true;
+      if (figureErrors.has('svg')) {
+        (review.failedSvgModes ||= {})[figureOwner.id] = failedSvgMode;
+        if (failedFlowTable) (review.flowTableFailures ||= {})[figureOwner.id] = true;
+        // 单独调整 SVG 失败后再重试，其他类型的配图仍使用原章节要求。
+        if (failedSvgDirection != null && failedSvgDirection !== figureDirections[figureOwner.id])
+          (review.failedSvgDirections ||= {})[figureOwner.id] = failedSvgDirection;
+      }
     }
     if (!retryFiguresOnly) review.records[id] = { model:phase.model, direction, summarySourceWords:item.summarySourceWords, summaryOnly:item.summaryOnly, sourceReplaced:item.sourceReplaced, references };
     delete knowledgeBySection[id];
@@ -632,9 +668,12 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
         activeIds.delete(id);
         if (stopped() || paused()) return;
         if (['MODEL_ROUTING_EXHAUSTED', 'MODEL_ROUTING_COOLDOWN'].includes(error.code)) routingBlocked = true;
-        const message = `所选第 ${index + 1} 节「${available.get(id).title}」：${error.message}`;
+        const reason = error.code === 'JSON_OUTPUT_TRUNCATED'
+          ? '模型输出达到上限被截断，未采用本次结果。请缩短单节篇幅或提高模型输出上限后重试。'
+          : error.message;
+        const message = `所选第 ${index + 1} 节「${available.get(id).title}」：${reason}`;
         failed.push(message);
-        sections[id] = { ...sections[id], id, status: 'error', error: error.message };
+        sections[id] = { ...sections[id], id, status: 'error', error: reason };
         persist('running', `章节处理失败，正文已保留：${message}`);
       } finally {
         activeIds.delete(id);

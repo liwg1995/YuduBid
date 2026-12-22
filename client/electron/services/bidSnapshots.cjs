@@ -15,6 +15,8 @@ const tables = [
   'content_plans',
   'global_fact_groups',
   'chapter_versions',
+  'revisions',
+  'schedules',
 ].map((name) => 'technical_plan_' + name);
 const files = [
   'tender.md',
@@ -48,11 +50,13 @@ function assets(root) {
       : []),
   ].filter((name) => fs.existsSync(path.join(root, name)));
 }
-function fingerprint(root) {
+function fingerprint(root, checkPath) {
+  checkPath?.(path.join(root, 'technical-plan'));
+  checkPath?.(path.join(root, 'imported-images'));
   const hash = createHash('sha256');
   function walk(name) {
     const file = path.join(root, name);
-    const stat = fs.lstatSync(file);
+    const stat = checkPath ? checkPath(file) : fs.lstatSync(file);
     hash.update(JSON.stringify([name, stat.isDirectory()]));
     if (stat.isDirectory()) for (const child of fs.readdirSync(file).sort()) walk(name + '/' + child);
     else if (stat.isFile()) {
@@ -148,7 +152,7 @@ function createBidSnapshots(app, db) {
       fs.rmSync(tmp, { force: true, recursive: true });
     }
   }
-  function restore(id) {
+  function readSnapshot(id) {
     if (typeof id !== 'string' || !uuid.test(id)) throw Error('无效快照');
     const source = path.join(root, id);
     const meta = JSON.parse(fs.readFileSync(path.join(source, 'meta.json'), 'utf8'));
@@ -159,6 +163,45 @@ function createBidSnapshots(app, db) {
     const kind = db.prepare('SELECT workflow_kind FROM technical_plan_meta WHERE id=1').get()?.workflow_kind;
     if (!data.technical_plan_meta?.[0] || data.technical_plan_meta[0].workflow_kind !== kind)
       throw Error('快照与项目类型不一致。');
+    return { source, data };
+  }
+
+  function replaceTables(data, selected) {
+    for (const table of [...selected].reverse()) db.prepare('DELETE FROM ' + table).run();
+    for (const table of selected) {
+      // v40 和 v41 之前的快照分别缺少调整记录和专项附表。
+      const rows = ['technical_plan_revisions', 'technical_plan_schedules'].includes(table) ? data[table] || [] : data[table];
+      if (!rows.length) continue;
+      const cols = db
+        .pragma('table_info(' + table + ')')
+        .map((row) => row.name)
+        .filter((name) => Object.hasOwn(rows[0], name));
+      const insert = db.prepare(
+        'INSERT INTO ' + table + ' (' + cols.join(',') + ') VALUES (' + cols.map(() => '?').join(',') + ')',
+      );
+      for (const row of rows) insert.run(...cols.map((col) => row[col]));
+    }
+  }
+
+  // 目录编辑只影响数据库。撤销时不切换附件、不还原无关表，也不占用新的快照名额。
+  const outlineTables = ['meta', 'tasks', 'outline_nodes', 'content_sections', 'content_plans',
+    'global_fact_groups', 'chapter_versions', 'revisions'].map(name => 'technical_plan_' + name);
+
+  function outlineVersion() {
+    const hash = createHash('sha256');
+    for (const table of tables) hash.update(JSON.stringify(db.prepare('SELECT * FROM ' + table).all()));
+    return hash.digest('hex');
+  }
+
+  function undoOutline(id, version) {
+    if (outlineVersion() !== version) throw Error('项目内容已变化，无法撤销本次删除。可在项目快照中核对删除前的版本。');
+    const { data } = readSnapshot(id);
+    db.pragma('defer_foreign_keys = ON');
+    replaceTables(data, outlineTables);
+  }
+
+  function restore(id) {
+    const { source, data } = readSnapshot(id);
     const before = save('恢复前自动保存', false, false);
     const backup = path.join(root, '.rollback-' + randomUUID());
     const moved = [],
@@ -166,19 +209,7 @@ function createBidSnapshots(app, db) {
     try {
       db.transaction(() => {
         db.pragma('defer_foreign_keys = ON');
-        for (const table of [...tables].reverse()) db.prepare('DELETE FROM ' + table).run();
-        for (const table of tables) {
-          const rows = data[table];
-          if (!rows.length) continue;
-          const cols = db
-            .pragma('table_info(' + table + ')')
-            .map((row) => row.name)
-            .filter((name) => Object.hasOwn(rows[0], name));
-          const insert = db.prepare(
-            'INSERT INTO ' + table + ' (' + cols.join(',') + ') VALUES (' + cols.map(() => '?').join(',') + ')',
-          );
-          for (const row of rows) insert.run(...cols.map((col) => row[col]));
-        }
+        replaceTables(data, tables);
         for (const name of assets(workspace)) {
           const old = path.join(backup, name);
           fs.mkdirSync(path.dirname(old), { recursive: true });
@@ -215,8 +246,10 @@ function createBidSnapshots(app, db) {
   }
   return {
     manage,
+    outlineVersion,
+    undoOutline,
     automatic: (label) => save(label, true),
     clear: () => fs.rmSync(root, { recursive: true, force: true }),
   };
 }
-module.exports = { createBidSnapshots };
+module.exports = { createBidSnapshots, fingerprint };

@@ -1,11 +1,20 @@
-import { contentChapters, isOverviewChapter } from '../../../shared/utils/planChapters.mjs';
+import { contentChapters, contentFailureKind, isOverviewChapter } from '../../../shared/utils/planChapters.mjs';
+import ChapterModels, { SingleChapterModel } from '../components/ChapterModels';
 import OverviewSettings from '../components/OverviewSettings';
 import { wordTolerance } from '../../../shared/utils/wordTolerance.mjs';
 import { ReviewActivity, ReviewResult } from '../components/ReviewStatus';
 import useChapterScroll from '../hooks/useChapterScroll';
 import TaskMeter from '../components/TaskMeter';
+import ContentTools, { ContentToolAction } from '../components/ContentTools';
+import BidQuality from '../components/BidQuality';
+import { locateQualityPlace } from '../hooks/locateQualityPlace';
+import type { QualityPlace } from '../../../shared/types/contracts/bidQuality';
+import IndustrySchedules from '../components/IndustrySchedules';
+import ContentRevision from '../components/ContentRevision';
+import TenderResponseTables from '../components/TenderResponseTables';
 import BatchFigures from '../components/BatchFigures';
 import FigureTools from '../components/FigureTools';
+import ContentRetryDialog, { fullGenerationWarning, retryLabel, type RetryMode, type RetryRow, type RetryItem } from '../components/ContentRetryDialog';
 import FigureSettings from '../components/FigureSettings';
 import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import { buildScoringResponse } from '../services/scoringResponse';
@@ -32,6 +41,9 @@ import './modernContentEdit.css';
 const ContentWordPreview = lazy(() => import('../components/ContentWordPreview'));
 
 interface ContentEditPageProps {
+  scheduleTask?: BackgroundTaskState;
+  revisionTask?: BackgroundTaskState;
+  onRevisionSaved: (state: import('../types').TechnicalPlanState) => void;
   startPlanTask: import('../services/generationLaunch').LaunchGeneration;
   hasOriginalPlan?: boolean;
   projectId?: string;
@@ -44,6 +56,7 @@ interface ContentEditPageProps {
   reviewProgress?: string;
   reviewPercent?: number;
   deviationReview?: { status: string; content: string; error?: string };
+  onQualityNavigate: (step: 'global-facts' | 'generation-settings') => void;
   onCheckScoringCoverage: (kind: 'scoring'|'deviation') => Promise<void>;
   onExportScoringResponse: () => Promise<void>;
   onFillEmptyChapters: (chapters: Array<{ nodeId: string; content: string }>) => Promise<void>;
@@ -179,6 +192,7 @@ function normalizeGenerationOptions(options: ContentGenerationOptions | undefine
   return {
     bidGenerationScope: options?.bidGenerationScope,
     bidderCompanyId: options?.bidderCompanyId,
+    bidderMaterials: options?.bidderMaterials,
     useAiImages: Boolean(options?.useAiImages ?? fallback.useAiImages) && imageModelAvailable,
     aiImageStyle: options?.aiImageStyle ?? 'auto',
     maxAiImages: Math.max(0, Math.min(Number.isFinite(requestedMaxAiImages) ? Math.round(requestedMaxAiImages) : fallback.maxAiImages, maxAiImagesLimit)),
@@ -193,6 +207,7 @@ function normalizeGenerationOptions(options: ContentGenerationOptions | undefine
     minimumWords: Math.max(0, Number.isFinite(requestedMinimumWords) ? Math.round(requestedMinimumWords) : fallback.minimumWords),
     maximumWords: Math.max(0, Number.isFinite(requestedMaximumWords) ? Math.round(requestedMaximumWords) : fallback.maximumWords ?? 0),
     overviewOverrides: options?.overviewOverrides,
+    chapterModelIds: options?.chapterModelIds,
     sectionWords: Math.max(0, Number.isFinite(requestedSectionWords) ? Math.round(requestedSectionWords) : fallback.sectionWords ?? 0),
     wordCountRepair: Boolean(options?.wordCountRepair ?? fallback.wordCountRepair),
     layoutCheck: Boolean(options?.layoutCheck ?? fallback.layoutCheck),
@@ -297,6 +312,9 @@ const MarkdownContent = memo(function MarkdownContent({ content, onPreviewImage 
 
 function ContentEditPage({
   startPlanTask,
+  scheduleTask,
+  revisionTask,
+  onRevisionSaved,
   hasOriginalPlan,
   projectId,
   workflowKind = 'technical-plan',
@@ -309,6 +327,7 @@ function ContentEditPage({
   scoringCoverage: scoringTask,
   deviationReview,
   onCheckScoringCoverage,
+  onQualityNavigate,
   onExportScoringResponse,
   onFillEmptyChapters,
   outlineData,
@@ -350,6 +369,7 @@ function ContentEditPage({
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const imageInsertRef = useRef<((markdown: string) => void) | null>(null);
   const [confirmRegenerateItem, setConfirmRegenerateItem] = useState<OutlineItem | null>(null);
+  const [singleModelId, setSingleModelId] = useState('');
   const [singleOverrides, setSingleOverrides] = useState<ContentGenerationOptions['overviewOverrides']>();
   const [requirementItem, setRequirementItem] = useState<OutlineItem | null>(null);
   const [regenerateRequirement, setRegenerateRequirement] = useState('');
@@ -357,6 +377,8 @@ function ContentEditPage({
   const [developerMode, setDeveloperMode] = useState(false);
   const [imageModelStatus, setImageModelStatus] = useState<ImageModelStatus>('untested');
   const [technicalDiagramAvailable, setTechnicalDiagramAvailable] = useState(false);
+  const [retryOpen, setRetryOpen] = useState(false);
+  const [retryBusy, setRetryBusy] = useState(false);
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
   const [draftGenerationOptions, setDraftGenerationOptions] = useState<ContentGenerationOptions>(defaultContentGenerationOptions);
   const [pendingMinimumWordsChoice, setPendingMinimumWordsChoice] = useState<PendingMinimumWordsChoice | null>(null);
@@ -367,10 +389,11 @@ function ContentEditPage({
   const selectedItem = outlineData?.outline && selectedItemId ? findItem(outlineData.outline, selectedItemId) : null;
   const selectedContent = selectedItem ? getLeafContent(selectedItem, sections) : '';
   const running = task?.status === 'running';
+  const stopping = task?.status === 'stopping';
   const pausing = task?.status === 'pausing' || pausePending;
   const paused = task?.status === 'paused';
   const taskFailed = task?.status === 'error';
-  const taskInFlight = running || pausing;
+  const taskInFlight = running || pausing || stopping;
   const phaseVisible = taskInFlight || paused || taskFailed;
   const taskBlocksGeneration = taskInFlight || paused;
   const generationStrategyLocked = paused;
@@ -392,6 +415,24 @@ function ContentEditPage({
     };
   }, { completedCount: 0, failedCount: 0, totalWords: 0 }), [chapters, outlineMeta, sections]);
   const { completedCount, failedCount, totalWords } = contentSummary;
+  const retryRows = useMemo<RetryRow[]>(() => workflowKind === 'technical-plan' && failedCount ? chapters.flatMap(item => {
+    const section = sections[item.id];
+    const kind = contentFailureKind(section, item.content ?? section?.content);
+    return kind ? [{ id:item.id, title:displayOutlineTitle(item), kind, updatedAt:section.updated_at,
+      reason:section.error || '正文生成失败' }] : [];
+  }) : [], [workflowKind, failedCount, chapters, sections]);
+  const showRetry = retryRows.length > 0 && !taskBlocksGeneration;
+  useEffect(() => { setRetryOpen(false); }, [projectId, task?.task_id]);
+  const retryMode = (taskInFlight || paused) && contentStats?.retry_mode;
+  const retryCount = contentStats?.retry_completed || 0;
+  const retryTotal = contentStats?.retry_total || 0;
+  const retryProgress = retryTotal ? Math.round(100 * retryCount / retryTotal) : 0;
+  const retryResult = contentStats?.phase === 'done' && contentStats.retry_mode && contentStats.retry_success !== undefined
+    ? `重试成功 ${contentStats.retry_success}/${retryTotal}` : '';
+  const generationStatus = retryResult || (taskFailed ? '任务失败' : taskInFlight ? '进行中' : paused ? '已暂停'
+    : completedCount === chapters.length && chapters.length > 0 ? '已完成' : completedCount ? '部分完成' : '待开始');
+  const statusTone = taskFailed ? (retryResult && contentStats?.retry_success ? 'partial' : 'error')
+    : taskInFlight ? 'running' : paused ? 'partial' : 'idle';
   const progress = chapters.length ? Math.round((completedCount / chapters.length) * 100) : 0;
   const planningTotal = contentStats?.planning_total || chapters.length;
   const planningCompleted = contentStats?.planning_completed || 0;
@@ -432,9 +473,10 @@ function ContentEditPage({
   const illustrationTotal = contentStats?.illustration_total || 0;
   const illustrationCompleted = contentStats?.illustration_completed || 0;
   const illustrationProgress = illustrationTotal ? Math.round((illustrationCompleted / illustrationTotal) * 100) : 0;
-  const displayProgress = planning ? planningProgress : outlineExpanding ? outlineExpansionProgress : expanding ? maximumRepairing ? wordRepairProgress : wordExpansionProgress : auditing ? auditProgress : illustrating ? illustrationProgress : progress;
-  const displayProgressLabel = planning ? '编排统计' : outlineExpanding ? '补目录' : expanding ? maximumRepairing ? '精简进度' : '扩写进度' : auditing ? '一致性审计' : illustrating ? '配图统计' : '生成统计';
-  const displayProgressCount = planning
+  const displayProgress = retryMode ? retryProgress : planning ? planningProgress : outlineExpanding ? outlineExpansionProgress : expanding ? maximumRepairing ? wordRepairProgress : wordExpansionProgress : auditing ? auditProgress : illustrating ? illustrationProgress : progress;
+  const retryStage = retryMode === 'figure' ? '重试失败配图' : '重试失败正文';
+  const displayProgressLabel = retryMode ? retryStage : planning ? '编排统计' : outlineExpanding ? '补目录' : expanding ? maximumRepairing ? '精简进度' : '扩写进度' : auditing ? '一致性审计' : illustrating ? '配图统计' : '生成统计';
+  const displayProgressCount = retryMode ? `${retryCount}/${retryTotal}` : planning
     ? `${planningCompleted}/${planningTotal}`
     : outlineExpanding
       ? `${outlineExpansionStepCompleted}/${outlineExpansionStepTotal}`
@@ -445,9 +487,9 @@ function ContentEditPage({
           : illustrating
             ? `${illustrationCompleted}/${illustrationTotal}`
             : `${completedCount}/${chapters.length}`;
-  const progressPhaseLabel = planning ? '正文编排' : outlineExpanding ? '正文补目录' : expanding ? '字数修复' : auditing ? '全文一致性审计' : illustrating ? '正文配图' : layoutChecking ? '格式自检' : '正文生成';
+  const progressPhaseLabel = retryMode ? retryStage : planning ? '正文编排' : outlineExpanding ? '正文补目录' : expanding ? '字数修复' : auditing ? '全文一致性审计' : illustrating ? '正文配图' : layoutChecking ? '格式自检' : '正文生成';
   const progressTrackClass = `content-generation-progress-track${planning ? ' is-planning' : ''}${outlineExpanding ? ' is-outline-expanding' : ''}${auditing ? ' is-auditing' : ''}${illustrating ? ' is-illustrating' : ''}${taskInFlight && (planning || outlineExpanding || expanding || auditing || illustrating || layoutChecking) ? ' is-active' : ''}`;
-  const progressDescription = taskFailed
+  const progressDescription = retryMode ? `${retryStage}${paused ? '已暂停' : ''}，已处理 ${retryCount}/${retryTotal} 节。${latestTaskLog}` : taskFailed
     ? canRetryMinimumWords
       ? `正文扩写失败：当前 ${currentWords}/${minimumWords} 字。${taskErrorMessage}`
       : taskErrorMessage
@@ -482,10 +524,16 @@ function ContentEditPage({
                   : completedCount
                     ? `已生成 ${completedCount} 个小节，共 ${totalWords} 字。`
                     : '点击生成正文后，目录会实时显示每个小节状态。';
-  const readingScroll = useChapterScroll(selectedContent && !editingItemId ? JSON.stringify([projectId, selectedItemId]) : '');
+  const [qualityPlace, setQualityPlace] = useState<QualityPlace>();
+  const locate = useMemo(() => qualityPlace && qualityPlace.id === selectedItemId
+    ? (reader: HTMLDivElement) => locateQualityPlace(reader, qualityPlace,
+        () => showToast('已打开对应章节，未能唯一定位原文，请在本节核对。', 'info'))
+    : undefined, [qualityPlace, selectedItemId, showToast]);
+  const readingScroll = useChapterScroll(selectedContent && !editingItemId ? JSON.stringify([projectId, selectedItemId]) : '', locate);
+  useEffect(() => { if (editingItemId || taskInFlight) setQualityPlace(undefined); }, [editingItemId, taskInFlight]);
   const selectedStatus = selectedItem ? outlineMeta.get(selectedItem.id)?.status || 'idle' : 'idle';
   const selectedWaitingInQueue = taskInFlight && selectedItem && selectedStatus === 'idle' && !selectedContent.trim();
-  const generationButtonLabel = pausing
+  const generationButtonLabel = stopping ? '正在停止…' : showRetry ? `${retryLabel(retryRows)}（${retryRows.length}）` : pausing
     ? '正在暂停中...'
     : running
       ? '暂停'
@@ -515,6 +563,7 @@ function ContentEditPage({
 
   const handlePreviewImage = useCallback((src: string, alt: string) => setPreviewImage({ src, alt }), []);
   const selectItem = useCallback((itemId: string) => {
+    setQualityPlace(undefined);
     setSelectedItemId(itemId);
     onSelectedItemChange?.(itemId);
   }, [onSelectedItemChange]);
@@ -673,6 +722,10 @@ function ContentEditPage({
       await resumeGeneration();
       return;
     }
+    if (showRetry) {
+      setRetryOpen(true);
+      return;
+    }
     if (completedCount === chapters.length && chapters.length && !canRetryMinimumWords && !canFinishGeneration) {
       const confirmed = await confirm({ title: '重新生成正文', description: '将按已保存的设置逐节重写，生成成功后替换该节正文。失败或未完成的小节保留原文。是否继续？', danger: true });
       if (!confirmed) return;
@@ -722,7 +775,31 @@ function ContentEditPage({
     showToast(contentGenerationAction === 'retry_minimum_words' ? '正文补足字数任务已在后台启动' : regenerate ? '正文重新生成任务已在后台启动' : '正文生成任务已在后台启动', 'success');
   };
 
+  const confirmRetry = async (mode: RetryMode, items: RetryItem[]) => {
+    if (retryBusy || taskBlocksGeneration || editing) return;
+    setRetryBusy(true);
+    try {
+      if (mode === 'full') {
+        setRetryOpen(false);
+        await startGeneration(true);
+        return;
+      }
+      if (!await startPlanTask('retryContentGeneration', { workflowKind, projectId, sourceTaskId:task?.task_id, mode, items })) return;
+      setRetryOpen(false);
+      showToast(`已提交 ${items.length} 节${mode === 'figure' ? '配图' : '正文'}重试任务`, 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '启动重试失败', 'error');
+    } finally {
+      setRetryBusy(false);
+    }
+  };
+
   const startGeneration = async (useSavedSettings = false) => {
+    if (!useSavedSettings && completedCount === chapters.length && !canRetryMinimumWords && !canFinishGeneration
+        && !await confirm({ title:'重新生成正文？', description:'将按当前配置逐节重写，成功后替换该节原文。失败或未完成的小节保留原文。', danger:true })) return;
+    if (showRetry && !useSavedSettings && !await confirm({
+      title:'继续完整生成？', description:fullGenerationWarning, confirmLabel:'继续完整生成',
+    })) return;
     if (!outlineData?.outline?.length) {
       showToast('请先生成目录', 'info');
       return;
@@ -811,6 +888,7 @@ function ContentEditPage({
 
   function openChapterSettings(item: OutlineItem) {
     setSingleOverrides(contentGenerationOptions?.overviewOverrides);
+    setSingleModelId(contentGenerationOptions?.chapterModelIds?.[item.chapterKey || item.id] || '');
     setRequirementItem(item);
     setRegenerateRequirement('');
   }
@@ -838,6 +916,7 @@ function ContentEditPage({
         generationOptions: {
           ...savedGenerationOptions,
           overviewOverrides: singleOverrides,
+          chapterModelIds: { ...savedGenerationOptions.chapterModelIds, [requirementItem.chapterKey || requirementItem.id]: singleModelId },
           useAiImages: nextImageModelAvailable && savedGenerationOptions.useAiImages,
           useTechnicalDiagrams: nextTechnicalDiagramAvailable && savedGenerationOptions.useTechnicalDiagrams,
           enableOriginalPlanCoverageAudit: isExpansionWorkflow && savedGenerationOptions.enableOriginalPlanCoverageAudit,
@@ -895,7 +974,8 @@ function ContentEditPage({
     setIsPreviewing((prev) => !prev);
   };
 
-  const cancelEditingContent = () => {
+  const cancelEditingContent = async () => {
+    if (savingContent || (contentDirty && !await confirm({ title: '放弃正文修改？', description: '本次修改不会保存。', confirmLabel: '放弃修改' }))) return;
     setEditingItemId(null);
     setIsPreviewing(false);
     setDraftContent('');
@@ -928,7 +1008,7 @@ function ContentEditPage({
         <button
           type="button"
           className={`content-outline-item is-${status}${selectedItemId === item.id ? ' is-active' : ''}`}
-          onClick={() => selectItem(item.id)}
+          onClick={() => void requestSelectItem(item.id)}
         >
           <span className="content-outline-dot" aria-hidden="true" />
           <span className="content-outline-text">
@@ -1052,15 +1132,28 @@ function ContentEditPage({
     <strong>上次生成参考资料</strong>
     {refs.length ? <ul>{refs.map(ref=><li key={ref.id}>{ref.document} · {ref.title}</li>)}</ul> : <span>未使用知识库条目</span>}
   </div>;
+  const toolActivity = [revisionTask, scheduleTask].find(item => item && ['running', 'pausing', 'stopping'].includes(item.status));
   const reviewActions = (
-    <>
+    <ContentTools activity={toolActivity ? (toolActivity === revisionTask ? '全文调整 ' : '附表生成 ') + toolActivity.progress + '%' : undefined}>
+      {workflowKind === 'technical-plan' && <ContentRevision key={projectId} projectId={projectId || 'default'}
+        chapters={chapters} disabled={restoreDisabled || savingContent} task={revisionTask} onSaved={onRevisionSaved}>
+        {(openPreview, clearNotice) => <BidQuality projectId={projectId || 'default'} chapters={chapters} onPreview={openPreview} onOpen={clearNotice}
+          disabled={restoreDisabled || savingContent} hasScoring={!!techRequirements.trim()}
+          onNavigate={onQualityNavigate} onReview={setReviewDialog} onJump={place => {
+            selectItem(place.id);
+            setQualityPlace(place);
+          }} />}
+      </ContentRevision>}
+      {workflowKind === 'technical-plan' && <IndustrySchedules key={'schedules-' + projectId} projectId={projectId || 'default'}
+        disabled={restoreDisabled || savingContent} task={scheduleTask} />}
       <BatchFigures defaults={contentGenerationOptions} items={chapters} projectId={projectId} workflowKind={workflowKind} disabled={restoreDisabled} save={onContentSaved} />
-      {originalSections.length > 0 && leaves.length > 0 && <button type="button" className="secondary-action" disabled={restoreDisabled}
-        onClick={() => { setRestoreSources({}); setRestoreEdits({}); setReviewDialog('restore'); }}>批量回填预览</button>}
-      <button type="button" className="secondary-action" onClick={() => setReviewDialog('deviation')}>招标要求偏离检查</button>
-      {techRequirements.trim() && <button type="button" className="secondary-action"
-        onClick={() => setReviewDialog('scoring')}>评分应答清单</button>}
-    </>
+      {originalSections.length > 0 && leaves.length > 0 && <ContentToolAction tool="restore" disabled={restoreDisabled || savingContent}
+        onClick={() => { setRestoreSources({}); setRestoreEdits({}); setReviewDialog('restore'); }}>批量回填预览</ContentToolAction>}
+      <ContentToolAction tool="deviation" disabled={false} onClick={() => setReviewDialog('deviation')}>招标要求偏离检查</ContentToolAction>
+      {workflowKind === 'technical-plan' && <TenderResponseTables key={'response-' + projectId} projectId={projectId} disabled={restoreDisabled || savingContent} />}
+      {techRequirements.trim() && <ContentToolAction tool="scoring" disabled={false}
+        onClick={() => setReviewDialog('scoring')}>评分应答清单</ContentToolAction>}
+    </ContentTools>
   );
 
   async function fillMatchedChapters() {
@@ -1079,6 +1172,9 @@ function ContentEditPage({
 
   const dialogs = (
     <>
+      {retryOpen && showRetry && <ContentRetryDialog rows={retryRows} defaultMode={contentGenerationOptions?.svgMode}
+        busy={retryBusy} onCancel={() => setRetryOpen(false)} onConfirm={confirmRetry}
+        onLocate={id => { setRetryOpen(false); void requestSelectItem(id); }} />}
       <Dialog.Root open={reviewDialog !== null} onOpenChange={(open) => { if (!open && !restoring) setReviewDialog(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="content-regenerate-modal" />
@@ -1230,6 +1326,9 @@ function ContentEditPage({
               </Dialog.Description>
             </div>
             <div className="content-generation-config-list">
+              <ChapterModels items={chapters} initialId={selectedItemId} disabled={generationStrategyLocked}
+                value={draftGenerationOptions.chapterModelIds}
+                onChange={chapterModelIds=>setDraftGenerationOptions(prev=>({...prev,chapterModelIds}))}/>
               <OverviewSettings items={overviews} initialId={selectedItemId} disabled={generationStrategyLocked}
                 value={draftGenerationOptions.overviewOverrides}
                 onChange={overviewOverrides=>setDraftGenerationOptions(prev=>({...prev,overviewOverrides}))}/>
@@ -1315,7 +1414,7 @@ function ContentEditPage({
               <button type="button" className="secondary-action" onClick={saveGenerationOptions} disabled={taskInFlight}>
                 {paused ? '保存并发速度' : '保存配置'}
               </button>
-              {!paused && <button type="button" className="primary-action" onClick={() => void startGeneration()} disabled={taskBlocksGeneration}>{canRetryMinimumWords ? '继续补足字数' : canFinishGeneration ? '继续配图和收尾' : '开始生成'}</button>}
+              {!paused && <button type="button" className="primary-action" onClick={() => void startGeneration()} disabled={taskBlocksGeneration || editing}>{showRetry ? '继续完整生成' : canRetryMinimumWords ? '继续补足字数' : canFinishGeneration ? '继续配图和收尾' : '开始生成'}</button>}
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -1368,6 +1467,7 @@ function ContentEditPage({
               <Dialog.Title>{requirementItem?.id} {requirementItem?.title}</Dialog.Title>
               <Dialog.Description>输入本次重新生成的具体要求，AI 会只覆盖当前小节正文。</Dialog.Description>
             </div>
+            {requirementItem && <SingleChapterModel value={singleModelId} onChange={setSingleModelId} disabled={taskBlocksGeneration}/>}
             {requirementItem && isOverviewChapter(requirementItem) && <OverviewSettings single items={[requirementItem]}
               value={singleOverrides} onChange={setSingleOverrides} disabled={taskBlocksGeneration}/>}
             <textarea
@@ -1407,6 +1507,7 @@ function ContentEditPage({
       selectItem(itemId);
     } finally { selectionPendingRef.current = false; }
   };
+  const wordCount = <strong><b className="meter-words">{totalWords.toLocaleString('zh-CN')}</b></strong>;
   if (getStoredUiAppearance() === 'modern') {
     return (
       <EnterpriseUiProvider><div ref={studioRef} className={`plan-step-body modern-content-page${focused ? ' is-focused' : ''}`}>
@@ -1420,16 +1521,22 @@ function ContentEditPage({
             <button type="button" className="modern-content-quiet" aria-pressed={focused} onClick={() => setFocused((value) => !value)}>{focused ? '退出专注' : '专注阅读'}</button>
             <button type="button" className="modern-content-quiet" onClick={openGenerationDialog} disabled={taskInFlight || !chapters.length}>生成配置</button>
             {endButton}
-            <button type="button" className="modern-content-primary" onClick={() => void handleGenerationButtonClick()} disabled={pausing || !chapters.length || editing} title={editing ? '请先保存或取消当前编辑' : undefined}>{generationButtonLabel}</button>
+            <button type="button" className="modern-content-primary" onClick={() => void handleGenerationButtonClick()} disabled={pausing || stopping || !chapters.length || editing || retryBusy} title={editing ? '请先保存或取消当前编辑' : undefined}>{generationButtonLabel}</button>
           </div>
         </header>
 
         {outlineData?.outline?.length ? (
           <>
             <section className="modern-content-overview" aria-label="正文生成概况">
-              <div><span>已生成小节</span><strong>{completedCount.toLocaleString('zh-CN')}<small> / {chapters.length.toLocaleString('zh-CN')}</small></strong></div>
-              <div><span>当前字数</span><strong>{totalWords.toLocaleString('zh-CN')}</strong></div>
-              <div><span>生成状态</span><strong className={`is-${taskFailed ? 'error' : taskInFlight ? 'running' : paused ? 'partial' : 'idle'}`}>{taskFailed ? '任务失败' : taskInFlight ? '进行中' : paused ? '已暂停' : completedCount === chapters.length && chapters.length > 0 ? '已完成' : completedCount ? '部分完成' : '待开始'}</strong></div>
+              <div>
+                <span>已生成小节</span>
+                <strong>
+                  <b className="meter-completed">{completedCount.toLocaleString('zh-CN')}</b>
+                  <small> / <b className="meter-total">{chapters.length.toLocaleString('zh-CN')}</b></small>
+                </strong>
+              </div>
+              <div><span>当前字数</span>{wordCount}</div>
+              <div><span>生成状态</span><strong title={taskFailed ? taskErrorMessage : undefined} className={`is-${statusTone}`}>{generationStatus}</strong></div>
               {phaseVisible && <div className="modern-content-stage-progress"><TaskProgressSummary label={progressPhaseLabel} detail={progressPhaseLabel === '正文生成' ? undefined : displayProgressCount} percent={displayProgress} showInterruptedProgress status={taskFailed ? 'exception' : taskInFlight ? 'active' : 'normal'} /></div>}
             </section>
             <Splitter className="modern-content-workspace" orientation={compactStudio ? 'vertical' : 'horizontal'}>
@@ -1444,7 +1551,7 @@ function ContentEditPage({
                   {selectedItem && <span className={`modern-content-status is-${selectedWaitingInQueue ? 'queued' : selectedStatus}`}>{selectedWaitingInQueue ? '排队中' : statusLabels[selectedStatus]}</span>}
                 </header>
                   {selectedItem && <div className="modern-content-editor-actions">
-                    {editing ? <><button type="button" className="modern-content-primary" disabled={savingContent || !contentDirty} onClick={saveEditingContent}>{savingContent ? '保存中…' : '保存修改'}</button><button type="button" onClick={togglePreview}>{isPreviewing ? '返回编辑' : '预览修改'}</button><button type="button" disabled={savingContent} onClick={() => void (async () => { if (!contentDirty || await confirm({ title: '放弃正文修改？', description: '本次修改不会保存。', confirmLabel: '放弃修改' })) cancelEditingContent(); })()}>取消编辑</button></> : <>
+                    {editing ? <><button type="button" className="modern-content-primary" disabled={savingContent || !contentDirty} onClick={saveEditingContent}>{savingContent ? '保存中…' : '保存修改'}</button><button type="button" onClick={togglePreview}>{isPreviewing ? '返回编辑' : '预览修改'}</button><button type="button" disabled={savingContent} onClick={cancelEditingContent}>取消编辑</button></> : <>
                       <FigureTools key={selectedItem.id} projectId={projectId} workflowKind={workflowKind} nodeId={selectedItem.id} content={selectedContent} chapterTitle={selectedItem.title} defaults={contentGenerationOptions} disabled={taskInFlight || paused} save={next=>onContentSaved(selectedItem,next)}/>
                       <button type="button" className="modern-content-primary" onClick={startEditingContent} disabled={taskInFlight}>编辑正文</button>
                       {!!selectedContent.trim() && <button type="button" onClick={() => setWordPreview({ sectionId: selectedItem.id, title: selectedItem.title, content: selectedContent, projectName: outlineData.project_name || '技术方案' })}>Word 预览</button>}
@@ -1505,9 +1612,8 @@ function ContentEditPage({
           {task?.stats?.meter?<TaskMeter task={task}/>:<p>按目录章节并发生成技术方案正文，页面切换不会中断后台任务。</p>}
         </div>
         <div className="content-generation-stats" aria-label="正文生成统计">
-          <span><strong>{chapters.length}</strong> 个小节</span>
-          <span><strong>{completedCount}</strong> 已生成</span>
-          <span><strong>{totalWords}</strong> 字</span>
+          <span>已生成 <strong><b className="meter-completed">{completedCount}</b> / <b className="meter-total">{chapters.length}</b></strong> 节</span>
+          <span>正文 {wordCount} 字</span>
         </div>
         <div className="content-generation-actions">
           {reviewActions}
@@ -1525,7 +1631,7 @@ function ContentEditPage({
             </svg>
           </button>
           {endButton}
-          <button type="button" className="primary-action" onClick={() => void handleGenerationButtonClick()} disabled={pausing || !chapters.length}>
+          <button type="button" className="primary-action" onClick={() => void handleGenerationButtonClick()} disabled={pausing || stopping || !chapters.length || editing || retryBusy}>
             {generationButtonLabel}
           </button>
         </div>
@@ -1569,12 +1675,13 @@ function ContentEditPage({
           </div>
         </aside>
 
-        <article className={`content-reader-panel${isExpansionWorkflow && originalPlanMarkdown.trim() ? ' has-original-reference' : ''}`}>
+        <article className="content-reader-panel">
           <div className="content-reader-head">
             <div>
               <span className="section-kicker">正文内容</span>
               <strong title={selectedItem?.id}>{selectedItem ? displayOutlineTitle(selectedItem) : '选择小节'}</strong>
-              <p>{selectedItem?.description || '选择左侧目录项查看生成正文。'}</p>
+              {selectedItem?.description && <button type="button" className="reader-details-toggle" aria-expanded={detailsOpen}
+                onClick={() => setDetailsOpen(value => !value)}>{detailsOpen ? '收起详情' : '章节详情'}</button>}
             </div>
             <div className="content-reader-actions">
               <span className={`content-status-badge is-${selectedStatus}`}>{statusLabels[selectedStatus]}</span>
@@ -1588,7 +1695,7 @@ function ContentEditPage({
                     {isPreviewing ? '编辑' : '预览'}
                   </button>
                   <button type="button" className="primary-action" onClick={saveEditingContent}>保存</button>
-                  <button type="button" className="secondary-action" onClick={cancelEditingContent}>取消</button>
+                  <button type="button" className="secondary-action" disabled={savingContent} onClick={cancelEditingContent}>取消</button>
                 </>
               ) : (
                 <button type="button" className="secondary-action" onClick={startEditingContent} disabled={!selectedItem || taskInFlight}>编辑</button>
@@ -1597,43 +1704,26 @@ function ContentEditPage({
           </div>
 
           {sectionNotice}
+          {detailsOpen && selectedItem?.description && <section className="chapter-inline-details"><p>{selectedItem.description}</p></section>}
           {refs && !editing && <details className="chapter-inline-details"><summary>参考资料（{refs.length}）</summary>{sourceList}</details>}
           {editing && renderOriginalSectionPicker()}
-          {isExpansionWorkflow && originalPlanMarkdown.trim() && !(editing && !isPreviewing) && (
-            <section className="content-original-reference" aria-label="原方案参考">
-              <div className="content-original-reference-head">
-                <span className="section-kicker">原方案参考</span>
-                <strong>已有方案原文</strong>
-              </div>
+          {isExpansionWorkflow && originalPlanMarkdown.trim() && (
+            <details className="chapter-inline-details">
+              <summary>原方案参考</summary>
               <div className="markdown-viewer content-original-reference-body">
-                <MarkdownRenderer>
-                  {originalPlanMarkdown}
-                </MarkdownRenderer>
+                <MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer>
               </div>
-            </section>
+            </details>
           )}
 
           {selectedItem && editing && !isPreviewing ? (
-            <div className={`content-editing-layout${isExpansionWorkflow && originalPlanMarkdown.trim() ? ' has-original-reference' : ''}`}>
+            <div className="content-editing-layout">
               <MarkdownEditor
                 value={draftContent}
                 onChange={setDraftContent}
                 placeholder="输入 Markdown 正文..."
                 onRequestImage={(insert) => { imageInsertRef.current = insert; setImagePickerOpen(true); }}
               />
-              {isExpansionWorkflow && originalPlanMarkdown.trim() && (
-                <section className="content-original-reference" aria-label="原方案参考">
-                  <div className="content-original-reference-head">
-                    <span className="section-kicker">原方案参考</span>
-                    <strong>已有方案原文</strong>
-                  </div>
-                  <div className="markdown-viewer content-original-reference-body">
-                    <MarkdownRenderer>
-                      {originalPlanMarkdown}
-                    </MarkdownRenderer>
-                  </div>
-                </section>
-              )}
             </div>
           ) : selectedItem && editing && isPreviewing ? (
             <div className="markdown-viewer content-generation-output">

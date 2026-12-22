@@ -8,6 +8,44 @@ export const figureThemeColors = {
   mono: '#242424',
 };
 
+export const figureFonts = {
+  yahei: 'Microsoft YaHei,PingFang SC,sans-serif',
+  song: 'SimSun,Songti SC,serif',
+  hei: 'SimHei,Heiti SC,sans-serif',
+  deng: 'DengXian,PingFang SC,sans-serif',
+};
+const pick = (v, choices) => (choices.includes(v) ? v : choices[0]);
+export function normalizeFigureStyle(input = {}) {
+  const s = input || {};
+  return {
+    font: pick(s.font, Object.keys(figureFonts)),
+    size: pick(s.size, [9, 10, 11, 12]),
+    look: pick(s.look, ['flat', 'technical', 'depth', 'academic']),
+    aspect: pick(s.aspect, ['auto', 'wide', 'classic', 'portrait']),
+    caption: pick(s.caption, ['outside', 'inside', 'word', 'both']),
+    numbering: pick(s.numbering, ['continuous', 'chapter']),
+    ...(typeof s.color === 'string' && /^#[a-f\d]{6}$/i.test(s.color) && { color: s.color }),
+  };
+}
+export function figurePalette(theme, style) {
+  if (theme === 'mono') return ['#242424', '#484848', '#333333', '#545454', '#424242', '#222222'];
+  const base = style.color || (Object.hasOwn(figureThemeColors, theme) ? figureThemeColors[theme] : figureThemeColors.software);
+  const rgb = base.match(/[a-f\d]{2}/gi).map((h) => parseInt(h, 16));
+  // 白字背景保持足够深，其他层次使用同一色相。
+  const factor = Math.min(1, 115 / (rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114));
+  return [1, 0.74, 0.9, 0.58, 0.82, 0.66].map(
+    (k) =>
+      '#' +
+      rgb
+        .map((v) =>
+          Math.round(v * k * factor)
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join(''),
+  );
+}
+
 // 只把紧跟图片且具有专用表头的逐线表纳入同步，其他表格一律保留。
 const tableHeader = /^\|\s*连线\s*\|\s*发送方\s*\|\s*接收方\s*\|\s*数据项\s*\|\s*数据内容\s*\|[ \t]*$/;
 export function flowTable(items) {
@@ -120,7 +158,9 @@ export function mapOriginalImages(blocks, replacements) {
 export function figureSource(text) {
   const blocks = figureBlocks(text);
   for (const b of blocks.reverse()) text = text.slice(0, b.start) + text.slice(b.tableEnd);
-  return text.replace(/\s+/g, ' ').trim();
+  // 本地样式注释不是正文，换色不应让同节 SVG 的正文指纹失效。
+  return text.replace(/\r?\n%% yibiao-style #[a-f\d]{6} (?:yahei|song|hei|deng) (?:9|10|11|12) (?:continuous|chapter)[ \t]*(?=\r?\n {0,3}(?:`{3,}|~{3,}))/gi,'')
+    .replace(/\s+/g, ' ').trim();
 }
 
 // 首次写正文保留所有预先排好的图片。后续重写也保留原稿替换图及手动插入的知识库素材。
@@ -133,4 +173,27 @@ export function expansionArtwork(content = '') {
     retained: first ? content.trim() : keep.map(b => content.slice(b.start, b.tableEnd)).join('\n\n'),
     removed: blocks.length - keep.length,
   };
+}
+
+// 仅换样式和导出需要同时遍历 Markdown 图片和 Mermaid。单图编辑仍按图片序号寻址。
+export function illustrationBlocks(text = '') {
+  const rows = [];
+  const images = figureBlocks(text);
+  let index = 0;
+  const fences = /^ {0,3}(`{3,}|~{3,})([^\n]*)\r?\n/gm;
+  for (let open; (open = fences.exec(text)); ) {
+    while (images[index]?.start < open.index) rows.push(images[index++]);
+    const close = new RegExp('^ {0,3}' + open[1][0] + '{' + open[1].length + ',}[ \\t]*\\r?$', 'gm');
+    const start = close.lastIndex = fences.lastIndex;
+    const end = close.exec(text);
+    if (!end) return rows;
+    fences.lastIndex = close.lastIndex;
+    while (images[index]?.start < close.lastIndex) index++;
+    if (!/^mermaid(?:\s|$)/i.test(open[2].trim())) continue;
+    const code = text.slice(start, end.index).replace(/\r?\n$/, '');
+    const caption = text.slice(close.lastIndex).match(/^\s*\*图[：:]([^*\n]+)\*/)?.[1]?.trim();
+    rows.push({mermaid:true, start, end:start+code.length, block:code, title:caption || 'Mermaid 图',
+      caption, url:'', index:rows.length, table:'', tableEnd:start+code.length});
+  }
+  return rows.concat(images.slice(index));
 }

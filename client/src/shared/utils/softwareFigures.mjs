@@ -1,3 +1,4 @@
+import { panoramaFigures } from './panoramaFigures.mjs';
 // 选择器、手动图稿、模型字段及主进程校验共用同一套字段定义。示例仅在手动新建时使用。
 const text = (key, label, max = 12, optional = false) => ({ key, label, max, optional });
 const choice = (key, label, choices) => ({ key, label, choices, max: 12 });
@@ -16,7 +17,7 @@ const request = [
   ['订单服务', '用户端', '确认受理', '订单编号'],
 ];
 const decision = [text('detail', '判断条件', 12, true), target('条件不成立时转到')];
-export const softwareFigures = {
+const systemFigures = {
   functional: {
     name: '功能组成图',
     hint: '模块与子功能',
@@ -161,7 +162,11 @@ export const softwareFigures = {
     hint: '状态与触发事件',
     aliases: '状态机图 状态迁移 状态流转 UML state machine',
     match: /状态机|状态图|状态流转|状态迁移|状态转换图|state\s+machine/i,
-    fields: [...endpoints('原状态', '目标状态'), text('label', '触发事件'), text('detail', '附加条件', 16, true)],
+    fields: [
+      ...endpoints('原状态', '目标状态'),
+      text('label', '触发事件'),
+      text('detail', '附加条件', 16, true),
+    ],
     rows: [
       ['待支付', '已支付', '支付成功'],
       ['已支付', '已发货', '发货'],
@@ -199,28 +204,60 @@ export const softwareFigures = {
     ],
   },
 };
+export const softwareFigures = { ...panoramaFigures, ...systemFigures };
+export const systemKinds = Object.keys(systemFigures);
+export const panoramaKinds = Object.keys(panoramaFigures);
 export const softwareKinds = Object.keys(softwareFigures);
 // 逐线表与绘图共用起点、终点及消息编号，只有这些图型能提供完整的连线数据。
-export const directedKinds = ['sequence', 'exchange', 'integration', 'zones', 'disaster', ...softwareKinds.filter(k=>softwareFigures[k].directed)];
+export const directedKinds = [
+  'sequence',
+  'exchange',
+  'integration',
+  'zones',
+  'disaster',
+  ...softwareKinds.filter((k) => softwareFigures[k].directed),
+];
 export const isSoftwareKind = (kind) => Object.hasOwn(softwareFigures, kind);
 export const softwareMode = (value) => softwareKinds.find((k) => softwareFigures[k].match.test(value || ''));
 export const maxSoftwareItems = (kind) =>
-  kind === 'umlSequence' ? 12 : ['state', 'collaboration', 'dfd', 'useCase'].includes(kind) ? 8 : 6;
+  softwareFigures[kind]?.max ??
+  (kind === 'umlSequence' ? 12 : ['state', 'collaboration', 'dfd', 'useCase'].includes(kind) ? 8 : 6);
 // 编辑器和主进程校验共用数量范围，切换图型时不截断原有条目。
 export function figureItemLimits(kind) {
-  if (isSoftwareKind(kind)) return { min: 2, max: maxSoftwareItems(kind) };
+  if (isSoftwareKind(kind)) return { min: softwareFigures[kind].min ?? 2, max: maxSoftwareItems(kind) };
   if (directedKinds.includes(kind)) return { min: 2, max: 12 };
-  if (['cards', 'roadmap', 'matrix', 'hierarchy', 'timeline', 'diagram', 'flow', 'dataflow', 'architecture'].includes(kind))
+  if (
+    [
+      'cards',
+      'roadmap',
+      'matrix',
+      'hierarchy',
+      'timeline',
+      'diagram',
+      'flow',
+      'dataflow',
+      'architecture',
+    ].includes(kind)
+  )
     return { min: 2, max: 10 };
   return { min: 3, max: kind === 'branch' ? 9 : 5 };
 }
+export const listParts = (value) =>
+  (value || '')
+    .split(/[、，,]/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
 export function softwareTemplate(kind) {
-  const { fields, rows, sampleSubject } = softwareFigures[kind];
-  return {
-    subject: sampleSubject,
-    items: rows.map((values) => ({
+  const { fields, rows, sampleSubject, sampleBands, moduleFields, modules } = softwareFigures[kind];
+  const entries = (fields, rows) =>
+    rows.map((values) => ({
       detail: '',
       ...Object.fromEntries(fields.map(({ key, choices }, i) => [key, values[i] || choices?.[0] || ''])),
-    })),
+    }));
+  return {
+    subject: sampleSubject,
+    items: entries(fields, rows),
+    ...(modules && { modules: entries(moduleFields, modules) }),
+    ...(sampleBands && { bands: { ...sampleBands } }),
   };
 }

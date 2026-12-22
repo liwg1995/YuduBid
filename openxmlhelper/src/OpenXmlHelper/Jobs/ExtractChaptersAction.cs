@@ -120,7 +120,7 @@ static class ExtractChaptersAction
         var backup = prefix + ".bak";
         try
         {
-            File.Copy(shellPath, tempDoc);
+            WordWorkspace.CopyForEditing(shellPath, tempDoc);
             var ranges = WriteChapters(tempDoc, shellPath, session, matches);
             File.WriteAllText(tempIndex, JsonSerializer.Serialize(ranges, JsonOptions.Signal) + "\n", new UTF8Encoding(false));
 

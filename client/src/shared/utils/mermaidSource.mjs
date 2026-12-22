@@ -1,3 +1,5 @@
+import { figureFonts, figurePalette, normalizeFigureStyle } from './figureDocument.mjs';
+
 function repairXyChart(code) {
   let source = String(code || '').replace(/\r\n?/g, '\n').trim();
   if (!/^\s*xychart-beta\b/i.test(source)) {
@@ -58,7 +60,8 @@ function cleanMermaidSource(code) {
     .replace(/^\s*```(?:mermaid)?[ \t]*\r?\n/i, '')
     .replace(/\r?\n[ \t]*```[ \t]*$/i, '')
     .replace(/\r\n?/g, '\n')
-    .trim();
+    .trim()
+    .replace(styleLine, '').trimEnd();
 }
 
 // Keep valid Mermaid intact. These repairs are only tried after it fails to render.
@@ -81,4 +84,43 @@ export function normalizeMermaidForExport(code) {
 export function mermaidRenderCandidates(code) {
   const source = cleanMermaidSource(code);
   return source ? [...new Set([source, normalizeMermaidForExport(source)])] : [];
+}
+
+// 仅保存白名单字段，保留图源，不把正文提供的配置直接交给 Mermaid。
+const styleLine = /(?:^|\r?\n)%% yibiao-style (#[a-f\d]{6}) (yahei|song|hei|deng) (9|10|11|12) (continuous|chapter)[ \t]*$/i;
+export function styleMermaid(code, theme, input) {
+  const style = normalizeFigureStyle(input);
+  const [color] = figurePalette(theme, style);
+  const newline = code.includes('\r\n') ? '\r\n' : '\n';
+  return code.replace(styleLine, '') + newline + '%% yibiao-style ' +
+    [color, style.font, style.size, style.numbering].join(' ');
+}
+
+export function mermaidStyle(code) {
+  const match = styleLine.exec(String(code || '').trimEnd());
+  if (!match) return;
+  const [, color, font, size, numbering] = match;
+  return normalizeFigureStyle({color, font, size:Number(size), numbering});
+}
+
+export function mermaidAppearance(code) {
+  const style = mermaidStyle(code);
+  if (!style) return {};
+  const fontFamily = figureFonts[style.font];
+  const fontSize = Math.round(style.size * 20 / 9);
+  const color = style.color;
+  const tint = (ratio) => '#' + color.match(/[\da-f]{2}/gi).map(pair =>
+    Math.round(255 - (255 - parseInt(pair,16)) * ratio).toString(16).padStart(2,'0')).join('');
+  return {
+    theme: 'base', fontFamily, fontSize,
+    themeVariables: {
+      fontFamily, fontSize:fontSize+'px', background:'#ffffff', textColor:'#172331',
+      primaryColor:tint(.10), primaryBorderColor:color, primaryTextColor:'#172331',
+      secondaryColor:tint(.18), secondaryBorderColor:color, secondaryTextColor:'#172331',
+      tertiaryColor:tint(.04), tertiaryBorderColor:color, tertiaryTextColor:'#172331',
+      lineColor:color, edgeLabelBackground:'#ffffff', clusterBkg:tint(.04), clusterBorder:color,
+      actorBkg:tint(.10), actorBorder:color, actorTextColor:'#172331', signalColor:color,
+      signalTextColor:'#172331', noteBkgColor:tint(.14), noteTextColor:'#172331', noteBorderColor:color,
+    },
+  };
 }

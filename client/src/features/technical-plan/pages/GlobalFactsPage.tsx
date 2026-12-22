@@ -19,6 +19,7 @@ interface GlobalFactsPageProps {
   missingFactPolicy?: MissingFactPolicy;
   policyStale?: boolean;
   generatedCount?: number;
+  keepText?: boolean;
   onGlobalFactsSaved: (globalFacts: GlobalFactGroupState[]) => Promise<void> | void;
   onDraftDirtyChange?: (dirty: boolean) => void;
 }
@@ -48,7 +49,7 @@ function getProgress(task: BackgroundTaskState | undefined, hasFacts: boolean) {
   return hasFacts ? 100 : 0;
 }
 
-function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, globalFacts, task, missingFactPolicy, policyStale, generatedCount = 0, onGlobalFactsSaved, onDraftDirtyChange }: GlobalFactsPageProps) {
+function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, globalFacts, task, missingFactPolicy, policyStale, generatedCount = 0, keepText, onGlobalFactsSaved, onDraftDirtyChange }: GlobalFactsPageProps) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const expansion = workflowKind === 'existing-plan-expansion';
@@ -62,10 +63,18 @@ function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, 
   const hasOutline = Boolean(outlineData?.outline?.length);
   const running = starting || task?.status === 'running';
   const taskFailed = task?.status === 'error' || Boolean(task?.stats?.lastFactFailure);
-  const confirmReset = useCallback(async (action: string) => expansion || !generatedCount || await confirm({
-    title: action, description: `应用后将清空 ${generatedCount} 个小节的正文和生成进度。可在项目列表的“项目快照”恢复。`,
-    confirmLabel: '确认继续', danger: true,
-  }), [confirm, generatedCount, expansion]);
+  const confirmReset = useCallback(async (action: string, regenerate = false) => {
+    const replace = regenerate && globalFacts.length > 0;
+    const reset = !expansion && generatedCount > 0;
+    if (!replace && !reset) return true;
+    const effect = !reset ? '已有目录和正文保留。' : keepText
+      ? '应用后将清空生成进度，已有正文保留，请复核事实变更。'
+      : `应用后将清空 ${generatedCount} 个小节的正文和生成进度。可通过项目快照恢复。`;
+    return confirm({
+      title: action, description: (replace ? '新结果将替换现有事实大纲，包括手动修改的内容。' : '') + effect,
+      confirmLabel: '确认继续', danger: true,
+    });
+  }, [confirm, globalFacts.length, generatedCount, expansion, keepText]);
   const [newGroup, setNewGroup] = useState<GlobalFactGroupState | null>(null);
   const visibleGroups = newGroup ? [...globalFacts, newGroup] : globalFacts;
   const activeGroup = newGroup || globalFacts.find((group) => group.id === selectedGroupId) || globalFacts[0] || null;
@@ -98,7 +107,7 @@ function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, 
       showToast('请先生成目录，再进行全局事实设定', 'info');
       return;
     }
-    if (!await confirmDiscard() || !await confirmReset('重新解析全局事实？')) return;
+    if (!await confirmDiscard() || !await confirmReset('重新解析全局事实？', true)) return;
     setNewGroup(null);
 
     try {
@@ -189,7 +198,7 @@ function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, 
     if (newGroup) { setNewGroup(null); return; }
     if (!await confirmDiscard()) return;
     if (!await confirm({ title: '删除当前事实大项？',
-      description: `将移除“${activeGroup.title}”。${!expansion && generatedCount ? '已有正文和生成进度也会清空，可在项目列表的“项目快照”恢复。' : ''}`,
+      description: `将移除“${activeGroup.title}”。${!expansion && generatedCount ? keepText ? '将清空生成进度，已有正文保留。' : '已有正文和生成进度也会清空，可在项目列表的“项目快照”恢复。' : ''}`,
       confirmLabel: '确认删除', danger: true })) return;
     await saveFacts(globalFacts.filter((group) => group.id !== activeGroup.id), '已删除事实大项');
   };

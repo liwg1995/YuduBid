@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import './src/styles.css';import './src/modern.css';import './src/modernDialogs.css';import BlindCheckPage from './src/features/blind-check-upstream/pages/BlindCheckPage';import {ToastProvider} from './src/shared/ui/ToastProvider';import * as Tooltip from '@radix-ui/react-tooltip';const p=new URLSearchParams(location.search);const appearance=p.get('appearance')||'classic';localStorage.setItem('yudubid-ui-appearance',appearance);document.documentElement.dataset.uiAppearance=appearance;document.documentElement.dataset.uiTheme=p.get('theme')||'dark';createRoot(document.getElementById('root')!).render(<Tooltip.Provider><ToastProvider><div className={appearance==='modern'?'modern-shell':'app-shell'} style={{display:'block',width:'100%',height:'100vh',padding:20,boxSizing:'border-box'}}><BlindCheckPage/></div></ToastProvider></Tooltip.Provider>);`);
   window = new BrowserWindow({ width: 1440, height: 1000, show: false, webPreferences: { preload: path.resolve(__dirname, '../electron/preload.cjs'), contextIsolation: true } });
   const errors = []; window.webContents.on('did-fail-load',(_event, code, message)=>console.error('LOAD',code,message));
-  window.webContents.on('console-message', (_event, level, message) => { if (level >= 3) { errors.push(message); console.error('CONSOLE', level, message); } });
+  window.webContents.on('console-message', ({ level, message }) => { if (level === 'error') { errors.push(message); console.error('CONSOLE', level, message); } });
   for (const appearance of ['classic', 'modern']) for (const theme of appearance === 'classic' ? ['light', 'dark'] : ['dark']) {
     for (const step of ['upload', 'preset', 'results', 'fix']) {
       controller.store.saveUiState({ step, presetTab: 'page', resultTab: 'all' });
@@ -65,7 +65,7 @@ app.whenReady().then(async () => {
         assert(optionBodies.length === 2 && optionBodies.every(item => item.background === 'rgba(0, 0, 0, 0)' && item.border === '0px'), JSON.stringify(optionBodies));
         fs.writeFileSync(path.join(output, 'modern-check-method-dialog.png'), (await window.webContents.capturePage()).toPNG());
         await js(`document.querySelectorAll('[aria-label="检查方式"] button')[1].click()`);
-        await waitFor(`!!document.querySelector('.blind-check-running.is-reviewing .blind-check-running-visual')`);
+        await waitFor(`!!document.querySelector('.blind-check-running.is-reviewing .blind-check-awaiting')`);
         const reviewFeedback = await js(`(() => { const panel=document.querySelector('.blind-check-running'), waiting=panel.querySelector('.blind-check-awaiting'); return { panelWidth:panel.clientWidth, message:waiting?.textContent, numericProgress:panel.querySelector('[role="progressbar"],progress,.progress-bar')?.textContent || '' }; })()`);
         assert(reviewFeedback.panelWidth >= 500 && reviewFeedback.message?.includes('等待 AI 复核结论') && !reviewFeedback.numericProgress.includes('50%'), JSON.stringify(reviewFeedback));
         fs.writeFileSync(path.join(output, 'modern-review-running.png'), (await window.webContents.capturePage()).toPNG());

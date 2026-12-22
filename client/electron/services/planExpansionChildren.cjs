@@ -11,6 +11,7 @@ async function generateChildren({ item, level, existing, excluded, count, phase,
   interrupt, report, direction, words, keep, tableRequirement, prefix, rebuild }) {
   const request = (messages, logTitle) => aiService.collectJsonResponse({
     messages, logTitle, temperature:0.2, signal,
+    fail_on_truncated_output:true, progressLabel:logTitle,
     onExpansionModel:model=>{if(model) phase.model = model;},
     progressCallback:report,
   });

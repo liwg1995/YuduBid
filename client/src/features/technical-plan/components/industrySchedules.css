@@ -1,0 +1,58 @@
+.app-dialog-card.schedule-dialog {
+  width: min(1240px, calc(100vw - 44px));
+  max-height: calc(100vh - 44px);
+  gap: 14px;
+  color: var(--yb-text);
+  font-size: 14px;
+}
+.schedule-dialog small { color: var(--yb-text-soft); font-size: 12px; line-height: 1.65; }
+.schedule-dialog .app-dialog-actions { align-items: center; border-top: 1px solid var(--yb-border-soft); }
+.schedule-dialog .app-dialog-actions small { margin-right: auto; font-size: 13px; }
+.schedule-workspace { display: grid; gap: 20px; grid-template-columns: 258px minmax(0, 1fr); height: clamp(360px, 64vh, 610px); min-height: 290px; }
+.schedule-workspace nav, .schedule-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.schedule-workspace nav { border-right: 1px solid var(--yb-border-soft); padding-right: 12px; }
+.schedule-workspace nav section + section { margin-top: 14px; }
+.schedule-workspace nav section > strong { display: block; padding: 4px 8px 7px; font-size: 13px; color: var(--yb-text-soft); }
+.schedule-workspace nav section > div { display: flex; align-items: center; gap: 9px; padding-left: 8px; border-radius: 7px; }
+.schedule-workspace nav input { margin: 0; flex-shrink: 0; accent-color: var(--yb-primary); width: 15px; height: 15px; }
+.schedule-workspace nav button {
+  flex: 1; display: flex; align-items: center; justify-content: space-between; text-align: left;
+  gap: 4px; padding: 10px 6px 10px 0; color: inherit; border: 0; background: transparent; font: inherit; font-size: 13px;
+}
+.schedule-workspace nav small { flex-shrink: 0; }
+.schedule-workspace nav section > div:hover { background: var(--yb-control-bg); }
+.schedule-workspace nav section > div[data-current=true] { background: color-mix(in srgb, var(--yb-primary) 15%, transparent); color: var(--yb-primary); font-weight: 600; }
+.schedule-editor { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.schedule-editor header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.schedule-editor header div { display: grid; flex: 1 1 150px; gap: 4px; overflow-wrap: anywhere; }
+.schedule-editor header strong { font-size: 16px; }
+.schedule-editor p { margin: 4px 0 10px; font-size: 13px; line-height: 1.65; color: var(--yb-text-soft); }
+.schedule-editor p[role=alert] { border-left: 3px solid var(--yb-primary); padding: 6px 10px; background: var(--yb-control-bg); }
+.schedule-content { padding-right: 4px; }
+.schedule-table-wrap { overflow-x: auto; scrollbar-width: thin; border: 1px solid var(--yb-border); border-radius: 8px; margin-bottom: 12px; }
+.schedule-table-wrap table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 0; }
+.schedule-table-wrap :is(th,td) { padding: 7px 5px; font-size: 13px; text-align: center; line-height: 1.55; white-space: pre-wrap; border: 1px solid var(--yb-border-soft); }
+.schedule-table-wrap th { background: var(--yb-control-bg); }
+.schedule-table-wrap td[data-suggested=true] { background: color-mix(in srgb, var(--yb-primary) 14%, transparent); }
+.schedule-table-wrap button { background: transparent; color: var(--yb-primary); font-size: 13px; border: 0; }
+.schedule-table-wrap textarea {
+  display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-height: 52px; resize: vertical;
+  color: var(--yb-text); background: var(--yb-control-bg); border: 1px solid var(--yb-border-soft); border-radius: 5px; padding: 6px; font: inherit;
+}
+.schedule-table-wrap textarea:focus { outline: 1px solid var(--yb-primary); }
+.schedule-table-wrap .schedule-add { width: 100%; padding: 11px; }
+.schedule-content details { margin-top: 16px; border-top: 1px solid var(--yb-border-soft); padding: 12px 0; font-size: 13px; }
+.schedule-content summary { color: var(--yb-primary); cursor: pointer; }
+.schedule-content details section { margin: 12px 0; padding: 10px 12px; background: var(--yb-control-bg); border-radius: 7px; }
+.schedule-content details small { display: block; margin: 5px 0; }
+@media (max-width: 920px) {
+  .schedule-workspace { grid-template-columns: 200px minmax(0, 1fr); gap: 12px; }
+  .schedule-workspace nav button { flex-wrap: wrap; }
+  .schedule-editor header div { flex-basis: 100%; }
+}

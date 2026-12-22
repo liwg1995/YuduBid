@@ -12,13 +12,14 @@ export interface FileSelectionResult {
   success: boolean;
   message: string;
   files?: LocalFileSelection[];
+  skipped?: string[];
 }
 
 export type DuplicateCheckStep = 'upload' | 'analysis';
 
 export type DuplicateAnalysisTabId = 'metadata' | 'outline' | 'content' | 'image';
 
-export type DuplicateAnalysisStatus = 'pending' | 'running' | 'success' | 'error';
+export type DuplicateAnalysisStatus = 'pending' | 'running' | 'success' | 'error' | 'stopped';
 
 interface DuplicateCoverage {
   label: string;
@@ -141,7 +142,15 @@ export interface DuplicateOutlinePairwiseSimilarity {
   risk: 'high' | 'medium' | 'low' | 'none';
 }
 
+export interface DuplicateExclusion {
+  text: string;
+  reason: string;
+  file_ids: string[];
+  sources?: string[];
+}
+
 export interface DuplicateOutlineAnalysisState {
+  exclusions?: DuplicateExclusion[];
   coverage?: DuplicateCoverage;
   status: DuplicateAnalysisStatus;
   progress: number;
@@ -167,6 +176,7 @@ export interface DuplicateContentSentenceItem {
 }
 
 export interface DuplicateContentAnalysisState {
+  exclusions?: DuplicateExclusion[];
   coverage?: DuplicateCoverage;
   status: DuplicateAnalysisStatus;
   progress: number;
@@ -176,6 +186,7 @@ export interface DuplicateContentAnalysisState {
   updated_at?: string;
   tenderSentenceCount: number;
   tenderMatchedSentenceCount: number;
+  publicFields?: DuplicateExclusion[];
   totalSentenceCount: number;
   extraction: DuplicateSubTaskProgress;
   duplicateSentences: DuplicateContentSentenceItem[];
@@ -191,6 +202,7 @@ export interface DuplicateImageFileResult {
 }
 
 export interface DuplicateImageItem {
+  sources?: string[];
   id: string;
   hash: string;
   preview_url: string;
@@ -226,7 +238,7 @@ export interface DuplicateCheckTaskState {
   step?: number;
   lock_policy?: string;
   payload_signature?: string;
-  status: 'running' | 'success' | 'error';
+  status: 'running' | 'stopping' | 'stopped' | 'success' | 'error';
   progress: number;
   logs: string[];
   started_at: string;
@@ -237,6 +249,7 @@ export interface DuplicateCheckTaskState {
 export interface DuplicateCheckWorkspaceState {
   sourceWarning?: string;
   tenderFile: LocalFileSelection | null;
+  tenderAttachments?: LocalFileSelection[];
   bidFiles: LocalFileSelection[];
   step?: DuplicateCheckStep;
   activeAnalysisTab?: DuplicateAnalysisTabId;

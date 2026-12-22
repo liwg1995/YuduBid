@@ -1,0 +1,31 @@
+/* 正文生成和扩写共用统计配色，字号和字重由各自的布局决定。 */
+:is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
+  --meter-token: #6842b4;
+  --meter-time: #12658a;
+  --meter-eta: #955000;
+  --meter-done: #077256;
+  --meter-active: #245fc0;
+  --meter-error: #ba3045;
+  --meter-total: #923779;
+  --meter-estimate: #745e00;
+}
+:root:is([data-ui-theme="dark"], [data-ui-appearance="modern"]) :is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
+  --meter-token: #c4afff;
+  --meter-time: #79d9ed;
+  --meter-eta: #ffca78;
+  --meter-done: #6fe0b4;
+  --meter-active: #91bcff;
+  --meter-error: #ff98a6;
+  --meter-total: #f1aee0;
+  --meter-estimate: #e7dc85;
+}
+
+.bid-task-meter { display:block; color:var(--yb-text-soft); font-size:12px; line-height:1.45; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
+.bid-task-meter .meter-tokens { color: var(--meter-token); }
+.bid-task-meter .meter-elapsed { color: var(--meter-time); }
+.bid-task-meter .meter-remaining { color: var(--meter-eta); }
+.bid-task-meter .meter-estimate { color: var(--meter-estimate); font: inherit; }
+
+:is(.modern-content-overview, .content-generation-stats) .meter-completed { color: var(--meter-done); font: inherit; }
+:is(.modern-content-overview, .content-generation-stats) .meter-total { color: var(--meter-total); font: inherit; }
+:is(.modern-content-overview, .content-generation-stats) .meter-words { color: var(--meter-active); font: inherit; }

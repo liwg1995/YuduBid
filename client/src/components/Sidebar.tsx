@@ -82,6 +82,25 @@ export const moduleNavigationIcons: Partial<Record<FeatureModuleId, ComponentTyp
 const SIDEBAR_COLLAPSED_KEY = 'yudubid-sidebar-collapsed';
 const SIDEBAR_GROUPS_COLLAPSED_KEY = 'yudubid-sidebar-groups-collapsed';
 
+// 仅响应窗口尺寸，不写入用户手动折叠的偏好。
+const compactMenu = '(max-width: 1280px), (max-height: 780px)';
+const horizontalMenu = '(max-width: 860px)';
+function useMenuLayout() {
+  const read = () => ({
+    compact: window.matchMedia(compactMenu).matches,
+    horizontal: window.matchMedia(horizontalMenu).matches,
+  });
+  const [layout, setLayout] = useState(read);
+  useEffect(() => {
+    const queries = [compactMenu, horizontalMenu].map(query => window.matchMedia(query));
+    const sync = () => setLayout(read());
+    queries.forEach(query => query.addEventListener('change', sync));
+    sync();
+    return () => queries.forEach(query => query.removeEventListener('change', sync));
+  }, []);
+  return layout;
+}
+
 function loadInitialCollapsed() {
   if (typeof window === 'undefined') return false;
   return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
@@ -97,6 +116,7 @@ function loadInitialCollapsedGroups() {
 }
 
 function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleReveal, onModuleRevealHandled, onSectionChange }: SidebarProps) {
+  const { compact, horizontal } = useMenuLayout();
   const [collapsed, setCollapsed] = useState(loadInitialCollapsed);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(loadInitialCollapsedGroups);
   const navRef = useRef<HTMLElement | null>(null);
@@ -113,19 +133,21 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
     window.localStorage.setItem(SIDEBAR_GROUPS_COLLAPSED_KEY, JSON.stringify(collapsedGroups));
   }, [collapsedGroups]);
 
+  const activeGroupId = menuGroups.find(group => group.items.some(item => item.id === activeSection))?.id;
+  const activeGroupFolded = !!activeGroupId && !!collapsedGroups[activeGroupId];
   useEffect(() => {
-    const activeGroup = menuGroups.find((group) => group.items.some((item) => item.id === activeSection));
-    if (!activeGroup || activeGroup.id === 'workspace') return;
-    setCollapsedGroups((prev) => prev[activeGroup.id] ? { ...prev, [activeGroup.id]: false } : prev);
-  }, [activeSection, menuGroups]);
+    if (!activeGroupId || activeGroupId === 'workspace') return;
+    setCollapsedGroups(prev => prev[activeGroupId] ? { ...prev, [activeGroupId]: false } : prev);
+  }, [activeSection, activeGroupId]);
 
+  // 展开其他分组时保留用户正在浏览的位置。
   useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
       const activeItem = navRef.current?.querySelector<HTMLElement>(`[data-section-id="${activeSection}"]`);
-      activeItem?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+      activeItem?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: shouldReduceMotion() ? 'instant' : 'smooth' });
     });
     return () => window.cancelAnimationFrame(frameId);
-  }, [activeSection, collapsedGroups]);
+  }, [activeSection, activeGroupFolded, compact, horizontal, collapsed]);
 
   useEffect(() => {
     if (!moduleReveal) return;
@@ -154,7 +176,7 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
   }
 
   return (
-    <aside className={`sidebar ${collapsed ? 'is-collapsed' : ''}`} data-collapsed={collapsed}>
+    <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}${compact && !horizontal ? ' is-compact' : ''}`} data-collapsed={collapsed}>
       <div className="sidebar-surface" />
 
       <div className="brand-block">
@@ -198,7 +220,7 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
                   <ChevronIcon className={isGroupCollapsed ? 'rotate-270' : 'rotate-90'} />
                 </button>
               )}
-              {(!isGroupCollapsed || collapsed) && (
+              {(!isGroupCollapsed || collapsed || horizontal) && (
                 <div className="nav-group-items" id={`nav-group-${group.id}`}>
                   {group.items.map((item) => {
                     const Icon = navigationIcons[item.id];
@@ -223,7 +245,8 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
                       </button>
                     );
 
-                    return collapsed ? wrapTooltip(item.label, button) : button;
+                    return collapsed || horizontal ? wrapTooltip(item.label, button)
+                      : compact ? wrapTooltip(item.description || item.label, button, item.id) : button;
                   })}
                 </div>
               )}
@@ -233,7 +256,9 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
       </nav>
 
       <div className="sidebar-footer">
-        {collapsed ? wrapTooltip('设置', renderSettingsButton(activeSection, onSectionChange)) : renderSettingsButton(activeSection, onSectionChange)}
+        {collapsed || compact
+          ? wrapTooltip(collapsed || horizontal ? '设置' : '模型与解析配置', renderSettingsButton(activeSection, onSectionChange))
+          : renderSettingsButton(activeSection, onSectionChange)}
       </div>
     </aside>
   );
@@ -261,9 +286,9 @@ function renderSettingsButton(activeSection: SectionId, onSectionChange: (sectio
   );
 }
 
-function wrapTooltip(label: string, child: ReactElement) {
+function wrapTooltip(label: string, child: ReactElement, key = label) {
   return (
-    <Tooltip.Root key={label}>
+    <Tooltip.Root key={key}>
       <Tooltip.Trigger asChild>{child}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Content className="tooltip-content" side="right" align="center" sideOffset={12}>

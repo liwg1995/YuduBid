@@ -1,17 +1,21 @@
 // 只将经过字段校验的内容交给绘图函数。内部编号用于布局，不把正文当作 SVG 或坐标。
-const { softwareFigures, maxSoftwareItems } = require('../../src/shared/utils/softwareFigures.mjs');
+const {
+  softwareFigures,
+  figureItemLimits,
+  listParts,
+} = require('../../src/shared/utils/softwareFigures.mjs');
 const { palette, formatCanvas, previewLayers } = require('./bidFigureStudio.cjs');
 const unique = (values) => [...new Set(values)];
 const endpoints = (items) => unique(items.flatMap((i) => [i.from, i.to]));
 const num = (i) => String(i + 1).padStart(2, '0');
 function validateSoftware(raw, kind, clean) {
   const def = softwareFigures[kind],
-    max = maxSoftwareItems(kind);
-  if (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > max)
-    throw Error(`${def.name}需要 2 至 ${max} 项`);
-  const items = raw.items.map((input, i) => {
-    const item = { detail: '' };
-    for (const { key, label, choices, optional, max } of def.fields) {
+    { min, max } = figureItemLimits(kind);
+  if (!Array.isArray(raw.items) || raw.items.length < min || raw.items.length > max)
+    throw Error(`${def.name}需要 ${min === max ? min : min + ' 至 ' + max} 项`);
+  function readFields(fields, input, location) {
+    const item = {};
+    for (const { key, label, choices, optional, max, count } of fields) {
       const value = input?.[key];
       if (optional && !value) {
         item[key] = '';
@@ -22,18 +26,61 @@ function validateSoftware(raw, kind, clean) {
           item[key] = choices[0];
           continue;
         }
-        if (!choices.includes(value)) throw Error(`第 ${i + 1} 项的${label}请选择${choices.join('、')}`);
+        if (!choices.includes(value)) throw Error(`${location}的${label}请选择${choices.join('、')}`);
         item[key] = value;
       } else {
         try {
           item[key] = clean(value, max);
         } catch {
-          throw Error(`请检查第 ${i + 1} 项的${label}，最多 ${max} 字。`);
+          throw Error(`请检查${location}的${label}，最多 ${max} 字。`);
+        }
+        if (count) {
+          const parts = listParts(item[key]);
+          if (!parts.length || parts.length > count || parts.some((s) => [...s].length > 12))
+            throw Error(`${location}的${label}请用顿号分隔，最多 ${count} 项，每项 1 至 12 字。`);
+          item[key] = parts.join('、');
         }
       }
     }
     return item;
-  });
+  }
+  const items = raw.items.map((input, i) => ({
+    detail: '',
+    ...readFields(def.fields, input, `第 ${i + 1} 项`),
+  }));
+  const extra = {};
+  if (def.bands) extra.bands = readFields(def.bands, raw.bands, '图稿');
+  if (def.moduleFields) {
+    if (!Array.isArray(raw.modules) || raw.modules.length < 2 || raw.modules.length > 6)
+      throw Error('请填写 2 至 6 个模块或安全域。');
+    extra.modules = raw.modules.map((input, i) => {
+      const row = readFields(def.moduleFields, input, `第 ${i + 1} 个分组`);
+      if (kind === 'moduleExchange') {
+        const steps = listParts(row.detail),
+          verbs = listParts(row.verb);
+        if (
+          !steps.length ||
+          steps.length > 6 ||
+          steps.some((step) => {
+            const nodes = step.split(/[+＋]/u);
+            return nodes.length > 2 || nodes.some((s) => !s.trim() || [...s.trim()].length > 12);
+          })
+        )
+          throw Error(`「${row.label}」需要 1 至 6 步，每步最多两个并行节点，每个节点 1 至 12 字。`);
+        if (row.verb && (verbs.length !== steps.length - 1 || verbs.some((s) => [...s].length > 10)))
+          throw Error(
+            `「${row.label}」有 ${steps.length} 步，需填写 ${steps.length - 1} 项传递内容，每项最多 10 字，也可全部留空。`,
+          );
+        if (row.feedback && steps.length === 1) throw Error('至少两个步骤才能添加返回首步的反馈。');
+      }
+      return row;
+    });
+    const names = new Set(extra.modules.map((r) => r.label));
+    if (names.size !== extra.modules.length) throw Error('模块或安全域的名称不能重复。');
+    if (endpoints(items).some((name) => !names.has(name)))
+      throw Error('连线两端请选择已列出的模块或安全域。');
+    if (endpoints(items).length !== names.size) throw Error('请为每个模块或安全域至少设置一条跨组连线。');
+  }
   const labels = new Set(items.map((r) => r.label));
   if (!def.directed && kind !== 'state' && kind !== 'useCase' && labels.size !== items.length)
     throw Error('图中名称不能重复。');
@@ -79,7 +126,7 @@ function validateSoftware(raw, kind, clean) {
       }
     }
   }
-  return { items, ...(def.subject && { subject: clean(raw.subject || '本系统', 16) }) };
+  return { items, ...extra, ...(def.subject && { subject: clean(raw.subject || '本系统', 16) }) };
 }
 
 function drawSoftware(kind, items, title, subject, theme, style, preview) {

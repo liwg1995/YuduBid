@@ -12,12 +12,15 @@ import {
   MixIcon,
   Component1Icon,
   CodeIcon,
+  ViewGridIcon,
 } from '@radix-ui/react-icons';
 import { AppDialog } from '../../../shared/ui';
 import type { ContentGenerationOptions } from '../types';
 import {
   softwareFigures,
   softwareKinds,
+  panoramaKinds,
+  systemKinds,
   isSoftwareKind,
   type SoftwareKind,
 } from '../../../shared/utils/softwareFigures.mjs';
@@ -28,8 +31,12 @@ type Mode = NonNullable<ContentGenerationOptions['svgMode']>;
 export type DiagramKind = Exclude<Mode, 'auto'>;
 
 const categories = [
-  { title: '流程与交互', Icon: MixIcon, kinds: ['flow', 'branch', 'cycle', 'dataflow', 'exchange', 'sequence'] },
-  { title: '软件与系统', Icon: CodeIcon, kinds: softwareKinds },
+  {
+    title: '流程与交互',
+    Icon: MixIcon,
+    kinds: ['flow', 'branch', 'cycle', 'dataflow', 'exchange', 'sequence'],
+  },
+  { title: '软件与系统', Icon: CodeIcon, kinds: systemKinds },
   {
     title: '架构与组件',
     Icon: LayersIcon,
@@ -43,6 +50,7 @@ const categories = [
   { title: '组织与计划', Icon: CalendarIcon, kinds: ['org', 'hierarchy', 'swimlane', 'wbs', 'roadmap', 'gantt'] },
   { title: '数据与分析', Icon: BarChartIcon, kinds: ['bars', 'trend', 'share', 'funnel', 'fishbone', 'matrix'] },
   { title: '信息与展示', Icon: DashboardIcon, kinds: ['info', 'cards', 'mindmap', 'pyramid', 'ring', 'timeline'] },
+  { title: '架构与场景', Icon: ViewGridIcon, kinds: panoramaKinds },
 ] as const satisfies ReadonlyArray<{ title: string; Icon: typeof MixIcon; kinds: readonly DiagramKind[] }>;
 
 export const figureNames: Record<Mode, string> = {
@@ -258,6 +266,7 @@ export default function FigureOptions({ label, value, onChange, disabled, manual
           </div>
           <div
             className="figure-kind-results"
+            data-count={options.length}
             key={query || group}
             role="group"
             aria-label={query ? '搜索结果' : categories[group].title}

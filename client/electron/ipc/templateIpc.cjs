@@ -1,6 +1,7 @@
 const { ipcMain } = require('electron');
 
 function registerTemplateIpc({ templateStore }) {
+  ipcMain.handle('bid-templates:set-default', (_event, id) => templateStore.setDefault(id));
   ipcMain.handle('bid-templates:list', () => templateStore.list());
   ipcMain.handle('bid-templates:get', (_event, templateId) => templateStore.get(templateId));
   ipcMain.handle('bid-templates:create', (_event, config) => templateStore.create(config));

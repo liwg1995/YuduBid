@@ -97,7 +97,7 @@ const client=path.resolve(__dirname,'..');
   const history = await evaluate("window.yibiao.getReleaseHistory('github')");
   assert.deepEqual(history.map(item => item.version), ['1.2.3']);
   console.log('正式版更新历史与限流回退通过', limited.syncMessage);
-  await evaluate('(async()=>{const c=await window.yibiao.config.load();c.skill_settings={...c.skill_settings,skills:{...c.skill_settings?.skills,"technical-diagram":{enabled:true},"word-optimization":{enabled:true}}};c.image_model={...c.image_model,status:"available"};await window.yibiao.config.save(c);})()');
+  await evaluate('(async()=>{const c=await window.yibiao.config.load();c.text_model_presets.entries.push({id:"fixture-model",name:"分节验收",models:[],config:{provider:"custom",base_url:"http://127.0.0.1:1/v1",model_name:"chapter-test",api_key:"fixture"}});c.skill_settings={...c.skill_settings,skills:{...c.skill_settings?.skills,"technical-diagram":{enabled:true},"word-optimization":{enabled:true}}};c.image_model={...c.image_model,status:"available"};await window.yibiao.config.save(c);})()');
   const project=await evaluate("window.yibiao.technicalPlan.createProject({workflowKind:'existing-plan-expansion',projectName:'独立扩写设置回归'})");
   const projectId=project.project.id;
   await evaluate(`(async()=>{const p={workflowKind:'existing-plan-expansion',projectId:${JSON.stringify(projectId)}};await window.yibiao.technicalPlan.importTenderDocument(p);const loadViteModule=name=>{const resource=performance.getEntriesByType('resource').find(({name:url})=>new URL(url).pathname.endsWith('/deps/'+name));if(!resource)throw Error('未找到已加载的模块 '+name);return import(resource.name);};const {default:React}=await loadViteModule('react.js');const {default:ReactDOM}=await loadViteModule('react-dom_client.js');const {Provider:TooltipProvider}=await loadViteModule('@radix-ui_react-tooltip.js');const {default:Providers}=await import('/src/app/providers/AppProviders.tsx');const {default:Page}=await import('/src/features/technical-plan/pages/PlanExpansionPage.tsx');document.querySelector('#root').style.display='none';const el=document.createElement('div');el.id='expansion-smoke';el.className='modern-shell';el.style.cssText='height:100vh;display:block;padding:20px;box-sizing:border-box';document.body.append(el);window.__expansionRoot=ReactDOM.createRoot(el);window.__mountExpansion=()=>window.__expansionRoot.render(React.createElement(Providers,null,React.createElement(TooltipProvider,null,React.createElement(Page,{projectId:p.projectId,projectName:'独立扩写设置回归',onBack:()=>{}}))));localStorage.setItem('yudubid-ui-appearance','modern');document.documentElement.dataset.uiAppearance='modern';window.__mountExpansion();})()`);
@@ -112,6 +112,48 @@ const client=path.resolve(__dirname,'..');
   };
   const commandButtons = '.modern-workflow-command';
   await wait(()=>evaluate('!document.querySelector(".modern-workflow-command.is-primary")?.disabled && Boolean(document.querySelector(".plan-expansion-import-panel"))'),'已导入技术要求');
+  // 单节和多节共用重试弹窗。使用独立组件验证编辑、切换和确认，不发起真实请求。
+  const beforeRetry = await evaluate('[document.documentElement.dataset.uiAppearance,document.documentElement.dataset.uiTheme]');
+  for (const [appearance,theme,count] of [['classic','classic',1],['modern','dark',8]]) {
+    await send('Emulation.setDeviceMetricsOverride',{width:1040,height:720,deviceScaleFactor:1,mobile:false});
+    await evaluate(`(async()=>{
+      const dep = name => import(performance.getEntriesByType('resource').find(({name:url})=>new URL(url).pathname.endsWith('/deps/'+name)).name);
+      const {default:React}=await dep('react.js'),{default:DOM}=await dep('react-dom_client.js');
+      const {default:Dialog}=await import('/src/features/technical-plan/components/ExpansionFigureRetry.tsx');
+      const host=document.body.appendChild(document.createElement('div'));
+      const root=DOM.createRoot(host);
+      window.closeRetry=()=>{root.unmount();host.remove();};
+      document.documentElement.dataset.uiAppearance=${JSON.stringify(appearance)};
+      document.documentElement.dataset.uiTheme=${JSON.stringify(theme)};
+      const rows=Array.from({length:${count}},(_,i)=>({id:String(i),title:'第'+(i+1)+'章 内部信息交互设计',
+        content:'甲、乙、丙、丁',direction:'四大模块为甲、乙、丙、丁。模块内部包括一、二、三、四、五、六、七、八。绘制模块之间的信息交互图。',
+        previous:'collaboration',svgMode:'scenarioPanorama',paired:false}));
+      root.render(React.createElement(Dialog,{plan:{rows,description:'保留现有正文和图片。会调用文本模型。'},
+        onCancel:window.closeRetry,onConfirm:result=>{window.retryResult=result;window.closeRetry();}}));
+    })()`);
+    const dialog='.figure-retry-dialog';
+    await wait(()=>evaluate('!!document.querySelector(".figure-retry-dialog textarea")'),'重试允许检查原图型与本次绘图方向');
+    await delay(200);
+    assert(await evaluate(`(()=>{const el=document.querySelector('.figure-retry-dialog'),box=el.getBoundingClientRect();
+      return box.top>=0 && box.bottom<=innerHeight+1 && el.scrollWidth<=el.clientWidth+1 && el.innerText.includes('协作图') && el.innerText.includes('综合业务场景全景图')})()`));
+    await takeFigureShot('retry-'+appearance);
+    await clickAction(dialog+' button','使用多模块信息交互图');
+    const editRetry=direction=>evaluate(`(()=>{const t=document.querySelector('.figure-retry-dialog textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,${JSON.stringify(direction)});
+      t.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await editRetry('参与方为甲、乙、丙、丁、戊、己、庚。绘制交互图。');
+    await wait(()=>evaluate(`document.querySelector('.figure-retry-dialog .primary-action').disabled && document.querySelector('.figure-retry-dialog [role=alert]')?.textContent.includes('7 个参与方')`),'参与方超限禁止提交');
+    await editRetry('围绕甲、乙、丙、丁，绘制交互图。');
+    if(count>1) await clickAction(dialog+' .expansion-plan-list button','第2章');
+    await clickAction(dialog+' .primary-action','确认重试');
+    await wait(()=>evaluate('!document.querySelector(".figure-retry-dialog")'),'确认后关闭重试弹窗');
+    const rows=await evaluate('window.retryResult');
+    assert.deepEqual(rows[0],{id:'0',direction:'围绕甲、乙、丙、丁，绘制交互图。',svgMode:'moduleExchange'});
+    if(count>1) assert.equal(rows[1].svgMode,'scenarioPanorama');
+  }
+  await evaluate(`[document.documentElement.dataset.uiAppearance,document.documentElement.dataset.uiTheme]=${JSON.stringify(beforeRetry)}`);
+  await send('Emulation.clearDeviceMetricsOverride');
+  console.log('通过：单节、多节 SVG 重试图型、绘图方向与参与方检查');
   await clickAction(commandButtons, '下一步');
   await wait(()=>evaluate('Boolean(document.querySelector(".modern-bid-analysis-heading"))'),'进入技术要求解析');
   assert(await evaluate('document.querySelector(".modern-workflow-command.is-primary").disabled'),'未开始解析时禁止进入原方案与目录');
@@ -279,6 +321,14 @@ const client=path.resolve(__dirname,'..');
   await setBatchOptions('replace','实施方案这一级概述为500字。验收方案说明交付要求。全篇请补充验收依据。');
   await clickAction('.modern-expand-controls button','开始扩写');
   await wait(()=>evaluate('document.querySelectorAll(".expansion-plan-list button").length===2'),'逐节核对扩写任务');
+  const chapterModel = 'select[aria-label=本节正文模型]';
+  await wait(()=>evaluate('!!document.querySelector(".expansion-task-dialog select[aria-label=本节正文模型] option[value=fixture-model]")'),'读取分节模型');
+  await editPlan(chapterModel,'fixture-model');
+  await clickAction('.expansion-plan-list button','验收方案');
+  assert.equal(await evaluate('document.querySelector(".expansion-task-dialog [aria-label=本节正文模型]").value'),'');
+  await clickAction('.expansion-plan-list button','实施方案');
+  assert.equal(await evaluate('document.querySelector(".expansion-task-dialog [aria-label=本节正文模型]").value'),'fixture-model');
+  await editPlan(chapterModel,'');
   assert.equal(await evaluate('document.querySelector(".expansion-plan-options input").value'),'500');
   assert.equal(await evaluate('document.querySelector("select[aria-label=本节配图]").value'),'none');
   assert.equal(await evaluate('document.querySelector("select[aria-label=本节表格]").value'),'none');
@@ -415,6 +465,22 @@ const client=path.resolve(__dirname,'..');
     await takeFigureShot('section-first-'+appearance);
     await clickAction('.expansion-rewrite button','扩写本节');
     await wait(()=>evaluate('!!document.querySelector(".expansion-rewrite textarea")'),'指定本节扩写方向');
+    const setRewriteScope = value => evaluate(`(() => {
+      const select=document.querySelector('.expansion-rewrite [aria-label=重新扩写范围]');
+      select.value='${value}';
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await setRewriteScope('tree');
+    await wait(()=>evaluate('!!document.querySelector(".expansion-rewrite [aria-label=本节正文模型] option[value=fixture-model]")'),'重建自动下级时选择正文模型');
+    assert(await evaluate(`(() => {
+      const footer=document.querySelector('.expansion-rewrite');
+      const button=footer.querySelector('button.secondary-action');
+      footer.scrollTop=footer.scrollHeight;
+      const rect=button.getBoundingClientRect();
+      return footer.scrollWidth<=footer.clientWidth+1 && button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+    })()`),appearance+' 重写设置可滚动至取消按钮，模型不撑宽弹窗');
+    await takeFigureShot('chapter-model-'+appearance);
+    await setRewriteScope('current');
     await clickAction('.expansion-rewrite button','取消');
     await clickAction('.expansion-rewrite button','配图管理');
     await wait(()=>evaluate('!!document.querySelector(".figure-editor .figure-edit-action") && document.querySelector(".figure-editor-preview img")?.naturalWidth>0'),'Word 原图与本地 SVG 关联');
@@ -444,6 +510,34 @@ const client=path.resolve(__dirname,'..');
     await wait(()=>evaluate('document.querySelector(".svg-original-text input")?.value==="数据准备"'),'恢复后重新打开原图文字');
     await clickAction('.svg-studio-foot button','取消编辑');
     await wait(()=>evaluate('!!document.querySelector(".figure-create button")'),'原图和新建入口分开');
+    await clickAction('.figure-create button','新建 SVG');
+    await clickAction('.figure-kind-groups button','架构与场景');
+    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===10'),'综合图清单');
+    await delay(200);
+    await takeFigureShot('panorama-picker-'+appearance);
+    await clickAction('.figure-kind-results button[value=moduleExchange]','多模块信息交互图');
+    await wait(()=>evaluate('document.querySelector(".svg-proof-paper img")?.naturalWidth>0 && document.querySelector(".svg-studio-foot .primary-action:enabled")!==null'),'多模块图预览');
+    await clickAction('.svg-group-switch button','模块');
+    await wait(()=>evaluate('!!document.querySelector("input[aria-label=模块名称]")'),'切换模块编辑');
+    await evaluate('document.querySelector("input[aria-label=模块名称]").select()');
+    await send('Input.insertText',{text:'样本处理'});
+    await wait(()=>evaluate('document.querySelector("input[aria-label=模块名称]")?.value==="样本处理" && !!document.querySelector(".svg-studio-foot .primary-action:enabled")'),'模块改名同步连线');
+    await takeFigureShot('panorama-modules-'+appearance);
+    await clickAction('.svg-group-switch button','连线');
+    await wait(()=>evaluate('document.querySelector("select[aria-label=发送方]")?.value==="样本处理"'),'跨组连线使用新名称');
+    await clickAction('.svg-studio-bar button','撤销');
+    await wait(()=>evaluate('document.querySelector("input[aria-label=模块名称]")?.value==="训练数据管理"'),'恢复原模块与关联');
+    await clickAction('.svg-studio-foot button','取消编辑');
+    await clickAction('.figure-create button','新建 SVG');
+    await clickAction('.figure-kind-groups button','架构与场景');
+    await clickAction('.figure-kind-results button[value=scenarioPanorama]','综合业务场景全景图');
+    await wait(()=>evaluate('document.querySelector(".svg-proof-paper img")?.naturalWidth>0 && !!document.querySelector(".svg-inspector .svg-bands")'),'分栏场景图');
+    await clickAction('.svg-bands summary','业务场景');
+    await evaluate('document.querySelector("input[aria-label=业务场景]").select()');
+    await send('Input.insertText',{text:'申请办理、协同审核'});
+    await wait(()=>evaluate('document.querySelector("input[aria-label=业务场景]")?.value==="申请办理、协同审核" && !!document.querySelector(".svg-studio-foot .primary-action:enabled")'),'编辑业务场景');
+    await takeFigureShot('panorama-scenario-'+appearance);
+    await clickAction('.svg-studio-foot button','取消编辑');
     await clickAction('.figure-create button','新建 SVG');
     await clickAction('.figure-kind-groups button','软件与系统');
     await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===12'),'显示软件与系统图型');
@@ -1185,12 +1279,17 @@ const client=path.resolve(__dirname,'..');
   await delay(300);
   await clickVisibleButton('.batch-figure-modes button','本地换样式');
   await wait(()=>evaluate('!!document.querySelector(".batch-figures .svg-look-options")'),'批量样式可直接切换');
-  await evaluate('document.querySelector(".batch-figure-list input").click()');
+  await evaluate('document.querySelector(".batch-figure-list [data-format=Mermaid] input").click()');
+  await wait(()=>evaluate('!!document.querySelector(".batch-figures img[alt=样式预览]")?.naturalWidth && !document.querySelector(".batch-figures .svg-look-options")'),'单选 Mermaid 对照，不显示 SVG 专属选项');
+  await clickAction('.batch-figure-filter button','清空选择');
+  await evaluate('document.querySelector(".batch-figure-list [data-format=SVG] input").click()');
   for (const look of ['flat','technical','depth','academic']) {
     await clickVisibleButton('.batch-figures .svg-look-options button[data-look='+look+']');
     await wait(()=>evaluate('document.querySelector(".batch-figures img[alt=样式预览]")?.naturalWidth>0'),'自动预览 '+look);
     await takeFigureShot('batch-style-'+look);
   }
+  await evaluate('document.querySelector(".batch-figure-list .figure-edit-action").scrollIntoView({block:"center"})');
+  await delay(150);
   await clickVisibleButton('.batch-figure-list .figure-edit-action','编辑图形');
   await wait(()=>evaluate('document.querySelector(".svg-proof-paper img")?.naturalWidth>0'),'批量列表打开单图编辑');
   await delay(250);
@@ -1268,7 +1367,7 @@ const client=path.resolve(__dirname,'..');
   const beforeStyle = (await readRewrite()).outlineData.outline;
   await clickAction('button','批量配图');
   await clickAction('.batch-figure-modes button','本地换样式');
-  await clickAction('.batch-figures button','选中全文 SVG');
+  await clickAction('.batch-figures button','全选可调整配图');
   await clickAction('.batch-figures .svg-look-options button','科技立体');
   await wait(()=>evaluate('document.querySelectorAll(".batch-figures img[alt=样式预览]").length>=2 && !!document.querySelector(".batch-figures .primary-action:enabled")'),'全文 SVG 预览');
   await takeFigureShot('batch-style-multiple');
@@ -1282,10 +1381,15 @@ const client=path.resolve(__dirname,'..');
   await clickAction('.batch-figures .app-dialog-actions button','确认替换');
   await wait(()=>evaluate('!document.querySelector(".batch-figures")'),'提交手动编辑和批量样式');
   const styled = (await readRewrite()).outlineData.outline;
-  const {figureBlocks, figureSource} = await import('../src/shared/utils/figureDocument.mjs');
-  const targets = beforeStyle.filter(item=>figureBlocks(item.content).some(fig=>fig.url.includes('/figure-')));
+  const {figureBlocks, figureSource, illustrationBlocks} = await import('../src/shared/utils/figureDocument.mjs');
+  const {mermaidStyle} = await import('../src/shared/utils/mermaidSource.mjs');
+  const targets = beforeStyle.filter(item=>illustrationBlocks(item.content).some(fig=>fig.mermaid || /\/(?:figure|html)-/.test(fig.url)));
+  for (const row of styled.flatMap(item=>illustrationBlocks(item.content)).filter(block=>block.mermaid)) {
+    assert(mermaidStyle(row.block),'换样式保留 Mermaid 图源');
+  }
   assert(targets.length>=2);
-  assert.deepEqual(styled.filter((item,i)=>item.content!==beforeStyle[i].content).map(item=>item.id),targets.map(item=>item.id));
+  const changedIds=styled.filter((item,i)=>item.content!==beforeStyle[i].content).map(item=>item.id);
+  assert(changedIds.length>=2 && changedIds.every(id=>targets.some(item=>item.id===id)));
   for(const item of styled.filter(row=>targets.some(t=>t.id===row.id))) {
     assert.equal(figureSource(item.content),figureSource(beforeStyle.find(t=>t.id===item.id).content));
     for (const block of figureBlocks(item.content).filter(fig=>fig.url.includes('/figure-'))) {
@@ -1398,6 +1502,25 @@ const client=path.resolve(__dirname,'..');
     console.log('目录操作布局',width,layout);
     assert.deepEqual(layout.labels,[action,'停止','查看过程']);
     assert(layout.overflow<=1 && layout.offset<=1);
+    await evaluate('document.querySelector(".modern-outline-progress-actions > button").click()');
+    await wait(()=>evaluate('!!document.querySelector(".modern-outline-progress-detail")'),'展开目录过程');
+    const fixed=await evaluate(`(()=>{
+      const panel=document.querySelector('.modern-outline-progress');
+      const detail=panel.querySelector('.modern-outline-progress-detail');
+      const controls=[panel.querySelector('.outline-task-progress-summary'),...panel.querySelectorAll('button')];
+      const tops=controls.map(el=>el.getBoundingClientRect().top);
+      return detail.clientHeight>0 && detail.scrollHeight>detail.clientHeight && [0,detail.scrollHeight].every(top=>{
+        panel.scrollTop=detail.scrollTop=top;
+        return panel.scrollTop===0 && (top===0 || detail.scrollTop>0) && controls.every((el,i)=>{
+          const r=el.getBoundingClientRect();
+          return r.top===tops[i] && r.bottom<=detail.getBoundingClientRect().top &&
+            el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+      });
+    })()`);
+    assert(fixed,'启象滚动目录过程时进度条或操作按钮移动、被遮挡');
+    await evaluate('document.querySelector(".modern-outline-progress-actions > button").click()');
+    await wait(()=>evaluate('!document.querySelector(".modern-outline-progress-detail")'),'收起目录过程');
   }
   await send('Emulation.clearDeviceMetricsOverride');
   for (const appearance of ['modern', 'classic']) {
@@ -1452,18 +1575,39 @@ const client=path.resolve(__dirname,'..');
     await clickVisibleButton('.figure-kind-trigger','自动匹配');
     await delay(300);
     await takeFigureShot('figure-picker-'+appearance);
-    assert(await evaluate('document.querySelectorAll(".figure-kind-groups button").length===7 && document.querySelector(".figure-kind-auto").ariaPressed==="true"'));
+    const groupNames=await evaluate('[...document.querySelectorAll(".figure-kind-groups button")].map(button=>button.getAttribute("aria-label"))');
+    assert(groupNames.length===8 && await evaluate('document.querySelector(".figure-kind-auto").ariaPressed==="true"'));
+    assert(groupNames.every(name=>name.length===5), 'SVG 图型分类名称统一为五个字');
+    assert.equal(groupNames.at(-1),'架构与场景','复杂图型分类放在最后');
     const pickerBounds=()=>evaluate(`['.figure-kind-dialog','.figure-kind-search','.figure-kind-groups'].map(selector=>{
       const {top,left,height,width}=document.querySelector(selector).getBoundingClientRect();
       return {top,left,height,width};
     })`);
     const bounds=await pickerBounds();
+    const checkSixCards=async columns=>{
+      const grid=await evaluate(`(()=>{
+        const list=document.querySelector('.figure-kind-results');
+        const cards=[...list.querySelectorAll('button')];
+        const boxes=cards.map(card=>card.getBoundingClientRect());
+        return {
+          columns:boxes.filter(box=>box.top===boxes[0].top).length,
+          equal:boxes.every(box=>Math.abs(box.height-boxes[0].height)<1),
+          remaining:list.getBoundingClientRect().bottom-boxes.at(-1).bottom,
+          clipped:cards.some(card=>card.scrollHeight>card.clientHeight+1 || card.scrollWidth>card.clientWidth+1),
+          preview:list.querySelector('.figure-kind-sample').getBoundingClientRect().height,
+        };
+      })()`);
+      assert.equal(grid.columns,columns,'六张图按窗口宽度排列');
+      assert(grid.equal && Math.abs(grid.remaining)<=1 && !grid.clipped,'六张图等高铺满且不裁切 '+JSON.stringify(grid));
+      if(columns===3) assert(grid.preview>48,'宽屏六张图放大结构预览');
+    };
     const kinds = [];
-    for (let i=1;i<=7;i++) {
+    for (let i=1;i<=groupNames.length;i++) {
       await evaluate(`document.querySelector(".figure-kind-groups button:nth-child(${i})").click()`);
       await delay(40);
       assert.deepEqual(await pickerBounds(),bounds,'切换图型分类时保持弹窗、搜索和分类栏位置');
-      if(i===2){
+      const groupName=groupNames[i-1];
+      if(groupName==='软件与系统'){
         const area=await evaluate(`(()=>{const list=document.querySelector('.figure-kind-results');
           const {x,y,width,height}=list.getBoundingClientRect();
           return {x:x+width/2,y:y+height/2,view:list.clientHeight,total:list.scrollHeight};
@@ -1479,12 +1623,20 @@ const client=path.resolve(__dirname,'..');
       }
       const found=await evaluate(`[...document.querySelectorAll('.figure-kind-results button')].map(button =>
         button.querySelector('svg')?.childElementCount && button.querySelector('small')?.textContent.trim() && button.value)`);
-      assert(found.length===(i===2?12:6) && found.every(Boolean), '分类图型数与结构示意图');
+      const expectedCount=groupName==='软件与系统'?12:groupName==='架构与场景'?10:6;
+      assert(found.length===expectedCount && found.every(Boolean), groupName+'分类图型数与结构示意图');
+      if(expectedCount===6) await checkSixCards(3);
+      if(groupName==='流程与交互'){
+        await send('Emulation.setDeviceMetricsOverride',{width:660,height:640,deviceScaleFactor:1,mobile:false});
+        await checkSixCards(2);
+        await takeFigureShot('figure-picker-narrow-'+appearance);
+        await send('Emulation.clearDeviceMetricsOverride');
+      }
       kinds.push(...found);
     }
     const {layouts}=require('../electron/services/bidFigureLayouts.cjs');
     assert.deepEqual(kinds.sort(),[...Object.keys(layouts),'info','diagram'].sort(),'分类与本地支持的图型完全一致');
-    for(const [query,mode] of [['系统边界图','context'],['ER 图','er'],['ER图','er'],['E-R 图','er'],['ER','er'],['状态机图','state'],['BPMN','bpmn']]){
+    for(const [query,mode] of [['架构与场景','moduleExchange'],['模块间交互','moduleExchange'],['典型业务流转','scenarioPanorama'],['4横2纵','fourByTwo'],['系统边界图','context'],['ER 图','er'],['ER图','er'],['E-R 图','er'],['ER','er'],['状态机图','state'],['BPMN','bpmn']]){
       await evaluate('document.querySelector(".figure-kind-search input").select()');
       await send('Input.insertText',{text:query});
       await wait(()=>evaluate('document.querySelector(".figure-kind-results button")?.value==='+JSON.stringify(mode)),query+' 搜索');
@@ -1492,7 +1644,7 @@ const client=path.resolve(__dirname,'..');
     await evaluate('document.querySelector(".figure-kind-search input").select()');
     await evaluate('document.querySelector(".figure-kind-search input").focus()');
     await send('Input.insertText',{text:'拓扑'});
-    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===2'),'按名称跨分类搜索');
+    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===3'),'按名称跨分类搜索');
     assert.deepEqual(await pickerBounds(),bounds,'搜索图型保持弹窗尺寸');
     await clickVisibleButton('.figure-kind-dialog .app-dialog-close','');
     await wait(()=>evaluate('!document.querySelector(".figure-kind-dialog")'),'取消选择图型');
@@ -1566,10 +1718,14 @@ const client=path.resolve(__dirname,'..');
   await wait(()=>evaluate('document.querySelector(".modern-content-document")?.innerText.includes("上级独立概述")'),'展示上级独立概述');
   await clickAction('#expansion-smoke button','重新生成此小节');
   await wait(()=>evaluate('document.querySelector(".overview-fields input")?.placeholder==="500"'),'概述逐节字数设置');
+  await wait(()=>evaluate('!!document.querySelector(".content-section-rewrite [aria-label=本节正文模型] option[value=fixture-model]")'),'单节重写可选模型');
   assert(await evaluate('[...document.querySelectorAll(".overview-fields select")].every(el=>el.scrollWidth<=el.clientWidth+1)'));
   await clickAction('.content-section-rewrite button','取消');
   await clickAction('#expansion-smoke button','生成配置');
   await wait(()=>evaluate('!!document.querySelector(".overview-settings")'),'批量概述逐节设置');
+  await evaluate('document.querySelector(".chapter-model-settings summary").click()');
+  assert.equal(await evaluate('document.querySelector("[aria-label=选择模型配置章节]").options.length'),2);
+  await wait(()=>evaluate('!!document.querySelector(".chapter-model-settings option[value=fixture-model]")'),'批量配置可选模型');
   await evaluate('document.querySelector(".overview-settings summary").click()');
   assert.equal(await evaluate('document.querySelector("[aria-label=选择概述章节]").options.length'),2);
   await clickAction('.content-generation-config-card button','取消');

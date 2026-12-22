@@ -1,0 +1,31 @@
+.bidder-material-row > span { min-width: 0; overflow-wrap: anywhere; }
+.bidder-material-row > button { flex: none; white-space: nowrap; }
+.app-dialog-card.bidder-material-dialog { width: min(680px, calc(100vw - 40px)); overflow: hidden; }
+.bidder-material-search { flex: none; }
+.bidder-material-search input[type=search] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  color: var(--yb-text);
+  background: transparent;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 8px;
+}
+.bidder-material-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.bidder-material-list h4 { margin: 12px 0 6px; font-size: 13px; }
+.bidder-material-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 4px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--yb-border-soft);
+}
+.bidder-material-list input { flex: none; margin-top: 4px; }
+.bidder-material-list small { display: block; color: var(--yb-text-muted, inherit); font-size: 13px; }
+.bidder-material-list em, .bidder-material-row [role=alert] { color: var(--yb-danger, #c74a42); font-style: normal; }
+:root[data-ui-appearance='modern'] .bidder-material-list em { color: #ffa39e; }
+.bidder-material-dialog .app-dialog-actions > :first-child { margin-right: auto; }

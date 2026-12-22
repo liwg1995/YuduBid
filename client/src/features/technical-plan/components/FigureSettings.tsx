@@ -104,28 +104,6 @@ export default function FigureSettings({
             <FigureOptions label="图型" value={value.svgMode || 'auto'} disabled={locked}
               onChange={svgMode => change({ svgMode })} />
           </Field>
-          <Field layout={layout} title="行业预设" hint="调整 SVG 配色，保留当前配图比例。">
-            <select
-              aria-label="行业预设"
-              disabled={locked}
-              value={value.figureTheme || 'software'}
-              onChange={(e) =>
-                change({
-                  figureTheme: e.target.value as ContentGenerationOptions['figureTheme'],
-                  figureStyle:{...value.figureStyle,color:undefined},
-                })
-              }
-            >
-              <PaletteOptions/>
-            </select>
-          </Field>
-          <details className="svg-style-fold">
-            <summary>字体、版式与图题</summary>
-            <fieldset disabled={locked}>
-              <FigureStyleFields style={value.figureStyle} theme={value.figureTheme} onChange={figureStyle=>change({figureStyle})}/>
-              <small>用于新配图。已有图片可在批量配图中选择“本地换样式”。</small>
-            </fieldset>
-          </details>
         </>
       )}
       {strategy('useAiImages', expansion ? 'AI 生图' : '启用 AI 生图',
@@ -161,6 +139,32 @@ export default function FigureSettings({
     </section>
     <section className={group} aria-label="全局设置">
       <h4>全局设置</h4>
+      {(value.useSvgImages || value.useMermaidImages || value.useHtmlImages) && (
+        <>
+          <Field layout={layout} title="行业预设" hint="同步新 SVG、Mermaid 和 HTML 配图的主色与字体。">
+            <select
+              aria-label="行业预设"
+              disabled={locked}
+              value={value.figureTheme || 'software'}
+              onChange={(e) =>
+                change({
+                  figureTheme: e.target.value as ContentGenerationOptions['figureTheme'],
+                  figureStyle:{...value.figureStyle,color:undefined},
+                })
+              }
+            >
+              <PaletteOptions/>
+            </select>
+          </Field>
+          <details className="svg-style-fold">
+            <summary>字体、版式与图题</summary>
+            <fieldset disabled={locked}>
+              <FigureStyleFields svg={!!value.useSvgImages} mixed={!!(value.useMermaidImages || value.useHtmlImages)} style={value.figureStyle} theme={value.figureTheme} onChange={figureStyle=>change({figureStyle})}/>
+              <small>已生成的图可在“批量配图”中选择“本地换样式”。</small>
+            </fieldset>
+          </details>
+        </>
+      )}
       <Field layout={layout} title="配图比例" hint={everySection ? '已按每节配图。关闭“每小节至少配一张图”后可调整比例。' : quantity === 0 ? '已暂停新增配图，调高比例可恢复原有选项。' : '设为 0% 时，所有小节都不再新增配图。'}>
         <div className="bid-figure-range">
           <span>{everySection ? 100 : quantity}%</span>

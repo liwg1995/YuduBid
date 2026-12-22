@@ -45,6 +45,117 @@ const rim = [
 
 function draw(kind: DiagramKind) {
   switch (kind) {
+    case 'moduleExchange':
+    case 'domainTopology':
+      return (
+        <>
+          {line('27,12 93,12 93,44 27,44 27,12', accent)}
+          {line('27,12 55,12 55,44 93,44')}
+          {repeat(4, (i) => {
+            const x = 8 + (i % 2) * 65,
+              y = 1 + Math.floor(i / 2) * 32;
+            return (
+              <>
+                {box(x, y, 39, 22, tint)}
+                {box(x + 3, y + 2, 33, 5)}
+                {kind === 'moduleExchange' ? (
+                  <>
+                    {box(x + 9, y + 10, 21, 4, muted)}
+                    {box(x + 9, y + 16, 21, 4, accent)}
+                  </>
+                ) : (
+                  <>
+                    {line(`${x + 7},${y + 14} ${x + 32},${y + 14}`)}
+                    {repeat(3, (j) => dot(x + 8 + 12 * j, y + 14, 3, accent))}
+                  </>
+                )}
+              </>
+            );
+          })}
+        </>
+      );
+    case 'scenarioPanorama':
+      return (
+        <>
+          {row(1, 4, muted)}
+          {line('19,38 19,47 100,47 100,38', accent)}
+          {repeat(4, (i) => (
+            <>
+              {box(8 + i * 27, 15, 23, 26, tint)}
+              {box(8 + i * 27, 15, 23, 8)}
+              {box(11 + i * 27, 26, 17, 4, muted)}
+              {box(11 + i * 27, 33, 17, 4, accent)}
+            </>
+          ))}
+          {box(8, 50, 104, 6)}
+        </>
+      );
+    case 'fourByTwo':
+    case 'techPanorama':
+    case 'aiPanorama':
+      return (
+        <>
+          {kind === 'fourByTwo' && box(4, 2, 9, 52, accent)}
+          {kind !== 'techPanorama' && box(107, 2, 9, 52, accent)}
+          {repeat(4, (i) => (
+            <>
+              {box(17, 2 + 14 * i, 22, 10)}
+              {repeat(kind === 'aiPanorama' && i % 2 ? 2 : 3, (j) =>
+                box(42 + j * 21, 2 + 14 * i, 19, 10, i % 2 ? muted : tint),
+              )}
+            </>
+          ))}
+        </>
+      );
+    case 'moduleWorkflow':
+      return (
+        <>
+          {repeat(4, (i) => box(8 + i * 27, 3, 23, 50, tint))}
+          {line('19,9 19,15 47,15 47,29 74,29 74,41 46,41 46,47')}
+          {repeat(4, (i) => box([10, 37, 64, 37][i], 6 + i * 12, 19, 8))}
+          {repeat(4, (i) => box(92, 6 + i * 12, 17, 8, accent))}
+        </>
+      );
+    case 'governance':
+      return (
+        <>
+          {repeat(4, (i) => (
+            <>
+              <path d={`M${5 + i * 28} 3h21l6 7 -6 7h-21l6 -7Z`} fill={ink} />
+              {box(9 + i * 28, 20, 20, 10, tint)}
+              {box(9 + i * 28, 33, 20, 9, accent)}
+            </>
+          ))}
+          {box(6, 46, 110, 8, muted)}
+        </>
+      );
+    case 'capabilityMap':
+      return (
+        <>
+          {box(7, 1, 106, 7)}
+          {repeat(4, (i) => (
+            <>
+              {box(7 + (i % 2) * 55, 11 + Math.floor(i / 2) * 18, 51, 15, tint)}
+              {box(10 + (i % 2) * 55, 14 + Math.floor(i / 2) * 18, 45, 5, i % 2 ? accent : ink)}
+            </>
+          ))}
+          {box(7, 47, 106, 7, muted)}
+        </>
+      );
+    case 'deliveryRoute':
+      return (
+        <>
+          {line('10,6 10,50')}
+          {repeat(4, (i) => (
+            <>
+              {dot(10, 7 + i * 14, 4)}
+              {box(19, 3 + i * 14, 22, 8)}
+              {box(45, 3 + i * 14, 40, 8, tint)}
+              {box(90, 3 + i * 14, 23, 8, accent)}
+            </>
+          ))}
+        </>
+      );
     case 'functional':
       return (
         <>

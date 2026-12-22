@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { app } = require('electron');
-const Database = require('better-sqlite3');
 const { createSqliteDatabase, schemaVersion } = require('../electron/services/sqliteDatabase.cjs');
 const { createBidOpportunityService } = require('../electron/services/bidOpportunityService.cjs');
 
@@ -117,22 +116,17 @@ async function verifyCoreFlow(rootDir) {
 function verifyV14Migration(rootDir) {
   const userDataPath = path.join(rootDir, 'migration');
   const workspacePath = path.join(userDataPath, 'workspace');
-  const databasePath = path.join(workspacePath, 'yibiao.sqlite');
-  fs.mkdirSync(workspacePath, { recursive: true });
-
-  const legacy = new Database(databasePath);
-  legacy.exec(`
-    CREATE TABLE opportunity_sources (
-      source_id TEXT PRIMARY KEY, name TEXT NOT NULL, adapter_type TEXT NOT NULL, base_url TEXT NOT NULL,
-      enabled INTEGER NOT NULL DEFAULT 1, config_json TEXT NOT NULL DEFAULT '{}', health_status TEXT NOT NULL DEFAULT 'untested',
-      last_run_at TEXT, last_success_at TEXT, last_error TEXT, last_result_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
-  `);
-  legacy.prepare(`INSERT INTO opportunity_sources
-    (source_id,name,adapter_type,base_url,enabled,config_json,health_status,created_at,updated_at)
-    VALUES (?,?,?,?,1,'{}','healthy',?,?)`).run('legacy-source', '既有数据源', 'legacy', 'https://example.test', '2026-01-01', '2026-01-01');
-  legacy.pragma('user_version = 14');
-  legacy.close();
+  // 保留其他模块的基础表，让 v15 之后的跨模块迁移也能运行。
+  const legacy = createSqliteDatabase(makeApp(userDataPath));
+  try {
+    legacy.db.prepare('DELETE FROM opportunity_sources').run();
+    legacy.db.prepare(`INSERT INTO opportunity_sources
+      (source_id,name,adapter_type,base_url,enabled,config_json,health_status,created_at,updated_at)
+      VALUES (?,?,?,?,1,'{}','healthy',?,?)`).run('legacy-source', '既有数据源', 'legacy', 'https://example.test', '2026-01-01', '2026-01-01');
+    legacy.db.pragma('user_version = 14');
+  } finally {
+    legacy.close();
+  }
 
   const database = createSqliteDatabase(makeApp(userDataPath));
   try {
@@ -141,7 +135,7 @@ function verifyV14Migration(rootDir) {
     assert.equal(database.db.prepare("SELECT COUNT(*) AS count FROM opportunity_sources WHERE source_id IN ('ccgp-local-open-tender','ccgp-local-correction','ccgp-local-award','ccgp-local-termination','ccgp-central-deal')").get().count, 5);
     const backups = fs.readdirSync(workspacePath).filter((name) => name.startsWith('yibiao.sqlite.backup-'));
     assert.ok(backups.length >= 1, '数据库升级前应创建备份');
-    console.log('[bid-opportunity] v14 to v15 migration and backup checks passed.');
+    console.log('[bid-opportunity] v14 source migration and backup checks passed.');
   } finally {
     database.close();
   }

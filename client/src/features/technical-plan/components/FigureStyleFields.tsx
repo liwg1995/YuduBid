@@ -25,11 +25,13 @@ type Props = {
   style?: FigureStyle;
   embedded?: boolean;
   legacy?: boolean;
+  svg?: boolean;
+  mixed?: boolean;
   onChange: (value: FigureStyle) => void;
   theme?: FigureTheme;
   onTheme?: (v: FigureTheme) => void;
 };
-export default function FigureStyleFields({ style = {}, onChange, theme, onTheme, embedded, legacy }: Props) {
+export default function FigureStyleFields({ style = {}, onChange, theme, onTheme, embedded, legacy, svg = true, mixed }: Props) {
   const colorId = useId();
   const color = theme === 'mono' ? figureThemeColors.mono : style.color || figureThemeColors[theme || 'software'];
   const field = (label: string, key: keyof FigureStyle, choices: Record<string, string>) => (
@@ -37,7 +39,7 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
       {label}
       <select
         aria-label={label}
-        disabled={key === 'numbering' && style.caption === 'inside'}
+        disabled={key === 'numbering' && !mixed && style.caption === 'inside'}
         title={key === 'numbering' ? '用于 Word 导出的图外题注' : undefined}
         value={style[key] ?? Object.keys(choices)[0]}
         onChange={(e) => onChange({ ...style, [key]: key === 'size' ? Number(e.target.value) : e.target.value })}
@@ -52,7 +54,7 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
   );
   return (
     <div className="svg-style-fields">
-      <div role="group" className="svg-look-options" aria-label="风格">
+      {svg && <div role="group" className="svg-look-options" aria-label="风格">
         {looks.map(([value, label, description]) => (
           <button
             type="button"
@@ -66,7 +68,7 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
             {label}
           </button>
         ))}
-      </div>
+      </div>}
       {onTheme && (
         <label className="svg-style-field">
           配色
@@ -77,9 +79,9 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
       )}
       {field('字体', 'font', { yahei: '微软雅黑', song: '宋体', hei: '黑体', deng: '等线' })}
       {!legacy && field('目标字号', 'size', { 9: '9 磅', 10: '10 磅', 11: '11 磅', 12: '12 磅' })}
-      {!embedded &&
+      {svg && !embedded &&
         field('画布比例', 'aspect', { auto: '自动', wide: '16∶9', classic: '4∶3', portrait: '纵向 3∶4' })}
-      {!embedded &&
+      {svg && !embedded &&
         field('图题位置', 'caption', {
           outside: '图外',
           inside: '图内',
@@ -110,7 +112,9 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
         </div>
       </div>
       <small className="svg-style-note">
-        {embedded
+        {mixed
+          ? (svg ? '风格、画布比例和图题位置仅用于 SVG。' : '保留原图内容和版式，Word 编号在导出时生成。')
+          : embedded
           ? '保留原稿图片的尺寸和 Word 题注。'
           : style.caption === 'inside'
             ? '图题已放在图内，Word 不另行编号。'

@@ -1,0 +1,61 @@
+.technical-workbench .plan-tools-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.technical-workbench .plan-tools-trigger[data-state=open] { border-color: var(--yb-primary); }
+.plan-tools-menu {
+  z-index: 90;
+  width: min(560px, calc(100vw - 28px));
+  max-height: var(--radix-popover-content-available-height);
+  padding: 4px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--yb-border);
+  border-radius: 12px;
+  color: var(--yb-text);
+  background: var(--yb-surface);
+  box-shadow: 0 12px 32px #0003;
+}
+.plan-tools-menu section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  padding-block: 10px;
+}
+.plan-tools-menu section:not(:has(button)) { display: none; }
+.plan-tools-menu section + section { border-top: 1px solid var(--yb-border-soft); }
+.plan-tools-menu h4 {
+  grid-column: 1 / -1;
+  margin: 2px 8px 4px;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+.plan-tools-menu button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--yb-text);
+  text-align: left;
+  font: inherit;
+}
+.plan-tools-menu button:is(:hover,:focus-visible):not(:disabled) { background: color-mix(in srgb, var(--yb-primary) 12%, transparent); }
+.plan-tools-menu button:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
+.plan-tools-menu button:disabled { opacity: .55; cursor: not-allowed; }
+.plan-tools-menu button svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--yb-primary); }
+.plan-tools-menu strong { display: block; font-size: 14px; font-weight: 600; line-height: 21px; }
+.plan-tools-menu small { display: block; margin-top: 2px; font-size: 12px; color: var(--yb-text-soft); line-height: 18px; }
+@media (max-height: 760px) {
+  .plan-tools-menu section { padding-block: 6px; }
+  .plan-tools-menu button { padding-block: 6px; }
+}
+@media (max-width: 580px) {
+  .plan-tools-menu section { grid-template-columns: 1fr; }
+}

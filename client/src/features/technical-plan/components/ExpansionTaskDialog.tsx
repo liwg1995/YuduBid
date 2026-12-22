@@ -5,6 +5,7 @@ import type { ContentGenerationOptions, ExpansionConfirmation, ExpansionPlanRow 
 import { expansionTableOptions } from './ExpansionSettings';
 import FigureOptions, { figureNames } from './FigureOptions';
 import { directedKinds } from '../../../shared/utils/softwareFigures.mjs';
+import { ChapterModelSelect, useChapterModels } from './ChapterModels';
 import './expansionTaskDialog.css';
 
 interface Props {
@@ -25,6 +26,7 @@ const format = (value:number) => value.toLocaleString('zh-CN') + ' 字';
 
 export default function ExpansionTaskDialog({plan,options,requirement,busy,onConfirm,onCancel}:Props) {
   const {showToast} = useToast();
+  const models = useChapterModels();
   const [suggestions,setSuggestions] = useState<Record<string,string>>({});
   const [pendingId,setPendingId] = useState('');
   const [rows,setRows] = useState(plan.rows);
@@ -118,7 +120,7 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
         <div className="expansion-plan-list">
           {visible.map(row=><button key={row.id} type="button" aria-current={row===active} onClick={()=>setActiveId(row.id)}>
             <strong>{row.title}</strong>
-            <small>{row.mode}{row.removedFigures ? ` · 移除旧图 ${row.removedFigures} 张` : ''} · {row.words || row.proseReady ? format(row.retained+row.words) : '一轮'} · {figureLabel(row)} · {row.figure==='flow'?'逐线说明表':row.table==='none'?'不加表':'按需加表'}</small>
+            <small>{row.mode}{row.modelPresetId ? ' · 已指定模型' : ''}{row.removedFigures ? ` · 移除旧图 ${row.removedFigures} 张` : ''} · {row.words || row.proseReady ? format(row.retained+row.words) : '一轮'} · {figureLabel(row)} · {row.figure==='flow'?'逐线说明表':row.table==='none'?'不加表':'按需加表'}</small>
           </button>)}
           {!visible.length && <p>没有匹配的章节</p>}
         </div>
@@ -167,6 +169,11 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
           </div>
           <FigureOptions label="本节 SVG 图型" value={selectedMode} disabled={busy} confirmCurrent onChange={chooseSvg}
             triggerText={active.figure==='none' ? '选择图型并配图' : undefined}/>
+        </div>}
+        {(!active.proseReady || initial?.modelPresetId) && <div className="expansion-chapter-model">
+          <label>正文模型<ChapterModelSelect choices={models} value={active.modelPresetId} disabled={busy}
+            onChange={modelPresetId=>update({modelPresetId:modelPresetId || undefined})}/></label>
+          <small>{models?.failed ? '读取模型配置失败，请重新打开。' : '本节写作及自动子节只用所选模型。配图和方向解析沿用全局设置。'}</small>
         </div>}
         <small>{active.proseReady?'保留已写正文，继续处理配图或检查。':active.summary?'概述默认约 500 字，优先一段，最多两段。字数和图表以本节设置为准。':options.allocation==='manual'?'本节可写 100–5,000 字。':'填 0 表示写一轮。'}
           {active.figureAtLimit?'已有图片达到每节上限。可返回调高上限或选择重新生成。':canDraw?'配图受已启用的图型和每节上限限制。':'本次未启用配图。'}</small>

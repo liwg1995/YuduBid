@@ -31,6 +31,57 @@ async function verify() {
     const run = (payload,collectJsonResponse,taskControl={}) => runPlanExpansionTask({
       workspaceStore:store, aiService:{collectJsonResponse}, updateTask:partial=>partial, payload,taskControl,
     });
+    // 模型即使返回了能解析的 JSON，也可能明确标记正文因长度限制被截断。
+    const originalFetch = global.fetch;
+    try {
+      let calls = 0;
+      global.fetch = async () => {
+        calls++;
+        const content = JSON.stringify({paragraphs:['不完整的模型输出。'.repeat(100)]});
+        return new Response(JSON.stringify({choices:[{message:{content},finish_reason:'length'}]}),
+          {headers:{'content-type':'application/json'}});
+      };
+      const configStore = {load:()=>({text_model_provider:'custom', model_name:'样本模型',
+        api_key:'fixture', base_url:'https://model.invalid/v1'})};
+      const ai = require('../electron/services/aiService.cjs').createAiService({app:{getPath:()=>root},configStore});
+      outline()[0].content = '人工核定的旧稿。';
+      const before = structuredClone(outline());
+      await assert.rejects(run({targetItemIds:[id],rewriteDirection:'补充验收步骤',generationOptions:{imageQuantity:0}},
+        request=>ai.collectJsonResponse(request)), /截断|上限/);
+      assert.equal(calls,1);
+      assert.deepEqual(outline(),before);
+      assert.match(state.contentGenerationSections[id].error,/截断|上限/);
+      await run({resume:true},()=>({paragraphs:['重新生成完整正文。'.repeat(60)]}));
+      assert.match(outline()[0].content,/重新生成完整正文/);
+      assert.doesNotMatch(outline()[0].content,/不完整的模型输出/);
+
+      // 第二个子节截断后不提交半份目录，继续时复用已保存的规划和第一节。
+      reset();
+      const original = structuredClone(outline());
+      let child = 0;
+      await assert.rejects(run({targetItemIds:[id],generationOptions:{
+        autoSubchapters:true,subchapterCount:2,planFirst:true,imageQuantity:0,
+      }},request=>{
+        if (request.logTitle==='方案扩写-目录规划') {
+          assert.equal(request.fail_on_truncated_output,true);
+          return {intro:'总述',titles:['准备','实施']};
+        }
+        if (++child===1) return {paragraphs:['第一节的完整草稿']};
+        return ai.collectJsonResponse(request);
+      }), /截断|上限/);
+      assert.deepEqual(outline(),original);
+      assert.equal(calls,2);
+      const retried = [];
+      await run({resume:true},request=>{
+        retried.push(request.logTitle);
+        return {paragraphs:['第二节的完整草稿']};
+      });
+      assert.deepEqual(retried,['方案扩写-子节正文']);
+      assert.deepEqual(outline().slice(1,3).map(item=>item.content),['第一节的完整草稿','第二节的完整草稿']);
+    } finally {
+      global.fetch = originalFetch;
+      reset();
+    }
     // 单节预览允许第一次扩写，不受其他勾选章节和已有插图影响。
     for (const picture of ['', '![现场图](yibiao-asset://generated-images/photo.png)\n\n*图：现场图*']) {
       reset();

@@ -4,6 +4,7 @@ const { normalizeSectionPurpose } = require('./bidScopeWorkflow.cjs');
 const { assertOutlineEditable } = require('./outlineEditPolicy.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { copyWorkspaceFileSync } = require('../utils/workspaceCopy.cjs');
 const path = require('node:path');
 const { getBidAnalysisTasks } = require('./bidAnalysisTask.cjs');
 const { detectBidSections, normalizeBidSections, selectBidSectionMarkdown } = require('./bidSectionSelection.cjs');
@@ -35,6 +36,8 @@ const initialState = {
   globalFactsTask: undefined,
   globalFacts: [],
   contentGenerationTask: undefined,
+  revisionTask: undefined,
+  scheduleTask: undefined,
   contentGenerationOptions: undefined,
   contentGenerationSections: {},
   contentGenerationPlans: {},
@@ -49,6 +52,8 @@ const taskFieldTypes = {
   outlineGenerationTask: 'outline-generation',
   globalFactsTask: 'global-facts-generation',
   contentGenerationTask: 'content-generation',
+  revisionTask: 'content-revision',
+  scheduleTask: 'industry-schedule',
 };
 
 const taskTypeFields = Object.fromEntries(Object.entries(taskFieldTypes).map(([field, type]) => [type, field]));
@@ -153,9 +158,22 @@ function clearOutlineDataContent(outlineData) {
   return { ...outlineData, outline: clearOutlineItemContent(outlineData.outline) };
 }
 
-function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) {
+function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore, credentialLibraryService }) {
   const snapshots = require('./bidSnapshots.cjs').createBidSnapshots(app, db);
   const tenderMarkdownPath = getTechnicalPlanTenderMarkdownPath(app);
+  const tenderFiles = require('./tenderCollection.cjs').createTenderCollection({
+    fileService, tenderMarkdownPath, resolveMarkdownPath, ensureMetaRow, getTenderSource, commit: commitTenderFiles,
+    assertTenderEditable, tenderResetStamp, activeBasis: () => requirements.basisInfo(),
+    removalImpact: (...args) => requirements.removalImpact(...args),
+  });
+  const requirements = require('./tenderRequirementStore.cjs').createRequirementStore({
+    loadPlan: loadTechnicalPlan, tenderResetStamp, commitBasis, readTenderMarkdown, assertBasisEditable,
+    tenderMarkdownPath, sources: tenderFiles.reviewSources, snapshots, assertTenderEditable,
+    selection: () => {
+      const meta = ensureMetaRow();
+      return { selected: meta.selected_bid_section_id, sections: safeJsonParse(meta.bid_sections_json, []) };
+    },
+  });
   const originalPlanMarkdownPath = getTechnicalPlanOriginalPlanMarkdownPath(app);
   const originalPlanSourceDir = getTechnicalPlanOriginalPlanSourceDir(app);
 
@@ -203,6 +221,11 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
   }
 
   function readTenderMarkdownForGeneration() {
+    const basis = requirements.active();
+    return basis ? require('./tenderWritingBasis.cjs').writingMarkdown(basis) : readPrimaryTenderForSection();
+  }
+
+  function readPrimaryTenderForSection() {
     const markdown = readTenderMarkdown();
     const meta = ensureMetaRow();
     return selectBidSectionMarkdown(markdown, meta.selected_bid_section_id, safeJsonParse(meta.bid_sections_json, []));
@@ -218,11 +241,10 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     if ((meta.selected_bid_section_id || '') === nextId) return loadTechnicalPlan();
     const activeTask = db.prepare("SELECT type FROM technical_plan_tasks WHERE status IN ('running', 'pausing', 'stopping') LIMIT 1").get();
     if (activeTask) throw new Error('后台任务运行中，请先等待任务完成或暂停后再切换标段');
-    snapshots.automatic('切换标段前');
-    db.transaction(() => {
+    requirements.changeScope('切换标段前', db.transaction(() => {
       clearDownstreamFromTender({ preserveBidSections: true });
       updateMeta({ selected_bid_section_id: nextId || null });
-    })();
+    }));
     return loadTechnicalPlan();
   }
 
@@ -233,11 +255,10 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     }
     const normalized = normalizeBidSections(sections, markdown);
     if (normalized.length < 2) throw new Error('未识别到至少两个有原文范围的标段');
-    snapshots.automatic('重新识别标段前');
-    db.transaction(() => {
+    requirements.changeScope('重新识别标段前', db.transaction(() => {
       clearDownstreamFromTender();
       updateMeta({ bid_sections_json: JSON.stringify(normalized) });
-    })();
+    }));
     return loadTechnicalPlan();
   }
 
@@ -720,11 +741,16 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
   }
 
   function clearDownstreamFromTender({ preserveBidSections = false } = {}) {
+    clearRevisions();
+    db.prepare('DELETE FROM technical_plan_schedules').run();
     if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') {
       db.prepare("DELETE FROM technical_plan_tasks WHERE type IN ('bid-analysis', 'global-facts-generation')").run();
       db.prepare('DELETE FROM technical_plan_bid_items').run();
       db.prepare('DELETE FROM technical_plan_global_fact_groups').run();
-      updateMeta({ step: 'document-analysis', bid_analysis_mode: 'key' });
+      updateMeta({
+        step: 'document-analysis', bid_analysis_mode: 'key', selected_bid_section_id: null,
+        bid_sections_json: preserveBidSections ? undefined : null,
+      });
       return;
     }
     safeRemoveSync(path.join(path.dirname(getPreparedBusinessWordPath(app)), 'business-session.zip'), { message: '无法清理商务工作草稿，请重试' });
@@ -748,10 +774,29 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
       technical_volume_json: null,
       selected_bid_section_id: null,
       bid_sections_json: preserveBidSections ? undefined : null,
+      response_draft_json: null,
     });
   }
 
+  function clearRevisions() {
+    assertRevisionIdle();
+    db.prepare('DELETE FROM technical_plan_revisions').run();
+    saveTask('content-revision', null);
+  }
+
+  function assertRevisionIdle() {
+    if (db.prepare("SELECT 1 FROM technical_plan_tasks WHERE type='industry-schedule' AND status IN ('running','pausing','stopping')").get()) {
+      throw Error('请先结束专项附表生成，再更换资料或重置正文。');
+    }
+    if (db.prepare("SELECT 1 FROM technical_plan_tasks WHERE type='content-revision' AND status IN ('running','pausing','stopping')").get()) {
+      throw Error('请先结束全文调整任务，再更换资料或重置正文。');
+    }
+  }
+
   function clearWorkflowSpecificState(workflowKind) {
+    clearRevisions();
+    db.prepare('DELETE FROM technical_plan_schedules').run();
+    saveTask('industry-schedule', null);
     db.prepare("DELETE FROM technical_plan_tasks WHERE type IN ('outline-generation', 'global-facts-generation', 'content-generation')").run();
     db.prepare('DELETE FROM technical_plan_reference_docs').run();
     db.prepare('DELETE FROM technical_plan_outline_nodes').run();
@@ -770,8 +815,9 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     });
   }
 
-  function clearContentGenerationState() {
-    db.prepare("UPDATE technical_plan_outline_nodes SET content = '', updated_at = ?").run(now());
+  function clearContentGenerationState(keepText = false) {
+    clearRevisions();
+    if (!keepText) db.prepare("UPDATE technical_plan_outline_nodes SET content = '', updated_at = ?").run(now());
     db.prepare('DELETE FROM technical_plan_content_sections').run();
     db.prepare('DELETE FROM technical_plan_content_plans').run();
     db.prepare("DELETE FROM technical_plan_tasks WHERE type = 'content-generation'").run();
@@ -807,7 +853,8 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     if (hasOwn(partial, 'techRequirements')) upsertDerivedBidItem('techRequirements', partial.techRequirements, nextBidMode);
     if (hasOwn(partial, 'globalFacts')) {
       replaceGlobalFacts(partial.globalFacts);
-      if (meta.workflow_kind !== 'existing-plan-expansion') clearContentGenerationState();
+      if (meta.workflow_kind !== 'existing-plan-expansion') clearContentGenerationState(
+        !!requirements.active() || !!safeJsonParse(meta.generation_settings_snapshot_json, {})?.preserveReviewedText);
     }
 
     for (const [field, type] of Object.entries(taskFieldTypes)) {
@@ -842,7 +889,10 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
       if (item.content && records[item.id]?.sourceReplaced) item.sourceReplaced = true;
     }
     const tasks = loadTasks();
+    const basis = meta.tender_markdown_path && requirements.active();
     const tenderFile = meta.tender_markdown_path ? {
+      ...(basis && { writing: { id: basis.id, title: basis.title, lot: basis.lot, count: basis.entries.length, pending: requirements.hasPendingFiles() } }),
+      fileCount: tenderFiles.count(),
       fileName: meta.tender_file_name || '技术方案招标文件',
       markdownPath: meta.tender_markdown_path,
       markdownChars: Number(meta.tender_markdown_chars || 0),
@@ -1003,11 +1053,34 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     return loadTechnicalPlan();
   }
 
-  function saveOutline(outlineData) {
+  // 每个项目只保留最近一次成功删除的凭据。磁盘快照仍由项目快照功能统一管理。
+  let outlineUndo = null;
+  function undoOutlineDeletion(token) {
+    db.transaction(() => {
+      assertOutlineEditable(loadTechnicalPlan());
+      if (!token || token !== outlineUndo?.token) throw Error('本次撤销已失效，请在项目快照中核对。');
+      snapshots.undoOutline(outlineUndo.snapshotId, outlineUndo.version);
+    })();
+    outlineUndo = null;
+    return loadTechnicalPlan();
+  }
+
+  function saveOutline(outlineData, removedKey) {
+    let undo = null;
     const transaction = db.transaction(() => {
       const current = loadTechnicalPlan();
       assertOutlineEditable(current);
-      if (current.outlineData) snapshots.automatic('修改目录前');
+      if (removedKey) {
+        const previous = contentChapters(current.outlineData?.outline);
+        const deleted = previous.find(item => item.chapterKey === removedKey);
+        const remaining = contentChapters(outlineData?.outline);
+        const removed = new Set(contentChapters(deleted ? [deleted] : []));
+        const expected = previous.filter(item => !removed.has(item));
+        if (!deleted || remaining.length !== expected.length || remaining.some((item, i) => item.chapterKey !== expected[i].chapterKey)) {
+          throw Error('目录已变化，请重新打开目录后再删除。');
+        }
+      }
+      const snapshotId = current.outlineData && snapshots.automatic(removedKey ? '删除目录前' : '修改目录前');
       const options = current.contentGenerationOptions || {};
       replaceOutline(clearOutlineDataContent(outlineData), true);
       updateMeta({ generation_settings_snapshot_json: JSON.stringify({
@@ -1016,9 +1089,12 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
         maximumWords: Math.max(0, Math.round(Number(options.maximumWords) || 0)),
         sectionWords: Math.max(0, Math.round(Number(options.sectionWords) || 0)),
       }) });
+      if (removedKey && snapshotId) undo = { snapshotId, token: crypto.randomUUID(), version: snapshots.outlineVersion() };
     });
     transaction();
-    return loadTechnicalPlan();
+    outlineUndo = undo;
+    const saved = loadTechnicalPlan();
+    return undo ? { ...saved, undoDeletionToken: undo.token } : saved;
   }
 
   function saveTechnicalVolume(value = {}) {
@@ -1034,10 +1110,12 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     if (['running', 'pausing', 'stopping'].includes(contentStatus)) {
       throw new Error('正文正在生成，请先暂停任务，再修改全局事实。修改后需重新编排并生成正文。');
     }
+    assertRevisionIdle();
     if (current.workflowKind !== 'existing-plan-expansion' && current.outlineData) snapshots.automatic('修改全局事实前');
     const transaction = db.transaction(() => {
       replaceGlobalFacts(globalFacts);
-      if (ensureMetaRow().workflow_kind !== 'existing-plan-expansion') clearContentGenerationState();
+      if (current.workflowKind !== 'existing-plan-expansion') clearContentGenerationState(
+        !!current.tenderFile?.writing || !!current.generationSettingsSnapshot?.preserveReviewedText);
       const timestamp = now();
       saveTask('global-facts-generation', {
         task_id: `manual-global-facts-${Date.now()}`,
@@ -1061,6 +1139,14 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
       throw new Error('全文参考上限不能低于最低字数');
     }
     const current = loadTechnicalPlan();
+    contentGenerationOptions = require('./bidScopeWorkflow.cjs').snapshotBidderMaterials(
+      contentGenerationOptions, current.contentGenerationOptions, credentialLibraryService,
+    );
+    if (contentGenerationOptions?.chapterModelIds !== undefined) {
+      const items = contentChapters(current.outlineData?.outline);
+      const ids = require('./chapterTextModel.cjs').chapterModelIds(items, contentGenerationOptions.chapterModelIds);
+      contentGenerationOptions = { ...contentGenerationOptions, chapterModelIds: ids };
+    }
     const contentSettings = (options) => {
       // 执行并发、字数和配图偏好只影响后续任务，绝不能抹掉已审核的正文。
       return { scope: options?.bidGenerationScope || 'technical', bidder:options?.bidderCompanyId || '', policy:options?.missingFactPolicy || 'infer' };
@@ -1069,9 +1155,10 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
       && JSON.stringify(contentSettings(current.contentGenerationOptions)) !== JSON.stringify(contentSettings(contentGenerationOptions));
     const scopeChanged = (current.contentGenerationOptions?.bidGenerationScope || 'technical') !== (contentGenerationOptions?.bidGenerationScope || 'technical');
     if (scopeChanged && Object.values(loadTasks()).some((task) => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status))) throw new Error('请先结束当前后台任务，再切换生成范围');
-    const bidderChanged = (current.contentGenerationOptions?.bidderCompanyId || '') !== (contentGenerationOptions?.bidderCompanyId || '');
+    const bidderChanged = (current.contentGenerationOptions?.bidderCompanyId || '') !== (contentGenerationOptions?.bidderCompanyId || '')
+      || JSON.stringify(current.contentGenerationOptions?.bidderMaterials || []) !== JSON.stringify(contentGenerationOptions?.bidderMaterials || []);
     if (bidderChanged && Object.values(loadTasks()).some((task) => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status))) {
-      throw new Error('请先结束当前后台任务，再更换投标企业');
+      throw new Error('请先结束当前后台任务，再更换投标企业或资信资料');
     }
     const policyChanged = (current.contentGenerationOptions?.missingFactPolicy || 'infer') !== (contentGenerationOptions?.missingFactPolicy || 'infer');
     const factsPolicyStale = Boolean(current.globalFactsTask?.stats?.globalFactsPolicy
@@ -1091,7 +1178,10 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
       }
       applyPartial({
         contentGenerationOptions,
-        ...(!scopeChanged && current.outlineData?.outline?.length ? { generationSettingsSnapshot: { minimumWords, maximumWords, sectionWords, bidGenerationScope: contentGenerationOptions?.bidGenerationScope || 'technical' } } : {}),
+        ...(!scopeChanged && current.outlineData?.outline?.length ? { generationSettingsSnapshot: {
+          minimumWords, maximumWords, sectionWords, bidGenerationScope: contentGenerationOptions?.bidGenerationScope || 'technical',
+          ...(current.generationSettingsSnapshot?.preserveReviewedText && { preserveReviewedText:true }),
+        } } : {}),
       });
     });
     transaction();
@@ -1153,6 +1243,44 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     return loadTechnicalPlan();
   }
 
+  function readRevision() {
+    const row = db.prepare('SELECT draft, undo FROM technical_plan_revisions WHERE id = 1').get();
+    return { draft: safeJsonParse(row?.draft, null), undo: safeJsonParse(row?.undo, null) };
+  }
+
+  function saveRevisionDraft(draft) {
+    db.prepare('INSERT INTO technical_plan_revisions (id, draft) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET draft = excluded.draft')
+      .run(jsonOrNull(draft));
+  }
+
+  function commitRevision({ id, source, rows, reverting, fingerprint }) {
+    db.transaction(() => {
+      const { draft, undo } = readRevision();
+      if ((reverting ? undo : draft)?.id !== id || !rows.length || fingerprint(loadTechnicalPlan()) !== source) {
+        throw Error('预览已过期，请重新打开全文调整。');
+      }
+      if (db.prepare("SELECT 1 FROM technical_plan_tasks WHERE status IN ('running','pausing','stopping') OR (type='content-generation' AND status='paused')").get()) {
+        throw Error('请先结束正在进行的方案任务。');
+      }
+      snapshots.automatic(reverting ? '撤销全文调整前' : '全文调整应用前');
+      const read = db.prepare('SELECT content FROM technical_plan_outline_nodes WHERE node_id=? AND chapter_key=?');
+      const write = db.prepare('UPDATE technical_plan_outline_nodes SET content=?, updated_at=? WHERE node_id=? AND chapter_key=?');
+      const previous = [];
+      const timestamp = now();
+      for (const { id: nodeId, content, chapterKey } of rows) {
+        const node = read.get(nodeId, chapterKey);
+        if (!node || !content?.trim()) throw Error('章节已变化，请重新预览。');
+        previous.push({ id: nodeId, chapterKey, content: node.content });
+        // 原位更新触发版本记录，保留生成进度、失败提示、参考资料和配图。
+        write.run(content, timestamp, nodeId, chapterKey);
+      }
+      const next = reverting ? null : { id: crypto.randomUUID(), source: fingerprint(loadTechnicalPlan()), rows: previous };
+      db.prepare('UPDATE technical_plan_revisions SET draft=NULL, undo=? WHERE id=1').run(jsonOrNull(next));
+      saveTask('content-revision', null);
+      updateMeta({ step: 'content-edit' });
+    }).immediate();
+  }
+
   function getTenderSource() {
     const meta = ensureMetaRow();
     const hash = meta.tender_markdown_hash;
@@ -1162,128 +1290,222 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     return fs.existsSync(source) ? source : null;
   }
 
-  function cacheTenderSource(sourcePath, markdown) {
-    if (!sourcePath || path.extname(sourcePath).toLowerCase() !== '.docx') return;
-    const buffer = fs.readFileSync(sourcePath);
-    const dir = path.join(path.dirname(tenderMarkdownPath), 'tender-source');
-    fs.mkdirSync(dir, { recursive: true });
-    const target = path.join(dir, `${stableHash(markdown)}.docx`);
-    const temporary = target + '.' + crypto.randomUUID() + '.tmp';
-    try {
-      fs.writeFileSync(temporary, buffer, { flag: 'wx' });
-      fs.renameSync(temporary, target);
-    } finally { fs.rmSync(temporary, { force: true }); }
-  }
-
-  function pruneTenderSources() {
-    const dir = path.join(path.dirname(tenderMarkdownPath), 'tender-source');
-    const keep = getTenderSource();
-    // Source copies are optional caches; cleanup failure must not turn a committed import into an error.
-    try {
-      if (!fs.existsSync(dir)) return;
-      for (const name of fs.readdirSync(dir)) {
-        const file = path.join(dir, name);
-        if (file !== keep) fs.rmSync(file, { recursive: true, force: true });
-      }
-    } catch { /* A later import or project reset retries cleanup. */ }
+  function assertTenderEditable() {
+    assertRevisionIdle();
+    if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') assertOriginalPlanEditable();
+    if (db.prepare("SELECT 1 FROM technical_plan_tasks WHERE status IN ('running','pausing','stopping') LIMIT 1").get()) {
+      throw new Error('项目任务尚未结束，请先结束任务再更换招标文件。');
+    }
   }
 
   async function importTenderDocument() {
-    if (ensureMetaRow().workflow_kind === 'existing-plan-expansion') assertOriginalPlanEditable();
-    if (!fileService?.importDocument) {
-      throw new Error('文件导入服务尚未初始化');
-    }
-
+    assertTenderEditable();
+    if (!fileService?.importDocument) throw new Error('文件导入服务尚未初始化');
+    const before = ensureMetaRow();
     const result = await fileService.importDocument();
-    if (!result?.success || !result.file_content) {
+    if (!result?.success || !String(result.file_content || '').trim()) {
       return {
         success: false,
-        message: result?.message || '未导入文件',
+        message: result?.success ? '文件内容为空，已保留原有资料' : result?.message || '未导入文件',
         state: loadTechnicalPlan(),
         markdown: '',
       };
     }
+    if (ensureMetaRow().updated_at !== before.updated_at) {
+      throw new Error('文件解析期间项目已发生变化，已取消替换，请重新选择。');
+    }
+    return importTenderMarkdown({
+      fileName: result.file_name || '未命名文件', markdown: result.file_content,
+      parserLabel: result.parser_label || null, sourcePath: result.file_path, message: result.message,
+    });
+  }
 
-    const markdown = String(result.file_content || '').trim();
-    snapshots.automatic('更换招标文件前');
-    const targetDir = path.dirname(tenderMarkdownPath);
-    const tempPath = path.join(targetDir, `tender-${Date.now()}.tmp.md`);
-    fs.mkdirSync(targetDir, { recursive: true });
-    fs.writeFileSync(tempPath, `${markdown}\n`, 'utf-8');
+  function importTenderMarkdown({ fileName, markdown, parserLabel = '技术方案模块', sourcePath, message } = {}) {
+    const content = String(markdown || '').trim();
+    if (!content) throw new Error('可导入的招标文件内容为空');
+    assertTenderEditable();
+    const meta = ensureMetaRow();
+    const name = String(fileName || '').trim() || '技术方案招标文件';
+    const hash = stableHash(content);
+    const docx = sourcePath && path.extname(sourcePath).toLowerCase() === '.docx';
+    // 即使解析文字一致，Word 原表和样式也可能已变更。
+    if (meta.tender_markdown_hash === hash && meta.tender_file_name === name && readTenderMarkdown().trim() === content) {
+      const original = getTenderSource();
+      if ((!docx && !original) || (docx && original && fs.readFileSync(sourcePath).equals(fs.readFileSync(original)))) {
+        return { success: true, message: '文件内容未变化，已保留现有结果', state: loadTechnicalPlan(), markdown: content };
+      }
+    }
 
-    try {
-      cacheTenderSource(result.file_path, markdown);
-      safeRemoveSync(tenderMarkdownPath, { message: '旧招标文件缓存正在被占用，请关闭 Word/WPS 后重试' });
-      fs.renameSync(tempPath, tenderMarkdownPath);
-      const timestamp = now();
-      const transaction = db.transaction(() => {
-        clearDownstreamFromTender();
-        updateMeta({
-          tender_file_name: result.file_name || '未命名文件',
-          tender_markdown_path: tenderMarkdownRelativePath,
-          tender_markdown_hash: stableHash(markdown),
-          tender_markdown_chars: markdown.length,
-          tender_parser_label: result.parser_label || null,
-          tender_imported_at: timestamp,
-        });
-      });
-      transaction();
-      pruneTenderSources();
-      return {
-        success: true,
-        message: result.message || '招标文件已导入',
-        state: loadTechnicalPlan(),
-        markdown,
-      };
-    } catch (error) {
-      if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
-      throw error;
+    const rows = tenderFiles.replacePrimary({fileName:name, markdown:content, source:sourcePath, parserLabel});
+    return commitTenderFiles(rows, content, true, message);
+  }
+
+  // 这些草稿和断点可以独立保存，项目更新时间不一定变化。只在打开和提交变更时核对，原始草稿不传给界面。
+  function tenderResetStamp() {
+    const businessFiles = [getPreparedBusinessWordPath(app), path.join(path.dirname(tenderMarkdownPath), 'business-session.zip')];
+    return stableHash(JSON.stringify([
+      ensureMetaRow().response_draft_json,
+      db.prepare('SELECT draft, undo FROM technical_plan_revisions WHERE id = 1').get(),
+      db.prepare('SELECT form_id, data FROM technical_plan_schedules ORDER BY form_id').all(),
+      db.prepare('SELECT * FROM technical_plan_content_plans ORDER BY node_id').all(),
+      db.prepare('SELECT * FROM technical_plan_content_sections ORDER BY node_id').all(),
+      businessFiles.map(file => {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        return stat && [stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size];
+      }),
+    ]));
+  }
+
+  function assertBasisEditable() {
+    assertTenderEditable();
+    if (db.prepare("SELECT 1 FROM technical_plan_tasks WHERE status='paused' LIMIT 1").get())
+      throw Error('请先完成或停止暂停中的任务，再切换写作依据。');
+  }
+
+  // 保留目录、章节内容、独立扩写的原稿替换标志和人工编辑。旧任务与解析不能用于新版本。
+  function resetBasisInputs({ keepFacts = false, rows = [] } = {}) {
+    const meta = ensureMetaRow();
+    const runtime = safeJsonParse(meta.content_generation_runtime_json, {});
+    const history = meta.workflow_kind === 'existing-plan-expansion'
+      ? { draft: runtime?.draft, review: runtime?.review } : null;
+    clearRevisions();
+    for (const table of ['technical_plan_bid_items','technical_plan_content_plans',
+      'technical_plan_content_sections','technical_plan_schedules']) db.prepare('DELETE FROM ' + table).run();
+    if (!keepFacts) db.prepare('DELETE FROM technical_plan_global_fact_groups').run();
+    db.prepare("DELETE FROM technical_plan_tasks WHERE type <> 'bid-section-extraction' AND (? = 0 OR type <> 'global-facts-generation')").run(keepFacts ? 1 : 0);
+    const fact = db.prepare('UPDATE technical_plan_global_fact_groups SET content = ?, updated_at = ? WHERE group_id = ?');
+    const chapter = db.prepare('UPDATE technical_plan_outline_nodes SET content = ?, updated_at = ? WHERE node_id = ?');
+    for (const row of rows) {
+      const statement = row.kind === 'fact' ? fact : chapter;
+      if (statement.run(row.content, now(), row.id).changes !== 1) throw Error('修改位置已变化，请重新核对。');
+    }
+    updateMeta({ content_generation_runtime_json: jsonOrNull(history), response_draft_json: null });
+    if (meta.workflow_kind === 'technical-plan' && db.prepare("SELECT 1 FROM technical_plan_outline_nodes WHERE content <> '' LIMIT 1").get()) {
+      const options = safeJsonParse(meta.content_generation_options_json, {});
+      updateMeta({ generation_settings_snapshot_json: JSON.stringify({
+        minimumWords: options?.minimumWords || 0, maximumWords: options?.maximumWords || 0, sectionWords: options?.sectionWords || 0,
+        ...safeJsonParse(meta.generation_settings_snapshot_json, {}), preserveReviewedText: true,
+      }) });
     }
   }
 
-  function importTenderMarkdown({ fileName, markdown, parserLabel, sourcePath } = {}) {
-    const content = String(markdown || '').trim();
-    if (!content) {
-      throw new Error('可导入的招标文件内容为空');
-    }
-
-    snapshots.automatic('更换招标文件前');
-    const targetDir = path.dirname(tenderMarkdownPath);
-    const tempPath = path.join(targetDir, `tender-${Date.now()}.tmp.md`);
-    fs.mkdirSync(targetDir, { recursive: true });
-    fs.writeFileSync(tempPath, `${content}\n`, 'utf-8');
-
+  function commitBasis(target, basis, changeScope, label = '切换写作依据前', updates) {
+    if (!changeScope) assertBasisEditable();
+    const staging = fs.mkdtempSync(path.join(path.dirname(tenderMarkdownPath), '.basis-'));
+    const fresh = path.join(staging, 'fresh.json');
+    const moved = [];
+    let retain = false;
     try {
-      cacheTenderSource(sourcePath, content);
-      fs.renameSync(tempPath, tenderMarkdownPath);
-      const timestamp = now();
-      const transaction = db.transaction(() => {
-        clearDownstreamFromTender();
-        updateMeta({
-          tender_file_name: String(fileName || '技术方案招标文件').trim() || '技术方案招标文件',
-          tender_markdown_path: tenderMarkdownRelativePath,
-          tender_markdown_hash: stableHash(content),
-          tender_markdown_chars: content.length,
-          tender_parser_label: parserLabel ? String(parserLabel) : '技术方案模块',
-          tender_imported_at: timestamp,
-        });
-      });
-      transaction();
-      pruneTenderSources();
-      return {
-        success: true,
-        message: '招标文件已导入',
-        state: loadTechnicalPlan(),
-        markdown: content,
-      };
-    } catch (error) {
-      if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
+      if (basis) fs.writeFileSync(fresh, JSON.stringify(basis), 'utf8');
+      snapshots.automatic(label);
+      db.transaction(() => {
+        for (const file of [target, getPreparedBusinessWordPath(app), path.join(path.dirname(tenderMarkdownPath),'business-session.zip')]) {
+          if (!fs.existsSync(file)) continue;
+          const copy = path.join(staging, path.basename(file));
+          fs.renameSync(file, copy);
+          moved.push([file,copy]);
+        }
+        if (basis) {
+          fs.renameSync(fresh, target);
+          moved.push([fresh,target]);
+        }
+        if (changeScope) changeScope();
+        else resetBasisInputs(updates);
+      }).immediate();
+    } catch(error) {
+      for (const [file,copy] of moved.reverse()) {
+        try { fs.renameSync(copy,file); } catch { retain = true; }
+      }
+      if (retain) throw Error('写作依据回滚未完成，已保留备份，请从项目快照恢复。');
       throw error;
+    } finally {
+      if (!retain) fs.rmSync(staging, {recursive:true,force:true});
     }
+  }
+
+  function commitTenderFiles(rows, content, primaryChanged, message, retained, updates) {
+    const replacingBasis = !retained && !!requirements.active();
+    if (replacingBasis) assertBasisEditable();
+    const meta = ensureMetaRow();
+    if (primaryChanged && db.prepare("SELECT 1 FROM technical_plan_tasks WHERE status='paused' LIMIT 1").get())
+      throw Error('有暂停中的任务，请先完成或停止任务，再更换主文件。');
+    const primary = rows[0];
+    const dir = path.dirname(tenderMarkdownPath);
+    fs.mkdirSync(dir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(dir, '.tender-import-'));
+    const sourceDir = path.join(dir, 'tender-source');
+    const moves = [];
+    let keepBackup = false;
+    function move(from, to) {
+      fs.renameSync(from, to);
+      moves.push({ from, to });
+    }
+    try {
+      const next = path.join(staging, 'next.md');
+      const nextSource = path.join(staging, 'next-source');
+      // 清空时仅移走旧缓存，不创建空清单。快照和失败回滚与更换主文件共用同一事务流程。
+      if (primary) {
+        if (primaryChanged) fs.writeFileSync(next, content + '\n', 'utf8');
+        tenderFiles.write(nextSource, rows, retained);
+        if (retained) fs.copyFileSync(path.join(sourceDir, 'writing.json'), path.join(nextSource, 'writing.json'));
+      }
+      snapshots.automatic(!primary ? '移除全部招标文件前' : primaryChanged ? '更换招标文件前' : '调整招标附件前');
+      // 把受影响的托管文件移至同盘暂存目录，SQLite 回滚时逆序还原。
+      const originals = primaryChanged ? [tenderMarkdownPath, sourceDir] : [sourceDir];
+      if ((primaryChanged || replacingBasis) && meta.workflow_kind !== 'existing-plan-expansion') {
+        originals.push(getPreparedBusinessWordPath(app), path.join(dir, 'business-session.zip'));
+      }
+      db.transaction(() => {
+        for (const file of originals) {
+          if (fs.existsSync(file)) move(file, path.join(staging, path.basename(file)));
+        }
+        if (primary) move(nextSource, sourceDir);
+        // 扩写保留目录正文和原稿编辑记录，但不能沿用旧要求的任务、应答和生成断点。
+        if (replacingBasis || (primaryChanged && meta.tender_markdown_path && meta.workflow_kind === 'existing-plan-expansion')) {
+          // 所选正文与文件清单一同提交。任何章节保存失败都回滚到同一份快照前的状态。
+          resetBasisInputs(updates);
+        }
+        if (!primaryChanged) return;
+        if (primary) move(next, tenderMarkdownPath);
+        clearDownstreamFromTender();
+        saveTask('bid-section-extraction', null);
+        updateMeta({
+          tender_file_name: primary?.fileName ?? null,
+          tender_markdown_path: primary ? tenderMarkdownRelativePath : null,
+          tender_markdown_hash: primary?.contentHash ?? null,
+          tender_markdown_chars: content.length,
+          tender_parser_label: primary?.parserLabel || null,
+          tender_imported_at: primary ? now() : null,
+        });
+      }).immediate();
+    } catch (error) {
+      for (const { from, to } of moves.reverse()) {
+        try { fs.renameSync(to, from); } catch { keepBackup = true; }
+      }
+      if (keepBackup) throw new Error('导入失败，部分文件被占用。已保留备份，请关闭 Word 或 WPS 后从项目快照恢复。', { cause: error });
+      if (['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) {
+        throw new Error('文件被占用或没有写入权限，已取消导入。请关闭 Word 或 WPS 后重试。', { cause: error });
+      }
+      throw error;
+    } finally {
+      if (!keepBackup) {
+        try { fs.rmSync(staging, { recursive: true, force: true }); }
+        catch { console.warn('[technical-plan] 暂存目录清理失败'); }
+      }
+    }
+    const savedMessage = !primary ? '已移除全部招标文件。可从项目快照恢复。'
+      : primaryChanged ? '招标文件已导入'
+      : retained ? (rows.length > retained.count
+        ? '附件已更新，仍使用原写作依据。请核对新要求后再切换。'
+        : '已移除待核对附件，原写作依据和现有成果已保留。')
+        : replacingBasis ? '已改用主文件，原解析和事实已清空。目录和正文已保留，请重新解析。'
+          : '文件清单已保存，仍使用主文件，现有成果已保留。';
+    return { success: true, message: message || savedMessage, state: loadTechnicalPlan(), markdown: content,
+      ...(updates && { checks: updates.checks }) };
   }
 
   function assertOriginalPlanEditable(state = loadTechnicalPlan()) {
-    const tasks = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask];
+    const tasks = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask, state.revisionTask, state.scheduleTask];
     if (tasks.some((task) => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status))) {
       throw new Error('请先结束当前项目任务，再修改原方案');
     }
@@ -1358,12 +1580,11 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     const sourceTargetPath = sourceRelativePath ? resolveWorkspacePath(sourceRelativePath) : null;
     fs.mkdirSync(targetDir, { recursive: true });
     fs.writeFileSync(tempPath, `${markdown}\n`, 'utf-8');
-    if (sourceTargetPath && result.file_path && fs.existsSync(result.file_path)) {
-      fs.mkdirSync(path.dirname(sourceTargetPath), { recursive: true });
-      fs.copyFileSync(result.file_path, sourceTargetPath);
-    }
-
     try {
+      if (sourceTargetPath && result.file_path && fs.existsSync(result.file_path)) {
+        fs.mkdirSync(path.dirname(sourceTargetPath), { recursive: true });
+        copyWorkspaceFileSync(result.file_path, sourceTargetPath);
+      }
       fs.renameSync(tempPath, originalPlanMarkdownPath);
       const timestamp = now();
       const transaction = db.transaction(() => {
@@ -1439,6 +1660,7 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
   }
 
   function clearTechnicalPlan({ deleting = false } = {}) {
+    tenderFiles.discard();
     if (!deleting) snapshots.automatic('重置项目前');
     fs.rmSync(path.join(path.dirname(tenderMarkdownPath), 'tender-source'), { recursive: true, force: true });
     safeRemoveSync(path.join(path.dirname(getPreparedBusinessWordPath(app)), 'business-session.zip'), { message: '无法清理商务工作草稿，请重试' });
@@ -1453,6 +1675,7 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
       db.prepare('DELETE FROM technical_plan_reference_docs').run();
       db.prepare('DELETE FROM technical_plan_outline_nodes').run();
       db.prepare('DELETE FROM technical_plan_global_fact_groups').run();
+      db.prepare('DELETE FROM technical_plan_schedules').run();
       db.prepare('DELETE FROM technical_plan_meta').run();
       ensureMetaRow();
       updateMeta({ workflow_kind: workflowKind });
@@ -1471,6 +1694,27 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     clearTechnicalPlan,
     invalidatePreparedBusiness,
     getTenderSource,
+    manageTenderFiles: tenderFiles.manage,
+    reviewTenderRequirements: requirements.review,
+    readWritingBasis: requirements.active,
+    // 仅供 Main 本地核对项目勾选的原文，不能用 AI 提炼条目替代资料原文。
+    async readQualityDocument(id) {
+      if (!knowledgeBaseStore || !loadReferenceDocumentIds().includes(id)) return;
+      const doc = knowledgeBaseStore.getDocument(id);
+      if (doc?.status !== 'success') return;
+      const text = await fs.promises.readFile(knowledgeBaseStore.resolvePath(doc.markdown_path), 'utf8');
+      return { name: doc.file_name, text };
+    },
+    qualityDocumentPaths() {
+      if (!knowledgeBaseStore) return [];
+      return loadReferenceDocumentIds().flatMap(id => {
+        let doc;
+        try { doc = knowledgeBaseStore.getDocument(id); } catch { return []; }
+        return [doc.source_path, doc.markdown_path].filter(Boolean).map(knowledgeBaseStore.resolvePath);
+      });
+    },
+    readWritingSources: requirements.writingSources,
+    protectedTenderPaths: tenderFiles.protectedPaths,
     importTenderDocument,
     importTenderMarkdown,
     readPlanExpansionPreview,
@@ -1494,6 +1738,16 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     importOriginalPlanMarkdown,
     readTenderMarkdown,
     readTenderMarkdownForGeneration,
+    readPrimaryTenderForSection,
+    readSchedules: () => new Map(db.prepare('SELECT form_id, data FROM technical_plan_schedules').all()
+      .map(row => [row.form_id, JSON.parse(row.data)])),
+    saveSchedule: (id, data) => db.prepare('INSERT OR REPLACE INTO technical_plan_schedules(form_id,data) VALUES (?,?)')
+      .run(id, JSON.stringify(data)),
+    readRevision,
+    saveRevisionDraft,
+    commitRevision,
+    readResponseDraft: () => safeJsonParse(ensureMetaRow().response_draft_json, null),
+    saveResponseDraft: draft => updateMeta({ response_draft_json: JSON.stringify(draft) }),
     saveSelectedBidSection,
     saveDetectedBidSections,
     readOriginalPlanMarkdown,
@@ -1501,6 +1755,7 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore }) 
     switchWorkflowKind,
     saveOutlineConfig,
     saveOutline,
+    undoOutlineDeletion,
     saveTechnicalVolume,
     saveGlobalFacts,
     saveContentGenerationOptions,

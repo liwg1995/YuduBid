@@ -59,6 +59,25 @@ const { createTextModelRouter, consumeRoutingAttempt, normalizeRouting, compatib
     assert.deepEqual(seen, ['primary', 'primary', 'b1', 'b1', 'b2'], '最多三个模型五次网络请求');
     seen = []; config.text_model_routing.enabled = false; ai = service(); await assert.rejects(ai.chat({ ...request, max_request_attempts: 1 }), /空正文/); assert.deepEqual(seen, ['primary']);
     seen = []; config.text_model_routing.enabled = true; ai = service(); await assert.rejects(ai.withTextConfig(config).chat({ ...request, max_request_attempts: 1 }), /空正文/); assert.deepEqual(seen, ['primary'], '明确指定模型不参与全局切换');
+    const pin = require('../electron/services/chapterTextModel.cjs').createChapterWriters(ai, { load: () => config });
+    seen = []; mode = 'auth';
+    await assert.rejects(pin('primary').service.collectJsonResponse({ ...request, max_request_attempts: 1 }));
+    assert.deepEqual(seen, ['primary'], '指定模型的 JSON 请求失败也不切换');
+    seen = [];
+    assert.deepEqual(await pin('b1').service.collectJsonResponse(request), { findings: [] });
+    assert.deepEqual(seen, ['b1']);
+    seen = []; mode = 'brief-limit';
+    await pin('primary').service.collectJsonResponse(request);
+    assert.deepEqual(seen, ['primary', 'primary'], '指定模型短暂限流只重试原模型');
+    seen = [];
+    await Promise.all(['b1', 'b2', 'b1'].map(id => pin(id).service.collectJsonResponse(request)));
+    assert.deepEqual(seen.sort(), ['b1', 'b1', 'b2'], '多个章节并发使用各自预设');
+    assert.throws(() => pin('deleted'), /已不存在/);
+    const incomplete = require('../electron/services/chapterTextModel.cjs').createChapterWriters(ai, {
+      load: () => ({ text_model_presets: { entries: [{ id: 'incomplete', config: { ...profile('incomplete'), api_key: '' } }] } }),
+    });
+    assert.throws(() => incomplete('incomplete'), /配置不完整/);
+    assert.equal(config.model_name, 'primary');
     const route = createTextModelRouter(); let attempts = 0;
     await assert.rejects(route(config, { ...request, streamCallback: () => {} }, async (_, req) => { consumeRoutingAttempt(); attempts++; req.streamCallback({ content: '已输出' }); throw Object.assign(new Error('断流'), { aiRequestRetryable: true }); }), /断流/); assert.equal(attempts, 1, '已流出正文不可拼接其他模型输出');
     const controller = new AbortController(); attempts = 0;

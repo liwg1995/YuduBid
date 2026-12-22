@@ -304,6 +304,7 @@ async function runBidAnalysisTask({ aiService, workspaceStore, updateTask, paylo
       updateTask({ status: 'running', progress: reviewProgress, logs: [reviewStage] }, workspaceStore.loadTechnicalPlan());
     }, {
       tender: fileContent,
+      basis: workspaceStore.readWritingBasis?.(),
       resume: runningPrev.bidAnalysisTasks?.[task.id]?.status !== 'success',
       checkpoint: saved => {
         signal?.throwIfAborted();

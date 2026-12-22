@@ -22,6 +22,7 @@ function notifyActivity(method, ...args) {
 
 module.exports = {
   runWithAiRequestActivity,
+  isBidTask: () => activityStorage.getStore()?.bidTask === true,
   bindAiRequestActivity,
   notifyAiRequestStart: () => notifyActivity('onRequestStart'),
   wantsUsage: () => typeof activityStorage.getStore()?.onUsage === 'function',

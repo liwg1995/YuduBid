@@ -1,10 +1,18 @@
 const { app, dialog, ipcMain } = require('electron');
+const { createQualityService } = require('../services/bidQuality.cjs');
+const { createTenderResponseService } = require('../services/tenderResponseService.cjs');
 const { buildDocxBuffer } = require('../services/exportService.cjs');
 const { checkWordLayout } = require('../services/wordLayoutAudit.cjs');
 
 const { createBusinessTemplateService } = require('../services/businessTemplateService.cjs');
 
-function registerExportIpc({ exportService, getCredentialLibraryService, getTenderSource, getScoringCoverage, getTenderParsedSource }) {
+function registerExportIpc({ exportService, getResponseStore, getCredentialLibraryService, getTenderSource, getScoringCoverage, getTenderParsedSource }) {
+  const quality = createQualityService(getResponseStore, exportService);
+  ipcMain.handle('export:inspect-bid-quality', (_event, projectId) => quality.inspect(projectId));
+  ipcMain.handle('export:save-bid-quality', (_event, payload) => quality.save(payload));
+  const responses = createTenderResponseService(getResponseStore, exportService);
+  ipcMain.handle('export:inspect-response-tables', (_event, projectId) => responses.inspect(projectId));
+  ipcMain.handle('export:submit-response-table', (_event, payload) => responses.submit(payload));
   const businessTemplates = createBusinessTemplateService(dialog, getCredentialLibraryService, app, getTenderSource, getTenderParsedSource, buildDocxBuffer);
   ipcMain.handle('export:scoring-coverage-report', (_event, payload) => getScoringCoverage?.(payload) || { status: 'missing', content: '' });
   ipcMain.handle('export:reset-business-session', ({ sender }, key) => businessTemplates.resetSession(sender, key));
@@ -12,7 +20,7 @@ function registerExportIpc({ exportService, getCredentialLibraryService, getTend
   ipcMain.handle('export:save-business-session', ({ sender }, key, payload) => businessTemplates.saveSession(sender, key, payload));
   ipcMain.handle('export:inspect-tender-forms', ({ sender }, key) => businessTemplates.inspectTenderForms(sender, key));
   ipcMain.handle('export:read-tender-form-draft', ({ sender }, ids) => businessTemplates.readTenderFormDraft(sender, ids));
-  ipcMain.handle('export:use-tender-forms', ({ sender }, ids, editedMarkdown) => businessTemplates.useTenderForms(sender, ids, editedMarkdown));
+  ipcMain.handle('export:use-tender-forms', ({ sender }, ids, editedMarkdown, preserveNumbers) => businessTemplates.useTenderForms(sender, ids, editedMarkdown, preserveNumbers));
   ipcMain.handle('export:select-business-template', ({ sender }) => businessTemplates.select(sender));
   ipcMain.handle('export:fill-business-template', ({ sender }, values, attachments, prepareKey) => businessTemplates.export(sender, values, attachments, typeof prepareKey === 'string' ? prepareKey : undefined));
   ipcMain.handle('export:prepared-business-status', (_event, key) => businessTemplates.getPreparedStatus(key));

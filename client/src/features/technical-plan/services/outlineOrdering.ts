@@ -1,5 +1,20 @@
 import type { OutlineItem } from '../../../shared/types';
 
+// 与正文生成共用同一口径：每个标题计一节，搜索、折叠不改变原目录的统计。
+export function outlineCounts(items: OutlineItem[]) {
+  const descendants = new Map<string, number>();
+  function count(nodes: OutlineItem[]): number {
+    let total = 0;
+    for (const item of nodes) {
+      const nested = item.children?.length ? count(item.children) : 0;
+      if (nested) descendants.set(item.id, nested);
+      total += 1 + nested;
+    }
+    return total;
+  }
+  return { total: count(items), descendants };
+}
+
 // 顺序来自数组；保存时统一适配当前目录编号格式，子树随父节点一起移动。
 export function renumberOutlineItems(items: OutlineItem[], prefix = ''): OutlineItem[] {
   return items.map((item, index) => {

@@ -1,4 +1,5 @@
 import { knowledgeFolders } from '../services/knowledgeFolders';
+import BidderMaterialPicker from '../components/BidderMaterialPicker';
 import FigureSettings from '../components/FigureSettings';
 import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import type { CredentialCompany } from '../../../shared/types/contracts/credentialLibrary';
@@ -45,6 +46,7 @@ export interface GenerationSettingsNavigation {
 }
 
 interface GenerationSettingsPageProps {
+  initialTemplateId?: string;
   options?: ContentGenerationOptions;
   projectName?: string;
   onBackToProjects?: () => void;
@@ -73,11 +75,13 @@ const defaults: ContentGenerationOptions = {
   missingFactPolicy: 'infer',
 };
 
-export default function GenerationSettingsPage({ openKnowledge, options, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
+export default function GenerationSettingsPage({ openKnowledge, options, initialTemplateId, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<SettingsTab>(openKnowledge ? 'knowledge' : 'content');
   const pageRef = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<ContentGenerationOptions>({ ...defaults, ...options, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false });
+  const initialExport = !options?.wordExportMode && initialTemplateId
+    ? { wordExportMode: 'custom-template' as const, wordExportTemplateId: initialTemplateId } : {};
+  const [draft, setDraft] = useState<ContentGenerationOptions>({ ...defaults, ...options, ...initialExport, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false });
   const tabs = settingsTabs.filter((tab) => tab.id !== 'original' || draft.bidGenerationScope !== 'business');
   useEffect(() => {
     if (draft.bidGenerationScope === 'business' && activeTab === 'original') setActiveTab('content');
@@ -103,15 +107,15 @@ export default function GenerationSettingsPage({ openKnowledge, options, project
   const savedSignatureRef = useRef('');
   const latest = useRef<{ signature: string; persist: () => Promise<boolean> } | null>(null);
   const draftSignature = JSON.stringify({ draft, draftKnowledgeIds });
-  const changed = JSON.stringify({ ...defaults, ...options, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false }) !== JSON.stringify(draft)
+  const changed = JSON.stringify({ ...defaults, ...options, ...initialExport, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false }) !== JSON.stringify(draft)
     || JSON.stringify(referenceKnowledgeDocumentIds) !== JSON.stringify(draftKnowledgeIds);
 
   useEffect(() => () => { onDraftDirtyChange?.(false); }, [onDraftDirtyChange]);
   useEffect(() => {
     if (savePromiseRef.current) return;
-    setDraft({ ...defaults, ...options, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false });
+    setDraft({ ...defaults, ...options, ...initialExport, useSvgImages:options?.useSvgImages ?? true, imageQuantity:options?.imageQuantity ?? (options ? 100 : 30), illustrateEverySection: options?.illustrateEverySection ?? false });
     setWordCountInputs(wordCountInputsFromOptions(options));
-  }, [options]);
+  }, [options, initialTemplateId]);
   useEffect(() => {
     if (!savePromiseRef.current) setDraftKnowledgeIds(referenceKnowledgeDocumentIds);
   }, [referenceKnowledgeDocumentIds]);
@@ -235,6 +239,7 @@ export default function GenerationSettingsPage({ openKnowledge, options, project
   });
 
   const saveOnBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target)) return;
     if (changed && event.target.matches('input, select, textarea, button[role="radio"], button[role="switch"]')) {
       void save();
     }
@@ -327,7 +332,7 @@ export default function GenerationSettingsPage({ openKnowledge, options, project
           <label key={value} className={`generation-settings-option${scope === value ? ' is-selected' : ''}`}>
             <span>0{index + 1}</span>
             <input type="radio" name="bid-generation-scope" checked={scope === value}
-              onChange={() => setDraft((current) => ({ ...current, bidGenerationScope: value }))} />
+              onChange={() => setDraft((current) => ({ ...current, bidGenerationScope: value, ...(value === 'technical' && { bidderCompanyId: undefined, bidderMaterials: undefined }) }))} />
             <strong>{label}</strong>
             <small>{description}</small>
           </label>
@@ -342,12 +347,18 @@ export default function GenerationSettingsPage({ openKnowledge, options, project
             {bidderCompaniesStatus === 'error' && <small role="alert">企业列表读取失败。<button type="button" className="secondary-action" onClick={() => setBidderCompaniesRevision((value) => value + 1)}>重试</button></small>}
           </span>
           <select aria-label="投标企业" value={draft.bidderCompanyId || ''} disabled={generationRunning || bidderCompaniesStatus !== 'ready'}
-            onChange={(event) => setDraft((current) => ({ ...current, bidderCompanyId: event.target.value || undefined }))}>
+            onChange={(event) => setDraft((current) => ({ ...current, bidderCompanyId: event.target.value || undefined, bidderMaterials: undefined }))}>
             <option value="">{bidderCompaniesStatus === 'loading' ? '正在读取企业…' : '不引用企业资料（待填写）'}</option>
             {savedBidderMissing && <option value={draft.bidderCompanyId} disabled>{bidderCompaniesStatus === 'ready' ? '原企业已不可用，请重新选择' : '已保存企业，等待读取'}</option>}
             {bidderCompanies.map((company) => <option key={company.companyId} value={company.companyId}>{company.companyName.replace(/易标|yibiao/gi, '投标工具')}</option>)}
           </select>
         </div>
+      )}
+      {scope !== 'technical' && draft.bidderCompanyId && !savedBidderMissing && (
+        <BidderMaterialPicker key={draft.bidderCompanyId} companyId={draft.bidderCompanyId}
+          companyName={bidderCompanies.find(company => company.companyId === draft.bidderCompanyId)?.companyName || ''}
+          selected={draft.bidderMaterials || []} disabled={generationRunning || busy}
+          onChange={items => setDraft(current => ({ ...current, bidderMaterials: items }))} />
       )}
     </>
   );

@@ -646,7 +646,13 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
     } finally { savingRef.current = false; setSaving(false); }
   }, [config, currentTemplateId, showToast, loaded, loadError]);
 
-  const handleResetDefault = useCallback(() => {
+  const handleResetDefault = useCallback(async () => {
+    const preset = selectedLayoutPresetId || selectedThemePresetId;
+    if (!await confirm({
+      title: preset ? '恢复当前预设样式？' : '重置模板样式？',
+      description: '本次调整的样式将被替换，保存后才会更新模板。',
+      confirmLabel: preset ? '恢复预设' : '重置默认',
+    })) return;
     if (selectedLayoutPresetId || selectedThemePresetId) {
       setConfig((prev) => {
         const withLayout = selectedLayoutPresetId ? applyExportLayoutPreset(prev, selectedLayoutPresetId) : prev;
@@ -664,7 +670,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
       return { ...createDefaultExportFormat(), template_name: prev.template_name };
     });
     showToast('已恢复默认模版设置，保存后生效', 'info');
-  }, [mode, selectedLayoutPresetId, selectedThemePresetId, showToast]);
+  }, [confirm, mode, selectedLayoutPresetId, selectedThemePresetId, showToast]);
 
   const handleApplyLayoutPreset = useCallback((presetId: string) => {
     if (!presetId) return;
@@ -790,7 +796,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
   const resetToolbarGroup: FloatingToolbarGroup = {
     id: 'template-reset',
     actions: [
-      { id: 'reset-default', label: '重置默认', variant: 'danger', disabled: saving, tooltip: selectedLayoutPresetId || selectedThemePresetId ? '恢复当前预设样式，保存后生效' : '恢复默认模版设置，保存后生效', onClick: handleResetDefault },
+      { id: 'reset-default', label: selectedLayoutPresetId || selectedThemePresetId ? '恢复预设' : '重置默认', variant: 'danger', disabled: saving, tooltip: selectedLayoutPresetId || selectedThemePresetId ? '恢复当前预设样式，保存后生效' : '恢复默认模版设置，保存后生效', onClick: handleResetDefault },
     ],
   };
   const exportTestToolbarGroup: FloatingToolbarGroup = {
@@ -832,7 +838,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
     ? {
         id: 'template-navigation',
         actions: [
-          { id: 'back', label: '返回我的模板', variant: 'secondary', disabled: saving, onClick: returnToTemplates },
+          { id: 'back', label: '返回模板', variant: 'secondary', disabled: saving, onClick: returnToTemplates },
         ],
       }
     : null;

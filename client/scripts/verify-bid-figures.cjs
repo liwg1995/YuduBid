@@ -57,6 +57,64 @@ app
     entries.forEach((row,i)=>assert(detail.content.includes(`| 0${i+1} | ${row.from} | ${row.to} | ${row.label} | ${row.detail} |`)));
     assert.deepEqual(fs.readFileSync(file),original);
     console.log('通过：概述篇幅纠偏、隔离扩写方向、四方交互绘图与逐线表。');
+    // 复现旧项目重试：章节包含四个主模块和八个内部功能，旧记录固定为协作图。
+    const { directionDetails, retrySvgMode } = require('../src/shared/utils/expansionDirections.mjs');
+    const functions = '查询、校验、导入、导出、分析、统计、审批、归档';
+    const nested = '四大模块为'+actors.join('、')+'。第一个模块内部包括'+functions+'。绘制模块之间的信息交互图及内部子模块。';
+    assert.deepEqual(directionDetails(nested).participants,actors);
+    assert.deepEqual(directionDetails('围绕'+actors.join('、')+'四大模块之间的信息交互').participants,actors);
+    assert.equal(directionDetails('内部包括'+functions+'，绘制协作图。').participants,undefined);
+    assert.equal(directionDetails('模块内部涉及'+functions+'，绘制交互图。').participants,undefined);
+    assert.equal(retrySvgMode('auto','collaboration','collaboration',false,nested),'moduleExchange');
+    assert.equal(retrySvgMode('scenarioPanorama','collaboration','collaboration',false,nested),'scenarioPanorama');
+    assert.equal(retrySvgMode('cards','collaboration','collaboration',true,nested),'collaboration');
+    const old=detail.content;
+    const review=state.contentGenerationRuntime.review;
+    review.figureFailures={[child]:['svg','image']};
+    review.failedSvgModes={[child]:'collaboration'};
+    review.figureDirections={[child]:nested};
+    const retry = (svgRetries,collectJsonResponse)=>require('../electron/services/planExpansionTask.cjs').runPlanExpansionTask({
+      app,workspaceStore,updateTask:partial=>partial,aiService:{collectJsonResponse},
+      payload:{targetItemIds:[child],retryFiguresOnly:true,svgRetries,
+        generationOptions:{useSvgImages:true,svgMode:'scenarioPanorama',imageQuantity:100,maxFiguresPerSection:2}},
+    });
+    const never=()=>assert.fail('请求前校验失败，不得调用模型');
+    const conflict = {id:child,svgMode:'collaboration',direction:'交互参与方为'+functions};
+    await assert.rejects(retry([{...conflict,id:parent}],never),/无效/);
+    await assert.rejects(retry([conflict,conflict],never),/无效/);
+    await assert.rejects(retry([{...conflict,svgMode:'unknown'}],never),/无效/);
+    await retry([conflict],never);
+    assert.match(state.contentGenerationRuntime.review.figureFailureReasons[child].svg,/8 个参与方/);
+    const mixed=state.contentGenerationRuntime.review;
+    assert.equal(mixed.figureDirections[child],nested);
+    assert.equal(mixed.failedSvgDirections[child],conflict.direction);
+    const {readSvgRetries}=require('../electron/services/planExpansionConfirmation.cjs');
+    assert.equal(readSvgRetries([child],mixed,{svgMode:'auto'})[child].direction,conflict.direction);
+    assert.match(state.contentGenerationTask.logs.join(' '),/每张图需要 2 至 6 个/);
+    assert.equal(state.outlineData.outline[1].content,old);
+    await retry([{...conflict,direction:'参与方为未见对象、其他对象'}],never);
+    assert.match(state.contentGenerationRuntime.review.figureFailureReasons[child].svg,/找不到参与方/);
+    let requests=0;
+    await retry([{id:child,svgMode:'moduleExchange',direction:nested}],({logTitle,messages})=>{
+      assert.equal(logTitle,'SVG 配图');
+      assert.match(messages[0].content,/多模块信息交互图/);
+      assert(messages.some(m=>m.content.includes(JSON.stringify(actors))));
+      if (!requests++) return {title:'图稿',items:[{from:'甲',to:'乙'}]};
+      return {title:'模块交互',modules:actors.map(label=>({label,detail:'接收、处理'})),
+        items:entries.map(row=>({...row,relation:'实线'}))};
+    });
+    assert.equal(requests,2);
+    assert.match(state.contentGenerationTask.logs.join(' '),/第 2\/3 次 · 正在渲染/);
+    const finished=state.contentGenerationRuntime.review;
+    assert.deepEqual(finished.figureFailures[child],['image']);
+    assert.equal(finished.figureDirections[child],nested);
+    assert(!finished.failedSvgDirections[child]);
+    assert(!finished.failedSvgModes[child]);
+    assert(!finished.figureFailureReasons[child]?.svg);
+    assert(state.outlineData.outline[1].content.startsWith(old));
+    assert.equal(state.outlineData.outline[0].content,overview.content);
+    assert.deepEqual(fs.readFileSync(file),original);
+    console.log('通过：子功能与参与方分离、旧图型覆盖、重试范围、请求前拦截、实际渲染及正文保护。');
     const payload = {
       title: '项目实施阶段',
       items: ['需求确认', '方案设计', '实施交付', '运行评估'].map((label) => ({

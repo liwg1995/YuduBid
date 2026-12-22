@@ -59,7 +59,10 @@ async function fixture(run) {
       chat: async () => '新正文。',
     };
     const kb = {};
-    const service = createTaskService({ app, technicalPlanStore: store, aiService: ai, knowledgeBaseService: kb });
+    const config = { text_model_presets: { entries: [{ id: 'special', config: {
+      provider: 'custom', base_url: 'http://127.0.0.1:1/v1', model_name: 'detail-v1', api_key: 'private-fixture',
+    } }] } };
+    const service = createTaskService({ app, configStore: { load: () => config }, technicalPlanStore: store, aiService: ai, knowledgeBaseService: kb });
     async function wait() {
       for (let n = 0; n < 200 && service.peekActiveTasks().length; n++) await delay(10);
       assert.equal(service.peekActiveTasks().length, 0, '任务未完成');
@@ -77,6 +80,71 @@ async function fixture(run) {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
+
+test('招标文件重复导入、取消、解析异常和过期导入均保留人工成果', async ({ app, db, state, body, store }) => {
+  const original = store.readTenderMarkdown();
+  const fileService = { importDocument: async () => ({ file_name: '样本.md', file_content: original, success: true }) };
+  const importer = createTechnicalPlanStore({ app, db, fileService });
+  const before = state(), text = body();
+  assert.match((await importer.importTenderDocument()).message, /保留/);
+  fileService.importDocument = async () => ({ success: false, message: '已取消选择' });
+  assert.equal((await importer.importTenderDocument()).success, false);
+  fileService.importDocument = async () => ({ success: true, file_content: '   ' });
+  assert.equal((await importer.importTenderDocument()).success, false);
+  fileService.importDocument = async () => {
+    await delay(5);
+    store.updateTechnicalPlan({ step: 'content-edit' });
+    return { success: true, file_name: '新版.md', file_content: '新要求' };
+  };
+  await assert.rejects(importer.importTenderDocument(), /发生变化/);
+  assert.deepEqual(state().bidAnalysisTasks, before.bidAnalysisTasks);
+  assert.deepEqual(body(), text);
+  assert.equal(store.readTenderMarkdown(), original);
+});
+
+test('更换招标文件写入失败时回滚工作副本、商务文件及 SQLite', async ({ root, db, state, body, store }) => {
+  const dir = path.join(root, 'workspace', 'technical-plan');
+  const word = path.join(root, '招标.docx');
+  fs.writeFileSync(word, '旧原表');
+  const initial = { fileName: '招标.docx', sourcePath: word, markdown: '技术要求' };
+  store.importTenderMarkdown(initial);
+  store.updateTechnicalPlan({ outlineData: { outline: [{ id: 'a', title: '实施', content: '人工稿' }] } });
+  const files = ['business-volume.docx', 'business-session.zip'].map(name => path.join(dir, name));
+  for (const file of files) fs.writeFileSync(file, '商务原稿');
+  const before = state();
+  fs.writeFileSync(word, '同文字不同表格样式');
+  db.exec("CREATE TEMP TRIGGER fail_import BEFORE UPDATE OF tender_file_name ON technical_plan_meta BEGIN SELECT RAISE(ABORT, '模拟存储失败'); END");
+  assert.throws(() => store.importTenderMarkdown(initial), /模拟存储失败/);
+  assert.throws(() => store.importTenderMarkdown({ fileName: '新的.md', markdown: '新要求' }), /模拟存储失败/);
+  db.exec('DROP TRIGGER fail_import');
+  assert.deepEqual(state().tenderFile, before.tenderFile);
+  assert.equal(store.readTenderMarkdown().trim(), initial.markdown);
+  assert.equal(fs.readFileSync(store.getTenderSource(), 'utf8'), '旧原表');
+  assert.equal(fs.readFileSync(word, 'utf8'), '同文字不同表格样式');
+  assert.deepEqual(body(), ['人工稿']);
+  for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), '商务原稿');
+  store.importTenderMarkdown(initial);
+  assert.equal(fs.readFileSync(store.getTenderSource(), 'utf8'), '同文字不同表格样式');
+  assert.equal(state().outlineData, null);
+  const snapshot = store.projectSnapshots({ action: 'list' })[0];
+  store.projectSnapshots({ action: 'restore', id: snapshot.id });
+  assert.deepEqual(body(), ['人工稿']);
+  assert.equal(fs.readFileSync(store.getTenderSource(), 'utf8'), '旧原表');
+});
+
+test('扩写替换要求后保留原目录正文，解除旧标段和旧解析', async ({ body, state, store }) => {
+  store.updateTechnicalPlan({ workflowKind: 'existing-plan-expansion' });
+  const before = body();
+  store.importTenderMarkdown({ fileName: '旧要求.md', markdown: '# 一标段\n硬件\n# 二标段\n软件' });
+  store.saveSelectedBidSection(state().bidSections[0].id);
+  store.updateTechnicalPlan({ techRequirements: '原始评分要求' });
+  assert.ok(state().selectedBidSectionId && state().techRequirements);
+  store.importTenderMarkdown({ fileName: '新要求.md', markdown: '新要求正文' });
+  assert.deepEqual(body(), before);
+  assert.equal(state().techRequirements, '');
+  assert.ok(!state().selectedBidSectionId);
+  assert.equal(store.readTenderMarkdownForGeneration().trim(), '新要求正文');
+});
 
 test('缺图不覆盖正文，单节重写不更改其它章节状态', async ({ generate, ai, body, edit, state }) => {
   const text =
@@ -98,7 +166,11 @@ test('缺图不覆盖正文，单节重写不更改其它章节状态', async ({
   assert.match(state().contentGenerationSections['1'].error, /图片|配图/);
 });
 
-test('重排后历史与技术卷跟随原章，整份替换不继承旧稿', async ({ store, state, edit }) => {
+test('重排后历史、分节模型与技术卷跟随原章，整份替换不继承旧稿', async ({ store, state, edit }) => {
+  const key = state().outlineData.outline[0].chapterKey;
+  assert(key);
+  assert.throws(() => store.saveContentGenerationOptions({ ...options, chapterModelIds: { [key]: { api_key: 'invalid' } } }), /重新选择/);
+  store.saveContentGenerationOptions({ ...options, chapterModelIds: { [key]: 'special', removed: 'obsolete' } });
   edit('1', '实施二稿');
   store.saveTechnicalVolume({ nodeIds: ['1'] });
   const swapped = state()
@@ -106,6 +178,7 @@ test('重排后历史与技术卷跟随原章，整份替换不继承旧稿', as
     .map((item, i) => ({ ...item, id: String(i + 1) }));
   store.saveOutline({ outline: swapped });
   assert.deepEqual(state().technicalVolume.nodeIds, ['2']);
+  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, { [state().outlineData.outline[1].chapterKey]: 'special' });
   assert.deepEqual(
     store.chapterVersions('2').map((row) => row.content),
     ['实施二稿', '人工实施终稿。'],
@@ -127,6 +200,56 @@ test('重排后历史与技术卷跟随原章，整份替换不继承旧稿', as
   store.updateTechnicalPlan({ globalFacts: [], outlineData: { outline: [{ id: '1', title: '完整替换' }] } });
   assert.deepEqual(store.chapterVersions('1'), []);
   assert.deepEqual(state().technicalVolume.nodeIds, []);
+  store.saveContentGenerationOptions(state().contentGenerationOptions);
+  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, {});
+});
+
+test('并发编排与写作按章节绑定，单节临时改回默认不覆盖项目选择', async ({ store, state, ai, generate, body }) => {
+  const key = state().outlineData.outline[0].chapterKey || '1';
+  const selection = { ...options, contentConcurrency: 2, chapterModelIds: { [key]: 'special' } };
+  store.saveContentGenerationOptions(selection);
+  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, selection.chapterModelIds);
+  const requests = [];
+  ai.withTextConfig = config => {
+    assert.equal(config.model_name, 'detail-v1');
+    return {
+      collectJsonResponse: async req => { requests.push('编排'); return req.normalizer({}); },
+      chat: async () => { requests.push('写作'); await delay(10); return '专属正文。'; },
+    };
+  };
+  const done = await generate({ regenerate: true, generationOptions: selection });
+  assert.deepEqual(body(), ['专属正文。', '新正文。']);
+  assert.deepEqual(requests, ['编排', '写作']);
+  assert.match(JSON.stringify(done.contentGenerationTask.logs), /detail-v1/);
+  assert(!JSON.stringify(done).includes('private-fixture'));
+  await generate({ regenerate: true, targetItemId: '1', generationOptions: { ...selection, chapterModelIds: { [key]: '' } } });
+  assert.deepEqual(body(), ['新正文。', '新正文。']);
+  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, selection.chapterModelIds);
+});
+
+test('已删除的分节模型不回落到默认模型，保留旧稿', async ({ state, ai, generate, body }) => {
+  const key = state().outlineData.outline[0].chapterKey || '1';
+  let called = 0;
+  ai.chat = async () => { called++; return '错误路径。'; };
+  const done = await generate({ targetItemId: '1', regenerate: true,
+    generationOptions: { ...options, chapterModelIds: { [key]: 'missing' } } });
+  assert.equal(called, 0);
+  assert.deepEqual(body(), ['人工实施终稿。', '售后终稿。']);
+  assert.match(JSON.stringify(done.contentGenerationTask), /已不存在/);
+});
+
+test('临时分节模型在编排后暂停并恢复仍然生效', async ({ ai, generate, service, state, body }) => {
+  const key = state().outlineData.outline[0].chapterKey || '1';
+  ai.withTextConfig = () => ({
+    collectJsonResponse: async req => { service.pauseContentGeneration(params); return req.normalizer({}); },
+    chat: async () => '恢复后新稿。',
+  });
+  const paused = await generate({ targetItemId: '1', regenerate: true,
+    generationOptions: { ...options, chapterModelIds: { [key]: 'special' } } });
+  assert.equal(paused.contentGenerationTask.status, 'paused');
+  assert.equal(paused.contentGenerationRuntime.generation_options.chapterModelIds[key], 'special');
+  await generate({ resume: true });
+  assert.deepEqual(body(), ['恢复后新稿。', '售后终稿。']);
 });
 
 test('单节重写在编排后暂停，继续替换，结束保留旧稿', async ({ ai, generate, service, body, state }) => {
@@ -148,6 +271,64 @@ test('单节重写在编排后暂停，继续替换，结束保留旧稿', async
   assert.equal(state().contentGenerationTask.status, 'stopped');
   assert(!state().contentGenerationRuntime);
   assert.deepEqual(body(), ['新稿。', '售后终稿。']);
+});
+
+test('已启用的招标依据用于编排与正文，切换版本后拒绝旧断点', async ({ store, ai, generate, service, body, state }) => {
+  const load = store.loadTechnicalPlan;
+  let version = 'v2';
+  store.loadTechnicalPlan = () => {
+    const plan = load();
+    plan.tenderFile.writing = { id: version };
+    return plan;
+  };
+  store.readWritingBasis = () => ({title:'第一标段', entries:[
+    {title:'交付',text:'交付期限：45日',category:'交付验收',citations:['补遗.md v2'],sources:[{heading:'第一标段'}]},
+  ]});
+  const prompts = [];
+  ai.collectJsonResponse = async req => {
+    prompts.push(JSON.stringify(req.messages));
+    service.pauseContentGeneration(params);
+    return req.normalizer({});
+  };
+  await generate({ targetItemId:'1', regenerate:true, requirement:'补充流程' });
+  assert.equal(state().contentGenerationTask.status, 'paused',state().contentGenerationTask.error);
+  assert.match(prompts[0], /补遗.md v2/);
+  version = 'v3';
+  await assert.rejects(generate({resume:true}),/写作依据/);
+  version = 'v2';
+  ai.chat = async req => { prompts.push(JSON.stringify(req.messages)); return '按期交付。'; };
+  await generate({resume:true});
+  assert.match(prompts.at(-1),/补遗.md v2/);
+  assert.deepEqual(body(),['按期交付。','售后终稿。']);
+});
+
+test('正文编排、生成的限流切换及默认模型恢复均记录到对应章节', async ({ ai, generate, body, state }) => {
+  let now = 1000;
+  const route = require('../electron/services/textModelRouting.cjs').createTextModelRouter(() => now);
+  const config = {
+    model_name: '主模型', text_model_routing: {enabled:true, backup_ids:['backup']},
+    text_model_presets: {entries:[{id:'backup', config:{
+      provider:'custom', model_name:'备用模型', base_url:'https://model.invalid/v1', api_key:'fixture-secret',
+    }}]},
+  };
+  const seen = [];
+  ai.collectJsonResponse = request => route(config, request, model => {
+    seen.push(model.model_name);
+    if (seen.length === 1) throw Object.assign(Error('限流'), {status:429, retryAfterMs:60000});
+    return request.normalizer({});
+  });
+  ai.chat = request => route(config, request, model => {
+    seen.push(model.model_name);
+    now += 61000;
+    return model.model_name + '的新正文。';
+  });
+  await generate({ regenerate:true });
+  assert.deepEqual(body(), ['备用模型的新正文。','主模型的新正文。']);
+  const logs = state().contentGenerationTask.logs.join('\n');
+  assert.match(logs, /正文编排.*1.*自动切换至 备用模型/);
+  assert.match(logs, /正文生成.*1.*自动切换至 备用模型/);
+  assert.match(logs, /正文生成.*2.*默认模型已恢复/);
+  assert.doesNotMatch(logs, /fixture-secret|model\.invalid/);
 });
 
 test('模型截断不得覆盖旧稿', async ({ ai, generate, body, state }) => {

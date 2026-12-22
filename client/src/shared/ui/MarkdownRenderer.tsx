@@ -3,7 +3,7 @@ import type { Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkSafeHtmlTables from '../utils/remarkSafeHtmlTables';
-import { mermaidRenderCandidates } from '../utils/mermaidSource.mjs';
+import { mermaidAppearance, mermaidRenderCandidates } from '../utils/mermaidSource.mjs';
 import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 interface MarkdownRendererProps {
@@ -93,6 +93,7 @@ function MermaidBlock({ code }: { code: string }) {
       mermaid.initialize({
         startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict',
         htmlLabels: false, flowchart: { htmlLabels: false },
+        ...mermaidAppearance(code),
       });
       for (const [index, source] of candidates.entries()) {
         const staging = container.appendChild(document.createElement('div'));
@@ -128,7 +129,8 @@ function MermaidBlock({ code }: { code: string }) {
     <figure className={`mermaid-preview-card is-${status}`}>
       {status === 'loading' && <span>正在渲染 Mermaid 图...</span>}
       {status === 'error' && <div className="mermaid-preview-error"><strong>Mermaid 图渲染失败</strong><small>{errorMessage}</small><details><summary>查看 Mermaid 源码</summary><pre>{code}</pre></details></div>}
-      <div ref={containerRef} className="mermaid-preview-canvas" aria-hidden={status !== 'success'} />
+      <div ref={containerRef} className="mermaid-preview-canvas" aria-hidden={status !== 'success'}
+        style={mermaidAppearance(code).theme ? { backgroundColor:'#fff' } : undefined} />
     </figure>
   );
 }

@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { softwareFigures } = require('../../src/shared/utils/softwareFigures.mjs');
 const { buildPlanExpansionIllustrationPrompt } = require('../../src/shared/prompts/planExpansionPrompts.cjs');
 function normalizeExpansionOptions(value = {}) {
   const integer = (label, input, fallback, min, max = Number.MAX_SAFE_INTEGER) => {
@@ -92,7 +93,25 @@ function availableFigures(options, aiService, configStore) {
 function countFigures(content) {
   return (content.match(/!\[[^\]]*\]\(|^```\s*mermaid|<img\b/gim) || []).length;
 }
-async function augmentExpansion({direction,preferSvg,flowTable,participants,layoutPlan,onFigureFailure,onFigureSuccess,onFigureLimit,onlyFigures,app,aiService,technicalDiagramService,configStore,item,content,options,index,context,stopped,onStage,signal,checkpoint={},onCheckpoint,paused}) {
+function figureFailureReason(error) {
+  if (error?.figureReason) return error.figureReason;
+  // 远端异常可能包含完整网页、请求参数或凭据，不能直接存入项目。
+  switch (error?.code) {
+    case 'JSON_OUTPUT_TRUNCATED': return '模型输出达到长度上限，请缩小绘图范围。';
+    case 'JSON_STRUCTURE_INVALID': return '模型返回的图稿结构无效，请简化绘图要求。';
+    case 'AI_EMPTY_OUTPUT': return '模型未返回有效内容，请检查模型设置。';
+    case 'MODEL_ROUTING_EXHAUSTED':
+    case 'MODEL_ROUTING_COOLDOWN': return '当前没有可用的文本模型，请检查模型连接和额度。';
+    case 'UND_ERR_HEADERS_TIMEOUT':
+    case 'UND_ERR_BODY_TIMEOUT': return '模型请求超时，请检查网络和模型响应。';
+    case 'RENDER_WINDOW_FAILED': return '本地渲染窗口加载失败或超时，请重试。';
+    case 'ENOSPC': return '磁盘空间不足，无法保存配图。';
+    case 'EPERM':
+    case 'EACCES': return '无法写入配图，请检查工作区权限。';
+    default: return /JSON/.test(error?.message) ? '模型返回的图稿格式无效，请调整绘图要求。' : '配图未完成，请检查模型服务和配图设置。';
+  }
+}
+async function augmentExpansion({direction,svgDirection=direction,preferSvg,flowTable,participants,layoutPlan,onFigureFailure,onFigureSuccess,onFigureLimit,onFigureProgress,onlyFigures,app,aiService,technicalDiagramService,configStore,item,content,options,index,context,stopped,onStage,signal,checkpoint={},onCheckpoint,paused}) {
   options = availableFigures(options, aiService, configStore);
   const limit = options.maxFiguresPerSection ?? 4;
   const guard=()=>{if(stopped())throw new Error('扩写已停止，本次未完成的配图未写入。');};
@@ -125,8 +144,9 @@ async function augmentExpansion({direction,preferSvg,flowTable,participants,layo
     } catch (error) {
       content = content.slice(0, offset);
       if (stopped() || paused?.() || signal?.aborted || !onFigureFailure) throw error;
-      console.debug('[plan-expansion:figure-failed]', { stage:key, code:error.code });
-      onFigureFailure(key);
+      const reason = figureFailureReason(error);
+      console.debug('[plan-expansion:figure-failed]', { stage:key, code:error?.code, reason });
+      onFigureFailure(key, reason);
       return;
     }
     guard();
@@ -137,34 +157,35 @@ async function augmentExpansion({direction,preferSvg,flowTable,participants,layo
   // 指定 SVG 图型时优先绘制，避免其他方式先占满上限。自动匹配仍在其他方式未出图时补位。
   const prioritizeSvg = !flowTable && options.useSvgImages && (preferSvg || (options.svgMode && options.svgMode !== 'auto'));
   const drawSvg = () => stage('svg',true,async()=>{
-    onStage?.('illustrating','SVG 配图');
+    const label = flowTable ? '数据流向图与逐线说明表' : 'SVG 配图';
+    onStage?.('illustrating',label);
     const figures = require('./bidFigure.cjs');
-    const result = await figures.draw({app,aiService,title:item.title,content,direction,paired:false,layoutPlan,nodeId:item.id,kind:options.svgMode,theme:options.figureTheme,style:options.figureStyle,signal});
+    const result = await figures.draw({app,aiService,title:item.title,content,direction:svgDirection,paired:!!flowTable,participants,
+      layoutPlan,nodeId:item.id,kind:options.svgMode,theme:options.figureTheme,style:options.figureStyle,signal,
+      onProgress:({kind,phase,attempt,total})=>{
+        guard();
+        if (paused?.()) throw new Error('扩写已暂停');
+        const name = softwareFigures[kind]?.name || label;
+        onFigureProgress?.(`${name} · 第 ${attempt}/${total} 次 · ${phase}`);
+      },
+    });
     guard();
     content = figures.append(content,result);
   });
-  if (prioritizeSvg) await drawSvg();
   // 交互图和逐线表使用同一份受校验的连线，不能让两次生成各自编排编号。
-  if (flowTable && options.useSvgImages) {
-    await stage('svg',true,async()=>{
-      onStage?.('illustrating','数据流向图与逐线说明表');
-      const figures = require('./bidFigure.cjs');
-      const result = await figures.draw({app,aiService,title:item.title,content,kind:options.svgMode, paired:true,
-        direction,participants,theme:options.figureTheme,style:options.figureStyle,signal});
-      guard();
-      content = figures.append(content,result);
-    });
-  }
+  if (prioritizeSvg || (flowTable && options.useSvgImages)) await drawSvg();
   await stage('mermaid',!flowTable && options.useMermaidImages,async () => {
     onStage?.('illustrating', 'Mermaid 图');
     const result=await ask('Mermaid图','{"needed":true,"code":"flowchart TD\\nA[\\"步骤\\"] --> B[\\"验收\\"]"}');
-    if(result.needed){const code=String(result.code||'').trim();if(!code||code.length>20000||/```/.test(code))throw new Error('Mermaid 图代码无效。');const renderer=require('./localImageRenderService.cjs').createLocalImageRenderService();await renderer.renderMermaidToDataUrl(code);guard();content+=`\n\n\`\`\`mermaid\n${code}\n\`\`\``;}
+    if(result.needed){const code=String(result.code||'').trim();if(!code||code.length>20000||/```/.test(code))throw new Error('Mermaid 图代码无效。');const renderer=require('./localImageRenderService.cjs').createLocalImageRenderService();
+      const styled = require('../../src/shared/utils/mermaidSource.mjs').styleMermaid(code, options.figureTheme, options.figureStyle);
+      await renderer.renderMermaidToDataUrl(styled);guard();content+=`\n\n\`\`\`mermaid\n${styled}\n\`\`\``;}
   });
   await stage('html',!flowTable && options.useHtmlImages&&index<options.maxHtmlImages,async () => {
     const service=require('./htmlIllustrationService.cjs');
     const plan=service.planHtmlChart(item.title,content);
     if (plan) onStage?.('illustrating', 'HTML 配图');
-    if(plan){guard();const asset=await service.generateHtmlIllustration({app,aiService,signal,title:item.title,content,chartType:plan.type,itemId:item.id,focusText:plan.anchor,direction});guard();content+=`\n\n![${plan.type}](${asset.asset_url})`;}
+    if(plan){guard();const asset=await service.generateHtmlIllustration({app,aiService,signal,figureTheme:options.figureTheme,figureStyle:options.figureStyle,title:item.title,content,chartType:plan.type,itemId:item.id,focusText:plan.anchor,direction});guard();content+=`\n\n![${plan.type}](${asset.asset_url})`;}
   });
   await stage('diagram',!flowTable && options.useTechnicalDiagrams,async () => {
 

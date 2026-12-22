@@ -1,0 +1,58 @@
+.chapter-model-settings .chapter-model-field,
+.expansion-rewrite .chapter-model-field,
+.content-section-rewrite .chapter-model-field {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  font-size: 13px;
+}
+.chapter-model-field label {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.chapter-model-field small {
+  color: var(--yb-text-soft);
+  line-height: 1.6;
+  font-size: 12px;
+}
+.chapter-model-field :is(select, input[type=search]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 7px;
+  color: inherit;
+  background-color: var(--yb-bg-input, transparent);
+  text-overflow: ellipsis;
+}
+.chapter-model-settings .chapter-model-field select,
+.content-section-rewrite .chapter-model-field select {
+  appearance: auto;
+  background-image: none;
+}
+.chapter-model-settings summary small[role="alert"] { color: var(--yb-danger, #bf4545); }
+.expansion-rewrite .chapter-model-field { flex: 1 1 280px; }
+.expansion-rewrite .chapter-model-field label,
+.content-section-rewrite .chapter-model-field label { grid-template-columns: 88px minmax(0, 1fr); }
+.expansion-plan-editor .expansion-chapter-model {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.expansion-plan-editor .expansion-chapter-model label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.expansion-plan-editor .expansion-chapter-model select {
+  appearance: auto;
+  padding-inline-end: 6px;
+  text-overflow: ellipsis;
+}

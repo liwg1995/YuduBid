@@ -1,6 +1,9 @@
-const { contentChapters } = require('../../src/shared/utils/planChapters.mjs');
+const { contentChapters, contentFailureKind } = require('../../src/shared/utils/planChapters.mjs');
 const { bidScope } = require('./bidScopeWorkflow.cjs');
 const crypto = require('node:crypto');
+const { createSignature: createDuplicateCheckPayloadSignature } = require('./duplicateCheckFiles.cjs');
+const { scheduleAction, runSchedule } = require('./industrySchedules.cjs');
+const { revisionAction, runRevision } = require('./contentRevision.cjs');
 const { runBidAnalysisTask } = require('./bidAnalysisTask.cjs');
 const { runBidSectionExtractionTask } = require('./bidSectionExtractionTask.cjs');
 const { runContentGenerationTask, assertGenerationSettingsMatch } = require('./contentGenerationTask.cjs');
@@ -40,6 +43,14 @@ const taskDefinitions = {
     lockPolicy: 'group-exclusive',
     stateKey: 'technicalPlan',
     field: 'globalFactsTask',
+  },
+  'industry-schedule': {
+    label: '专项附表生成', group: 'technical-plan', groupLabel: '技术方案', step: 6,
+    lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'scheduleTask',
+  },
+  'content-revision': {
+    label: '全文调整', group: 'technical-plan', groupLabel: '技术方案', step: 6,
+    lockPolicy: 'group-exclusive', stateKey: 'technicalPlan', field: 'revisionTask',
   },
   'content-generation': {
     label: '正文生成',
@@ -103,13 +114,6 @@ function getWorkflowKind(payload) {
 function getProjectId(payload) {
   const projectId = payload?.projectId ?? payload?.project_id;
   return projectId === undefined || projectId === null ? undefined : String(projectId);
-}
-
-function createDuplicateCheckPayloadSignature(payload = {}) {
-  const files = [payload.tenderFile, ...(Array.isArray(payload.bidFiles) ? payload.bidFiles : [])]
-    .filter(Boolean)
-    .map((file) => `${file.file_path}|${file.size}|${file.modified_at}`);
-  return crypto.createHash('sha1').update(files.join('\n')).digest('hex');
 }
 
 function getPayloadSignature(type, payload) {
@@ -218,7 +222,7 @@ function createTask(type, payload) {
   };
 }
 
-function createTaskService({ app, aiService, technicalDiagramService, technicalPlanStore, rejectionCheckStore, duplicateCheckStore, knowledgeBaseService, duplicateCheckService, configStore, templateStore, credentialLibraryService }) {
+function createTaskService({ app, aiService, exportService, technicalDiagramService, technicalPlanStore, rejectionCheckStore, duplicateCheckStore, knowledgeBaseService, duplicateCheckService, configStore, templateStore, credentialLibraryService }) {
   const subscribers = new Set();
   const activeTasks = new Map();
   const activeTaskControls = new Map();
@@ -248,7 +252,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       copyPatchFields(patch, state, ['bidSections', 'selectedBidSectionId', 'bidSectionSource']);
       if (task.status === 'success') {
         copyPatchFields(patch, state, [
-          'step', 'bidAnalysisTasks', 'bidAnalysisTask', 'outlineData', 'outlineGenerationTask',
+          'step', 'tenderFile', 'bidAnalysisTasks', 'bidAnalysisTask', 'outlineData', 'outlineGenerationTask',
           'globalFacts', 'globalFactsTask', 'contentGenerationTask', 'contentGenerationOptions',
           'contentGenerationSections', 'contentGenerationPlans', 'contentGenerationRuntime',
           'generationSettingsSnapshot',
@@ -258,7 +262,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
 
     if (task.type === 'bid-analysis') {
       copyPatchFields(patch, state, ['bidAnalysisMode', 'bidAnalysisProgress', 'projectOverview', 'techRequirements', 'responseFileRequirements', 'bidAnalysisTasks']);
-      if (state.outlineData === null) {
+      if (state.outlineData === null || eventPatch.basisReset) {
         copyPatchFields(patch, state, [
           'outlineData', 'technicalVolume', 'generationSettingsSnapshot',
           'outlineGenerationTask',
@@ -467,6 +471,49 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     return { unavailableReferences:missing };
   }
 
+  // 只从当前项目读取失败范围。恢复时只认主进程保存的断点，不能退回整篇生成。
+  function startContentRetry(payload, plan, resume = false) {
+    const task = plan.contentGenerationTask;
+    const runtime = resume ? plan.contentGenerationRuntime : undefined;
+    const request = resume ? runtime.failureRetry : payload;
+    if (getWorkflowKind(payload) !== 'technical-plan' || plan.workflowKind === 'existing-plan-expansion'
+        || !['text', 'figure'].includes(request?.mode) || !Array.isArray(request.items) || !request.items.length
+        || (resume ? task?.status !== 'paused' : task?.status === 'paused' || isActiveTaskStatus(task?.status)
+          || task?.task_id !== payload.sourceTaskId)) {
+      throw Error('重试范围或任务状态已变化，请重新核对失败小节。');
+    }
+    const done = new Set(resume ? request.completed : []);
+    const chapters = new Map(contentChapters(plan.outlineData?.outline).map(item => [item.id, item]));
+    const items = request.items.map(row => {
+      const item = chapters.get(row?.id);
+      if (!item) throw Error('重试小节已变化或重复，请重新选择。');
+      chapters.delete(item.id);
+      const section = plan.contentGenerationSections?.[item.id];
+      const kind = contentFailureKind(section, item.content ?? section?.content);
+      if (!done.has(item.id) && (!kind || kind === 'validation' || kind !== row.kind ||
+          (kind === 'text') !== (request.mode === 'text') || (!resume && row.updatedAt !== section.updated_at))) {
+        throw Error(item.id + ' 的失败状态已变化，请重新核对。');
+      }
+      const svgMode = row.svgMode;
+      if (row.kind === 'svg' && (typeof svgMode !== 'string' || !(['auto','info','diagram'].includes(svgMode)
+          || Object.hasOwn(require('./bidFigureLayouts.cjs').layouts, svgMode)))) throw Error('请选择有效的 SVG 图型。');
+      return { id:item.id, kind:row.kind, svgMode:row.kind === 'svg' ? svgMode : undefined };
+    });
+    const input = { workflowKind:'technical-plan', projectId:getProjectId(payload), resume,
+      checkReferences:payload.checkReferences, skipReferenceIds:payload.skipReferenceIds };
+    if (request.mode === 'text') {
+      if (!resume) assertGenerationSettingsMatch(plan.generationSettingsSnapshot, plan.contentGenerationOptions);
+      const blocked = checkReferences(input, plan);
+      if (blocked) return blocked;
+    }
+    const failureRetry = { mode:request.mode, items, completed:[...done] };
+    const initial = { ...runtime, writingVersion:plan.tenderFile?.writing?.id, failureRetry };
+    console.debug('[content-retry]', { mode:request.mode, selected:items.length, completed:done.size, resume });
+    return startManagedTask('content-generation', input, context => runContentGenerationTask({
+      ...context, app, technicalDiagramService, configStore, templateStore, failureRetry,
+    }), { contentGenerationRuntime:initial });
+  }
+
   function startManagedTask(type, payload, runner, initialPartial = {}) {
     const existingTask = activeTasks.get(type);
     if (existingTask && isLiveTask(existingTask)) {
@@ -508,12 +555,15 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     activeTasks.set(type, task);
     const taskField = getTaskField(type);
     let currentTask = task;
-    const canAbort = ['outline-generation', 'bid-analysis'].includes(type)
+    const canAbort = ['outline-generation', 'bid-analysis', 'duplicate-analysis', 'content-revision', 'industry-schedule'].includes(type)
       || (type === 'content-generation' && taskWorkflowKind === 'existing-plan-expansion');
     let abortController = canAbort ? new AbortController() : null;
     let releaseOutlinePause = null;
     let pendingAnswer = null;
+    let meterWork;
     const taskControl = {
+      // 模型活动更新也沿用最近一次工作量，不将内部队列写入工作区。
+      setMeterWork(work) { meterWork = work; },
       pauseRequested: false,
       stopRequested: false,
       get signal() { return abortController?.signal; },
@@ -536,7 +586,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       requestStop() {
         if (this.stopRequested) return currentTask;
         this.stopRequested = true;
-        const stoppingMessage = abortController
+        const stoppingMessage = type === 'duplicate-analysis' ? '正在取消查重并释放文件。' : abortController
           ? '已请求停止，正在取消当前 AI 请求。'
           : '已请求停止，等待当前 AI 请求完成。';
         const stoppingLogs = [...(currentTask.logs || []).slice(-199), stoppingMessage];
@@ -630,9 +680,16 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         logs: partial.logs ? partial.logs : currentTask.logs,
         updated_at: now(),
       };
-      if (meter) currentTask.stats={...currentTask.stats,meter:meter.snapshot(currentTask.progress,currentTask.status)};
+      const content = currentTask.stats?.content;
+      if (content?.retry_total) currentTask.progress = Math.round(100 * content.retry_completed / content.retry_total);
+      if (meter) currentTask.stats={...currentTask.stats,meter:meter.snapshot(currentTask.progress, currentTask.status, meterWork)};
       activeTasks.set(type, currentTask);
       if (workspaceState) {
+        if (type === 'duplicate-analysis') {
+          duplicateCheckStore.saveAnalysisProgress({ analysisTask: currentTask });
+          emit(currentTask, { duplicateCheck: { ...workspaceState, analysisTask: currentTask } });
+          return currentTask;
+        }
         const persistedState = taskField ? updateWorkspaceState(definition, { [taskField]: currentTask }, taskWorkflowKind, taskProjectId) : workspaceState;
         emit(currentTask, buildSnapshot(definition, persistedState, currentTask, eventPatch));
       }
@@ -650,6 +707,10 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       emit(nextTask, buildSnapshot(definition, nextState, nextTask));
     };
     const previousState = loadWorkspaceState(definition, taskWorkflowKind, taskProjectId) || {};
+    if (type === 'content-generation' && taskWorkflowKind === 'technical-plan'
+        && !payload.resume && !initialPartial.contentGenerationRuntime && previousState.contentGenerationRuntime?.failureRetry) {
+      initialPartial = { ...initialPartial, contentGenerationRuntime:undefined };
+    }
     if (type === 'content-generation' && taskWorkflowKind === 'existing-plan-expansion') {
       const runtime = previousState.contentGenerationRuntime;
       // 启动和清理旧断点必须是同一次写入。即使读取知识库失败，也不能把旧任务接到新任务上。
@@ -660,6 +721,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
     const meter = definition.group === 'technical-plan' ? require('./taskMeter.cjs').createTaskMeter(payload?.resume ? previousState[taskField] : null) : null;
     if(meter) currentTask.stats={...currentTask.stats,meter:meter.snapshot()};
     const aiActivity = {
+      bidTask: definition.group === 'technical-plan',
       onUsage: meter ? (usage) => {
         meter.onUsage(usage);
         recordAiActivity({});
@@ -693,6 +755,18 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         : duplicateCheckStore;
     const runPromise = runWithAiRequestActivity(aiActivity, () => runner({ aiService, workspaceStore: runnerWorkspaceStore, knowledgeBaseService, updateTask, payload, taskControl, previousState })).catch((error) => {
       const stopped = canAbort && taskControl.stopRequested;
+      if (type === 'duplicate-analysis') {
+        const snapshot = duplicateCheckStore.loadDuplicateCheck();
+        if (snapshot.analysisTask?.task_id !== task.task_id) return;
+        const message = stopped ? '查重已取消，可重新查重。' : error.message || '查重中断，请重新查重。';
+        const finalTask = updateTask({
+          status: stopped ? 'stopped' : 'error', stop_requested: false,
+          logs: [...(currentTask.logs || []).slice(-199), message],
+          error: stopped ? undefined : message,
+        });
+        finishInterruptedDuplicateCheck(snapshot, finalTask, message);
+        return;
+      }
       const finalTask = updateTask(stopped
         ? { status: 'stopped', pause_requested: false, stop_requested: false, logs: [...(currentTask.logs || []).slice(-199), `${definition.label}已停止。`] }
         : { status: 'error', error: error.message || '任务执行失败' });
@@ -810,7 +884,7 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
           recoverInterruptedContentGenerationTask(plan, projectId);
           recoverInterruptedGlobalFactsTask(plan, projectId);
         }
-        for (const type of ['outline-generation', 'bid-analysis']) {
+        for (const type of ['outline-generation', 'bid-analysis', 'content-revision', 'industry-schedule']) {
           const active = activeTasks.get(type);
           if (active && active.workflow_kind === workflowKind && (active.project_id || 'default') === projectId) continue;
           const definition = getTaskDefinition(type);
@@ -818,6 +892,8 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
           if (!task || !['running', 'pausing', 'stopping', 'paused'].includes(task.status)) continue;
           const message = type === 'bid-analysis'
             ? '上次招标文件解析因应用关闭而中断，可以继续解析未完成项。'
+            : type === 'industry-schedule' ? '上次专项附表生成中断，草稿已保留。'
+            : type === 'content-revision' ? '上次全文调整中断，正文未改动。请打开全文调整查看进度。'
             : '上次目录生成因应用关闭而中断，请重新生成目录。';
           const recovered = {
             ...task,
@@ -908,20 +984,31 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
       return;
     }
     const state = duplicateCheckStore.loadDuplicateCheck() || {};
-    if (state.analysisTask?.status !== 'running') {
+    if (!['running', 'stopping'].includes(state.analysisTask?.status)) {
       return;
     }
-    const message = '上次标书查重分析未完成，请重新分析';
-    const markAnalysis = (analysis) => analysis?.status === 'running'
-      ? { ...analysis, status: 'error', progress: 100, message, updated_at: now() }
-      : analysis;
+    const stopped = state.analysisTask.status === 'stopping';
+    const message = stopped ? '上次查重已取消，可重新查重。' : '上次标书查重分析未完成，请重新分析';
     const recoveredTask = {
       ...state.analysisTask,
-      status: 'error',
+      status: stopped ? 'stopped' : 'error',
       progress: 100,
       logs: [message],
-      error: message,
+      error: stopped ? undefined : message,
       updated_at: now(),
+    };
+    finishInterruptedDuplicateCheck(state, recoveredTask, message);
+  }
+
+  function finishInterruptedDuplicateCheck(state, recoveredTask, message) {
+    const markAnalysis = analysis => {
+      if (!['running', 'pending'].includes(analysis?.status)) return analysis;
+      const status = recoveredTask.status === 'stopped' ? 'stopped' : 'error';
+      const next = { ...analysis, status, message, updated_at: now() };
+      for (const key of ['extraction', 'metadataExtraction', 'contentExtraction']) {
+        if (['running', 'pending'].includes(next[key]?.status)) next[key] = { ...next[key], status };
+      }
+      return next;
     };
     const nextState = duplicateCheckStore.updateDuplicateCheck({
       analysisTask: recoveredTask,
@@ -944,6 +1031,36 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
 
   return {
     subscribe,
+    industrySchedules(request) {
+      if (!request.projectId || getWorkflowKind(request) !== 'technical-plan') throw Error('请在方案生成项目中打开专项附表。');
+      const scope = { workflowKind: 'technical-plan', projectId: getProjectId(request) };
+      const store = technicalPlanStore.forWorkflow(scope.workflowKind, scope.projectId);
+      return scheduleAction(store, request, {
+        exporter: exportService,
+        busy: () => [...activeTasks.values()].some(task => task.group === 'technical-plan' && isLiveTask(task)),
+        start: input => ({ task: startManagedTask('industry-schedule', { ...scope, input }, runSchedule) }),
+        stop: taskId => {
+          const task = getMatchingTask('industry-schedule', scope);
+          if (!task || task.task_id !== taskId || !isLiveTask(task)) throw Error('附表任务已结束。');
+          return { task: activeTaskControls.get('industry-schedule').requestStop() };
+        },
+      });
+    },
+    contentRevision(request) {
+      if (getWorkflowKind(request) !== 'technical-plan') throw Error('请在方案生成项目中打开全文调整。');
+      const scope = { workflowKind: 'technical-plan', projectId: getProjectId(request) || 'default' };
+      const store = technicalPlanStore.forWorkflow(scope.workflowKind, scope.projectId);
+      return revisionAction(store, request, {
+        busy: () => [...activeTasks.values()].some(task => task.group === 'technical-plan' && isLiveTask(task)),
+        start: draft => ({ task: startManagedTask('content-revision', { ...scope, draft }, runRevision) }),
+        stop: taskId => {
+          const task = getMatchingTask('content-revision', scope);
+          if (!task || task.task_id !== taskId || !isLiveTask(task)) throw Error('调整任务已结束。');
+          return { task: activeTaskControls.get('content-revision').requestStop() };
+        },
+        reload: () => technicalPlanStore.loadTechnicalPlan(scope),
+      });
+    },
     startBidSectionExtraction(payload) {
       const plan = technicalPlanStore.loadTechnicalPlan({ workflowKind: getWorkflowKind(payload), projectId: getProjectId(payload) }) || {};
       const hasDownstream = Boolean(Object.keys(plan.bidAnalysisTasks || {}).length
@@ -976,10 +1093,11 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         const done = { ...task, workflow_kind:'technical-plan', project_id:getProjectId(payload), status:apply ? 'success' : 'stopped',
           error:undefined, stats:{ meter:task.stats.meter }, updated_at:now(), logs:[apply ? '新解析已应用。' : '已放弃本次解析，原稿保留。'] };
         const saved = store.updateTechnicalPlan({ bidAnalysisTask:done, ...(apply && {
-          bidAnalysisMode:review.mode, bidAnalysisTasks:review.items, outlineData:null, generationSettingsSnapshot:undefined,
+          bidAnalysisMode:review.mode, bidAnalysisTasks:review.items,
+          ...(!plan.tenderFile?.writing && !plan.generationSettingsSnapshot?.preserveReviewedText && { outlineData:null, generationSettingsSnapshot:undefined }),
           globalFacts:[], globalFactsTask:undefined, outlineGenerationTask:undefined,
         }) });
-        emit(done, buildSnapshot(getTaskDefinition('bid-analysis'), saved, done));
+        emit(done, buildSnapshot(getTaskDefinition('bid-analysis'), saved, done, { basisReset:apply }));
         return done;
       }
       return startManagedTask('bid-analysis', payload, runBidAnalysisTask);
@@ -1082,7 +1200,19 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         previousState, payload, aiService, configStore, knowledgeBaseService, previewOnly:true,
       });
     },
+    retryContentGeneration(payload) {
+      return startContentRetry(payload, technicalPlanStore.loadTechnicalPlan(payload) || {});
+    },
     startContentGeneration(payload) {
+      if (payload?.resume) {
+        const state = technicalPlanStore.loadTechnicalPlan(payload);
+        if (state?.contentGenerationRuntime?.writingVersion !== state?.tenderFile?.writing?.id)
+          throw Error('写作依据已变化，请重新选择章节后开始。');
+        if (getWorkflowKind(payload) === 'technical-plan' && (state?.contentGenerationRuntime?.failureRetry || state?.contentGenerationTask?.stats?.content?.retry_mode)) {
+          if (!state.contentGenerationRuntime?.failureRetry) throw Error('缺少重试断点，请结束暂停任务后重新选择小节。');
+          return startContentRetry(payload, state, true);
+        }
+      }
       if (getWorkflowKind(payload) === 'technical-plan' || (payload.checkReferences && !payload.retryFiguresOnly)) {
         const blocked = checkReferences(payload, technicalPlanStore.loadTechnicalPlan(payload));
         if (blocked) return blocked;
@@ -1163,6 +1293,14 @@ function createTaskService({ app, aiService, technicalDiagramService, technicalP
         throw new Error('标书查重任务服务尚未初始化');
       }
       return startManagedTask('duplicate-analysis', payload, duplicateCheckService.runAnalysisTask);
+    },
+    async stopDuplicateAnalysis(taskId) {
+      const type = 'duplicate-analysis';
+      const task = activeTasks.get(type);
+      if (!task || !taskId || task.task_id !== taskId || !isActiveTaskStatus(task.status)) return false;
+      activeTaskControls.get(type).requestStop();
+      await activeTaskRuns.get(type);
+      return true;
     },
     getActiveTasks() {
       recoverInterruptedPlanExpansionTasks();

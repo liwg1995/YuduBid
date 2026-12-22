@@ -97,7 +97,7 @@ function createScopedApp(app, scopeName) {
   };
 }
 
-function createTechnicalPlanStoreRouter({ app, aiService, fileService, technicalPlanStore, existingPlanExpansionStore, knowledgeBaseStore }) {
+function createTechnicalPlanStoreRouter({ app, aiService, fileService, technicalPlanStore, existingPlanExpansionStore, knowledgeBaseStore, templateStore, credentialLibraryService }) {
   const registryPath = path.join(app.getPath('userData'), 'workspace', 'technical-plan', 'projects.json');
   const storeCache = new Map();
   const legacyProjectNames = {
@@ -219,7 +219,7 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
     const scopeName = path.join('technical-plan-projects', workflowKind, normalizeProjectId(projectId));
     const scopedApp = createScopedApp(app, scopeName);
     const database = createSqliteDatabase(scopedApp, app);
-    const store = createTechnicalPlanStore({ app: scopedApp, db: database.db, fileService, knowledgeBaseStore });
+    const store = createTechnicalPlanStore({ app: scopedApp, db: database.db, fileService, knowledgeBaseStore, credentialLibraryService });
     if (workflowKind === 'existing-plan-expansion') {
       store.switchWorkflowKind('existing-plan-expansion');
     }
@@ -240,6 +240,7 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
       workflowKind,
       projectId,
       projectName: project.name || legacyProjectNames[workflowKind],
+      initialExportTemplateId: project.initialExportTemplateId,
     };
   };
   const withoutWorkflowKind = (payload = {}) => {
@@ -295,6 +296,7 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
       const timestamp = now();
       const project = {
         id: createProjectId(),
+        initialExportTemplateId: templateStore?.defaultId() || undefined,
         workflowKind,
         name: String(payload.projectName || payload.name || '').trim() || `技术方案项目 ${registry.projects.filter((item) => item.workflowKind === workflowKind).length + 1}`,
         created_at: timestamp,
@@ -363,7 +365,8 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
     },
     getTenderParsedSource(payload) {
       const store = pickStore(payload);
-      return { markdown: store.readTenderMarkdownForGeneration(), name: store.loadTechnicalPlan().tenderFile?.fileName };
+      // 商务模板提取需要主文件原有表格和段落结构。
+      return { markdown: store.readPrimaryTenderForSection(), name: store.loadTechnicalPlan().tenderFile?.fileName };
     },
     getScoringCoverage(payload) {
       const { getCurrentCoverageReport } = require('../services/scoringCoverage.cjs');
@@ -371,6 +374,14 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
     },
     getTenderSource(payload) {
       return pickStore(payload).getTenderSource();
+    },
+    async reviewTenderRequirements(payload) {
+      const result = await pickStore(payload).reviewTenderRequirements(payload);
+      return result?.state ? { ...result, state:withProjectMeta(result.state,payload) } : result;
+    },
+    async manageTenderFiles(payload) {
+      const result = await pickStore(payload).manageTenderFiles(payload, aiService);
+      return result?.state ? { ...result, state:withProjectMeta(result.state,payload) } : result;
     },
     importTenderDocument(payload) {
       const result = pickStore(payload).importTenderDocument();
@@ -485,8 +496,11 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
       return withProjectMeta(pickStore(payload).saveOutlineConfig(withoutWorkflowKind(payload)), payload);
     },
     saveOutline(payload) {
-      const outlineData = payload?.outlineData || payload;
-      return withProjectMeta(pickStore(payload).saveOutline(outlineData), payload);
+      const store = pickStore(payload);
+      const saved = payload?.undoDeletionToken
+        ? store.undoOutlineDeletion(payload.undoDeletionToken)
+        : store.saveOutline(payload?.outlineData || payload, payload?.removedKey);
+      return withProjectMeta(saved, payload);
     },
     saveTechnicalVolume(payload = {}) {
       return withProjectMeta(pickStore(payload).saveTechnicalVolume(payload.technicalVolume || payload), payload);
@@ -543,6 +557,8 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'technical-plan:delete-project',
     'technical-plan:switch-project',
     'technical-plan:import-tender-document',
+    'technical-plan:tender-files',
+    'technical-plan:tender-requirements',
     'technical-plan:read-plan-expansion-preview',
     'technical-plan:prepare-plan-expansion',
     'technical-plan:import-original-plan-document',
@@ -557,6 +573,8 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'technical-plan:save-global-facts',
     'technical-plan:save-content-generation-options',
     'technical-plan:save-chapter-content',
+    'technical-plan:industry-schedules',
+    'technical-plan:content-revision',
     'technical-plan:clear',
     'feasibility-report:list-projects',
     'feasibility-report:create-project',
@@ -632,13 +650,16 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'tasks:preview-plan-expansion',
     'tasks:suggest-expansion-direction',
     'tasks:start-content-generation',
+    'tasks:retry-content-generation',
     'tasks:pause-content-generation',
     'tasks:stop-content-generation',
     'tasks:start-rejection-items-extraction',
     'tasks:start-rejection-check',
     'tasks:start-duplicate-analysis',
+    'tasks:stop-duplicate-analysis',
     'tasks:get-active',
     'bid-templates:list',
+    'bid-templates:set-default',
     'bid-templates:get',
     'bid-templates:create',
     'bid-templates:update',
@@ -690,7 +711,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   registerAiIpc({ aiService });
   registerFileIpc({ fileService });
   let credentialLibraryService;
-  registerExportIpc({ exportService, getCredentialLibraryService: () => credentialLibraryService, getTenderSource: (payload) => agentServices?.technicalPlanStore?.getTenderSource(payload), getTenderParsedSource: (payload) => agentServices?.technicalPlanStore?.getTenderParsedSource(payload), getScoringCoverage: (payload) => agentServices?.technicalPlanStore?.getScoringCoverage(payload) });
+  registerExportIpc({ exportService, getResponseStore: projectId => agentServices.technicalPlanStore.forWorkflow('technical-plan', projectId), getCredentialLibraryService: () => credentialLibraryService, getTenderSource: (payload) => agentServices?.technicalPlanStore?.getTenderSource(payload), getTenderParsedSource: (payload) => agentServices?.technicalPlanStore?.getTenderParsedSource(payload), getScoringCoverage: (payload) => agentServices?.technicalPlanStore?.getScoringCoverage(payload) });
   registerFactoryIpc(createFactoryService({ app, aiService, fileService, exportService, dialog, shell }));
   registerCodeGenerationIpc({ codeGenerationService });
   registerOfficialDocumentIpc({ officialDocumentService });
@@ -709,13 +730,13 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     const existingPlanExpansionDatabase = createSqliteDatabase(existingPlanExpansionApp, app);
     const knowledgeBaseStore = createKnowledgeBaseStore({ app, db: sqliteDatabase.db });
     credentialLibraryService = createCredentialLibraryService({ app, db: sqliteDatabase.db });
-    templateStore = createTemplateStore({ app, db: sqliteDatabase.db });
+    templateStore = createTemplateStore({ app, db: sqliteDatabase.db, configStore });
     const knowledgeBaseService = createKnowledgeBaseService({ app, aiService, configStore, knowledgeBaseStore });
     const knowledgeImageService = createKnowledgeImageService({ app, db: sqliteDatabase.db });
     registerKnowledgeBaseCapabilities(pluginManager.capabilityRegistry, knowledgeBaseService, {
       onWorkspaceChanged: (sectionId, plugin) => pluginManager.notifyWorkspaceChanged(sectionId, plugin),
     });
-    const technicalPlanStore = createTechnicalPlanStore({ app, db: sqliteDatabase.db, fileService, knowledgeBaseStore });
+    const technicalPlanStore = createTechnicalPlanStore({ app, db: sqliteDatabase.db, fileService, knowledgeBaseStore, credentialLibraryService });
     const existingPlanExpansionStore = createTechnicalPlanStore({
       app: existingPlanExpansionApp,
       db: existingPlanExpansionDatabase.db,
@@ -728,6 +749,8 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
       technicalPlanStore,
       existingPlanExpansionStore,
       knowledgeBaseStore,
+      templateStore,
+      credentialLibraryService,
     });
     const feasibilityReportStoreRouter = createFeasibilityReportStoreRouter({ app, fileService });
     registerFeasibilityReportCapabilities(pluginManager.capabilityRegistry, feasibilityReportStoreRouter);
@@ -741,7 +764,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
       onWorkspaceChanged: (sectionId, plugin) => pluginManager.notifyWorkspaceChanged(sectionId, plugin),
     });
     const duplicateCheckService = createDuplicateCheckService({ app, configStore, workspaceStore: duplicateCheckStore });
-    const taskService = createTaskService({ app, aiService, technicalDiagramService, technicalPlanStore: technicalPlanStoreRouter, rejectionCheckStore, duplicateCheckStore, knowledgeBaseService, duplicateCheckService, configStore, templateStore, credentialLibraryService });
+    const taskService = createTaskService({ app, aiService, exportService, technicalDiagramService, technicalPlanStore: technicalPlanStoreRouter, rejectionCheckStore, duplicateCheckStore, knowledgeBaseService, duplicateCheckService, configStore, templateStore, credentialLibraryService });
     agentServices = { technicalPlanStore: technicalPlanStoreRouter, taskService, knowledgeBaseService, presalesWorkbenchService, officialDocumentService, grantApplicationService, projectManagementService, thesisTutorService, softwareCopyrightService, patentGenerationService };
     refreshAgentHost(configStore.load());
     registerBidReviewCapabilities(pluginManager.capabilityRegistry, {
@@ -769,7 +792,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     registerDuplicateCheckIpc({ duplicateCheckStore, checkResultExportService });
     registerRejectionCheckIpc({ rejectionCheckStore, checkResultExportService });
     registerTaskIpc({ taskService });
-    registerStorageIpc({ storageSpaceService: createStorageSpaceService({ app, db: sqliteDatabase.db, taskService, browserSession: require('electron').session.defaultSession }) });
+    registerStorageIpc({ storageSpaceService: createStorageSpaceService({ app, db: sqliteDatabase.db, taskService, shell, browserSession: require('electron').session.defaultSession }) });
   } catch (error) {
     registerUnavailableTechnicalPlanIpc(error);
   }

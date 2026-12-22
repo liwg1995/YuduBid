@@ -13,6 +13,7 @@ interface Props {
 /** 进度表示处理量，只有成功状态才表示本维度完成；失败保留具体依据。 */
 export default function DuplicateAnalysisFeedback({ label, outcome, status, progress = 0, message, failures = [] }: Props) {
   if (status === 'pending') return null;
+  if (status === 'stopped') return <div className="duplicate-dimension-feedback" role="status">{label}分析已取消，本轮未完成比对。</div>;
   return <div className={`duplicate-dimension-feedback is-${status}`}>
     {outcome && outcome !== '已完成'
       ? <strong role={status === 'error' ? 'alert' : 'status'}>{label} · {outcome}</strong>

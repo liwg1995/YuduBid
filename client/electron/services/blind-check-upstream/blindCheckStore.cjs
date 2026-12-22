@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { copyWorkspaceFileSync } = require('../../utils/workspaceCopy.cjs');
 const path = require('node:path');
 const { getBlindCheckDir, getBlindCheckFixedDir, getBlindCheckSourceDir, getBlindCheckTenderDir, getWorkspaceDir } = require('../../utils/paths.cjs');
 const { DEFAULT_PRESET_ID, findBuiltinPreset, listBuiltinPresets, normalizeFixRules, normalizeProfile } = require('./blindCheckPresets.cjs');
@@ -509,7 +510,7 @@ function createBlindCheckStore({ app, db, taskLogStore, credentialLibraryService
     let stats;
     try {
       stats = fs.statSync(originalPath);
-      fs.copyFileSync(originalPath, storedPath);
+      copyWorkspaceFileSync(originalPath, storedPath);
     } catch (error) {
       fs.rmSync(storedPath, { force: true });
       if (error?.code === 'ENOENT') throw new Error(`找不到文件「${path.basename(originalPath)}」，可能已被移动或删除，请重新选择`);

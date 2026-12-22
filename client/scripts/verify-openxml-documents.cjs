@@ -28,6 +28,9 @@ try {
   const valid = source(document('<w:body><w:p><w:r><w:t>项目概述</w:t></w:r></w:p><w:sectPr/></w:body>'));
   const inputs = { '原稿.docx': valid, '根节点缺失.docx': source(''), '正文缺失.docx': source(document('')) };
   for (const [name, bytes] of Object.entries(inputs)) fs.writeFileSync(path.join(workspace, name), bytes);
+  const readOnly = path.join(workspace, '只读原稿.docx');
+  fs.writeFileSync(readOnly, valid);
+  fs.chmodSync(readOnly, 0o400);
   const ranges = JSON.stringify({ version: 1, chapters: [{ title: '项目概述', startBlock: 0, endBlock: 1 }] });
   for (const name of ['正文缺失', '旧稿']) fs.writeFileSync(path.join(workspace, name + '.chapters.json'), ranges, 'utf8');
   fs.writeFileSync(path.join(workspace, '旧稿.docx'), valid);
@@ -43,6 +46,7 @@ try {
     conflict: extract('原稿.docx', '原稿.docx'),
     blocked: extract('原稿.docx', '占用.docx'),
     extract: extract('原稿.docx', '摘录.docx'),
+    readOnly: extract('只读原稿.docx', '可编辑副本.docx'),
     replace: extract('原稿.docx', '摘录.docx'),
     valid: { action: 'scan-template-fields', input: '摘录.docx' },
     sample: render,
@@ -77,13 +81,18 @@ try {
   for (const [name, bytes] of Object.entries(inputs)) assert.deepEqual(fs.readFileSync(path.join(workspace, name)), bytes);
   const xml = file => new AdmZip(file).readAsText('word/document.xml');
   assert.match(xml(path.join(workspace, '摘录.docx')), /项目概述/);
+  assert.match(xml(path.join(workspace, '可编辑副本.docx')), /项目概述/);
+  assert(fs.statSync(path.join(workspace, '可编辑副本.docx')).mode & 0o200);
+  assert.equal(fs.statSync(readOnly).mode & 0o200, 0);
+  assert.deepEqual(fs.readFileSync(readOnly), valid);
+  fs.chmodSync(readOnly, 0o600);
   assert.match(xml(path.join(dir('sample'), 'preview.docx')), /样张预览/);
   assert.match(xml(path.join(dir('whole'), 'preview.docx')), /原有章节[\s\S]*新增章节/);
   assert.deepEqual(fs.readFileSync(path.join(workspace, '旧稿.docx')), valid);
   assert.equal(fs.readFileSync(path.join(workspace, '旧稿.chapters.json'), 'utf8'), ranges);
   assert.equal(fs.readFileSync(path.join(workspace, '占用.chapters.json'), 'utf8'), '原索引');
   assert(!fs.readdirSync(workspace).some(name => name.startsWith('.')));
-  console.log('[openxml] 10 项文档任务通过，原稿保留，异常任务未写出文件，后续提取、扫描、样张与整本导出正常');
+  console.log(`[openxml] ${results.length} 项文档任务通过，只读原稿保留，异常任务未写出文件，后续提取、扫描、样张与整本导出正常`);
 } finally {
   fs.rmSync(workspace, { recursive: true, force: true });
 }

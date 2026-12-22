@@ -10,17 +10,18 @@ export function expansionWords(value) {
   return expansionText(value).replace(/\s/g, '').length;
 }
 
-export function repeatedParagraphs(chapters) {
+export function repeatedParagraphs(chapters, onRepeat) {
   const seen = new Map(), warnings = new Map();
   for (const item of chapters) {
     for (const paragraph of expansionText(item.content).split(/\n+/)) {
       const key = paragraph.replace(/[\s，。、；：！？]/g, '');
       if (key.length < 40) continue;
       const first = seen.get(key);
-      if (first && first !== item.id) {
-        warnings.set(first, item.id);
-        warnings.set(item.id, first);
-      } else seen.set(key, item.id);
+      if (first && first.id !== item.id) {
+        warnings.set(first.id, item.id);
+        warnings.set(item.id, first.id);
+        onRepeat?.(first, { id: item.id, paragraph });
+      } else seen.set(key, { id: item.id, paragraph });
     }
   }
   return warnings;

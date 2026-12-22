@@ -24,6 +24,52 @@ try {
     assert.equal(JSON.stringify(store.loadTechnicalPlan()), before);
     store.updateTechnicalPlan({ [field]: { task_id: 'busy', type, status: 'stopped', logs: [], progress: 10 } });
   }
+  const original = store.loadTechnicalPlan();
+  let rootItem = original.outlineData.outline[0];
+  let child = rootItem.children[0];
+  const removeChild = () => store.saveOutline({ outline: [{ ...rootItem, children: [] }] }, child.chapterKey);
+  const removeAll = () => store.saveOutline({ outline: [] }, rootItem.chapterKey);
+  const first = removeChild();
+  assert(first.undoDeletionToken);
+  assert(!first.outlineData.outline[0].children);
+  assert.deepEqual(first.contentGenerationSections, {});
+  assert.deepEqual(first.globalFacts, []);
+  const second = removeAll();
+  assert.equal(second.outlineData, null);
+  assert.throws(() => store.undoOutlineDeletion(first.undoDeletionToken), /失效/);
+  assert.throws(() => store.undoOutlineDeletion('其他项目'), /失效/);
+  assert.deepEqual(store.undoOutlineDeletion(second.undoDeletionToken).outlineData, first.outlineData);
+  assert.throws(() => store.undoOutlineDeletion(second.undoDeletionToken), /失效/);
+  assert.throws(() => removeChild(), /目录已变化/);
+
+  store.updateTechnicalPlan({
+    outlineData: original.outlineData, globalFacts: original.globalFacts, contentGenerationRuntime: original.contentGenerationRuntime,
+    contentGenerationSections: original.contentGenerationSections, contentGenerationPlans: original.contentGenerationPlans,
+  });
+  store.saveTechnicalVolume({ nodeIds: ['1'] });
+  const prior = store.loadTechnicalPlan();
+  rootItem = prior.outlineData.outline[0];
+  child = rootItem.children[0];
+  const deleted = removeAll();
+  database.db.exec("CREATE TEMP TRIGGER rollback_undo BEFORE INSERT ON technical_plan_outline_nodes BEGIN SELECT RAISE(ABORT,'模拟还原失败'); END");
+  assert.throws(() => store.undoOutlineDeletion(deleted.undoDeletionToken), /模拟还原失败/);
+  assert.equal(store.loadTechnicalPlan().outlineData, null);
+  database.db.exec('DROP TRIGGER rollback_undo');
+  const restored = store.undoOutlineDeletion(deleted.undoDeletionToken);
+  for (const key of ['outlineData', 'technicalVolume', 'contentGenerationSections', 'contentGenerationRuntime',
+    'contentGenerationPlans', 'globalFacts', 'contentGenerationTask', 'globalFactsTask']) {
+    assert.deepEqual(restored[key], prior[key], key);
+  }
+  assert.deepEqual(database.db.pragma('foreign_key_check'), []);
+  const stale = removeChild();
+  store.updateTechnicalPlan({ globalFacts: [{ id: 'fact-new', title: '新增', content: '保留' }] });
+  assert.throws(() => store.undoOutlineDeletion(stale.undoDeletionToken), /已变化/);
+  assert.equal(store.loadTechnicalPlan().globalFacts[0].content, '保留');
+  const locked = removeAll();
+  store.updateTechnicalPlan({ contentGenerationTask: { status: 'paused', task_id: 'busy' } });
+  assert.throws(() => store.undoOutlineDeletion(locked.undoDeletionToken), /尚未结束/);
+  store.updateTechnicalPlan({ contentGenerationTask: undefined });
+  console.log('单步撤销目录删除、空树恢复、事务回滚、旧版本拦截和章节数据还原通过');
   const saved = store.saveOutline({ outline: [{ ...outline.outline[0], description: '新描述' }] });
   assert.equal(saved.outlineData.outline[0].description, '新描述');
   assert.equal(saved.outlineData.outline[0].content || '', '');

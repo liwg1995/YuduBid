@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { copyWorkspaceFileSync } = require('../utils/workspaceCopy.cjs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { dialog } = require('electron');
@@ -63,7 +64,18 @@ function systemTemplate(templateId) {
   };
 }
 
-function createTemplateStore({ app, db }) {
+function createTemplateStore({ app, db, configStore }) {
+  function defaultId() {
+    const id = configStore?.load().bid_default_template_id;
+    return id && get(id) ? id : '';
+  }
+
+  function setDefault(id) {
+    if (typeof id !== 'string' || (id && !get(id))) throw new Error('模板不存在或已被删除');
+    configStore.save({ bid_default_template_id: id });
+    return list();
+  }
+
   const assetDir = path.join(app.getPath('userData'), 'workspace', 'template-assets');
 
   function isManagedAsset(filePath) {
@@ -303,7 +315,7 @@ function createTemplateStore({ app, db }) {
     const sourceDir = path.join(assetDir, 'word-sources');
     fs.mkdirSync(sourceDir, { recursive: true });
     const savedPath = path.join(sourceDir, `${crypto.randomUUID()}.docx`);
-    fs.copyFileSync(filePath, savedPath);
+    copyWorkspaceFileSync(filePath, savedPath);
     let template;
     try {
       template = create({ ...config, source_manifest: { ...manifest, source_path: savedPath } });
@@ -335,7 +347,7 @@ function createTemplateStore({ app, db }) {
 
     fs.mkdirSync(assetDir, { recursive: true });
     const targetPath = path.join(assetDir, `cover-logo-${Date.now()}-${crypto.randomUUID()}${extension}`);
-    fs.copyFileSync(sourcePath, targetPath);
+    copyWorkspaceFileSync(sourcePath, targetPath);
     return { canceled: false, path: targetPath, dataUrl: imageDataUrl(targetPath) };
   }
 
@@ -343,11 +355,12 @@ function createTemplateStore({ app, db }) {
     return { dataUrl: imageDataUrl(filePath) };
   }
   function list() {
+    const preferred = defaultId();
     return [...SYSTEM_EXPORT_TEMPLATES.map((item) => systemTemplate(item.template_id)), ...db.prepare(`
       SELECT template_id, template_name, config_json, created_at, updated_at
       FROM bid_export_templates
       ORDER BY updated_at DESC, created_at DESC
-    `).all().map(templateFromRow)];
+    `).all().map(templateFromRow)].map(item => ({ ...item, isDefault: item.template_id === preferred }));
   }
 
   function get(templateId) {
@@ -412,6 +425,8 @@ function createTemplateStore({ app, db }) {
 
   return {
     list,
+    setDefault,
+    defaultId,
     get,
     create,
     duplicate,

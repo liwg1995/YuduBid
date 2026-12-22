@@ -1,0 +1,82 @@
+.app-dialog-card.revision-dialog {
+  width: min(1020px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  color: var(--yb-text);
+  font-size: 14px;
+}
+.revision-dialog .app-dialog-card-head p { max-height: 90px; overflow: auto; overflow-wrap: anywhere; }
+.revision-dialog .app-dialog-actions { align-items: center; border-top: 1px solid var(--yb-border-soft); }
+.revision-dialog small { font-size: 13px; color: var(--yb-text-soft); line-height: 1.6; }
+.revision-dialog .app-dialog-actions small { margin-right: auto; }
+.revision-dialog label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.revision-dialog input[type=checkbox] { flex-shrink: 0; margin: 0; accent-color: var(--yb-primary); }
+.revision-dialog :is(input[type=text], input[type=search], textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 9px 12px;
+  background: var(--yb-control-bg);
+  color: var(--yb-text);
+  border: 1px solid var(--yb-border);
+  border-radius: 7px;
+  font: inherit;
+  line-height: 1.6;
+}
+.revision-columns {
+  display: grid;
+  grid-template-columns: minmax(230px, 33%) minmax(0, 1fr);
+  gap: 20px;
+  min-height: 300px;
+  height: clamp(340px, 51vh, 490px);
+}
+.revision-review { height: clamp(360px, 58vh, 620px); }
+.revision-sidebar, .revision-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.revision-sidebar { border: 1px solid var(--yb-border-soft); border-radius: 9px; padding: 12px; }
+.revision-columns :is(.revision-sidebar,.revision-detail) > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.revision-columns header strong { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.revision-columns header label { flex-shrink: 0; font-size: 13px; }
+.revision-scroll, .revision-form { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; overflow-wrap: anywhere; }
+.revision-sidebar .revision-scroll > :is(button,label) {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  padding: 9px 8px;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--yb-text);
+  border: none;
+}
+.revision-sidebar button { justify-content: space-between; gap: 8px; }
+.revision-sidebar button small { white-space: nowrap; }
+.revision-sidebar .revision-scroll > :is(button,label):hover { background: var(--yb-control-bg); }
+.revision-sidebar .revision-scroll > button[aria-pressed=true], .revision-modes button[aria-pressed=true] {
+  color: var(--yb-primary);
+  background: color-mix(in srgb, var(--yb-primary) 14%, transparent);
+  font-weight: 600;
+}
+.revision-form { display: flex; flex-direction: column; gap: 15px; padding: 2px 8px 4px 2px; }
+.revision-form label { flex-direction: column; align-items: stretch; }
+.revision-form textarea { resize: vertical; min-height: 104px; }
+.revision-modes { display: flex; gap: 4px; padding: 4px; background: var(--yb-control-bg); border-radius: 8px; }
+.revision-modes button { flex: 1; padding: 9px; font: inherit; border: 0; background: transparent; color: var(--yb-text-soft); border-radius: 6px; }
+.revision-notice { margin: 0; background: var(--yb-control-bg); border-left: 3px solid var(--yb-primary); padding: 10px 14px; line-height: 1.6; font-size: 13px; color: var(--yb-text-soft); overflow-wrap: anywhere; }
+.revision-progress, .revision-blank { padding: 42px 20px; color: var(--yb-text-soft); text-align: center; }
+.revision-detail > .revision-scroll { padding-right: 6px; }
+.revision-detail .revision-notice { margin-bottom: 10px; }
+.revision-dialog label.revision-change { display: grid; padding: 14px; margin-bottom: 10px; border: 1px solid var(--yb-border-soft); border-radius: 8px; }
+.revision-dialog label.revision-change[data-picked=true] { border-color: var(--yb-primary); }
+.revision-change > span { display: flex; gap: 10px; align-items: baseline; line-height: 1.65; white-space: pre-wrap; }
+.revision-change > span:first-child { align-items: center; font-weight: 600; }
+.revision-change > span small { flex: 0 0 auto; font-weight: 400; }
+.revision-change > span:first-child small { flex: 1; }
+.revision-change :is(del,ins) { text-decoration: none; border-radius: 3px; color: inherit; }
+.revision-change del { background: color-mix(in srgb, #f26172 20%, transparent); }
+.revision-change ins { background: color-mix(in srgb, #32b985 24%, transparent); }
+@media (max-width: 760px) {
+  .revision-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: 185px minmax(0,1fr); min-height: 530px; gap: 12px; }
+  .revision-dialog .app-dialog-actions small { width: 100%; }
+}

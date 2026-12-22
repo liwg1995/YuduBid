@@ -1,9 +1,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { dialog } = require('electron');
 const AdmZip = require('adm-zip');
 const { formatDocumentParseError, isLibreOfficeMissingError, normalizeDocumentParseError } = require('./documentParseErrors.cjs');
+const { excelExtensions, isExcelFile } = require('./duplicateCheckFiles.cjs');
 const { getImportedImagesDir } = require('../utils/paths.cjs');
 const {
   assertRemoteHttpUrl,
@@ -27,6 +27,7 @@ const mineruAccurateSupportedExtensions = new Set([
   '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.png', '.jpg', '.jpeg', '.jp2', '.webp', '.gif', '.bmp', '.html',
 ]);
 const duplicateCheckSupportedExtensions = new Set(['.doc', '.docx', '.wps', '.pdf', '.md', '.markdown']);
+const duplicateTenderExtensions = new Set([...duplicateCheckSupportedExtensions, ...excelExtensions]);
 const remoteImageTimeoutMs = 10000;
 const MINERU_REQUEST_TIMEOUT_MS = 30000;
 const MINERU_TEXT_MAX_BYTES = 32 * 1024 * 1024;
@@ -283,6 +284,7 @@ function makeDataId(fileName) {
 
 async function createLocalFileSelection(filePath) {
   const stats = await fs.stat(filePath);
+  if (!stats.isFile()) throw new Error('请选择文件');
   const extension = path.extname(filePath).toLowerCase();
   return {
     id: crypto.createHash('sha1').update(filePath).digest('hex'),
@@ -507,7 +509,65 @@ async function parseDocumentWithConfig(app, filePath, config, options = {}) {
 }
 
 function createFileService({ app, configStore } = {}) {
+  const { dialog } = require('electron');
   return {
+    // 先复制再解析，用户在解析期间编辑源文档也不会让原件和预览错版。
+    async pickTenderFiles(directory, replace, signal, droppedPaths) {
+      const config = configStore?.load() || { file_parser: { provider: 'local' } };
+      const extensions = new Set([...getSelectableExtensions(config.file_parser?.provider || 'local'), ...excelExtensions]);
+      let filePaths = droppedPaths;
+      if (filePaths === undefined) {
+        const result = await dialog.showOpenDialog({
+          title: replace ? '选择替换文件' : '添加招标文件（可多选）',
+          properties: replace ? ['openFile'] : ['openFile', 'multiSelections'],
+          filters: [{ name: '招标文件及附件', extensions: [...extensions].map(ext => ext.slice(1)) }],
+        });
+        if (result.canceled) return [];
+        filePaths = result.filePaths;
+      } else if (replace || !Array.isArray(filePaths) || !filePaths.length) {
+        throw Error('请拖入一份或多份本地文件。');
+      }
+      // 整批预检通过后才开始解析，拖入文件与系统选择共用格式限制。
+      for (const file of filePaths) {
+        signal.throwIfAborted();
+        if (typeof file !== 'string' || !path.isAbsolute(file)) throw Error('请从本机选择或拖入文件。');
+        const stat = await fs.stat(file).catch(() => null);
+        if (!stat) throw Error(path.basename(file) + ' 无法读取，请重新选择。');
+        if (!stat.isFile()) throw Error(path.basename(file) + ' 不是普通文件，不支持导入文件夹。');
+        if (!extensions.has(path.extname(file).toLowerCase())) throw Error('不支持的文件格式：' + path.basename(file));
+      }
+      const files = [];
+      for (const file of filePaths) {
+        signal.throwIfAborted();
+        const fileName = path.basename(file);
+        const ext = path.extname(file).toLowerCase();
+        const source = path.join(directory, crypto.randomUUID() + ext);
+        try {
+          await require('../utils/workspaceCopy.cjs').copyWorkspaceFile(file, source);
+          signal.throwIfAborted();
+          let markdown, parserLabel;
+          if (isExcelFile(source)) {
+            const sheets = await require('./duplicateTenderExcel.cjs').readTenderWorkbook(source);
+            markdown = sheets.filter(sheet => sheet.cells.length).map(sheet =>
+              '## ' + sheet.name + '\n\n' + sheet.text.split('\n').map(row => '    ' + row).join('\n')
+            ).join('\n\n');
+            parserLabel = '本地 Excel';
+          } else {
+            parserLabel = parserLabels[resolveFileParser(config, source).provider];
+            markdown = await parseDocumentWithConfig(app, source, config, { assetScope: 'technical-plan', preserveImages: false });
+          }
+          signal.throwIfAborted();
+          if (!markdown?.trim()) throw Error('未提取到有效正文');
+          const textPath = path.join(directory, crypto.randomUUID() + '.md');
+          await fs.writeFile(textPath, markdown.trim() + '\n', 'utf8');
+          files.push({ fileName, source, textPath, parserLabel });
+        } catch (error) {
+          throw Error(`${fileName}：${formatImportError(error, file)}`);
+        }
+      }
+      return files;
+    },
+
     async importDocument(options = {}) {
       const config = configStore ? configStore.load() : { file_parser: { provider: 'local' } };
       const provider = config.file_parser?.provider || 'local';
@@ -718,29 +778,46 @@ function createFileService({ app, configStore } = {}) {
 
     async selectDuplicateCheckFiles(options = {}) {
       const multiple = options?.multiple !== false;
-      const result = await dialog.showOpenDialog({
-        title: multiple ? '选择投标文件' : '选择招标文件',
-        properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
-        filters: [
-          { name: '标书文档', extensions: [...duplicateCheckSupportedExtensions].map((item) => item.slice(1)) },
-          { name: '所有文件', extensions: ['*'] },
-        ],
-      });
-
-      if (result.canceled || result.filePaths.length === 0) {
-        return { success: false, message: '已取消选择', files: [] };
+      const tender = options.role === 'tender';
+      const extensions = tender ? duplicateTenderExtensions : duplicateCheckSupportedExtensions;
+      let filePaths = options.droppedPaths;
+      if (!Array.isArray(filePaths)) {
+        const result = await dialog.showOpenDialog({
+          title: tender ? (multiple ? '选择招标文件（可多选）' : '选择招标文件') : '选择投标文件',
+          properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
+          filters: [
+            { name: tender ? '招标文件' : '投标文件', extensions: [...extensions].map(item => item.slice(1)) },
+            ...(tender ? [{ name: 'Excel 工作簿', extensions: excelExtensions.map(item => item.slice(1)) }] : []),
+            { name: '所有文件', extensions: ['*'] },
+          ],
+        });
+        if (result.canceled || !result.filePaths.length) {
+          return { success: false, message: '已取消选择', files: [] };
+        }
+        filePaths = result.filePaths;
       }
 
-      const supportedPaths = result.filePaths.filter((filePath) => duplicateCheckSupportedExtensions.has(path.extname(filePath).toLowerCase()));
-      if (!supportedPaths.length) {
-        return { success: false, message: '未选择支持的文件类型', files: [] };
+      // 保留选择顺序。一份文件不可读时，其余资料仍可以加入清单。
+      const files = [];
+      const skipped = [];
+      for (const filePath of filePaths) {
+        if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || !extensions.has(path.extname(filePath).toLowerCase())) {
+          const name = (typeof filePath === 'string' && path.basename(filePath)) || '拖入的项目';
+          skipped.push(name + (!tender && isExcelFile(name) ? '（Excel 仅可作为招标文件）' : '（不支持的格式）'));
+          continue;
+        }
+        try {
+          files.push(await createLocalFileSelection(filePath));
+        } catch {
+          skipped.push(path.basename(filePath) + '（无法读取）');
+        }
       }
-
-      const files = await Promise.all(supportedPaths.map(createLocalFileSelection));
       return {
-        success: true,
-        message: `已选择 ${files.length} 个文件`,
+        success: files.length > 0,
+        message: files.length ? '已选择 ' + files.length + ' 份文件' : skipped[0] ||
+          (tender ? '请选择可读取的 Word、WPS、PDF、Excel 或 Markdown 文件' : '请选择可读取的 Word、WPS、PDF 或 Markdown 文件'),
         files,
+        skipped,
       };
     },
   };

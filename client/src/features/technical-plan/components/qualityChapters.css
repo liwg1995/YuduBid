@@ -1,0 +1,112 @@
+.quality-dialog .chapter-review {
+  grid-template-columns: minmax(212px, 30%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: clamp(310px, 62vh, 620px);
+  min-height: 240px;
+  overflow: hidden;
+}
+.chapter-review .quality-sidebar, .chapter-review-body { min-width: 0; min-height: 0; }
+.chapter-review-count, .chapter-review-body > header span, .chapter-issue-meta {
+  font-size: 13px;
+  color: var(--yb-text-soft);
+}
+.chapter-review-count { padding: 12px 16px 0; }
+.chapter-review .quality-items { flex: 1; min-height: 0; }
+.chapter-review .quality-items button { grid-template-columns: minmax(0, 1fr); }
+.chapter-review-body { display: flex; flex-direction: column; }
+.chapter-review-body > header, .chapter-issue-meta, .chapter-issue-meta span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chapter-review-body > header, .chapter-issue-meta { justify-content: space-between; flex: none; }
+.chapter-review-body > header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--yb-border-soft);
+  font-size: 16px;
+}
+.chapter-review-body > header strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chapter-review-body > header span { flex: none; }
+.chapter-review-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.chapter-issue { padding: 14px 18px; overflow-wrap: anywhere; }
+.chapter-issue + .chapter-issue { border-top: 1px solid var(--yb-border-soft); }
+.chapter-issue[data-picked=true] { background: var(--quality-tint); }
+.chapter-issue-meta button {
+  padding: 4px 6px;
+  color: var(--yb-primary-deep);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  white-space: nowrap;
+}
+.chapter-issue label { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; line-height: 1.6; }
+.chapter-issue label:has(input), .chapter-evidence summary { cursor: pointer; }
+.chapter-issue input { margin: 0; flex: none; accent-color: var(--yb-primary); }
+.chapter-evidence { color: var(--yb-text-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.chapter-evidence p { margin: 6px 0; white-space: pre-line; }
+.chapter-evidence b { display: block; font-weight: 600; color: var(--yb-text); }
+.chapter-evidence p + p { padding-left: 10px; border-left: 2px solid var(--yb-border); }
+.chapter-evidence summary { color: var(--yb-primary-deep); }
+:root:is([data-ui-theme=dark],[data-ui-appearance=modern]) :is(.chapter-issue-meta button,.chapter-evidence summary) {
+  color: var(--yb-primary);
+}
+.chapter-direction {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  border-top: 1px solid var(--yb-border-soft);
+  padding: 12px 18px;
+  font-size: 13px;
+  color: var(--yb-text-soft);
+}
+.chapter-direction textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  min-height: 0;
+  padding: 8px 10px;
+  background: var(--yb-control-bg);
+  color: var(--yb-text);
+  border: 1px solid var(--yb-border);
+  border-radius: 7px;
+  font: inherit;
+  line-height: 1.5;
+}
+.revision-evidence { line-height: 1.6; padding: 5px 4px; }
+.revision-instruction { padding: 0 4px 6px; }
+.revision-evidence + .revision-evidence { border-top: 1px solid var(--yb-border-soft); padding-top: 12px; }
+.revision-chapter-dialog .revision-review {
+  grid-template-columns: minmax(190px, 32%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 220px;
+}
+.revision-chapter-dialog .revision-detail header { flex-wrap: wrap; }
+.revision-chapter-dialog .revision-detail header strong { min-width: 80px; }
+.revision-chapter-dialog .revision-scroll { min-height: 0; }
+@media (max-height: 740px), (max-width: 860px) {
+  .quality-dialog .app-dialog-actions small, .revision-chapter-dialog .app-dialog-actions small {
+    width: auto;
+    flex: 1 1 110px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .chapter-review-body > header, .chapter-direction, .chapter-issue { padding: 9px 12px; }
+  .app-dialog-card.revision-chapter-dialog { gap: 10px; padding: 16px; }
+  .revision-chapter-dialog .revision-review { gap: 12px; }
+  .revision-chapter-dialog .revision-detail header { gap: 6px; }
+}
+@media (max-width: 690px) {
+  .quality-dialog .chapter-review, .revision-chapter-dialog .revision-review {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 160px minmax(295px, 1fr);
+    min-height: 470px;
+  }
+  .chapter-review-count { display: none; }
+}

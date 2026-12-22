@@ -443,24 +443,7 @@
 .expansion-rewrite span { overflow-wrap:anywhere; }
 .expansion-original-modal .expansion-highlight { background:#eaf4ff; padding:12px 16px; border-inline-start:3px solid #447bbf; }
 
-/* 扩写数据用颜色突出数值，保留文字标签和单位。 */
-:is([data-expansion-status], .expansion-word-summary) {
-  --meter-token: #6842b4;
-  --meter-time: #12658a;
-  --meter-eta: #955000;
-  --meter-done: #077256;
-  --meter-active: #245fc0;
-  --meter-error: #ba3045;
-  --meter-state: var(--meter-active);
-}
-:root:is([data-ui-theme="dark"], [data-ui-appearance="modern"]) :is([data-expansion-status], .expansion-word-summary) {
-  --meter-token: #c4afff;
-  --meter-time: #79d9ed;
-  --meter-eta: #ffca78;
-  --meter-done: #6fe0b4;
-  --meter-active: #91bcff;
-  --meter-error: #ff98a6;
-}
+[data-expansion-status] { --meter-state: var(--meter-active); }
 [data-expansion-status="success"] { --meter-state: var(--meter-done); }
 [data-expansion-status="error"] { --meter-state: var(--meter-error); }
 [data-expansion-status]:is([data-expansion-status="paused"],[data-expansion-status="pausing"],[data-expansion-status="stopping"]) { --meter-state: var(--meter-eta); }
@@ -475,9 +458,6 @@
 .expansion-progress-meter .yb-task-progress-meta > span > span { white-space: nowrap; }
 [data-expansion-status] .bid-task-meter span span,
 .expansion-progress-meter .yb-task-progress-meta b { font-size: 13px; font-weight: 600; }
-[data-expansion-status] .meter-tokens { color: var(--meter-token); }
-[data-expansion-status] .meter-elapsed { color: var(--meter-time); }
-[data-expansion-status] .meter-remaining { color: var(--meter-eta); }
 .expansion-progress-meter .expansion-completed { color: var(--meter-done); }
 .expansion-progress-meter .expansion-active { color: var(--meter-active); }
 .expansion-progress-meter .expansion-failed { color: var(--meter-error); }

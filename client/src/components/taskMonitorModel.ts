@@ -24,6 +24,8 @@ const taskNames: Record<string, string> = {
   'outline-generation': '目录生成',
   'global-facts-generation': '全局事实设定',
   'content-generation': '正文生成',
+  'content-revision': '全文调整',
+  'industry-schedule': '专项附表生成',
   'rejection-items-extraction': '无效与废标项解析',
   'blind-check-run': '暗标检查',
   'blind-check-fix': '暗标自动修复',
@@ -39,7 +41,8 @@ export function normalizeTask(value: unknown): TaskSnapshot | null {
   const stats = task.stats && typeof task.stats === 'object' ? task.stats as Record<string, unknown> : {};
   const content = stats.content && typeof stats.content === 'object' ? stats.content as Record<string, unknown> : {};
   const phaseLabels: Record<string, string> = { planning: '规划正文', generating: '生成正文', 'outline-expanding': '扩充目录', expanding: '扩写正文', auditing: '一致性审计', illustrating: '编排配图', 'layout-checking': '检查排版', 'validating-images': '校验配图', done: '已完成' };
-  const reviewing = task.type === 'bid-analysis' && ['招标要求偏离检查','评分正文覆盖检查'].includes(String(task.label));
+  const reviewing = task.type === 'content-revision' || task.type === 'industry-schedule' ||
+    (task.type === 'bid-analysis' && ['招标要求偏离检查','评分正文覆盖检查'].includes(String(task.label)));
   const total = Number(content.generation_total);
   const completed = Number(content.generation_completed);
   return {

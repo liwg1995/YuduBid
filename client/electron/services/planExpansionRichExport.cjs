@@ -102,8 +102,10 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
     }
     // Independent fragments must not refer to generated numbering definitions.
     fragment=fragment.replace(/<w:numPr\b[^>]*>[\s\S]*?<\/w:numPr>/g,'');
-    const {figureBlocks}=require('../../src/shared/utils/figureDocument.mjs');
-    const figureStyles=figureBlocks(content).map(block=>({alt:block.title,style:require('./exportService.cjs').figureExportStyle(block.url)}));
+    const {illustrationBlocks}=require('../../src/shared/utils/figureDocument.mjs');
+    const figureStyles=illustrationBlocks(content).map(block=>({alt:block.title,mermaid:block.mermaid,style:block.mermaid
+      ? require('../../src/shared/utils/mermaidSource.mjs').mermaidStyle(block.block)
+      : require('./exportService.cjs').figureExportStyle(block.url)}));
     fragment=formatFragment(fragment,anchor,item.title,figureStyles,chapter);
     fragment=fragment.replace(/<(wp:docPr|pic:cNvPr)\b([^>]*?)\bid="\d+"/g,(_match,name,attributes)=>`<${name}${attributes}id="${drawingId++}"`);
     additions.push(...expansionInsertion(item,anchor,heading+fragment));

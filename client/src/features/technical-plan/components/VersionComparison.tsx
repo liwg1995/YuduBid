@@ -77,12 +77,13 @@ function Cell({ block }: { block?: Block }) {
   );
 }
 interface Props {
+  labels?: [string, string];
   before: string;
   after: string;
   previousChildren?: OutlineItem[];
   currentChildren?: OutlineItem[];
 }
-export default function VersionComparison({ before, after, previousChildren, currentChildren }: Props) {
+export default function VersionComparison({ before, after, previousChildren, currentChildren, labels }: Props) {
   const [onlyChanges, setOnlyChanges] = useState(true);
   const rows = useMemo(
     () => align(blocks(before, previousChildren || []), blocks(after, currentChildren || [])),
@@ -93,8 +94,8 @@ export default function VersionComparison({ before, after, previousChildren, cur
     <section className="bid-version-diff" aria-label="历史版本对比">
       <header>
         <div>
-          <strong>历史版本</strong>
-          <strong>当前版本</strong>
+          <strong>{labels?.[0] || '历史版本'}</strong>
+          <strong>{labels?.[1] || '当前版本'}</strong>
         </div>
         <label>
           <input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} /> 只看变化（

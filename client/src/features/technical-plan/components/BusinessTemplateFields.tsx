@@ -28,6 +28,7 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
   const [attachmentIds, setAttachmentIds] = useState<AttachmentIds>(emptyAttachments);
   const [formSource, setFormSource] = useState<{ name: string; sourceKind?: 'original-word' | 'reconstructed'; candidates: Array<{ id: string; title: string; tableCount: number; preview: string }> } | null>(null);
   const [formDraft, setFormDraft] = useState<string | null>(null);
+  const [preserveNumbers, setPreserveNumbers] = useState(true);
   const [selectedForms, setSelectedForms] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState(false);
@@ -37,7 +38,7 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
   const [revision, setRevision] = useState(0);
   const savedSignature = useRef('');
   const sessionPromise = useRef<Promise<boolean> | null>(null);
-  const signature = JSON.stringify([template, values, companyId, attachmentIds, formSource, selectedForms, formDraft, revision]);
+  const signature = JSON.stringify([template, values, companyId, attachmentIds, formSource, selectedForms, preserveNumbers, formDraft, revision]);
   const sessionDirty = sessionReady && !!projectKey && signature !== savedSignature.current;
   useEffect(() => { onDirtyChange?.(sessionDirty || sessionSaving); }, [sessionDirty, sessionSaving, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
@@ -53,10 +54,11 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
       const nextAttachments = saved?.attachmentIds ?? emptyAttachments;
       const nextSource = saved?.formSource ?? null;
       const nextSelected = saved?.selectedForms ?? [];
+      setPreserveNumbers(saved?.preserveNumbers ?? true);
       const nextDraft = saved?.formDraft ?? null;
       setTemplate(nextTemplate); setValues(nextValues); setCompanyId(nextCompany); setAttachmentIds(nextAttachments);
       setFormSource(nextSource); setSelectedForms(nextSelected); setFormDraft(nextDraft); setRevision(0);
-      savedSignature.current = JSON.stringify([nextTemplate, nextValues, nextCompany, nextAttachments, nextSource, nextSelected, nextDraft, 0]);
+      savedSignature.current = JSON.stringify([nextTemplate, nextValues, nextCompany, nextAttachments, nextSource, nextSelected, saved?.preserveNumbers ?? true, nextDraft, 0]);
       if (nextCompany && window.yibiao?.credentialLibrary) {
         try {
           const [records, snapshot] = await Promise.all([window.yibiao.credentialLibrary.listCompanies(), window.yibiao.credentialLibrary.load(nextCompany)]);
@@ -75,7 +77,7 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
     const pending = (async () => {
       try {
         if (!window.yibiao?.export) throw new Error('商务工作草稿保存服务不可用');
-        await window.yibiao.export.saveBusinessSession(projectKey, { values, companyId, attachmentIds, selectedForms, formDraft, formSourceActive: !!formSource });
+        await window.yibiao.export.saveBusinessSession(projectKey, { values, companyId, attachmentIds, selectedForms, preserveNumbers, formDraft, formSourceActive: !!formSource });
         savedSignature.current = signature; setSessionError(''); setPrepared(false);
         return true;
       } catch (error) { setSessionError(error instanceof Error ? error.message : '保存失败'); return false; }
@@ -152,7 +154,7 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
   async function useForms() {
     setBusy(true);
     try {
-      const selected = await window.yibiao?.export.useTenderForms(selectedForms, formDraft ?? undefined);
+      const selected = await window.yibiao?.export.useTenderForms(selectedForms, formDraft ?? undefined, preserveNumbers);
       if (selected) {
         applyTemplate(selected);
         showToast('已提取所选章节，可继续填写字段和添加资信附件', 'success');
@@ -298,6 +300,10 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
             {formSource.sourceKind === 'reconstructed' && <p role="status">当前使用项目已解析的文本与表格重建 Word 整理稿。PDF 原页面、合并单元格、签章与扫描图片可能无法还原，请对照原文件补齐。独立表格也可能属于技术或报价内容，请核对用途后再选择。</p>}
             <p>根据章节标题识别候选范围。请核对预览；选择上级章节会包含下属表单，重叠范围只提取一次。签章、手写及未识别字段需在 Word 中补充。</p>
             {!formSource.candidates.length && <p>未识别到可提取的表单章节，可改用单独的 Word 模板。</p>}
+            {formSource.sourceKind === 'original-word' && <label className="business-bid-form-option">
+              <input type="checkbox" checked={preserveNumbers} disabled={busy} onChange={event => setPreserveNumbers(event.target.checked)} />
+              保留原表标题和编号，跳选章节时沿用原序号
+            </label>}
             {formSource.candidates.map((form) => (
               <div className="business-bid-form-option" key={form.id}>
                 <label>

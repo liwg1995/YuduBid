@@ -18,17 +18,23 @@
 .modern-duplicate-upload-workspace { display:grid; grid-template-columns:minmax(0,1fr) 240px; flex:1; min-height:0; gap:16px; }
 .modern-duplicate-file-stage { display:flex; flex-direction:column; min-height:0; gap:16px; overflow:auto; }
 .modern-duplicate-file-section { flex:0 0 auto; border:1px solid #354157; border-radius:8px; background:#161f30; }
-.modern-duplicate-file-section header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px; border-bottom:1px solid #354157; }
+.modern-duplicate-file-section header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 16px; border-bottom:1px solid #354157; }
 .modern-duplicate-file-section header > div { min-width:0; }
-.modern-duplicate-file-section header span { color:#b1bad0; font-size:12px; line-height:20px; }
-.modern-duplicate-file-section h3 { margin:4px 0; font-size:16px; line-height:24px; font-weight:500; }
+.modern-duplicate-file-section header span { margin-left:10px; color:#b1bad0; font-size:12px; line-height:20px; }
+.modern-duplicate-file-section h3 { margin:0 0 2px; font-size:16px; line-height:24px; font-weight:500; }
 .modern-duplicate-file-section p { margin:0; color:#b1bad0; font-size:12px; line-height:20px; }
 .modern-duplicate-file-section header button,.modern-duplicate-result-header button { flex:0 0 auto; min-height:32px; padding:4px 12px; border:1px solid #9b8cf6; border-radius:6px; color:#fff; background:#7464c4; font:inherit; cursor:pointer; }
-.modern-duplicate-file-section > div { padding:8px 16px 16px; }
-.modern-duplicate-file-empty { margin-top:8px !important; padding:24px 16px; border:1px dashed #526176; border-radius:6px; text-align:center; }
-.modern-duplicate-file-row { display:grid; grid-template-columns:32px minmax(0,1fr) auto; align-items:center; gap:8px; margin-top:8px; padding:8px; border-bottom:1px solid #354157; background:transparent; }
-.modern-duplicate-file-code { display:grid; width:32px; height:32px; place-items:center; border-radius:6px; color:#c6bbff; background:#343955; font-size:12px; }
-.modern-duplicate-file-row > div { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.modern-duplicate-file-section > div { padding:4px 16px 8px; }
+.modern-duplicate-file-section .duplicate-empty-upload { margin-top:8px; padding:16px; border:1px dashed #526176; border-radius:6px; }
+/* 列表按整行滚动，长文件名仍允许换行。 */
+.modern-duplicate-file-section .duplicate-file-list { max-height:calc(4 * 54px); }
+@media (max-height:780px) {
+  .modern-duplicate-file-section .duplicate-file-list { max-height:calc(3 * 54px); }
+}
+.modern-duplicate-file-section .modern-duplicate-file-row:last-child { border-bottom:0; }
+.modern-duplicate-file-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; padding:6px 4px 5px; border-bottom:1px solid #354157; background:transparent; }
+.modern-duplicate-file-code { display:grid; min-width:32px; padding-inline:4px; white-space:nowrap; height:32px; place-items:center; border-radius:6px; color:#c6bbff; background:#343955; font-size:12px; }
+.modern-duplicate-file-row > div { display:flex; min-width:0; flex-direction:column; }
 .modern-duplicate-file-row strong { overflow-wrap:anywhere; font-size:14px; line-height:22px; font-weight:500; }
 .modern-duplicate-file-row small { color:#b1bad0; font-size:12px; line-height:20px; }
 .modern-duplicate-file-row button { min-height:32px; padding:4px 8px; border:0; border-radius:6px; color:#ffa39e; background:transparent; font:inherit; cursor:pointer; }

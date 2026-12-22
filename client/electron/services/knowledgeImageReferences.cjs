@@ -5,8 +5,9 @@ const { createHash } = require('node:crypto');
 const Database = require('better-sqlite3');
 
 // 与项目路由一致。历史生成和历史扩写各有独立的 workspace，新项目按工作流分目录。
-function projectWorkspaces(root) {
+function projectWorkspaces(root, checkPath = () => {}) {
   const registry = path.join(root, 'workspace', 'technical-plan', 'projects.json');
+  checkPath(registry);
   let projects = [];
   try {
     projects = JSON.parse(fs.readFileSync(registry, 'utf8')).projects || [];
@@ -22,14 +23,19 @@ function projectWorkspaces(root) {
     };
     add(kind === 'technical-plan' ? root : path.join(root, kind), 'default');
     const folder = path.join(root, 'technical-plan-projects', kind);
-    for (const entry of directories(folder)) add(path.join(folder, entry.name), entry.name);
+    checkPath(folder);
+    for (const entry of directories(folder, checkPath)) add(path.join(folder, entry.name), entry.name);
   }
   return targets;
 }
 
-function directories(folder) {
+function directories(folder, checkPath) {
   try {
-    return fs.readdirSync(folder, { withFileTypes: true }).filter(entry => entry.name !== 'archive' && entry.isDirectory());
+    return fs.readdirSync(folder, { withFileTypes: true }).filter(entry => {
+      if (entry.name === 'archive') return false;
+      if (entry.isSymbolicLink()) checkPath?.(path.join(folder, entry.name));
+      return entry.isDirectory();
+    });
   } catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
@@ -111,4 +117,4 @@ function deletionWarning(references) {
     message: '以下位置仍在使用所选图片。' + names.join('、') };
 }
 
-module.exports = { knowledgeImageReferences, deletionWarning };
+module.exports = { knowledgeImageReferences, deletionWarning, projectWorkspaces };

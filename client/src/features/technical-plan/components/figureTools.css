@@ -180,7 +180,6 @@
   .batch-figure-filter { flex-wrap: wrap; }
   .batch-figure-filter input { flex-basis: 150px; }
 }
-.bid-task-meter { display:block; color:var(--yb-text-soft); font-size:12px; line-height:1.45; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
 .modern-content-top-actions, .modern-expand-controls { flex-wrap:wrap; }
 
 .bid-figure-range {

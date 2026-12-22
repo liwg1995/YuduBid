@@ -125,17 +125,20 @@ function registerBidReviewCapabilities(capabilityRegistry, { duplicateCheckStore
     const role = args?.role;
     if (!['tender', 'bid'].includes(role)) throw new Error('文件角色无效');
     const state = duplicateCheckStore.loadDuplicateCheck();
-    if (state?.analysisTask?.status === 'running') throw new Error('标书查重正在运行，请完成后再调整文件');
-    const result = await fileService.selectDuplicateCheckFiles({ multiple: role === 'bid' });
+    if (['running', 'stopping'].includes(state?.analysisTask?.status)) throw new Error('标书查重正在运行，请完成后再调整文件');
+    const result = await fileService.selectDuplicateCheckFiles({ multiple: true, role });
     if (!result?.success || !result.files?.length) return { imported: false, canceled: true, message: result?.message || '已取消选择' };
-    let tenderFile = state?.tenderFile || null;
+    const tenders = [state?.tenderFile, ...(state?.tenderAttachments || [])].filter(Boolean);
     let bidFiles = Array.isArray(state?.bidFiles) ? state.bidFiles : [];
-    if (role === 'tender') tenderFile = result.files[0];
+    if (role === 'tender') {
+      const existing = new Set(tenders.map(file => file.file_path));
+      tenders.push(...result.files.filter(file => !existing.has(file.file_path)));
+    }
     else {
       const existing = new Set(bidFiles.map((file) => file.file_path));
       bidFiles = [...bidFiles, ...result.files.filter((file) => !existing.has(file.file_path))];
     }
-    duplicateCheckStore.saveFiles({ tenderFile, bidFiles, step: 'upload', activeAnalysisTab: state?.activeAnalysisTab });
+    duplicateCheckStore.saveFiles({ tenderFile: tenders[0] || null, tenderAttachments: tenders.slice(1), bidFiles, step: 'upload', activeAnalysisTab: state?.activeAnalysisTab });
     onWorkspaceChanged?.('duplicate-check', plugin);
     return { imported: true, role, fileNames: result.files.map((file) => String(file?.file_name || '未命名文件').slice(0, 160)), bidFileCount: bidFiles.length };
   });
@@ -143,8 +146,8 @@ function registerBidReviewCapabilities(capabilityRegistry, { duplicateCheckStore
   capabilityRegistry.register({ id: DUPLICATE_ANALYSIS_START_CAPABILITY_ID, name: '启动标书查重', version: '1.0', permission: DUPLICATE_ANALYSIS_START_CAPABILITY_ID }, (_args, plugin) => {
     const state = duplicateCheckStore.loadDuplicateCheck();
     if (!Array.isArray(state?.bidFiles) || !state.bidFiles.length) throw new Error('请先导入至少一份投标文件');
-    if (state?.analysisTask?.status === 'running') throw new Error('标书查重已经在运行');
-    const task = taskService.startDuplicateAnalysis({ tenderFile: state.tenderFile || null, bidFiles: state.bidFiles, force: false });
+    if (['running', 'stopping'].includes(state?.analysisTask?.status)) throw new Error('标书查重已经在运行');
+    const task = taskService.startDuplicateAnalysis({ tenderFile: state.tenderFile || null, tenderAttachments: state.tenderAttachments, bidFiles: state.bidFiles, force: false });
     onWorkspaceChanged?.('duplicate-check', plugin);
     return { started: true, task: safeTask(task), summary: createDuplicateCheckSummary(duplicateCheckStore.loadDuplicateCheck()) };
   });

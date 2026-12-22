@@ -5,7 +5,7 @@ import { useToast } from '../../../shared/ui';
 import './outlineQuestionDialog.css';
 import { DocumentOutlineDialog } from './DocumentOutlineDialog';
 
-export function OutlineQuestionDialog({ task }: { task?: BackgroundTaskState }) {
+export function OutlineQuestionDialog({ task, replacing }: { task?: BackgroundTaskState; replacing: boolean }) {
   const question = task?.stats?.outlineQuestion;
   const [open, setOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -22,7 +22,7 @@ export function OutlineQuestionDialog({ task }: { task?: BackgroundTaskState }) 
     setAction('');
   }, [question?.id]);
   if (!question || !task || !['running', 'pausing', 'paused'].includes(task.status)) return null;
-  if (question.documentStage) return <DocumentOutlineDialog key={question.id} taskId={task.task_id} question={question}/>;
+  if (question.documentStage) return <DocumentOutlineDialog replacing={replacing} key={question.id} taskId={task.task_id} question={question}/>;
   const submit = async () => {
     setSaving(true);
     try {

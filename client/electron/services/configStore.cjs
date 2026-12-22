@@ -490,6 +490,7 @@ function normalizeConfig(config) {
 
   return {
     ...defaultConfig,
+    bid_default_template_id: String(source.bid_default_template_id || '').trim(),
     text_model_provider: textModelProvider,
     text_model_profiles: textModelProfiles,
     api_key: activeTextProfile.api_key,

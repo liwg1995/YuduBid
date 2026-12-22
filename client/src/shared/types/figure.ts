@@ -25,8 +25,11 @@ export interface FigureItem {
   fromType?: string;
   toType?: string;
   parent?: string;
+  feedback?: string;
 }
 export interface FigureDraft {
+  modules?: FigureItem[];
+  bands?: Record<string, string>;
   subject?: string;
   title: string;
   kind: string;
@@ -48,6 +51,7 @@ export interface RenderedFigure {
   draft?: FigureDraft;
 }
 export interface FigureRequest {
+  mermaidStart?: number;
   nodeId: string;
   action: 'draw' | 'history' | 'export' | 'draft' | 'preview' | 'render' | 'restyle';
   expected?: string;
@@ -65,6 +69,7 @@ export interface FigureRequest {
   paired?: boolean;
 }
 export interface FigureResponse {
+  originalPreview?: string;
   usage?: { tokens: number; unknown: number };
   missing?: string[];
   unavailable?: string;

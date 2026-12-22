@@ -37,7 +37,10 @@
 .modern-content-status.is-partial { border-color: #bc9556; color: #ffe4ac; background: #4b4033; }
 .modern-content-status.is-queued { border-color: #6887ad; color: #d9eaff; background: #293d57; }
 .modern-content-editor-body { min-height: 0; flex: 1; overflow: auto; }
-.modern-content-document { min-height: 100%; padding: 22px 28px 36px; color: #dce5f3; line-height: 1.75; }
+.modern-content-editor .markdown-viewer { color: var(--yb-text); background: var(--yb-surface); }
+.modern-content-editor .markdown-viewer th { background: var(--yb-control-bg); }
+.modern-content-editor .markdown-viewer :not(pre) > code { color: var(--yb-primary); }
+.modern-content-document { min-height: 100%; padding: 22px 28px 36px; line-height: 1.75; }
 .modern-content-reading { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100%; }
 .modern-content-writing { display: flex; min-height: 100%; flex-direction: column; gap: 12px; padding: 14px; }
 .modern-content-writing > :first-child { min-height: 310px; flex: 1; }
@@ -119,7 +122,12 @@
 .modern-content-overview > div:not(.modern-content-stage-progress) { flex-direction: row; align-items: baseline; gap: 8px; min-height: 22px; padding: 0; background: transparent; }
 .modern-content-overview span, .modern-content-overview strong small { font-size: 12px; color: var(--yb-text-soft); }
 .modern-content-overview strong { margin: 0; font-size: 14px; font-weight: 500; }
-.modern-content-page .modern-content-workspace { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; }
+.modern-content-page .modern-content-workspace { display: flex; flex: 1; min-height: 330px; gap: 0; overflow: hidden; }
+.modern-content-page .modern-content-workspace.ant-splitter-vertical { min-height: 570px; }
+/* 横竖切换时分隔器可能暂用另一轴的像素值，正文始终占满目录之外的空间。 */
+.modern-content-workspace > .ant-splitter-panel:has(> .modern-content-editor) { flex: 1 1 0 !important; }
+.modern-content-workspace.ant-splitter-horizontal > .ant-splitter-panel:first-child { min-width: 280px; max-width: 45%; }
+.modern-content-workspace.ant-splitter-vertical > .ant-splitter-panel:first-child { min-height: 140px; max-height: 42%; }
 .modern-content-workspace .ant-splitter-panel { display: flex; min-height: 0; overflow: hidden; }
 .modern-content-navigator, .modern-content-editor { width: 100%; height: 100%; border-radius: 8px; background: var(--yb-surface); }
 .modern-content-page .modern-content-navigator { min-height: 0; max-height: none; }
@@ -172,6 +180,7 @@
 .modern-shell:has(.modern-content-page.is-focused) :is(.modern-navigation, .modern-compact-navigation, .modern-navigation-toggle, .modern-navigation-backdrop) { display: none; }
 @container content-studio (max-width: 720px) {
   .modern-content-top { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .technical-workbench .modern-content-top > div:first-child { flex: none; }
   .modern-content-workspace .modern-content-editor { min-height: 0; }
 }
 .chapter-navigation-heading select { box-sizing: border-box; width: 112px; height: 28px; border: 1px solid var(--yb-control-border); border-radius: 6px; padding: 2px 6px; color: var(--yb-text-soft); background: var(--yb-control-bg); font-size: 12px; }

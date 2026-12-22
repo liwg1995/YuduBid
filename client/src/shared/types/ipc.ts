@@ -4,7 +4,9 @@ import type {
   FactoryBundleVerification, FactoryCaseTarget, FactoryCopyTemplate, FactoryCreateInput, FactoryPublishTemplate, FactoryReportDetail, FactoryReportTarget, FactoryReview,
   FactorySaveCaseResult, FactoryTask, FactoryTaskSummary, FactoryTemplate,
 } from './factory';
-import type { StorageUsage, StorageCleanGroupId, StorageCleanResult } from './storage';
+import type { StorageUsage, StorageCleanGroupId, StorageCleanResult, BidStoragePreview } from './storage';
+import type { BidQualityReport } from './contracts/bidQuality';
+import type { ResponseSubmit, ResponseWorkspace } from './contracts/tenderResponse';
 import type * as Blind from './contracts/blindCheckUpstream';
 import type { ChatCompletionRequest, JsonCompletionRequest } from './ai';
 import type { DuplicateCheckWorkspaceState, FileSelectionResult } from './bid';
@@ -538,6 +540,8 @@ export interface YuDuBidBridge {
   onUpdateProgress: (callback: (event: UpdateProgressEvent) => void) => () => void;
   storage: {
     getUsage: () => Promise<StorageUsage>;
+    previewBidFiles: () => Promise<BidStoragePreview>;
+    trashBidFiles: (request: { token: string; ids: string[] }) => Promise<{ files: number; bytes: number }>;
     clean: (groupId: StorageCleanGroupId) => Promise<StorageCleanResult>;
   };
   config: {
@@ -579,7 +583,7 @@ export interface YuDuBidBridge {
   file: {
     selectBlindCheckFile: (options?: { filePaths?: string[] }) => Promise<{ success: boolean; message?: string; files: Array<{ file_path: string; file_name: string; size: number; modified_at: string }> }>;
     selectBlindCheckTenderFile: () => Promise<{ success: boolean; message?: string; files: Array<{ file_path: string; file_name: string; size: number; modified_at: string }> }>;
-    selectDuplicateCheckFiles: (options?: { multiple?: boolean }) => Promise<FileSelectionResult>;
+    selectDuplicateCheckFiles: (options?: { multiple?: boolean; role?: 'tender' | 'bid'; droppedFiles?: File[] }) => Promise<FileSelectionResult>;
     getPathForFile: (file: File) => string;
   };
   codeGeneration: {
@@ -828,6 +832,9 @@ export interface YuDuBidBridge {
     switchProject: (payload: TechnicalPlanProjectPayload) => Promise<TechnicalPlanState>;
     loadState: (payload?: TechnicalPlanWorkflowKind | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind })) => Promise<TechnicalPlanState>;
     importTenderDocument: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState; markdown: string }>;
+    /** add 接受本地拖入的 File[]，由 preload 解析路径。省略时打开多选窗口。 */
+    manageTenderFiles: import('./contracts/technicalPlan').TenderFilesApi;
+    reviewTenderRequirements: import('./contracts/tenderRequirements').ReviewTenderRequirements;
     removeOriginalPlan: (payload: TechnicalPlanProjectPayload) => Promise<TechnicalPlanState>;
     readPlanExpansionPreview: (payload: TechnicalPlanProjectPayload & { sectionId?: string }) => Promise<import('./contracts/technicalPlan').PlanExpansionPreview>;
     managePlanExpansion: (payload: TechnicalPlanProjectPayload & { marker: string } & import('./contracts/technicalPlan').ExpansionAction) => Promise<{ id: string; state: TechnicalPlanState } | undefined>;
@@ -841,12 +848,15 @@ export interface YuDuBidBridge {
     updateStep: TechnicalPlanUpdateStep;
     switchWorkflowKind: (workflowKind: TechnicalPlanWorkflowKind) => Promise<TechnicalPlanState>;
     saveOutlineConfig: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; outlineMode: OutlineMode; referenceKnowledgeDocumentIds: string[] }) => Promise<TechnicalPlanState>;
-    saveOutline: (payload: OutlineData | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; outlineData: OutlineData })) => Promise<TechnicalPlanState>;
+    saveOutline: (payload: OutlineData | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind } &
+      ({ outlineData: OutlineData; removedKey?: string } | { undoDeletionToken: string }))) => Promise<TechnicalPlanState & { undoDeletionToken?: string }>;
     saveTechnicalVolume: (payload: TechnicalPlanProjectPayload & { technicalVolume: TechnicalVolumeConfig }) => Promise<TechnicalPlanState>;
     saveGlobalFacts: (payload: GlobalFactGroupState[] | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; globalFacts: GlobalFactGroupState[] })) => Promise<TechnicalPlanState>;
     saveContentGenerationOptions: (payload: ContentGenerationOptions | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; contentGenerationOptions: ContentGenerationOptions })) => Promise<TechnicalPlanState>;
     saveBusinessDraft: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; content: string; expectedContent: string }) => Promise<TechnicalPlanState['bidAnalysisTasks'][string]>;
     figureAction: (payload: TechnicalPlanProjectPayload & ({action:'check';ids?:string[]} | import('./figure').FigureRequest))=>Promise<import('./figure').FigureResponse>;
+    industrySchedules: (payload: import('./contracts/industrySchedules').ScheduleRequest) => Promise<import('./contracts/industrySchedules').ScheduleResult>;
+    contentRevision: (payload: import('./contracts/contentRevision').RevisionRequest) => Promise<import('./contracts/contentRevision').RevisionResult>;
     saveChapterContent: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind } & ({ nodeId: string; content: string; expectedContent?:string; expectedChapterKey?:string; discardFigureFailure?:boolean } | { fillEmptyChapters: Array<{ nodeId: string; content: string }> })) => Promise<TechnicalPlanState>;
     clear: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
   };
@@ -881,7 +891,7 @@ export interface YuDuBidBridge {
   };
   duplicateCheck: {
     loadState: () => Promise<DuplicateCheckWorkspaceState>;
-    saveFiles: (payload: Pick<DuplicateCheckWorkspaceState, 'tenderFile' | 'bidFiles'> & Partial<Pick<DuplicateCheckWorkspaceState, 'step' | 'activeAnalysisTab'>>) => Promise<DuplicateCheckWorkspaceState>;
+    saveFiles: (payload: Pick<DuplicateCheckWorkspaceState, 'tenderFile' | 'tenderAttachments' | 'bidFiles'> & Partial<Pick<DuplicateCheckWorkspaceState, 'step' | 'activeAnalysisTab'>>) => Promise<DuplicateCheckWorkspaceState>;
     saveUiState: (payload: Partial<Pick<DuplicateCheckWorkspaceState, 'step' | 'activeAnalysisTab'>>) => Promise<DuplicateCheckWorkspaceState>;
     updateState: (partial: Partial<DuplicateCheckWorkspaceState>) => Promise<DuplicateCheckWorkspaceState>;
     exportExcel: () => Promise<{ success: boolean; canceled?: boolean; message?: string; path?: string }>;
@@ -998,16 +1008,19 @@ export interface YuDuBidBridge {
     startGlobalFactsGeneration: (payload: unknown) => Promise<unknown>;
     previewPlanExpansion: (payload: unknown) => Promise<import('./contracts/technicalPlan').ExpansionConfirmation | import('./contracts/technicalPlan').UnavailableReferences>;
     suggestExpansionDirection: (payload: {row:import('./contracts/technicalPlan').ExpansionPlanRow; requirement:string}) => Promise<string>;
+    retryContentGeneration: (payload: unknown) => Promise<unknown>;
     startContentGeneration: (payload: unknown) => Promise<unknown>;
     pauseContentGeneration: (payload?: unknown) => Promise<unknown>;
     stopContentGeneration: (payload?: unknown) => Promise<unknown>;
     startRejectionItemsExtraction: (payload: unknown) => Promise<unknown>;
     startRejectionCheck: (payload: unknown) => Promise<unknown>;
     startDuplicateAnalysis: (payload: unknown) => Promise<unknown>;
+    stopDuplicateAnalysis: (taskId: string) => Promise<boolean>;
     getActiveTasks: () => Promise<unknown[]>;
     onTaskEvent: <TState = unknown, TRejectionCheckState = unknown, TDuplicateCheckState = unknown>(callback: (event: TaskEvent<TState, TRejectionCheckState, TDuplicateCheckState>) => void) => () => void;
   };
   bidTemplates: {
+    setDefault: (id: string) => Promise<BidExportTemplateRecord[]>;
     list: () => Promise<BidExportTemplateRecord[]>;
     get: (templateId: string) => Promise<BidExportTemplateRecord | null>;
     create: (config: BidExportTemplateConfig) => Promise<BidExportTemplateRecord>;
@@ -1026,16 +1039,20 @@ export interface YuDuBidBridge {
   export: {
     getPreparedBusinessStatus: (key: string) => Promise<boolean>;
     saveBusinessDraftWord: (payload: { content: string; prepareKey?: string }) => Promise<string | null>;
+    inspectBidQuality: (projectId: string) => Promise<BidQualityReport>;
+    saveBidQuality: (payload: { projectId: string; fingerprint: string }) => Promise<{ success: boolean; canceled?: boolean; message: string; warnings?: string[] }>;
+    inspectResponseTables: (projectId?: string) => Promise<ResponseWorkspace>;
+    submitResponseTable: (payload: ResponseSubmit) => Promise<{ success: boolean; canceled?: boolean; message: string; warnings?: string[] }>;
     getScoringCoverageReport: (payload: { kind?: 'deviation' | 'scoring'; workflowKind: TechnicalPlanWorkflowKind; projectId?: string }) => Promise<{
       status: 'current' | 'stale' | 'missing' | 'partial'; content: string; total?: number;
       rows?: Array<{title:string; label:string; source:string; notes:string[]; evidence:Array<{id:string; title:string; quote:string}>}>;
     }>;
     resetBusinessSession: (key: string) => Promise<unknown>;
-    loadBusinessSession: (key: string) => Promise<{ template: Awaited<ReturnType<YuDuBidBridge['export']['selectBusinessTemplate']>>; formSource: Awaited<ReturnType<YuDuBidBridge['export']['inspectTenderForms']>>; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; formDraft: string | null } | null>;
-    saveBusinessSession: (key: string, payload: { values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; formDraft: string | null; formSourceActive: boolean }) => Promise<boolean>;
+    loadBusinessSession: (key: string) => Promise<{ template: Awaited<ReturnType<YuDuBidBridge['export']['selectBusinessTemplate']>>; formSource: Awaited<ReturnType<YuDuBidBridge['export']['inspectTenderForms']>>; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null } | null>;
+    saveBusinessSession: (key: string, payload: { values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null; formSourceActive: boolean }) => Promise<boolean>;
     inspectTenderForms: (projectKey?: string) => Promise<{ name: string; sourceKind?: 'original-word' | 'reconstructed'; candidates: Array<{ id: string; title: string; tableCount: number; preview: string }> } | null>;
     readTenderFormDraft: (ids: string[]) => Promise<string>;
-    useTenderForms: (ids: string[], editedMarkdown?: string) => Promise<{ name: string; fields: string[]; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
+    useTenderForms: (ids: string[], editedMarkdown?: string, preserveNumbers?: boolean) => Promise<{ name: string; fields: string[]; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
     selectBusinessTemplate: () => Promise<{ name: string; fields: string[]; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
     fillBusinessTemplate: (values: Record<string, string>, attachments?: BusinessCredentialSelection, prepareKey?: string) => Promise<string | null>;
     previewWord: (payload: { project_name?: string; documentProfile?: 'feasibility-report'; outline: OutlineItem[] }) => Promise<string>;

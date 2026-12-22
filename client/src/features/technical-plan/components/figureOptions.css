@@ -43,7 +43,7 @@
 }
 :root body .app-dialog-card.figure-kind-dialog {
   z-index: 125;
-  width: min(748px, calc(100vw - 36px));
+  width: min(828px, calc(100vw - 36px));
   max-height: calc(100dvh - 40px);
   gap: 0;
   padding: 0;
@@ -66,8 +66,8 @@
 }
 :root body .figure-kind-dialog .figure-kind-browser {
   display: grid;
-  grid-template-columns: 144px minmax(0, 1fr);
-  --picker-height: 278px;
+  grid-template-columns: 204px minmax(0, 1fr);
+  --picker-height: 422px;
   grid-template-rows: auto minmax(0, var(--picker-height));
   gap: 18px;
   padding: 18px 22px 22px;
@@ -139,7 +139,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.figure-kind-groups button { flex: 1 0 36px; }
+.figure-kind-groups button { flex: 1 0 36px; text-align: start; }
+.figure-kind-groups button svg { flex: none; }
 .figure-kind-groups small { margin-inline-start: auto; color: var(--yb-text-soft); font-variant-numeric: tabular-nums; }
 .figure-kind-results {
   --sample-ink: light-dark(#4669b0, #94b5fb);
@@ -169,7 +170,7 @@
 }
 .figure-kind-results > button:is(:hover,[aria-pressed='true']),
 .figure-kind-auto[aria-pressed='true'] { border-color: var(--yb-primary); }
-.figure-kind-sample { width: min(100%, 110px); height: 52px; flex: none; margin-bottom: 4px; }
+.figure-kind-sample { width: min(100%, 110px); height: 48px; flex: none; margin-bottom: 1px; }
 .figure-kind-check { position: absolute; right: 7px; top: 7px; width: 18px; height: 18px; }
 .figure-kind-results small {
   display: block;
@@ -188,9 +189,22 @@
 }
 :root body .figure-kind-dialog .figure-kind-browser button:focus-visible,
 :root body .figure-kind-trigger:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
-.figure-kind-results > button .figure-kind-sample { margin-bottom: 1px; height: 48px; }
 .figure-kind-results > button > span { line-height: 20px; }
-@media (min-width: 705px) and (max-width: 755px) {
+/* 宽屏六张图平分两行。保留最小行高，窗口较矮时仍可在右侧滚动。 */
+@media (min-width: 705px) {
+  .figure-kind-results[data-count='6'] { grid-auto-rows: minmax(134px, 1fr); }
+  .figure-kind-results[data-count='6'] > button { gap: 6px; }
+  .figure-kind-results[data-count='6'] .figure-kind-sample {
+    width: min(90%, 148px);
+    height: clamp(48px, 38%, 68px);
+    margin-bottom: 6px;
+  }
+}
+@media (min-width: 541px) and (max-width: 805px) {
+  :root body .figure-kind-dialog .figure-kind-browser { grid-template-columns: 156px minmax(0, 1fr); }
+  .figure-kind-groups button { flex-basis: 46px; font-size: 13px; }
+}
+@media (min-width: 705px) and (max-width: 805px) {
   .figure-kind-results > button > span { font-size: 13px; }
   .figure-kind-results > button > small { font-size: 11px; }
 }

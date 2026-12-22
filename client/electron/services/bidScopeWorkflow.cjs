@@ -1,3 +1,5 @@
+const { bidderMaterials, materialKinds, assertCurrentMaterials } = require('../../src/shared/utils/bidderMaterials.mjs');
+
 function bidScope(options) {
   return ['business', 'complete'].includes(options?.bidGenerationScope) ? options.bidGenerationScope : 'technical';
 }
@@ -33,8 +35,35 @@ function usesOriginalPlanForChapter(scope, chapter, parents) {
 
 const BIDDER_FACT_GROUP_ID = 'selected_bidder_profile';
 
+function snapshotBidderMaterials(options, previous, library) {
+  if (bidScope(options) === 'technical' || !options?.bidderCompanyId) {
+    const { bidderCompanyId, bidderMaterials, ...rest } = options || {};
+    return rest;
+  }
+  const selected = options.bidderMaterials;
+  if (selected == null) return options;
+  if (!Array.isArray(selected) || selected.some(item => !item?.key)) throw new Error('请选择有效的资信资料');
+  assertCurrentMaterials(options);
+  // 其他设置保存时沿用项目快照。仅在主动选用新条目时向资信库核实内容。
+  const saved = new Map((previous?.bidderMaterials || []).map(item => [item.key, item]));
+  const company = options.bidderCompanyId;
+  let available;
+  const checked = new Map();
+  for (const item of selected) {
+    let record = saved.get(item.key);
+    if (!record || JSON.stringify(record) !== JSON.stringify(item)) {
+      available ??= new Map(bidderMaterials(company, library.load(company)).map(entry => [entry.key, entry]));
+      record = available.get(item.key);
+      if (!record || JSON.stringify(record) !== JSON.stringify(item)) throw new Error('资信库资料已变化，请重新核对后保存');
+    }
+    checked.set(record.key, record);
+  }
+  return { ...options, bidderMaterials: [...checked.values()] };
+}
+
 function readBidderFacts(options, credentialLibraryService) {
   if (bidScope(options) === 'technical' || !options?.bidderCompanyId) return null;
+  assertCurrentMaterials(options);
   let profile;
   try {
     profile = credentialLibraryService?.load(options.bidderCompanyId)?.profile;
@@ -48,6 +77,9 @@ function readBidderFacts(options, credentialLibraryService) {
     ['注册地址', profile.address],
     ['法定代表人姓名', profile.legalRepresentative],
   ];
+  for (const item of options.bidderMaterials || []) {
+    fields.push(['资信库 / ' + materialKinds[item.kind] + ' / ' + item.title, item.detail || item.title]);
+  }
   return {
     id: BIDDER_FACT_GROUP_ID,
     title: '资信库投标企业资料',
@@ -75,4 +107,4 @@ function scopedAi(service, scope, bidderFacts) {
 function responseRequirementsPrompt(scope) {
   return `${scopeInstruction(scope)}\n从招标原文提取本次范围的响应文件组成、规定表单、目录顺序、签署和附件要求。按原文顺序输出 Markdown，保留来源位置和独立成册约束；没有明确要求的写“原文未明确”，不得虚构目录或填写投标人事实。`;
 }
-module.exports = { normalizeSectionPurpose, readGenerationOriginalPlan, usesOriginalPlanForChapter, BIDDER_FACT_GROUP_ID, readBidderFacts, bidScope, scopeInstruction, scopedAi, responseRequirementsPrompt };
+module.exports = { normalizeSectionPurpose, readGenerationOriginalPlan, usesOriginalPlanForChapter, BIDDER_FACT_GROUP_ID, readBidderFacts, bidScope, scopeInstruction, scopedAi, responseRequirementsPrompt, snapshotBidderMaterials, assertCurrentMaterials };

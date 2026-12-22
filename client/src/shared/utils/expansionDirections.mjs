@@ -1,4 +1,4 @@
-import { softwareMode } from './softwareFigures.mjs';
+import { directedKinds, softwareMode } from './softwareFigures.mjs';
 // 先按分句处理否定，防止图型匹配抢先命中被排除的图名。正文提示仍保留完整要求。
 function drawingIntent(direction) {
   const positive = [];
@@ -22,6 +22,50 @@ function drawingIntent(direction) {
   return { noFigure: prohibited && !requested, figureDirection: explicit || included, positive: included, requested };
 }
 
+// 只约束点名的交互对象。“模块内部包括…”后的功能清单不能成为跨模块连线端点。
+function interactionParticipants(text) {
+  if (!/交互|时序|协作图|发送方|接收方|参与[方者]|数据流|流向|传输|连线/.test(text)) return;
+  const clauses = text.split('，').filter(clause=>clause.includes('、'));
+  for (const rule of [
+    /(?:参与方|参与者|连线端点|交互对象|交互双方)\s*(?:分别为|为|是|包括|包含|有|[：:])\s*[：:]?(.+)$/,
+    /(?:(?:[两二三四五六七八九十\d]+[大个]?|主要|核心|一级|顶层|各)(?:模块|子系统)|主模块)\s*(?:分别为|为|是|包括|包含|有|[：:])\s*[：:]?(.+)$/,
+    /(?:围绕|涉及|针对)(.+)$/,
+  ]) {
+    for (const clause of clauses) {
+      const list = clause.match(rule)?.[1];
+      if (!list?.includes('、') || /内部(?:包括|包含|涉及|有)|子功能|功能清单/.test(clause)) continue;
+      const names = list.trim().replace(/(?:之间|间)的?(?:信息|数据)?(?:交互|流向|交换|传输)(?:关系|图|设计)?$/, '')
+        .replace(/(?:这|等)?[两二三四五六七八九十\d]+[大个]?(?:模块|子系统|参与方|对象)$/, '')
+        .split('、').map(s=>s.trim()).filter(Boolean);
+      if (names.length > 1) return [...new Set(names)];
+    }
+  }
+}
+
+export function participantProblem(kind, names, source) {
+  if (!names?.length || !directedKinds.includes(kind)) return '';
+  if (names.length < 2 || names.length > 6)
+    return `指定了 ${names.length} 个参与方，每张图需要 2 至 6 个。请调整绘图方向，只列主模块或分图绘制。`;
+  if (names.some(name=>[...name].length > 16)) return '参与方名称最多 16 字，请使用正文中的短名称。';
+  const compact = s=>s.normalize('NFKC').replace(/\s/g,'');
+  const text = compact(source);
+  const missing = names.find(name=>!text.includes(compact(name)));
+  return missing ? `绘图依据中找不到参与方「${missing}」，请核对原文名称或调整绘图方向。` : '';
+}
+
+export function moduleInteraction(direction) {
+  return /(?:模块|子系统)(?:之间|间)(?:的)?(?:信息|数据)?(?:交互|交换|流向)|跨模块(?:信息|数据)?交互/.test(direction)
+    && /子模块|子功能|模块内部|内部(?:包含|包括)/.test(direction);
+}
+
+// 逐节确认的图型在全局未变时保留。修改全局后采用新选择，逐线表必须使用连线图。
+export function retrySvgMode(current = 'auto', previous, failed, paired, direction) {
+  let mode = current === previous && failed ? failed : current;
+  if (mode === 'auto' && moduleInteraction(direction)) mode = 'moduleExchange';
+  if (paired && !directedKinds.includes(mode)) return directedKinds.includes(failed) ? failed : 'sequence';
+  return mode;
+}
+
 // 只在本节明确指定篇幅时提取概述目标，不让其他章节或全局补充说明改变替换范围。
 export function directionDetails(direction, scoped = direction) {
   const clause = scoped.split(/[。！？；;\n]/).find(text =>
@@ -35,8 +79,7 @@ export function directionDetails(direction, scoped = direction) {
   const wantsFigure = !noFigure && (requested || !!softwareMode(positive) || /(?:配|附|出|画|绘制|绘|绘出|画出|生成|添加|提供|补充)[^。；，\n]{0,12}图|流向图|数据流图|时序图|逐线(?:说明)?表/.test(positive));
   const flowTable = !noTable && wantsFigure && /流向|数据流|交互|时序|逐线表/.test(positive) &&
     /每条线|连线|逐条|逐线|箭头|每条边/.test(positive) && /用表|列表|表格|制表|逐线(?:说明)?表|连线说明表/.test(positive);
-  const participants = /交互|时序|发送方|接收方|参与方|数据流|流向|传输/.test(positive) ? positive.match(/(?:围绕|包括|涉及|包含|针对)([^，。；\n]+、[^，。；\n]+)(?=，|。|；|\n|$)/)?.[1]
-    .split('、').map(name=>name.trim()).filter(Boolean) : undefined;
+  const participants = interactionParticipants(positive);
   return {direction,figureDirection,summaryWords,noFigure,noTable,wantsFigure,flowTable,participants};
 }
 

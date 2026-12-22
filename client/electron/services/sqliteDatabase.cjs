@@ -3,7 +3,7 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const { getWorkspaceDatabasePath } = require('../utils/paths.cjs');
 
-const schemaVersion = 38;
+const schemaVersion = 41;
 
 function createInitialSchema(db) {
   db.exec(`
@@ -1395,6 +1395,15 @@ END;
         UPDATE technical_plan_outline_nodes SET chapter_key=lower(hex(randomblob(16))) WHERE node_id=NEW.node_id;
       END;
     `);
+  } },
+  { version: 39, description: '按项目保存招标原表的逐条应答草稿', up(db) {
+    addColumnIfMissing(db, 'technical_plan_meta', 'response_draft_json', 'TEXT');
+  } },
+  { version: 40, description: '保存全文调整预览和最近一批撤销记录', up(db) {
+    db.exec('CREATE TABLE IF NOT EXISTS technical_plan_revisions (id INTEGER PRIMARY KEY REFERENCES technical_plan_meta(id) ON DELETE CASCADE, draft TEXT, undo TEXT)');
+  } },
+  { version: 41, description: '按项目保存行业专项附表和核对记录', up(db) {
+    db.exec('CREATE TABLE IF NOT EXISTS technical_plan_schedules (form_id TEXT PRIMARY KEY, data TEXT NOT NULL)');
   } },
 ];
 

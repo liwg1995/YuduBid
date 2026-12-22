@@ -61,6 +61,8 @@ const sectionIds = new Set<SectionId>([
   'patent-prior-art',
   'patent-iteration',
   'knowledge-base',
+  'image-knowledge-base',
+  'credential-library',
   'duplicate-check',
   'rejection-check',
   'blind-check',

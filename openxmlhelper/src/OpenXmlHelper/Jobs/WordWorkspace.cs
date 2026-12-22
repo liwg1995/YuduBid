@@ -31,6 +31,23 @@ static class WordWorkspace
 {
     public const int TextPreviewLimit = 500;
 
+    // 仅用于新建的临时文件。系统复制会保留原件的只读位，OpenXML 随后需要以可写方式打开副本。
+    public static void CopyForEditing(string source, string temporary)
+    {
+        File.Copy(source, temporary);
+        if (OperatingSystem.IsWindows())
+        {
+            var copy = new FileInfo(temporary);
+            if (copy.IsReadOnly) copy.IsReadOnly = false;
+        }
+        else
+        {
+            var mode = File.GetUnixFileMode(temporary);
+            if (!mode.HasFlag(UnixFileMode.UserWrite))
+                File.SetUnixFileMode(temporary, mode | UnixFileMode.UserWrite);
+        }
+    }
+
     public static Wp.Document RequireDocument(this MainDocumentPart part)
     {
         return part.Document ?? throw new InvalidOperationException("Word 缺少正文根节点");

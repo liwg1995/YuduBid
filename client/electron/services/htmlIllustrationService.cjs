@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow } = require('electron');
 const { getGeneratedImagesDir } = require('../utils/paths.cjs');
+const { figureFonts, figurePalette, normalizeFigureStyle } = require('../../src/shared/utils/figureDocument.mjs');
 
 const CHART_RULES = [
   { type: '甘特图', title: /甘特|排期|工期|进度计划/, evidence: [/阶段|任务|工作包|活动/, /日期|周次|月份|里程碑|工期|时间节点/] },
@@ -34,12 +35,16 @@ const CHART_LAYOUT_GUIDANCE = {
 const WIDTH = 1240;
 const HEIGHT = 827;
 const MAX_GENERATION_ATTEMPTS = 2;
-let renderWindow = null;
-let renderQueue = Promise.resolve();
-app?.once?.('before-quit', () => {
-  if (renderWindow && !renderWindow.isDestroyed()) renderWindow.destroy();
-  renderWindow = null;
-});
+const { createRenderWindowQueue } = require('./renderWindowQueue.cjs');
+const renderQueue = createRenderWindowQueue(() => {
+  const renderWindow = new BrowserWindow({ show: false, width: WIDTH, height: HEIGHT, backgroundColor: '#ffffff', webPreferences: { partition: 'html-illustration-renderer', sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+  renderWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  renderWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  renderWindow.webContents.session.webRequest.onBeforeRequest({ urls: ['*://*/*', 'file://*/*'] }, (_details, callback) => callback({ cancel: true }));
+  renderWindow.setContentSize(WIDTH, HEIGHT);
+  return renderWindow;
+}, { label: 'HTML 图' });
+app?.once?.('before-quit', renderQueue.shutdown);
 
 function planHtmlChart(title, content, allowedTypes = CHART_TYPES) {
   const body = String(content || '').replace(/```[\s\S]*?```|!\[[^\]]*\]\([^)]*\)|<!--[\s\S]*?-->/g, '');
@@ -221,8 +226,8 @@ const LAYOUT_PROBE = `(async()=>{
   for(const element of body.querySelectorAll('*')){
     // The document's full-canvas wrapper is a layout surface, not a content panel.
     // Measuring its text distribution mistakes a valid chart for a half-empty card.
-    if(element.parentElement===body)continue;
     const box=element.getBoundingClientRect();
+    if(element.parentElement===body&&box.width>=innerWidth*.9&&box.height>=innerHeight*.9)continue;
     if(box.width<240||box.height<200||box.width*box.height<90000)continue;
     const style=getComputedStyle(element);
     const color=style.backgroundColor;
@@ -249,27 +254,77 @@ const LAYOUT_PROBE = `(async()=>{
   const textBottom=Math.max(0,...textRects.map((entry)=>entry.rect.bottom));
   if(textLength>0&&textBottom<innerHeight*.55)warn('主体内容只占画布上半部，需调整图形高度和纵向分布');
   if(smallestFont<16)warn('最小文字字号不足 16px，缩入 Word 后难以阅读');
-  return {width:body.scrollWidth,height:body.scrollHeight,text:textLength,issues,warnings};
+  return {width:body.scrollWidth,height:body.scrollHeight,text:textLength,issues,warnings,smallestFont};
 })()`;
 
-async function renderHtmlToPng(source) {
-  const html = validateHtml(source);
-  const task = renderQueue.then(async () => {
-    if (!renderWindow || renderWindow.isDestroyed()) {
-      renderWindow = new BrowserWindow({ show: false, width: WIDTH, height: HEIGHT, backgroundColor: '#ffffff', webPreferences: { partition: 'html-illustration-renderer', sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
-      renderWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      renderWindow.webContents.on('will-navigate', (event) => event.preventDefault());
-      renderWindow.webContents.session.webRequest.onBeforeRequest({ urls: ['*://*/*', 'file://*/*'] }, (_details, callback) => callback({ cancel: true }));
-      renderWindow.setContentSize(WIDTH, HEIGHT);
+// 仅在隔离渲染页中更改展示。保留图例、风险色、数据系列和原 HTML，避免二次换色叠加。
+function applyHtmlAppearance(font, accent, size, mono) {
+  const nodes = [document.body, ...document.body.querySelectorAll('*')];
+  const changes = [];
+  const sizes = [];
+  // 模板常用蓝色作为主色。按明暗保留层次，避免数据系列和渐变被压成同一色块。
+  const recolor = (raw, title = false) => raw.replace(/rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/g,
+    (original, red, green, blue, alpha) => {
+      const r = Number(red), g = Number(green), b = Number(blue);
+      const high = Math.max(r, g, b), low = Math.min(r, g, b);
+      if (alpha === '0' || (!(b === high && b-r >= 12 && g >= r-12) && !(title && high-low < 12 && high < 120))) return original;
+      const lightness = (high + low) / 2;
+      const strength = lightness < 150 ? 100 : Math.max(4, Math.round((255-lightness)*100/105));
+      const color = strength < 100 ? 'color-mix(in srgb,'+accent+' '+strength+'%,white)'
+        : lightness < 75 ? 'color-mix(in srgb,'+accent+' '+Math.round(55 + lightness * 0.6)+'%,black)' : accent;
+      return alpha ? 'color-mix(in srgb,'+color+' '+Number(alpha)*100+'%,transparent)' : color;
+    });
+  for (const el of nodes) {
+    const css = getComputedStyle(el);
+    const heading = el.matches('h1,h2,h3,[role="heading"]');
+    const fontSize = parseFloat(css.fontSize);
+    if (size && fontSize >= 16 && fontSize < size * 3 && !el.matches('style,script') &&
+        [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+      sizes.push([el, 'font-size', Math.min(size * 3, Math.round(fontSize * 1.2)) + 'px']);
     }
-    const win = renderWindow;
+    const props = ['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color'];
+    if (css.backgroundImage.includes('gradient(')) props.push('background-image');
+    if (el instanceof SVGElement) props.push('stroke','fill','stop-color');
+    for (const prop of props) {
+      const raw = css.getPropertyValue(prop);
+      const color = recolor(raw, heading && prop === 'color');
+      if (color !== raw) changes.push([el,prop,color]);
+    }
+  }
+  for (const el of nodes) el.style.setProperty('font-family',font,'important');
+  for (const [el,prop,value] of changes) el.style.setProperty(prop,value,'important');
+  if (mono) document.documentElement.style.setProperty('filter','grayscale(1)','important');
+  // 原有卡片可能固定高度。字号增大造成遮挡时只退回字号，保留字体、颜色和原布局。
+  const previous = sizes.map(([el,prop]) => [el,prop,el.style.getPropertyValue(prop),el.style.getPropertyPriority(prop)]);
+  for (const [el,prop,value] of sizes) el.style.setProperty(prop,value,'important');
+  window.restoreSizes = () => {
+    for (const [el,prop,value,priority] of previous) el.style.setProperty(prop,value,priority);
+  };
+  return sizes.length;
+}
+
+async function renderHtmlToPng(source, signal, appearance) {
+  const html = validateHtml(source);
+  return renderQueue.run(async win => {
     const document = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'"><style>html,body{box-sizing:border-box;margin:0;width:${WIDTH}px;height:${HEIGHT}px;overflow:hidden;background:#fff}body{font-family:Arial,'Microsoft YaHei',sans-serif;color:#19324a}*,*:before,*:after{box-sizing:border-box}</style></head><body${renderBodyAttributes(source)}>${html}</body></html>`;
     try {
-    await Promise.race([
-      win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(document)}`),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('HTML 图加载超时')), 30000)),
-    ]);
-    const layout = await win.webContents.executeJavaScript(LAYOUT_PROBE);
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(document)}`);
+    } catch {
+      // Electron 的原始错误可能包含整个 data URL。
+      throw Object.assign(new Error('HTML 图页面加载失败'), { code: 'RENDER_WINDOW_FAILED' });
+    }
+    let resized = 0;
+    if (appearance) {
+      const style = normalizeFigureStyle(appearance.figureStyle);
+      const [accent] = figurePalette(appearance.figureTheme, style);
+      const args = [figureFonts[style.font],accent,style.size,appearance.figureTheme === 'mono'];
+      resized = await win.webContents.executeJavaScript('(' + applyHtmlAppearance.toString() + ')(...' + JSON.stringify(args) + ')');
+    }
+    let layout = await win.webContents.executeJavaScript(LAYOUT_PROBE);
+    if (resized && (layout.width > WIDTH + 8 || layout.height > HEIGHT + 8 || layout.issues.length || layout.warnings.length)) {
+      await win.webContents.executeJavaScript('window.restoreSizes()');
+      layout = await win.webContents.executeJavaScript(LAYOUT_PROBE);
+    }
     if (!layout.text) throw new Error('HTML 图没有可见文字');
     // Chromium may report a few extra pixels for font and border rounding.
     if (layout.width > WIDTH + 8 || layout.height > HEIGHT + 8) throw new Error(`HTML 图内容超出画布（${layout.width}×${layout.height}，画布 ${WIDTH}×${HEIGHT}），请重排内容，不能整体缩小`);
@@ -279,22 +334,38 @@ async function renderHtmlToPng(source) {
     }
     const image = await win.webContents.capturePage({ x: 0, y: 0, width: WIDTH, height: HEIGHT });
     if (image.isEmpty()) throw new Error('HTML 图截图为空');
-    return { html, png: image.toPNG(), layoutWarnings: layout.warnings };
-    } catch (error) {
-      if (/加载超时|页面加载失败|截图为空/.test(String(error?.message || ''))) {
-        if (!win.isDestroyed()) win.destroy();
-        renderWindow = null;
-      }
-      // Electron may include the entire data: URL (and source text) in load errors.
-      if (/data:text\/html/i.test(String(error?.message || ''))) throw new Error('HTML 图页面加载失败');
-      throw error;
-    }
-  });
-  renderQueue = task.catch(() => undefined);
-  return task;
+    return { html, png: image.toPNG(), layoutWarnings: layout.warnings, smallestFont:layout.smallestFont };
+  }, signal);
 }
 
-async function generateHtmlIllustration({ app, aiService, title, content, chartType, itemId, focusText = '', direction = '', signal }) {
+function saveHtmlChart(dir, name, source, png, appearance) {
+  fs.writeFileSync(path.join(dir, name+'.html'), source, 'utf8');
+  if (appearance) {
+    const style = normalizeFigureStyle(appearance.figureStyle);
+    fs.writeFileSync(path.join(dir, name+'.json'), JSON.stringify({numbering:style.numbering}), 'utf8');
+  }
+  fs.writeFileSync(path.join(dir, name+'.png'), png);
+  return 'yibiao-asset://generated-images/'+name+'.png';
+}
+
+async function restyleHtmlChart(app, url, title, appearance, preview) {
+  const name = /^yibiao-asset:\/\/generated-images\/(html-[\da-f-]{36})\.png$/.exec(url)?.[1];
+  const dir = getGeneratedImagesDir(app);
+  const sourceFile = name && path.join(dir, name+'.html');
+  if (!sourceFile || !fs.existsSync(sourceFile) || !fs.lstatSync(sourceFile).isFile() ||
+      fs.statSync(sourceFile).size > 480000) throw Error('HTML 源图缺失或不可用，已保留原图。');
+  const source = fs.readFileSync(sourceFile,'utf8');
+  const { png, layoutWarnings, smallestFont } = await renderHtmlToPng(source, undefined, appearance);
+  if (layoutWarnings.length) throw Error(layoutWarnings.join('；'));
+  const points = smallestFont * 390 / WIDTH;
+  const notices = points < 8 ? ['按常用版心估算，最小文字约 '+points.toFixed(1)+' 磅，建议精简图中文字。'] : [];
+  if (preview) return {preview:'data:image/png;base64,'+png.toString('base64'),notices};
+  const next = saveHtmlChart(dir,'html-'+crypto.randomUUID(),source,png,appearance);
+  return {figure:{url:next,title,kind:'html',notices}};
+}
+
+async function generateHtmlIllustration({ app, aiService, title, content, chartType, itemId, focusText = '', direction = '', signal, figureTheme, figureStyle }) {
+  const appearance = figureTheme || figureStyle ? {figureTheme,figureStyle} : undefined;
   const dir = getGeneratedImagesDir(app);
   fs.mkdirSync(dir, { recursive: true });
   const chartTitle = stripPositionNumber(title);
@@ -309,6 +380,7 @@ async function generateHtmlIllustration({ app, aiService, title, content, chartT
       response = await aiService.chat({
         signal,
         max_request_attempts: 1,
+        bid_stream: true,
         messages: [
           { role: 'system', content: `你是投标文件图表设计师。只输出 HTML 片段及内嵌 CSS，不输出代码围栏、解释、脚本、外链或图片。body 是 ${WIDTH}×${HEIGHT} 像素固定画布；用 CSS Grid/Flex 将标题、主图、必要图例排成稳定的纵向区域，四周留 40px；不要让任何模块靠绝对定位覆盖别的模块，不要使用固定定位或 overflow:hidden 裁切内容。所有内容必须在画布内，禁止依赖整体 transform:scale 缩小来塞入画布。主图应使用画布主要面积，避免固定高大面板里只有上半部内容、大片白边或空卡片。主标题至少 30px，节点/正文至少 18px，图注至少 16px；卡片文字必须完整留在边框内，不能重叠或穿过连线。图内不得出现章节编号、图号或页码，例如“3.2.1”“图6”；标题只写主题名称。流程步骤自身的序号可以保留。拓扑图的箭头必须连接具体节点，不能在空白区域悬浮；不确定的连接关系不要绘制。只保留能看清的关键节点与关系，颜色控制在蓝灰主色加一两种强调色，节点间距与对齐一致。禁止 script、事件属性、src/href、外部 CSS url()、data: 资源；SVG 箭头可使用图内 marker 的 url(#id)。只使用正文能证实的事实；缺少日期、工期、人员或连接关系时标注“待确认”，不得编造。` },
           { role: 'user', content: lastError
@@ -327,13 +399,14 @@ async function generateHtmlIllustration({ app, aiService, title, content, chartT
     }
     const name = `html-${crypto.randomUUID()}`;
     lastSource = removePositionNumberFromHtml(response);
-    fs.writeFileSync(path.join(dir, `${name}.html`), lastSource, 'utf8');
     try {
-      const { png, layoutWarnings } = await renderHtmlToPng(lastSource);
+      const { png, layoutWarnings } = await renderHtmlToPng(lastSource, signal, appearance);
       if (layoutWarnings.length) throw new Error(`HTML 图排版质量需修复：${layoutWarnings.join('；')}`);
-      fs.writeFileSync(path.join(dir, `${name}.png`), png);
+      saveHtmlChart(dir,name,lastSource,png,appearance);
       return { asset_url: `yibiao-asset://generated-images/${name}.png`, file_path: path.join(dir, `${name}.png`), layout_warnings: [] };
     } catch (error) {
+      signal?.throwIfAborted();
+      if (error.code === 'RENDER_WINDOW_FAILED') throw error;
       lastError = error;
       console.warn(`[html-illustration] item=${itemId} type=${chartType} attempt=${attempt + 1}/${MAX_GENERATION_ATTEMPTS}: ${error.message || error}`);
     }
@@ -342,17 +415,18 @@ async function generateHtmlIllustration({ app, aiService, title, content, chartT
   if (fallbackHtml) {
     const name = `html-${crypto.randomUUID()}`;
     try {
-      const { png, layoutWarnings } = await renderHtmlToPng(fallbackHtml);
+      const { png, layoutWarnings } = await renderHtmlToPng(fallbackHtml, signal, appearance);
       if (layoutWarnings.length) throw new Error(layoutWarnings.join('；'));
-      fs.writeFileSync(path.join(dir, `${name}.html`), fallbackHtml, 'utf8');
-      fs.writeFileSync(path.join(dir, `${name}.png`), png);
+      saveHtmlChart(dir,name,fallbackHtml,png,appearance);
       console.warn(`[html-illustration] item=${itemId} type=${chartType}: 多次生成失败，已使用正文摘录备用图。原因：${lastError?.message || '未知'}`);
       return { asset_url: `yibiao-asset://generated-images/${name}.png`, file_path: path.join(dir, `${name}.png`), layout_warnings: [], fallback: true, fallback_reason: String(lastError?.message || '未知原因').slice(0, 300) };
     } catch (fallbackError) {
+      signal?.throwIfAborted();
+      if (fallbackError.code === 'RENDER_WINDOW_FAILED') throw fallbackError;
       console.warn(`[html-illustration] item=${itemId} type=${chartType}: 备用图失败：${fallbackError.message || fallbackError}`);
     }
   }
   throw lastError || new Error('HTML 配图生成失败');
 }
 
-module.exports = { CHART_TYPES, planHtmlChart, selectHtmlChartType, insertHtmlChart, validateHtml, renderHtmlToPng, generateHtmlIllustration };
+module.exports = { CHART_TYPES, planHtmlChart, selectHtmlChartType, insertHtmlChart, validateHtml, renderHtmlToPng, generateHtmlIllustration, restyleHtmlChart };
