@@ -8,6 +8,8 @@ const Zip = require('adm-zip');
 const { Document, Packer, Paragraph, Table, TableCell, TableRow, HeadingLevel, ImageRun } = require('docx');
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'整节重写回归-'));
 app.setPath('userData',root);
+// Windows 退出前仍持有 Chromium 的缓存文件，独立目录由验收进程退出后清理。
+if (process.env.VISIO_TEST_SESSION_DIR) app.setPath('sessionData',process.env.VISIO_TEST_SESSION_DIR);
 const service = name=>require('../electron/services/'+name+'.cjs');
 
 async function verify() {
@@ -39,6 +41,10 @@ async function verify() {
   let written=0,drawn=0,audits=0;
   const aiService={collectJsonResponse:async ({logTitle,messages})=>{
     if (logTitle==='方案扩写-一致性审计') { audits++;return {conflicts:[]}; }
+    if (logTitle==='配图正文复核') {
+      assert(messages.at(-1).content.includes(examples[drawn-1].name+'要点'));
+      return {issues:[],refs:[]};
+    }
     if (logTitle==='SVG 配图') {
       const data=examples[drawn++];
       return {title:data.name+'要点',items:data.items.map(label=>({label,detail:data.name+'阶段'}))};
@@ -98,6 +104,33 @@ async function verify() {
     }
     console.log(mode,'已核对两节新正文、两张可编辑表格和两个新图的实际图片数据');
   }
+  // 同一份扩写稿混排 SVG 与 Visio。原稿和重排模式均保留 Visio 对象。
+  const {figureMarkdown}=require('../src/shared/utils/figureDocument.mjs');
+  const draft={type:'flow',title:'验收复核',rows:examples[1].items.map(label=>({items:[label]}))};
+  const drawing=await service('visioFigure').drawVisio({app,aiService:{collectJsonResponse:async({logTitle,messages})=>{
+    if (logTitle==='Visio 配图') return draft;
+    assert.equal(logTitle,'配图正文复核');
+    assert(messages.at(-1).content.includes(draft.title));
+    return {issues:[],refs:[]};
+  }},
+    title:draft.title,content:examples[1].text,settings:{type:'flow'}});
+  const mixed=outline.map((item,i)=>i===1 ? {...item,content:examples[1].text+'\n\n'+figureMarkdown(drawing)} : item);
+  const preview=fs.readFileSync(service('exportService').resolveAssetImagePath(drawing.url));
+  for (const mode of ['original-template','custom-template','word-optimization','basic']) {
+    const target=path.join(root,'混排-'+mode+'.docx');
+    dialog.showSaveDialog=async()=>({filePath:target});
+    const result=await exporter.exportWord({outline:mixed,templateId:'test',workflowKind:'existing-plan-expansion',
+      documentScope:'bid',originalTemplatePath:file,originalSourceMarker:state.outlineData.project_overview,
+      exportMode:mode,preserveOriginalFormat:mode==='original-template'});
+    assert(result.success,result.message);
+    const doc=new Zip(target), xml=doc.readAsText('word/document.xml');
+    const media=doc.getEntries().filter(entry=>entry.entryName.startsWith('word/media/'));
+    assert(media.some(entry=>entry.getData().equals(preview)), mode+' Visio 预览缺失');
+    assert(media.some(entry=>entry.getData().equals(assets[0])), mode+' SVG 预览缺失');
+    assert.equal((xml.match(/Type="Embed"/g)||[]).length,1,mode);
+    assert.doesNotMatch(xml,/yibiao-asset|yibiao-illustration/);
+  }
+  console.log('扩写混排 SVG、Visio 的四种 Word 导出通过');
   assert.deepEqual(fs.readFileSync(file),original);
 }
 app.whenReady().then(verify).finally(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:4}))

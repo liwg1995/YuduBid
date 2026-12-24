@@ -55,6 +55,7 @@ function images(items: OutlineItem[]) {
       ...row,
       index,
       format: row.mermaid ? 'Mermaid' : isLocalFigure(row.url) ? 'SVG'
+        : /^yibiao-asset:\/\/generated-images\/visio-[a-f\d-]{36}\.png$/.test(row.url) ? 'Visio'
         : /^yibiao-asset:\/\/generated-images\/html-[a-f\d-]{36}\.png$/.test(row.url) ? 'HTML' : '',
       item,
       title: row.title || item.title,
@@ -383,8 +384,8 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
         title="批量配图"
         description={
           local
-            ? '勾选后在本地预览，确认替换才会写入正文。SVG、Mermaid 和有源文件的 HTML 图可统一主色与字体。'
-            : '重新绘制会使用文本模型。单张 SVG 可直接编辑图形，确认替换后写入正文。'
+            ? '勾选后在本地预览，确认替换才会写入正文。Visio、SVG、Mermaid 和有源文件的 HTML 图可统一主色与字体。'
+            : '重新绘制会使用文本模型。Visio 保留原图型及可编辑格式，批量图型仅用于其他图片。'
         }
         actions={
           <>

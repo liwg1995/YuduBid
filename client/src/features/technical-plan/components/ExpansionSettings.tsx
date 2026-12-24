@@ -10,9 +10,10 @@ export const expansionTableOptions: Array<{value:ContentTableRequirement;label:s
   {value:'heavy',label:'较多',description:'更积极地补充表格，避免硬插。'},
 ];
 interface Props {
+  chapters?: Array<{id:string;title:string}>;
   rebuild?: {active:boolean; parents:number; children:number; locked:boolean; change:(active:boolean)=>void};
   options:ContentGenerationOptions; onChange:(options:ContentGenerationOptions)=>void; disabled:boolean; selectedCount?:number; technicalDiagramAvailable:boolean; imageModelAvailable:boolean; }
-export default function ExpansionSettings({options,onChange,rebuild,disabled,selectedCount,technicalDiagramAvailable,imageModelAvailable}:Props) {
+export default function ExpansionSettings({chapters,options,onChange,rebuild,disabled,selectedCount,technicalDiagramAvailable,imageModelAvailable}:Props) {
   const set = (patch:Partial<ContentGenerationOptions>)=>onChange({...options,...patch});
   const toggle = (key:'planFirst'|'autoSubchapters'|'enableConsistencyAudit',title:string,hint:string,available=true)=><label><span><strong>{title}</strong><small>{hint}</small></span><AppSwitch aria-label={title} checked={Boolean(options[key])&&available} disabled={disabled || !available} onCheckedChange={checked=>set({[key]:checked})}/></label>;
   return <>
@@ -46,7 +47,7 @@ export default function ExpansionSettings({options,onChange,rebuild,disabled,sel
         </span>
       </label>
     </div>
-    <FigureSettings layout="expansion" value={options} change={set} disabled={disabled}
+    <FigureSettings chapters={chapters} layout="expansion" value={options} change={set} disabled={disabled}
       maxImages={selectedCount} imageModelAvailable={imageModelAvailable} technicalDiagramAvailable={technicalDiagramAvailable} />
     <details className="modern-expand-advanced"><summary>高级设置<span>并发控制与一致性检查</span></summary><div className="modern-expand-setting-group">
       <label><span><strong>扩写并发速度</strong><small>同时处理的小节数不超过待处理小节数。接口限流较严格时建议 1–3。{(options.contentConcurrency ?? 3) > 8 && '并发较高，可能触发接口限流。'}</small></span>

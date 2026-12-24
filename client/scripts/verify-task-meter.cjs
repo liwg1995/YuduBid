@@ -55,7 +55,8 @@ function verifyPhaseTiming() {
 
 async function verifyGenerationTiming(root) {
   const { createTaskService } = require('../electron/services/taskService.cjs');
-  const options = { imageQuantity: 100, useSvgImages: true, enableConsistencyAudit: true, contentConcurrency: 2 };
+  // 六节模拟正文完全相同，明确要求逐节配图，保证可观察到多批次的剩余时间。
+  const options = { imageQuantity: 100, illustrateEverySection: true, useSvgImages: true, enableConsistencyAudit: true, contentConcurrency: 2 };
   let state = {
     outlineData: { outline: Array.from({ length: 6 }, (_, i) => ({ id: String(i + 1), title: '平台架构' + i, children: [] })) },
     globalFacts: [{ id: 'a', title: '实施范围', content: '平台建设' }],

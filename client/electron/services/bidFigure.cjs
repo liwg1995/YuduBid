@@ -1,21 +1,23 @@
+const { reviewFigure, figureOutputLimit } = require('./figureReview.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { getGeneratedImagesDir } = require('../utils/paths.cjs');
-const { expansionText } = require('../../src/shared/utils/expansionText.mjs');
+const { checkExchangeTable, drawingText, withConditions, checkParameters, checkSteps, checkCycle } = require('./figureEvidence.cjs');
 const { isSoftwareKind, softwareMode, figureItemLimits, panoramaKinds } = require('../../src/shared/utils/softwareFigures.mjs');
 const { drawPanorama } = require('./bidPanoramaFigures.cjs');
 const { validateSoftware, drawSoftware } = require('./bidSoftwareFigures.cjs');
 const { figureMessages, participantInstruction } = require('../../src/shared/prompts/bidFigure.cjs');
 const { participantProblem } = require('../../src/shared/utils/expansionDirections.mjs');
 
-const { layouts, autoLayout, renderLayout, chooseLayout, createLayoutPlan } = require('./bidFigureLayouts.cjs');
+const { listedGroups, parallelLayout, labelLines, layouts, autoLayout, renderLayout, chooseLayout, createLayoutPlan } = require('./bidFigureLayouts.cjs');
 const { createHash } = require('node:crypto');
-const { figureBlocks, figureMarkdown, figureSource, flowTable } = require('../../src/shared/utils/figureDocument.mjs');
+const { figureBlocks, figureMarkdown, figureSource, flowTable, vectorDefaults } = require('../../src/shared/utils/figureDocument.mjs');
 const {
   directed,
   adaptive,
   checkEvidence,
+  messageWarnings,
   formatCanvas,
   previewLayers,
   normalizeStyle,
@@ -54,7 +56,51 @@ function printMetrics(svg) {
   }
   return { width: w, height: h, minText: size };
 }
-function noticesFor(svg, warnings = [], metrics = printMetrics(svg)) {
+// 导出副本重排只使用已校验的结构化图稿，不加载磁盘上的 SVG，也不覆盖用户的图和历史版本。
+function planCollaborationPrint(draft, width, height) {
+  if (!['collaboration', 'deployment'].includes(draft?.kind) || draft.legacy) return;
+  const { title, items } = validate(draft, draft.kind);
+  const style = normalizeStyle(draft.style);
+  if (style.aspect !== 'auto') return;
+  for (let size = Math.max(10, style.size); size >= 9; size--) {
+    const svg = drawSoftware(draft.kind, items, title, '', draft.theme, { ...style, size }, false, true);
+    const metrics = printMetrics(svg);
+    if (metrics.minText * .75 * Math.min(width / metrics.width, height / metrics.height) >= 9) {
+      return { svg, metrics };
+    }
+  }
+}
+
+async function printCollaboration(draft, width, height) {
+  const plan = planCollaborationPrint(draft, width, height);
+  if (plan) return { buffer:await rasterize(plan.svg), metrics:plan.metrics };
+}
+
+// 历史图稿保存的是当时的固定宽高估算。导出前按本次版心重新估算，实际落版后再核验一次。
+function printNotices(meta, area) {
+  const notices = meta.notices || [];
+  const m = meta.metrics;
+  if (!(m?.width > 0 && m.height > 0 && m.minText > 0)) return notices;
+  const width = Math.floor((area?.width ?? 156) * 96 / 25.4 + 1e-6);
+  const height = Math.floor(Math.min(area?.height ?? 222, 222) * 96 / 25.4 + 1e-6);
+  if (!(width > 0 && height > 0)) return notices;
+  const result = notices.filter(line => !line.startsWith('按常用 Word 版心估算，最小字号约 '));
+  const points = m.minText * .75 * Math.min(width / m.width, height / m.height);
+  if (points < 8.95) {
+    try {
+      if (planCollaborationPrint(meta.draft, width, height)) return result;
+    } catch {
+      // 图稿不完整时仍按原图提示。
+    }
+    result.push((area ? '按当前版式' : '按常用 Word 版心') + '估算，最小字号约 ' + points.toFixed(1) + ' 磅，建议增大图宽或拆图。');
+  }
+  return result;
+}
+
+function noticesFor(svg, warnings = [], metrics = printMetrics(svg), draft) {
+  // 使用导出时相同的重排能力估算，不能用横向预览的尺寸代替纸面字号。
+  if (draft && ['collaboration','deployment'].includes(draft.kind))
+    return printNotices({draft,metrics,notices:[...new Set(warnings)]});
   const points = metrics.minText * Math.min(390 / metrics.width, 465 / metrics.height);
   return [
     ...new Set([
@@ -65,14 +111,14 @@ function noticesFor(svg, warnings = [], metrics = printMetrics(svg)) {
     ]),
   ];
 }
-function persist(app, draft, svg, png, content, warnings = [], sourceHash, previous) {
+function persist(app, draft, svg, png, content, warnings = [], sourceHash, previous, review) {
   // 保存独立的结构化副本，回退单张图时不覆盖其他正文。旧版无节点数据的图仍可按章节恢复。
   const history =
     previous?.draft && !previous.draft.legacy
       ? [{ draft: previous.draft, savedAt: previous.savedAt }, ...(previous.history || [])].slice(0, 5)
       : [];
   const metrics = printMetrics(svg);
-  const notices = noticesFor(svg, warnings, metrics);
+  const notices = noticesFor(svg, warnings, metrics, draft);
   const dir = getGeneratedImagesDir(app),
     name = 'figure-' + randomUUID();
   fs.mkdirSync(dir, { recursive: true });
@@ -90,6 +136,8 @@ function persist(app, draft, svg, png, content, warnings = [], sourceHash, previ
         savedAt: Date.now(),
         notices,
         sourceHash: sourceHash || digest(content),
+        ...(review && { review: {...review, sourceHash:digest(content)} }),
+        ...(sourceHash && previous?.review && { review: previous.review }),
       }),
       'utf8',
     );
@@ -120,7 +168,7 @@ function makeDraft(data, kind, theme, style, paired) {
 }
 function score(title, body) {
   if (/术语|编制依据|参考文件|声明|承诺书/.test(title)) return 0;
-  const text = expansionText(body).trim();
+  const text = drawingText(body).trim();
   if (!text) return 0;
   return (
     (/流程|部署|架构|组成|拓扑|步骤|阶段|体系|方案|实施/.test(title) || softwareMode(title) ? 5 : 0) +
@@ -132,20 +180,27 @@ function slots(total, percentage) {
   return ratio && total ? Math.max(1, Math.floor((total * ratio) / 100)) : 0;
 }
 function validate(raw, kind) {
-  const clean = (s, n) => {
-    if (typeof s !== 'string' || !s.trim() || [...s.trim()].length > n || /[<>\x00-\x1f\[\]\x60]|https?:|&/.test(s))
-      throw Error('图中文字过长或含无效字符');
+  const clean = (s, n, field = '图中文字') => {
+    if (typeof s === 'string') s = s.replace(/<=(?=\d)/g,'≤').replace(/>=(?=\d)/g,'≥')
+      .replace(/<(?=\d)/g,'小于').replace(/>(?=\d)/g,'大于');
+    if (typeof s === 'string' && [...s.trim()].length > n)
+      throw Error(field + '超过 ' + n + ' 字，请精简措辞并保留关键参数和条件。');
+    if (typeof s !== 'string' || !s.trim() || /[<>\x00-\x1f\[\]\x60]|https?:|&/.test(s))
+      throw Error(field + '为空或含无效字符，请使用纯文本。');
     return s.trim();
   };
-  const title = clean(raw.title, 32);
+  const title = clean(raw.title, 32, '图题');
   if (/[*|]/.test(title)) throw Error('请移除图题中的星号和竖线。');
   if (isSoftwareKind(kind)) return { title, ...validateSoftware(raw, kind, clean) };
   const edge = directed.has(kind);
   const { min: low, max: high } = figureItemLimits(kind);
   if (!Array.isArray(raw?.items) || raw.items.length < low || raw.items.length > high)
     throw Error('该图型需要 ' + low + ' 至 ' + high + ' 个要点');
-  const items = raw.items.map((row) => {
-    const item = { label: clean(row.label, 8), detail: clean(row.detail, 20) };
+  const items = raw.items.map((row, index) => {
+    const item = {
+      label: clean(row.label, 8, '第 ' + (index + 1) + ' 项标题'),
+      detail: clean(row.detail, 20, '第 ' + (index + 1) + ' 项说明'),
+    };
     if (kind === 'hierarchy') item.parent = row.parent ? clean(row.parent, 8) : '';
     if (kind === 'gantt') item.period = clean(row.period, 24);
     if (kind === 'matrix' || kind === 'mesh') {
@@ -236,7 +291,7 @@ async function compose(raw, kind, theme, source = '', styleInput, preview = fals
     previewLayers(parts, items, preview).each(items, ({ detail }, i) => {
       const x = 55 + i * w;
       parts.push(`<rect x="${x + 4}" y="450" width="${w - 8}" height="175" rx="12" fill="#f0f5fb"/>`);
-      (detail.match(/.{1,8}/gu) || []).forEach((line, j) =>
+      labelLines(detail, 8).forEach((line, j) =>
         parts.push(
           `<text x="${x + w / 2}" y="${510 + 34 * j}" font-size="24" fill="#243854" text-anchor="middle">${line}</text>`,
         ),
@@ -369,21 +424,26 @@ async function draw({
   direction,
   signal,
   layoutPlan,
+  chapterPath,
   nodeId,
   participants,
+  detail,
   previousLayouts = [],
   paired,
   source: selection,
+  outline,
   originalText,
+  chapterContent = content,
   keepTitle,
   previous,
   onProgress,
 }) {
-  const source = expansionText(figureSource(content));
+  const source = drawingText(content);
   const parts = Array.isArray(selection) ? selection : [];
   const focus = parts.join('\n\n').trim();
   if (parts.some((t) => typeof t !== 'string' || !content.includes(t))) throw Error('所选段落已变化，请重新选择。');
-  const text = focus ? expansionText(focus) : source || originalText || '';
+  const text = focus ? drawingText(focus) : source || originalText || '';
+  const material = focus ? text : withConditions(text, outline);
   const intent = instructions(direction, { kind, participants, paired });
   const automatic = !intent.kind;
   const assign = (preferred) =>
@@ -393,23 +453,35 @@ async function draw({
     (focus ? assign(autoLayout(title, text)) : layoutPlan?.get(nodeId) || assign(autoLayout(title, text)));
   const problem = participantProblem(kind, intent.participants, text);
   if (problem) throw Object.assign(Error(problem), { code: 'FIGURE_PARTICIPANTS', figureReason: problem });
-  let failure;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let failure, revision;
+  for (let attempt = 0; attempt < (revision ? 4 : 3); attempt++) {
     signal?.throwIfAborted();
-    const report = phase => onProgress?.({ kind, phase, attempt: attempt + 1, total: 3 });
+    const report = phase => onProgress?.({ kind, phase, attempt: attempt + 1, total: revision ? 4 : 3 });
     report('正在提取图稿');
-    const messages = figureMessages(
+    const requestedKind = kind;
+    const regroup = automatic && !direction && !intent.participants?.length && attempt === 2 &&
+      ['cards','diagram','mindmap','ring'].includes(kind);
+    const messages = revision || (regroup
+      ? require('../../src/shared/prompts/figureReview.cjs').groupedMessages(title,
+          require('../../src/shared/prompts/bidFigure.cjs').extractSource(material,title), 'svg', failure?.message)
+      : figureMessages(
       title,
-      text,
+      material,
       layouts[kind] || (kind === 'diagram' ? '要点与说明对照表' : '顺序信息图'),
       direction,
       kind,
-    );
+      detail,
+      chapterPath,
+    ));
     if (directed.has(kind) && intent.participants?.length)
       messages.push({ role: 'user', content: participantInstruction(intent.participants, kind) });
-    if (failure)
+    if (attempt && directed.has(kind) && !intent.participants?.length && kind==='collaboration')
+      messages.push({ role:'user', content:'本次只画主干。选原文中2至3个交互方、2至3个动作，沿用完全相同的端点名称，不要求覆盖全文。' });
+    if (!revision && !regroup && failure?.invalidDraft) messages.push({role:'assistant', content:failure.invalidDraft});
+    if (!revision && !regroup && failure)
       messages.push({ role: 'user', content: '上次绘图不符合规范，请修正并严格按要求输出。' + failure.message });
     const data = await aiService.collectJsonResponse({
+      output_token_limit: figureOutputLimit(aiService),
       messages,
       temperature: 0.2,
       signal,
@@ -431,33 +503,59 @@ async function draw({
     }
     let rendering = false;
     try {
-      const draft = makeDraft(keepTitle ? { ...data, title: keepTitle } : data, kind, theme, style, intent.paired);
+      let draft = makeDraft(keepTitle ? { ...data, title: keepTitle } : data, kind, theme, style, intent.paired);
       if (directed.has(kind) && intent.participants?.length) {
         const actors = new Set(draft.items.flatMap((row) => [row.from, row.to]));
         if (actors.size !== intent.participants.length || intent.participants.some((name) => !actors.has(name)))
           throw Error('配图未覆盖指定的参与方，请按方向使用完整名称。');
       }
-      const warnings = checkEvidence(kind, draft.items, text);
+      if (automatic && !direction) draft = listedGroups(draft, text);
+      checkExchangeTable(draft, text);
+      checkParameters(draft, text, material);
+      if (kind === 'cycle') {
+        checkCycle(draft.items, text);
+        if (automatic && !direction) {
+          draft = parallelLayout(draft, text);
+          kind = draft.kind;
+        }
+      }
+      if (kind === 'flow') checkSteps(draft.items.map(row => row.label), text);
+      let warnings = checkEvidence(kind, draft.items, text);
+      report('正在对照正文复核图稿');
+      const review = await reviewFigure(aiService, material, draft, signal);
+      if (review?.evidence.length) {
+        const verified = new Set(review.evidence.map(item => '连线 ' + item.line + ' 的方向需要核对'));
+        warnings = warnings.filter(w => !verified.has(w));
+      }
+      // 自动选型不能把缺少收发方证据的推断交给用户确认。手动指定的交互图仍保留原始提示。
+      if (automatic && !intent.participants?.length && !intent.paired &&
+          warnings.some(w => /^连线 \d+ 的方向需要核对/.test(w))) {
+        throw Object.assign(Error('无法从正文确认连线方向，只提取原句能证明的发起方、接收方和动作。'),
+          { figureMismatch: true, uncertainDirection: true });
+      }
       const svg = await compose(draft, kind, theme, text, draft.style);
       report('正在渲染并检查排版');
       rendering = true;
       const png = await rasterize(svg, signal);
       signal?.throwIfAborted();
-      return persist(app, draft, svg, png, content, warnings, undefined, previous);
+      return persist(app, draft, svg, png, chapterContent, warnings, undefined, previous, review);
     } catch (error) {
       signal?.throwIfAborted();
       if (error.code) throw error;
       // 仅向任务日志传递本地校验提示，不记录请求、原始图稿、路径或浏览器异常。
-      const reason = (!rendering && /^[\u4e00-\u9fff「]/.test(error.message)) || /^图中/.test(error.message)
+      const reason = error.figureMismatch ? '配图与正文不符，需重新取材。' : (!rendering && /^[\u4e00-\u9fff「]/.test(error.message)) || /^图中/.test(error.message)
         ? error.message.replace(/[「“][^」”]*[」”]/g, '该项').slice(0, 120)
         : rendering ? '本地渲染失败，请减少图中内容或更换图型。' : '图稿结构或字段不符合所选图型的要求。';
       console.warn('[svg] 绘图校验未通过', { kind, attempt: attempt + 1, reason });
       error.figureReason = reason;
-      if (attempt < 2) report('校验未通过，' + reason);
+      if (regroup && (error.figureMismatch || /超过 \d+ 字/.test(error.message)) && !rendering)
+        revision = require('../../src/shared/prompts/figureReview.cjs').reviseGroups(messages, data, error.message);
+      if (attempt < 2 || (attempt === 2 && revision)) report('校验未通过，' + reason);
       if (
-        automatic &&
-        attempt === 1 &&
-        ![
+        automatic && !intent.participants?.length &&
+        (attempt === 1 || error.uncertainDirection || (error.figureMismatch && ['flow','dataflow','cycle','timeline'].includes(kind) &&
+          /并列|没有先后|无先后|不应串联|虚构顺序/.test(error.message))) &&
+        (error.uncertainDirection || (!intent.paired && !direction && (error.figureMismatch || /拓扑连接缺少正文依据|请从正文逐字提取.*参与方/.test(error.message))) || ![
           'gantt',
           'sequence',
           'exchange',
@@ -468,9 +566,10 @@ async function draw({
           'zones',
           'disaster',
           'mesh',
-        ].includes(kind)
+        ].includes(kind))
       )
         kind = assign('cards');
+      if (!rendering && data && kind===requestedKind) error.invalidDraft = JSON.stringify(data).slice(0,24000);
       failure = error;
     }
   }
@@ -481,16 +580,23 @@ function append(content, figure) {
 }
 function planLayouts(rows) {
   const plan = createLayoutPlan(rows.map((row) => row.id));
-  for (const row of rows) plan.reserve(row.id, autoLayout(row.title, expansionText(row.content)));
+  for (const row of rows) plan.reserve(row.id, row.preferred || autoLayout(row.title, drawingText(row.content)));
   return plan;
 }
-module.exports = { score, slots, compose, rasterize, draw, append, planLayouts, metadata, digest };
+module.exports = { score, slots, compose, rasterize, draw, append, planLayouts, metadata, printCollaboration, printNotices, digest };
 
 async function figureAction({ app, aiService, store, dialog }, input) {
   const { nodeId, action } = input;
   const state = store.loadTechnicalPlan();
   if (action === 'check') {
-    return require('./bidFigureAudit.cjs').auditFigures(state.outlineData?.outline, input.ids);
+    const result = await require('./bidFigureAudit.cjs').auditFigures(state.outlineData?.outline, input.ids, input.printArea);
+    if (input.printArea && state.bidAnalysisTasks?.scoringCoverage?.content) {
+      const report = require('./scoringCoverage.cjs').getCurrentCoverageReport(state);
+      result.scoringNotice = report.status==='current'
+        ? report.rows.filter(r=>r.label!=='已找到响应').map(r=>r.title+'（'+r.label+'）').slice(0,5).join('、')
+        : '评分覆盖报告未完成或与当前正文不一致';
+    }
+    return result;
   }
   const find = (items) =>
     items?.reduce((found, item) => found || (item.id === nodeId ? item : find(item.children)), null);
@@ -499,6 +605,11 @@ async function figureAction({ app, aiService, store, dialog }, input) {
   if (action === 'history') return { versions: store.chapterVersions(nodeId) };
   const content = item.content || '';
   if (content !== input.expected) throw Error('正文已变化，请重新打开配图管理。');
+  const fromOriginal = input.originalKey && action==='draw'
+    ? require('./bidFigureOrigin.cjs').originalMaterial(state,item,input.originalKey) : undefined;
+  const visio = require('./visioFigure.cjs');
+  if (input.format === 'vsdx' || visio.visioAsset.test(input.url))
+    return visio.editVisio({app,aiService,dialog,outline:state.outlineData?.outline,fromOriginal},input,item);
   if (['preview','restyle'].includes(action) && !input.draft) {
     if (input.mermaidStart !== undefined) {
       const { illustrationBlocks } = require('../../src/shared/utils/figureDocument.mjs');
@@ -519,10 +630,10 @@ async function figureAction({ app, aiService, store, dialog }, input) {
     }
   }
   // 原稿内容保存在 description。只用作绘图依据，不合并到可写正文和版本校验中。
-  const originalText = state.originalPlanFile?.sourcePath && !item.expansionLevel ? expansionText(item.description || '') : '';
+  const originalText = state.originalPlanFile?.sourcePath && !item.expansionLevel ? drawingText(item.description || '') : '';
   if (['draft', 'preview', 'render', 'restyle'].includes(action)) {
     const { legacyImage } = require('./bidFigureStudio.cjs');
-    const options = state.contentGenerationOptions || {};
+    const options = vectorDefaults(state.contentGenerationOptions);
     let original = input.url ? inspectSource(app, input.url, content) : null;
     if (input.originalKey) {
       if (input.url || !state.originalPlanFile?.sourcePath || item.expansionLevel)
@@ -593,16 +704,24 @@ async function figureAction({ app, aiService, store, dialog }, input) {
       warnings = ['保留原图布局，每行文字按原位置排版。'];
     } else {
       draft = makeDraft({ ...proposed, title }, proposed.kind, theme, style, proposed.paired);
-      const source = expansionText(figureSource(content)) || originalText;
+      const source = drawingText(content) || originalText;
       // 手动图稿允许用户录入正文之外的对象，模型生成仍逐一核对消息端点。
-      warnings = isSoftwareKind(draft.kind) ? [] : checkEvidence(draft.kind, draft.items, source);
+      if (!isSoftwareKind(draft.kind)) warnings = checkEvidence(draft.kind, draft.items, source);
+      else if (directed.has(draft.kind)) {
+        // 只改外观不代表核对过消息。保留原方向提示，端点或消息改动时按新图重新判断。
+        if (old?.kind === draft.kind && JSON.stringify(old.items) === JSON.stringify(draft.items)) {
+          warnings = (meta?.notices || []).filter(line => /^连线 \d+ 的方向需要核对$/.test(line));
+        } else {
+          warnings = messageWarnings(draft.items, source);
+        }
+      } else warnings = [];
       svg = await compose(draft, draft.kind, theme, source, style, action === 'preview');
     }
     if (action === 'preview') {
       return {
         draft,
         preview: 'data:image/svg+xml;base64,' + Buffer.from(svg, 'utf8').toString('base64'),
-        notices: noticesFor(svg, warnings),
+        notices: noticesFor(svg, warnings, undefined, draft),
       };
     }
     const png = await rasterize(svg);
@@ -610,12 +729,13 @@ async function figureAction({ app, aiService, store, dialog }, input) {
       !input.originalKey && (action === 'restyle' || ['items', 'modules', 'bands'].every(
         key => JSON.stringify(draft[key]) === JSON.stringify(old?.[key]),
       ));
+    const originalSlot = input.originalKey || figureBlocks(content).find(b => b.url === input.url)?.originalKey;
     const figure = persist(
       app,
       draft,
       svg,
       png,
-      content,
+      originalSlot ? item.description || content : content,
       warnings,
       keepSource ? meta?.sourceHash : undefined,
       input.originalKey ? undefined : meta,
@@ -644,23 +764,27 @@ async function figureAction({ app, aiService, store, dialog }, input) {
   if (action === 'draw') {
     const previous = input.url && fileId(input.url) ? inspectSource(app, input.url, content).meta : null;
     const old = previous?.draft;
+    const defaults = vectorDefaults(state.contentGenerationOptions);
     const meter = require('./taskMeter.cjs').createTaskMeter();
     const { runWithAiRequestActivity } = require('../utils/aiRequestActivity.cjs');
     const figure = await runWithAiRequestActivity(meter, () =>
       draw({
+        outline:state.outlineData?.outline,
         app,
         aiService,
-        title: item.title,
-        content,
+        title: fromOriginal?.title || item.title,
+        content: fromOriginal?.content || content,
+        chapterContent: fromOriginal ? item.description || fromOriginal.content : content,
         kind: input.kind,
         paired: input.paired,
         keepTitle: input.title,
         previous,
         source: input.source,
         originalText,
-        style: input.style || state.contentGenerationOptions?.figureStyle || old?.style,
+        style: input.style || old?.style || defaults.figureStyle,
+        detail: defaults.visio.detail,
         previousLayouts: Array.isArray(input.previousLayouts) ? input.previousLayouts.slice(0, 6) : [],
-        theme: input.theme || state.contentGenerationOptions?.figureTheme || old?.theme,
+        theme: input.theme || old?.theme || defaults.figureTheme,
         direction: String(input.direction || ''),
       }),
     );

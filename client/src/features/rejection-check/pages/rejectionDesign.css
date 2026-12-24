@@ -1,3 +1,5 @@
+@import '../../../shared/ui/taskMeterColors.css';
+
 .rejection-load-state { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; height:100%; min-height:0; color:var(--yb-text); font-size:14px; line-height:22px; }
 .rejection-load-state p { max-width:640px; margin:0; overflow-wrap:anywhere; }
 .rejection-action-error { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:baseline; gap:8px 16px; max-height:140px; padding:12px 16px; overflow:auto; border:1px solid #b42318; border-radius:6px; color:#b42318; font-size:14px; line-height:22px; overflow-wrap:anywhere; }
@@ -90,8 +92,10 @@
   :root .modern-rejection-sources { overflow:visible; }
   :root .modern-rejection-reader { min-height:360px; flex-shrink:0; }
   :root .modern-rejection-results-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); gap:8px; }
-  :root .modern-rejection-result-nav { flex-direction:row; }
-  :root .modern-rejection-result-nav button { flex:0 0 128px; }
+  :root .modern-rejection-result-nav {
+    display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+  }
+  :root .modern-rejection-result-nav button { min-width:0; }
   :root .modern-rejection-page-head { flex-wrap:wrap; gap:8px 16px; }
   :root .modern-rejection-items-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
   :root .modern-rejection-items-context { flex-direction:row; flex-wrap:wrap; align-items:baseline; max-height:120px; gap:8px 16px; }
@@ -158,7 +162,7 @@
 :root .rejection-check-page :is(.rejection-result-viewer,.rejection-empty-reader,.rejection-custom-editor .markdown-editor-textarea) { padding-bottom:16px; scroll-padding-bottom:16px; }
 :root[data-ui-theme='dark'] .app-shell .rejection-check-result-tab.is-error em { color:#ffa39e; background:#49313b; }
 :root[data-ui-theme='dark'] .app-shell .rejection-check-result-tab.is-success em { color:#95de64; background:#263b2b; }
-:root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-scoring-table-wrap,.rejection-compliance-table-wrap) { min-height:0; overflow:auto; border-radius:6px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-scoring-table-wrap { min-height:0; overflow:auto; border-radius:6px; }
 :root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-scoring-table,.rejection-compliance-table) :is(th,td) { padding:12px 16px; color:var(--yb-text); background:var(--yb-surface); border-color:var(--yb-border-soft); font-size:14px; line-height:22px; }
 :root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-scoring-table,.rejection-compliance-table) th { position:sticky; top:0; z-index:1; background:var(--yb-control-bg); }
 
@@ -295,9 +299,51 @@
 .rejection-analysis-source { display:block; margin-top:6px; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
 
 /* 表格中的完整证据与处理记录独立查看，避免编辑框撑开列宽和整行。 */
-:root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-compliance-table,.rejection-scoring-table) { table-layout:fixed; min-width:1000px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-scoring-table { table-layout:fixed; min-width:1000px; }
 :root :is(.modern-rejection-page,.rejection-check-page) :is(.rejection-compliance-table,.rejection-scoring-table) td { max-width:none; overflow-wrap:anywhere; white-space:normal; text-align:left; vertical-align:middle; font-size:13px; line-height:22px; }
 :root .rejection-scoring-table td:nth-child(2) { white-space:normal; }
+/* 条款表随结果面板收缩，表头跟随面板滚动，操作列预留按钮宽度。 */
+.rejection-requirement-issues .rejection-remediation-details { min-width:0; margin-top:2px; }
+.rejection-requirement-issues .rejection-compliance-table-wrap { min-width:0; margin-top:0; border-radius:6px; }
+.rejection-compliance-table .requirement-status-column { width:84px; }
+.rejection-compliance-table .requirement-actions-column { width:116px; }
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues .rejection-compliance-table :is(th,td) {
+  padding:9px 10px;
+  line-height:20px;
+}
+:root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues .rejection-compliance-table th { top:-16px; }
+.rejection-compliance-table th:first-child { border-top-left-radius:6px; }
+.rejection-compliance-table th:last-child { border-top-right-radius:6px; }
+.rejection-compliance-table td:last-child button { display:flex; width:100%; justify-content:center; }
+.rejection-compliance-table td:nth-child(4) { text-wrap:balance; }
+@container requirements (max-width: 740px) {
+  .rejection-requirement-issues .rejection-compliance-table-wrap { border:0; }
+  .rejection-compliance-table colgroup { display:none; }
+  .rejection-compliance-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .rejection-compliance-table, .rejection-compliance-table tbody { display:block; }
+  .rejection-compliance-table tr {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:8px;
+    padding:12px;
+    background:var(--yb-surface);
+    border:1px solid var(--yb-border-soft);
+    border-radius:6px;
+  }
+  .rejection-compliance-table tr + tr { margin-top:8px; }
+  :root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues .rejection-compliance-table tr td {
+    display:block;
+    min-width:0;
+    padding:0;
+    border:0;
+    background:transparent;
+  }
+  .rejection-compliance-table td[data-label] { grid-column:1 / -1; }
+  .rejection-compliance-table td[data-label]::before { content:attr(data-label); display:block; color:var(--yb-text-soft); font-size:12px; }
+  .rejection-compliance-table td:nth-child(4) { align-self:center; font-weight:600; }
+  .rejection-compliance-table td:last-child button { display:inline-flex; width:auto; }
+  .rejection-compliance-table td:last-child button + button { margin:0 0 0 6px; }
+}
 .rejection-cell-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; }
 :root .rejection-requirement-source { font-size:11px; line-height:18px; margin-top:8px; }
 .rejection-resolution-open { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:30px; max-width:100%; padding:4px 8px; border:1px solid var(--yb-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-primary); cursor:pointer; font:inherit; font-size:12px; line-height:20px; white-space:nowrap; }
@@ -315,6 +361,18 @@
 .rejection-resolution-field textarea { min-height:100px; max-height:28vh; resize:vertical; }
 .rejection-resolution-field select { max-width:280px; }
 
+.rejection-pair-confirm .app-action-dialog-description { white-space:pre-line; }
+.rejection-check-last-usage { display:flex; align-items:center; gap:4px 12px; flex-wrap:wrap; }
+.rejection-check-tokens, .rejection-check-timing {
+  color:var(--yb-text-soft); font-size:12px; line-height:18px; font-variant-numeric:tabular-nums;
+}
+.rejection-check-timing { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:0 8px; }
+.rejection-check-tokens, .rejection-check-timing > span { white-space:nowrap; }
+.rejection-check-tokens b, .rejection-check-timing b { color:inherit; font-weight:500; }
+.rejection-check-tokens .meter-tokens { color:var(--meter-token); }
+.rejection-check-timing .meter-elapsed { color:var(--meter-time); }
+.rejection-check-timing .meter-remaining { color:var(--meter-eta); }
+
 /* 守矩结果工作区：进度并入页头，分类固定在左侧，只有正文独立滚动。 */
 :root .rejection-check-page.is-results { gap:10px; }
 :root .rejection-check-page.is-results .rejection-classic-body { overflow:hidden; }
@@ -327,6 +385,11 @@
 :root .rejection-check-result-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 :root .rejection-check-result-actions .rejection-task-summary, :root .rejection-result-command-bar .rejection-task-summary { width:200px; max-width:100%; padding:0; }
 :root .rejection-check-result-panel .rejection-check-overview { display:grid; grid-template-columns:minmax(140px,1fr) minmax(320px,2fr) auto; align-items:center; gap:12px; padding:10px 12px; border-radius:6px; }
+:root .modern-rejection-results .modern-rejection-inline-progress,
+:root .rejection-check-result-actions .rejection-task-summary { flex:0 1 242px; width:242px; }
+:root :is(.rejection-task-summary, .modern-rejection-inline-progress) .yb-task-progress-caption > .yb-task-progress-meta:has(.rejection-check-tokens) {
+  max-width:none;
+}
 :root .rejection-check-overview .section-kicker { display:none; }
 :root .rejection-check-overview > div > strong { font-size:14px; line-height:22px; }
 :root .rejection-check-overview dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0; }
@@ -363,8 +426,10 @@
 }
 @media (max-width:700px) {
   .rejection-classic-results-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
-  :root .rejection-classic-results-workspace .rejection-check-result-tabs { flex-direction:row; }
-  :root .rejection-classic-results-workspace .rejection-check-result-tab { flex:0 0 140px; }
+  :root .rejection-classic-results-workspace .rejection-check-result-tabs {
+    display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  }
+  :root .rejection-classic-results-workspace .rejection-check-result-tab { padding:4px; }
   :root .rejection-running-phases { grid-template-columns:minmax(0,1fr); }
   .rejection-resolution-context { grid-template-columns:1fr; }
 }
@@ -421,6 +486,89 @@
 :root :is(.modern-rejection-page,.rejection-check-page) .rejection-finding-summary p + p::before { content:' · '; }
 :root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues { gap:8px; }
 :root :is(.modern-rejection-page,.rejection-check-page) .rejection-requirement-issues > p { max-width:none; margin:0; font-size:12px; line-height:20px; }
+.rejection-issue-toolbar {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 16px;
+}
+.rejection-issue-toolbar:empty { display:none; }
+.rejection-issue-summary {
+  display:grid;
+  gap:3px;
+  font-size:12px;
+  line-height:20px;
+  color:var(--yb-text);
+  font-variant-numeric:tabular-nums;
+}
+.rejection-issue-totals { display:flex; flex-wrap:wrap; align-items:center; gap:2px 16px; }
+.rejection-issue-totals > span { white-space:nowrap; }
+.rejection-requirement-issues {
+  --rc-total:#1d64b9;
+  --rc-met:#097756;
+  --rc-issue:#c33245;
+  --rc-pending:#965800;
+  --rc-local:#067387;
+  --rc-review:#7243be;
+  --rc-reuse:#4765b1;
+}
+:root:is([data-ui-appearance="modern"],[data-ui-theme="dark"]) .rejection-requirement-issues {
+  --rc-total:#88bcff;
+  --rc-met:#70dbba;
+  --rc-issue:#ff97a6;
+  --rc-pending:#ffca75;
+  --rc-local:#6cd9ea;
+  --rc-review:#c7afff;
+  --rc-reuse:#9aaeff;
+}
+.rejection-issue-summary b { font-weight:650; padding:0 1px; }
+.rejection-issue-totals b { font-size:15px; }
+.rejection-issue-summary .is-total { color:var(--rc-total); }
+.rejection-requirement-issues b.is-met { color:var(--rc-met); }
+.rejection-issue-summary .is-issue { color:var(--rc-issue); }
+.rejection-requirement-issues b.is-pending { color:var(--rc-pending); }
+.rejection-issue-summary .is-local { color:var(--rc-local); }
+.rejection-issue-summary .is-review-count { color:var(--rc-review); }
+.rejection-issue-summary .is-reuse { color:var(--rc-reuse); }
+.rejection-issue-hint { display:flex; flex-wrap:wrap; gap:0 16px; color:var(--yb-text-soft); }
+.rejection-issue-hint span { white-space:nowrap; }
+.rejection-issue-toolbar .rejection-star-filter > :is(svg,span) { color:var(--rc-pending); }
+.rejection-issue-toolbar .rejection-star-filter {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  margin-inline-start:auto;
+  padding:0 9px;
+  min-height:30px;
+  border:1px solid var(--yb-border);
+  border-radius:7px;
+  background:var(--yb-control-bg);
+  color:var(--yb-text);
+  font:inherit;
+  font-size:12px;
+  font-weight:550;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.rejection-star-filter > svg { color:var(--yb-text-soft); }
+.rejection-star-filter > span {
+  min-width:18px;
+  padding:0 5px;
+  border-radius:4px;
+  line-height:18px;
+  font-size:11px;
+  font-variant-numeric:tabular-nums;
+  background:color-mix(in srgb,currentColor 9%,transparent);
+}
+.rejection-issue-toolbar .rejection-star-filter:is(:hover,[aria-pressed="true"]) {
+  border-color:color-mix(in srgb,var(--yb-primary) 65%,var(--yb-border));
+  color:var(--yb-primary);
+}
+.rejection-star-filter:is(:hover,[aria-pressed="true"]) > svg { color:currentColor; }
+.rejection-issue-toolbar .rejection-star-filter[aria-pressed="true"] {
+  background:color-mix(in srgb,var(--yb-primary) 14%,var(--yb-control-bg));
+}
+.rejection-star-filter:focus-visible { outline:2px solid var(--yb-primary); outline-offset:2px; }
 :root .modern-rejection-result-content { gap:10px; }
 :root .rejection-classic-body .rejection-classic-results-workspace .rejection-check-result-content { gap:10px; }
 
@@ -440,3 +588,15 @@
 .rejection-star-risk.is-risk { width:fit-content; max-width:100%; padding:2px 6px; border:1px solid currentColor; border-radius:4px; color:#dc2626; font-weight:600; }
 :root[data-ui-appearance='modern'] .rejection-star-risk.is-risk,
 :root[data-ui-theme='dark'] .rejection-star-risk.is-risk { color:#ff8d96; }
+
+:root .rejection-check-running[data-paused="true"] .rejection-running-spinner {
+  animation:none; border:0; border-radius:0; background:linear-gradient(90deg,transparent 20%,var(--yb-primary) 20% 40%,transparent 40% 60%,var(--yb-primary) 60% 80%,transparent 80%) center / 100% 75% no-repeat;
+}
+:root .rejection-check-running[data-paused="true"] .rejection-running-phases .is-current > span::after { animation:none; }
+:root :is(.modern-rejection-result-actions,.rejection-check-result-actions) button[data-check-control="stop"] { color:light-dark(#b42336, #fda4af); }
+:root .rejection-check-status:is(.is-paused,.is-stopped) { color:var(--yb-text-soft); }
+
+.rejection-plan-topics article { overflow-wrap:anywhere; }
+.rejection-plan-topics header { flex-wrap:wrap; align-items:center; }
+.rejection-plan-topics small { display:block; margin-top:6px; color:var(--yb-text-soft); }
+.rejection-plan-topics p { margin:8px 0 0; font-size:13px; line-height:1.65; }

@@ -1,3 +1,5 @@
+import type { TaskMeterSnapshot } from './taskMeter';
+
 export type RejectionDocumentRole = 'tender' | 'bid';
 
 export type RejectionDocumentSource = 'upload' | 'technical-plan';
@@ -6,7 +8,7 @@ export type RejectionCheckStep = 'documents' | 'items' | 'results';
 
 export type RejectionResultTab = 'analysis' | 'custom';
 
-export type RejectionCheckResultTab = 'format' | 'rejection' | 'qualification' | 'scoring' | 'facts' | 'typo' | 'logic' | 'submission';
+export type RejectionCheckResultTab = 'format' | 'rejection' | 'qualification' | 'scoring' | 'facts' | 'typo' | 'logic' | 'completeness' | 'submission';
 
 export type RejectionSubmissionCheckStatus = 'pending' | 'passed' | 'risk' | 'notApplicable';
 
@@ -23,7 +25,7 @@ export type RejectionExtractionStatus = 'idle' | 'running' | 'success' | 'error'
 
 export type RejectionExtractionSource = 'ai' | 'technical-plan';
 
-export type RejectionCheckRunStatus = 'idle' | 'running' | 'success' | 'error';
+export type RejectionCheckRunStatus = 'stopped' | 'idle' | 'running' | 'success' | 'error';
 
 export type RejectionFindingType = 'invalidBid' | 'rejectionItem';
 
@@ -38,7 +40,7 @@ export interface RejectionResolutionState {
 
 export type RejectionBackgroundTaskType = 'rejection-items-extraction' | 'rejection-check-run';
 
-export type RejectionBackgroundTaskStatus = 'running' | 'success' | 'error';
+export type RejectionBackgroundTaskStatus = 'pausing' | 'paused' | 'stopping' | 'stopped' | 'running' | 'success' | 'error';
 
 export interface RejectionBackgroundTaskState {
   task_id: string;
@@ -46,6 +48,7 @@ export interface RejectionBackgroundTaskState {
   status: RejectionBackgroundTaskStatus;
   progress: number;
   logs: string[];
+  stats?: { meter?: TaskMeterSnapshot };
   started_at: string;
   updated_at: string;
   error?: string;
@@ -157,10 +160,14 @@ export interface RejectionCheckWorkspaceState {
   checkTask?: RejectionBackgroundTaskState;
 }
 
+export type RejectionReviewMode = 'special' | 'technical' | 'full';
+
 export interface RejectionCheckOptions {
+  mode: RejectionReviewMode;
   rejectionCheck: boolean;
   typoCheck: boolean;
   logicCheck: boolean;
+  completenessCheck?: boolean;
 }
 
 export interface RejectionExtractionState {
@@ -189,6 +196,7 @@ export interface RejectionCheckResultState {
   findings: RejectionCheckFinding[];
   complianceMatrix?: RejectionComplianceItem[];
   scoringMatrix?: RejectionScoringMatrixItem[];
+  reviewScope?: Record<'qualification' | 'business', 'active' | 'review' | 'skipped'>;
   qualificationChecks?: RejectionQualificationCheckItem[];
   factConsistencyChecks?: RejectionFactConsistencyItem[];
   resolutions?: Record<string, RejectionResolutionState>;

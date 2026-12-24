@@ -50,7 +50,7 @@ function serviceFor(mode, persistent = false, target = 'scoring') {
     for (const persistent of [false, true]) {
       const { service, calls } = serviceFor(mode, persistent);
       const logs = [], snapshots = [];
-      const result = await runRejectionItemCheck(service, { tenderContent, bidContent }, (text) => logs.push(text), (saved) => snapshots.push(saved));
+      const result = await runRejectionItemCheck(service, { mode: 'full', tenderContent, bidContent }, (text) => logs.push(text), (saved) => snapshots.push(saved));
       assert.equal(calls.scoring, 2, mode + '只重试一次');
       assert.equal(calls.mandatory, 1, '异常之后其他要求继续');
       assert.equal(calls.fact, 1);
@@ -64,7 +64,7 @@ function serviceFor(mode, persistent = false, target = 'scoring') {
   }
   for (const kind of kinds) {
     const { service, calls } = serviceFor('empty', true, kind);
-    const result = await runRejectionItemCheck(service, { tenderContent, bidContent }, () => {});
+    const result = await runRejectionItemCheck(service, { mode: 'full', tenderContent, bidContent }, () => {});
     const row = result[keys[kind]].find((item) => kind === 'format' || kind === 'mandatory' ? item.kind === kind : true);
     assert.equal(row.status, kind === 'qualification' ? 'manual' : 'unclear', kind + '单项异常保留为待核验');
     assert.equal(calls[kind], 2);
@@ -87,7 +87,7 @@ function serviceFor(mode, persistent = false, target = 'scoring') {
         }
         return { evidence: batch.map((req) => ({ id: req.id, quotes: [bidContent] })) };
       };
-      const result = await runRejectionItemCheck(service, { tenderContent, bidContent }, () => {});
+      const result = await runRejectionItemCheck(service, { mode: 'full', tenderContent, bidContent }, () => {});
       assert.equal(evidenceCalls, 2, mode + '证据重取最多一次');
       assert.equal(totalRows(result), 5, '证据异常不丢要求');
       assert.equal(result.scoringMatrix[0].status, persistent ? 'unclear' : 'covered');
@@ -103,12 +103,12 @@ function serviceFor(mode, persistent = false, target = 'scoring') {
     const source = prompt.split(/【投标原文段\d+】\n/)[1];
     return { evidence: batch.map((req) => ({ id: req.id, quotes: [source], location: '正文' })) };
   } };
-  const oversized = await runRejectionItemCheck(oversizedService, { tenderContent: quotes[0], bidContent: '材料内容。'.repeat(24000) }, () => {});
+  const oversized = await runRejectionItemCheck(oversizedService, { mode: 'full', tenderContent: quotes[0], bidContent: '材料内容。'.repeat(24000) }, () => {});
   assert.equal(oversized.complianceMatrix.find((row) => row.kind === 'format').status, 'unclear');
   for (const mode of ['network','auth','abort']) {
     const { service, calls } = serviceFor(mode, true);
     service.reviewProfile = () => ({ key: 'serial-failure-regression', concurrency: 1 });
-    const state = { bidDocument: { fileName: '投标.md' }, checkOptions: { rejectionCheck: true, typoCheck: false, logicCheck: false }, invalidBidAndRejectionItems: { content: tenderContent } };
+    const state = { bidDocument: { fileName: '投标.md' }, checkOptions: { mode: 'full', rejectionCheck: true, typoCheck: false, logicCheck: false }, invalidBidAndRejectionItems: { content: tenderContent } };
     let task = { task_id: 'regression', type: 'rejection-check-run' };
     const histories = [];
     const workspaceStore = {

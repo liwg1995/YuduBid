@@ -42,6 +42,7 @@ export interface TaskEvent<TState = unknown, TRejectionCheckState = unknown, TDu
   contentPlan?: { nodeId: string; value: ContentGenerationPlanState | null };
   contentRuntime?: ContentGenerationRuntimeState;
   rejectionCheck?: TRejectionCheckState;
+  rejectionCheckPatch?: Partial<TRejectionCheckState>;
   duplicateCheck?: TDuplicateCheckState;
 }
 
@@ -824,7 +825,7 @@ export interface YuDuBidBridge {
     getThumbnailDataUrl: (imageId: string) => Promise<string>;
   };
   technicalPlan: {
-    projectSnapshots: (payload: TechnicalPlanProjectPayload & { action: 'list' | 'create' | 'restore'; id?: string }) => Promise<Array<{ id: string; label: string; date: string; chapters: number }>>;
+    projectSnapshots: (payload: TechnicalPlanProjectPayload & { action: 'list' | 'create' | 'restore' | 'delete' | 'clear'; id?: string }) => Promise<Array<{ id: string; label: string; date: string; chapters: number }>>;
     listProjects: (workflowKind?: TechnicalPlanWorkflowKind | 'all') => Promise<TechnicalPlanProjectList>;
     createProject: (payload?: { workflowKind?: TechnicalPlanWorkflowKind; projectName?: string; name?: string }) => Promise<{ project: TechnicalPlanProject; projects: TechnicalPlanProjectList }>;
     renameProject: (payload: TechnicalPlanProjectPayload & { name: string; projectName?: string }) => Promise<TechnicalPlanProjectList>;
@@ -854,10 +855,13 @@ export interface YuDuBidBridge {
     saveGlobalFacts: (payload: GlobalFactGroupState[] | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; globalFacts: GlobalFactGroupState[] })) => Promise<TechnicalPlanState>;
     saveContentGenerationOptions: (payload: ContentGenerationOptions | (TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; contentGenerationOptions: ContentGenerationOptions })) => Promise<TechnicalPlanState>;
     saveBusinessDraft: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind; content: string; expectedContent: string }) => Promise<TechnicalPlanState['bidAnalysisTasks'][string]>;
-    figureAction: (payload: TechnicalPlanProjectPayload & ({action:'check';ids?:string[]} | import('./figure').FigureRequest))=>Promise<import('./figure').FigureResponse>;
+    visioIcons: (payload:{action:'read'|'import'; id?:string}) => Promise<{
+      id:string; icons:import('../utils/visioCatalog.mjs').DeviceIcons; added?:number;
+    } | undefined>;
+    figureAction: (payload: TechnicalPlanProjectPayload & ({action:'check';ids?:string[];printArea?:{width:number;height:number}} | import('./figure').FigureRequest))=>Promise<import('./figure').FigureResponse>;
     industrySchedules: (payload: import('./contracts/industrySchedules').ScheduleRequest) => Promise<import('./contracts/industrySchedules').ScheduleResult>;
     contentRevision: (payload: import('./contracts/contentRevision').RevisionRequest) => Promise<import('./contracts/contentRevision').RevisionResult>;
-    saveChapterContent: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind } & ({ nodeId: string; content: string; expectedContent?:string; expectedChapterKey?:string; discardFigureFailure?:boolean } | { fillEmptyChapters: Array<{ nodeId: string; content: string }> })) => Promise<TechnicalPlanState>;
+    saveChapterContent: (payload: TechnicalPlanProjectPayload & { workflowKind?: TechnicalPlanWorkflowKind } & ({ nodeId: string; content: string; expectedContent?:string; expectedChapterKey?:string; discardFigureFailure?:boolean; leaveOverviewBlank?:boolean } | { fillEmptyChapters: Array<{ nodeId: string; content: string }> })) => Promise<TechnicalPlanState>;
     clear: (payload?: TechnicalPlanWorkflowKind | TechnicalPlanProjectPayload) => Promise<{ success: boolean; message?: string; state: TechnicalPlanState }>;
   };
   feasibilityReport: {
@@ -1013,6 +1017,7 @@ export interface YuDuBidBridge {
     pauseContentGeneration: (payload?: unknown) => Promise<unknown>;
     stopContentGeneration: (payload?: unknown) => Promise<unknown>;
     startRejectionItemsExtraction: (payload: unknown) => Promise<unknown>;
+    controlRejectionCheck: (taskId: string, action: 'pause' | 'resume' | 'stop') => Promise<unknown>;
     startRejectionCheck: (payload: unknown) => Promise<unknown>;
     startDuplicateAnalysis: (payload: unknown) => Promise<unknown>;
     stopDuplicateAnalysis: (taskId: string) => Promise<boolean>;

@@ -125,6 +125,23 @@ async function locate(app, picture) {
   index.matches.set(key, { file, mtime: fs.statSync(file).mtimeMs });
   return file;
 }
+function originalMaterial(state, item, originalKey) {
+  if (!state.originalPlanFile?.sourcePath || item.expansionLevel || item.sourceReplaced || item.summaryOnly)
+    throw Error('此章节不再使用原稿图。');
+  const { blocks } = readPlanExpansionPreview(state, item.id);
+  const pic = pictures(blocks).find(p => p.imageKey === originalKey);
+  if (!pic) throw Error('原稿图片位置已变化，请重新打开配图管理。');
+  // 取原稿实际段落和表格的列边界，排除图题，避免旧图型影响重新选型。
+  function paragraph(block) {
+    if (block.type === 'paragraph') return block.parts.map(p=>p.text || '').join('').trim();
+    return block.rows.map(row=>row.cells.map(c=>c.blocks.map(paragraph).join('')).join(' | ')).join('\n');
+  }
+  const content = blocks.map(paragraph).filter(s=>s && !/^图\s*\d+/.test(s)).join('\n\n');
+  if (!content) throw Error('原稿本节没有可用的绘图正文。');
+  return { content, title:pic.alt || item.title };
+}
+
+
 async function originalFigure(app, state, nodeId, originalKey) {
   const { blocks } = readPlanExpansionPreview(state, nodeId);
   const picture = pictures(blocks || []).find((p) => p.imageKey === originalKey);
@@ -132,4 +149,4 @@ async function originalFigure(app, state, nodeId, originalKey) {
   const file = await locate(app, picture);
   return file ? { file, title: picture.alt } : null;
 }
-module.exports = { originalFigure, pictures };
+module.exports = { originalMaterial, originalFigure, pictures };

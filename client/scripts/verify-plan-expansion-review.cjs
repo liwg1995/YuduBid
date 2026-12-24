@@ -352,6 +352,22 @@ async function verify() {
     assert.equal((await augmentExpansion({...guard,options:{useSvgImages:true,imageQuantity:0}})).content,'原内容');
     const existing='![图](yibiao-asset://generated-images/old.png)';
     assert.equal((await augmentExpansion({...guard,content:existing,options:{useMermaidImages:true,maxFiguresPerSection:1}})).content,existing);
+    const flow = '  ~~~mermaid\r\ngraph LR\r\nA-->B\r\n  ~~~';
+    assert.equal(countFigures(flow),1);
+    assert.equal(countFigures('~~~text\n'+existing+'\n<img src="demo.png">\n~~~'),0);
+    assert.equal(countFigures(flow+'\n'+existing),2);
+    const {figureBlocks, illustrationBlocks, expansionArtwork}=require('../src/shared/utils/figureDocument.mjs');
+    for (const example of ['~~~text\n'+existing+'\n~~~', '\x60'+existing+'\x60', '\\'+existing, '\x60<img src="demo.png">\x60']) {
+      assert.equal(countFigures(example),0,example);
+      assert.equal(expansionArtwork(example).removed,0);
+      const doc = example+'\n'+existing;
+      const blocks = figureBlocks(doc);
+      assert.equal(blocks.length,1);
+      assert.equal(blocks[0].index,0);
+      assert.equal(blocks[0].start,example.length+1);
+      assert.equal(illustrationBlocks(doc+'\n'+flow).length,2);
+    }
+    assert.equal((await augmentExpansion({...guard,content:flow,options:{useMermaidImages:true,maxFiguresPerSection:1}})).content,flow);
     const fifth = await augmentExpansion({
       ...guard, content:existing.repeat(4),
       options:normalizeExpansionOptions({useTechnicalDiagrams:true,maxFiguresPerSection:5}),

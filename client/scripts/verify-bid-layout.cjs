@@ -92,6 +92,20 @@ app
       'caption-sequence',
     ])
       assert(codes.includes(code), code);
+    const template = require('../electron/services/bidTemplateFormat.cjs').cloneDefaultBidExportTemplate();
+    const html = '<table><tr><th>表头</th></tr>' + '<tr><td>普通行</td></tr>'.repeat(7) + '</table>';
+    const mixed = table + '\n| 91 | 记录 | ' + '完整记录'.repeat(200) + ' |\n\n' + html;
+    const templateDoc = await buildDocxResult({documentScope:'bid', exportMode:'custom-template',exportFormat:template,
+      outline:[{id:'1',title:'验收记录',content:mixed}]});
+    const tableXml = new (require('adm-zip'))(templateDoc.buffer).readAsText('word/document.xml');
+    assert.equal((tableXml.match(/<w:cantSplit\/>/g)||[]).length,99,'模板中的 Markdown 和 HTML 长表保护普通行');
+    const draft = { title:'资源调度',kind:'collaboration',theme:'software',style:{size:9},
+      items:['训练服务','资源调度','模型仓库','评测服务','注册中心','业务应用'].map((from,i,all)=>({
+        from,to:all[(i+1)%all.length],label:'请求'+i,detail:'复核资源配置并明确部署条件'})) };
+    const old = {draft,metrics:{width:1240,height:700,minText:15},
+      notices:['按常用 Word 版心估算，最小字号约 4.7 磅，建议选自动比例、减少要点或拆图。','请检查连线']};
+    assert.deepEqual(figures.printNotices(old),['请检查连线']);
+    assert(figures.printNotices(old,{width:68,height:222}).some(s=>s.includes('最小字号')));
     const long = await buildDocxResult({
       ...payload,
       exportMode: 'basic',

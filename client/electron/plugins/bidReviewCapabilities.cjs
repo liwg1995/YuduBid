@@ -1,5 +1,7 @@
 'use strict';
 
+const { resultMode } = require('../../src/shared/utils/rejectionModes.mjs');
+
 const DUPLICATE_CHECK_CAPABILITY_ID = 'bid.duplicate-check.summary.read';
 const REJECTION_CHECK_CAPABILITY_ID = 'bid.rejection-check.summary.read';
 const DUPLICATE_DOCUMENT_IMPORT_CAPABILITY_ID = 'bid.duplicate-check.document.import';
@@ -7,7 +9,7 @@ const DUPLICATE_ANALYSIS_START_CAPABILITY_ID = 'bid.duplicate-check.analysis.sta
 const REJECTION_DOCUMENT_IMPORT_CAPABILITY_ID = 'bid.rejection-check.document.import';
 const REJECTION_EXTRACTION_START_CAPABILITY_ID = 'bid.rejection-check.extraction.start';
 const REJECTION_RUN_START_CAPABILITY_ID = 'bid.rejection-check.run.start';
-const SAFE_STATUSES = new Set(['idle', 'pending', 'running', 'success', 'error']);
+const SAFE_STATUSES = new Set(['idle', 'pending', 'running', 'pausing', 'paused', 'stopping', 'stopped', 'success', 'error']);
 
 function safeStatus(value) {
   const status = String(value || 'idle');
@@ -73,8 +75,9 @@ function createRejectionCheckSummary(state) {
   const bidDocumentCount = Array.isArray(state?.bidDocuments)
     ? state.bidDocuments.length
     : (state?.bidDocument ? 1 : 0);
+  const previousMode = resultMode(state?.rejectionCheckResult?.inputSignature);
   const checks = {
-    rejection: summarizeCheck(state?.checkOptions?.rejectionCheck, state?.rejectionCheckResult),
+    rejection: summarizeCheck(state?.checkOptions?.rejectionCheck, previousMode && previousMode !== state?.checkOptions?.mode ? undefined : state?.rejectionCheckResult),
     typo: summarizeCheck(state?.checkOptions?.typoCheck, state?.typoCheckResult),
     logic: summarizeCheck(state?.checkOptions?.logicCheck, state?.logicCheckResult),
   };
@@ -177,8 +180,8 @@ function registerBidReviewCapabilities(capabilityRegistry, { duplicateCheckStore
     if (!Object.values(runOptions).some(Boolean)) throw new Error('请至少选择一种检查');
     const state = rejectionCheckStore.loadRejectionCheck();
     if (!(state?.bidDocument || state?.bidDocuments?.length)) throw new Error('请先导入投标文件');
-    if (state?.checkTask?.status === 'running') throw new Error('废标项检查已经在运行');
-    rejectionCheckStore.saveUiState({ checkOptions: runOptions });
+    if (['running', 'pausing', 'paused', 'stopping'].includes(state?.checkTask?.status)) throw new Error('废标项检查已经在运行');
+    rejectionCheckStore.saveUiState({ checkOptions: { ...runOptions, mode: args?.mode ?? state?.checkOptions?.mode } });
     const task = taskService.startRejectionCheck({ runOptions });
     onWorkspaceChanged?.('rejection-check', plugin);
     return { started: true, task: safeTask(task) };

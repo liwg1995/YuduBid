@@ -1,3 +1,6 @@
+const { visioType } = require('../../src/shared/utils/visioCatalog.mjs');
+const { chooseVector } = require('./contentVectorPolicy.cjs');
+const { vectorDefaults, figureMarkdown, inspectIllustrations } = require('../../src/shared/utils/figureDocument.mjs');
 const fs = require('node:fs');
 const { softwareFigures } = require('../../src/shared/utils/softwareFigures.mjs');
 const { buildPlanExpansionIllustrationPrompt } = require('../../src/shared/prompts/planExpansionPrompts.cjs');
@@ -20,6 +23,9 @@ function normalizeExpansionOptions(value = {}) {
   return {
     illustrateEverySection:value.illustrateEverySection===true, figureIndex:value.figureIndex===true,
     maxFiguresPerSection:integer('每节配图上限', value.maxFiguresPerSection, 4, 1),
+    visioMode:value.useVisioImages && !value.useSvgImages && visioType(value.visioMode) ? value.visioMode : 'auto',
+    useVisioImages:value.useVisioImages===true, visio:value.visio, visioChapters:value.visioChapters,
+    vectorAppearance:value.vectorAppearance,
     useSvgImages:value.useSvgImages===true, svgMode:value.svgMode, figureTheme:value.figureTheme, figureStyle:value.figureStyle,
     imageQuantity:integer('配图比例', value.imageQuantity, 100, 0, 100),
     overviewIds:Array.isArray(value.overviewIds) ? value.overviewIds.filter(id=>typeof id === 'string') : [],
@@ -91,7 +97,7 @@ function availableFigures(options, aiService, configStore) {
   };
 }
 function countFigures(content) {
-  return (content.match(/!\[[^\]]*\]\(|^```\s*mermaid|<img\b/gim) || []).length;
+  return inspectIllustrations(content).count;
 }
 function figureFailureReason(error) {
   if (error?.figureReason) return error.figureReason;
@@ -111,7 +117,7 @@ function figureFailureReason(error) {
     default: return /JSON/.test(error?.message) ? '模型返回的图稿格式无效，请调整绘图要求。' : '配图未完成，请检查模型服务和配图设置。';
   }
 }
-async function augmentExpansion({direction,svgDirection=direction,preferSvg,flowTable,participants,layoutPlan,onFigureFailure,onFigureSuccess,onFigureLimit,onFigureProgress,onlyFigures,app,aiService,technicalDiagramService,configStore,item,content,options,index,context,stopped,onStage,signal,checkpoint={},onCheckpoint,paused}) {
+async function augmentExpansion({outline,vectorContext,forceFigure,direction,svgDirection=direction,preferSvg,flowTable,participants,layoutPlan,onFigureFailure,onFigureSuccess,onFigureLimit,onFigureProgress,onlyFigures,app,aiService,technicalDiagramService,configStore,item,content,options,index,context,stopped,onStage,signal,checkpoint={},onCheckpoint,paused}) {
   options = availableFigures(options, aiService, configStore);
   const limit = options.maxFiguresPerSection ?? 4;
   const guard=()=>{if(stopped())throw new Error('扩写已停止，本次未完成的配图未写入。');};
@@ -154,14 +160,25 @@ async function augmentExpansion({direction,svgDirection=direction,preferSvg,flow
     if (checkpoint[key]) onFigureSuccess?.(key);
     onCheckpoint?.();
   }
-  // 指定 SVG 图型时优先绘制，避免其他方式先占满上限。自动匹配仍在其他方式未出图时补位。
+  // 先按本节原文与目录选图。逐节指定的 SVG 和逐线说明表优先于全局分配。
+  const vector = vectorDefaults(options);
+  const priority = vector.visio.priority;
+  const selected = priority === 'chapter' && options.visioChapters?.[item.id] === item.title;
+  const profile = options.imageQuantity !== 0 && (options.useVisioImages || options.useSvgImages)
+    ? chooseVector(item.title, content, undefined, priority, vectorContext) : undefined;
+  const fixedVisio = !!visioType(options.visioMode);
+  const required = fixedVisio || forceFigure || options.illustrateEverySection || selected || !!onlyFigures;
+  const useVisio = !flowTable && !preferSvg && options.useVisioImages && (required || profile?.needed) &&
+    (onlyFigures ? onlyFigures.includes('visio') : (fixedVisio || !options.useSvgImages) ? true : priority === 'chapter' ? selected :
+      profile?.format === 'visio');
   const prioritizeSvg = !flowTable && options.useSvgImages && (preferSvg || (options.svgMode && options.svgMode !== 'auto'));
-  const drawSvg = () => stage('svg',true,async()=>{
+  const drawSvg = async () => {
     const label = flowTable ? '数据流向图与逐线说明表' : 'SVG 配图';
     onStage?.('illustrating',label);
     const figures = require('./bidFigure.cjs');
-    const result = await figures.draw({app,aiService,title:item.title,content,direction:svgDirection,paired:!!flowTable,participants,
-      layoutPlan,nodeId:item.id,kind:options.svgMode,theme:options.figureTheme,style:options.figureStyle,signal,
+    const result = await figures.draw({app,aiService,outline,title:item.title,content,direction:svgDirection,paired:!!flowTable,participants,
+      layoutPlan,nodeId:item.id,kind:options.svgMode,theme:vector.figureTheme,style:vector.figureStyle,signal,
+      detail:vector.visio.detail,chapterPath:profile?.path,
       onProgress:({kind,phase,attempt,total})=>{
         guard();
         if (paused?.()) throw new Error('扩写已暂停');
@@ -171,9 +188,25 @@ async function augmentExpansion({direction,svgDirection=direction,preferSvg,flow
     });
     guard();
     content = figures.append(content,result);
+  };
+  const drawVector = () => stage(useVisio ? 'visio' : 'svg', true, async () => {
+    if (!useVisio) return drawSvg();
+    onStage?.('illustrating','Visio 配图');
+    try {
+      const figure = await require('./visioFigure.cjs').drawVisio({
+        app, aiService, outline, title:item.title, content, signal, direction, profile, settings:fixedVisio ? {...vector.visio,type:options.visioMode} : vector.visio,
+      });
+      guard();
+      content += '\n\n' + figureMarkdown(figure);
+    } catch (error) {
+      if (!options.useSvgImages || priority === 'chapter' || stopped() || paused?.() || signal?.aborted || error.name === 'AbortError') throw error;
+      onFigureProgress?.('Visio 配图失败，改用 SVG');
+      await drawSvg();
+    }
   });
   // 交互图和逐线表使用同一份受校验的连线，不能让两次生成各自编排编号。
-  if (prioritizeSvg || (flowTable && options.useSvgImages)) await drawSvg();
+  if (profile && !flowTable && !prioritizeSvg) layoutPlan?.reserve(item.id, profile.svgKind);
+  if (useVisio || prioritizeSvg || (flowTable && options.useSvgImages)) await drawVector();
   await stage('mermaid',!flowTable && options.useMermaidImages,async () => {
     onStage?.('illustrating', 'Mermaid 图');
     const result=await ask('Mermaid图','{"needed":true,"code":"flowchart TD\\nA[\\"步骤\\"] --> B[\\"验收\\"]"}');
@@ -198,8 +231,9 @@ async function augmentExpansion({direction,svgDirection=direction,preferSvg,flow
     const result=await ask('AI配图','{"needed":true,"title":"图示名称","prompt":"依据已知技术内容描述图示"}');
     if(result.needed){const asset=await aiService.generateImage({signal,title:result.title||item.title,prompt:[direction,result.prompt].filter(Boolean).join('\n'),logTitle:`方案扩写-AI生图-${item.id}`});guard();if(!asset?.file_path||!fs.existsSync(asset.file_path)||!asset.asset_url)throw new Error('AI 配图未保存到本地。');content+=`\n\n![${result.title||'技术方案配图'}](${asset.asset_url})`;}
   });
-  if (!prioritizeSvg && !flowTable && options.useSvgImages && (onlyFigures?.includes('svg') || !/!\[[^\]]*\]\(|```\s*mermaid/.test(content))) {
-    await drawSvg();
+  if (!useVisio && !prioritizeSvg && !flowTable && options.useSvgImages &&
+      (required || profile?.needed) && (onlyFigures?.includes('svg') || !countFigures(content))) {
+    await drawVector();
   }
   let conflicts=[];
   if(options.enableConsistencyAudit) {

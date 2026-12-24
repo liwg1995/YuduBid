@@ -60,6 +60,7 @@ function clearPendingFigures(review,id) {
   delete review.figureDirections?.[id];
   delete review.flowTableFailures?.[id];
   delete review.failedSvgModes?.[id];
+  delete review.failedVisioModes?.[id];
   delete review.failedSvgDirections?.[id];
 }
 

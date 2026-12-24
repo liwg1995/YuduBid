@@ -4,7 +4,7 @@ const { consistencyVersion } = require('./bidConsistencyTrace.cjs');
 const { checkConsistencyClaims, readConsistencyBasis } = require('./bidConsistency.cjs');
 const { auditFigures } = require('./bidFigureAudit.cjs');
 const { countMermaidBlocks } = require('./exportService.cjs');
-const { contentChapters } = require('../../src/shared/utils/planChapters.mjs');
+const { contentChapters, skipsOverview } = require('../../src/shared/utils/planChapters.mjs');
 const { expansionText } = require('../../src/shared/utils/expansionText.mjs');
 const { writingIssues } = require('./bidWriting.cjs');
 const { checkEvidence } = require('./bidEvidence.cjs');
@@ -26,6 +26,7 @@ const location = (chapter, quote = '') => ({
 function inputVersion(state, reportVersion = 3) {
   return hash([
     ...(reportVersion >= 3 ? [state.contentGenerationOptions?.bidGenerationScope, state.referenceKnowledgeDocumentIds, state.referenceKnowledgeNames] : []),
+    ...Object.entries(state.contentGenerationOptions?.overviewOverrides || {}).filter(([,rule])=>rule?.skip).map(([id])=>id),
     nameOf(state), scopeOf(state), coverageFingerprint(state), consistencyVersion(state), state.contentGenerationOptions?.bidderCompanyId,
     state.contentGenerationOptions?.missingFactPolicy, state.globalFactsTask?.status, state.globalFactsTask?.stats?.globalFactsPolicy,
     state.contentGenerationTask?.stats?.content, state.bidAnalysisTasks?.scoringCoverage?.content,
@@ -80,10 +81,14 @@ function reviewSection(state, chapters, key, title, add) {
 }
 
 async function checkBody(state, chapters, add, issues, legacy) {
-  let populated = 0;
+  let populated = 0, skipped = 0;
   for (const chapter of chapters.values()) {
     const status = state.contentGenerationSections?.[chapter.id];
     const hasContent = !!chapter.content?.trim();
+    if (!hasContent && skipsOverview(chapter, state.contentGenerationOptions?.overviewOverrides)) {
+      skipped++;
+      continue;
+    }
     if (hasContent) populated++;
     if (status?.status === 'error') {
       add('body', 'important', '小节生成失败', status.error || '请核对已有正文并重试生成。', [location(chapter)]);
@@ -93,7 +98,7 @@ async function checkBody(state, chapters, add, issues, legacy) {
   }
   if (!chapters.size) add('body', 'pending', '暂无目录', '生成目录并保存正文后重新检查。');
   for (const issue of await writingIssues(chapters, legacy)) issues.push(issue);
-  return { category: 'body', title: legacy ? '正文完整性' : '正文质量', summary: '有正文 ' + populated + ' / ' + chapters.size };
+  return { category: 'body', title: legacy ? '正文完整性' : '正文质量', summary: '有正文 ' + populated + ' / ' + (chapters.size - skipped) };
 }
 
 function checkFacts(state, chapters, add) {

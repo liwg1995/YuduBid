@@ -6,7 +6,7 @@ async function scenario({ hallucination = false, omit = false, noEvidence = fals
   const tenderContent = '资格要求：提交营业执照。格式要求：保留承诺备注。评分要求：每份报告得2分，最高4分。';
   const bidContent = '第一部分：目录\n' + '背景内容。\n'.repeat(5000) + '\n第二部分：营业执照正文，执照编号123。';
   let evidenceCalls = 0;
-  let finalCalls = 0;
+  const finalKinds = [];
   let ids;
   const logs = [];
   const service = { collectJsonResponse: async ({ messages, logTitle }) => {
@@ -23,8 +23,8 @@ async function scenario({ hallucination = false, omit = false, noEvidence = fals
       return { evidence: ids.slice(0, omit ? 1 : undefined).map((req) => ({ id: req.id, quotes: !noEvidence && req.kind === 'qualification' && segment.includes('执照编号123') ? (invalidQuote === 'empty' && logTitle === '重取未匹配的投标证据' ? [] : [invalidQuote && (logTitle === '检索投标全文证据' || invalidQuote === 'persistent') ? '营业执照正文，执照编号999。' : '营业执照正文，执照编号123。']) : [], location: '资格材料', note: '正文证据' })) };
     }
     if (logTitle === '缺项复核与评分定稿') {
-      finalCalls++;
       const req = JSON.parse(prompt.split('【要求】')[1].split('\n【全文证据】')[0]);
+      finalKinds.push(req.kind);
       const evidence = JSON.parse(prompt.split('【全文证据】')[1]);
       if (req.kind === 'qualification') {
         if (!noEvidence && !['persistent', 'empty'].includes(invalidQuote)) assert(evidence.some((row) => row.quotes.includes('营业执照正文，执照编号123。')), '后续段的证据须汇总再判定');
@@ -35,9 +35,11 @@ async function scenario({ hallucination = false, omit = false, noEvidence = fals
     }
     throw Error('unexpected ' + logTitle);
   } };
-  const result = await runRejectionItemCheck(service, { tenderContent, bidContent }, (message) => logs.push(message));
+  const result = await runRejectionItemCheck(service, { mode: 'full', tenderContent, bidContent }, (message) => logs.push(message));
   assert(evidenceCalls >= 2, '确实覆盖多段文件');
-  assert.equal(finalCalls, hallucination ? 2 : 3);
+  const unverifiable = ['persistent', 'empty'].includes(invalidQuote);
+  const expected = [!unverifiable && 'qualification', !omit && 'format', !omit && !hallucination && 'scoring'].filter(Boolean);
+  assert.deepEqual(finalKinds.sort(), expected.sort(), '漏项及引用重取失败只保留待核验，其他要求照常定稿');
   assert.equal(result.qualificationChecks.length, 1, '多段仅保留一个资格结论');
   assert.equal(result.qualificationChecks[0].status, noEvidence || ['persistent', 'empty'].includes(invalidQuote) ? 'manual' : 'met');
   assert(result.complianceMatrix.some((item) => item.kind === 'format'));
@@ -49,11 +51,7 @@ async function scenario({ hallucination = false, omit = false, noEvidence = fals
   return result;
 }
 (async () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const storeSource = fs.readFileSync(path.join(__dirname, '../electron/services/rejectionCheckStore.cjs'), 'utf8');
-  const signatureSource = storeSource.slice(storeSource.indexOf('function contentFingerprint'), storeSource.indexOf('function getTechnicalPlanDiscardedBids'));
-  const { createDocumentSignature, createRejectionCheckInputSignature } = new Function(signatureSource + ';return {createDocumentSignature,createRejectionCheckInputSignature}')();
+  const { createDocumentSignature, createRejectionCheckInputSignature } = require('../electron/services/rejectionCheckStore.cjs');
   const before = { source: 'upload', fileName: '投标.md', content: '甲'.repeat(1000) + '旧' + '乙'.repeat(1000) };
   const after = { ...before, content: before.content.replace('旧', '新') };
   assert.notEqual(createDocumentSignature(before), createDocumentSignature(after), '长度和首尾不变的正文修改仍应失效');
@@ -71,10 +69,10 @@ async function scenario({ hallucination = false, omit = false, noEvidence = fals
   const unsupported = await runRejectionItemCheck({ collectJsonResponse: async ({ logTitle }) => {
     assert.equal(logTitle, '建立招标要求清单', '没有招标依据不得进入投标缺项判定');
     return { requirements: [{ kind: 'qualification', title: 'ISO证书', requirement: '必须提供ISO9001证书', quote: '必须提供ISO9001证书' }] };
-  } }, { tenderContent: '公告仅说明报名时间。', customCheckItems: '必须提供ISO9001证书', bidContent: 'ISO9001证书。' }, () => {});
+  } }, { mode: 'full', tenderContent: '公告仅说明报名时间。', customCheckItems: '必须提供ISO9001证书', bidContent: 'ISO9001证书。' }, () => {});
   assert(unsupported.qualificationChecks.every((row) => row.status === 'manual'));
   assert(unsupported.qualificationChecks.every((row) => row.risk === '招标文件未找到相关内容，请手动查验'));
-  const empty = await runRejectionItemCheck({ collectJsonResponse: async () => ({ requirements: [] }) }, { tenderContent: '只有报名时间。', bidContent: '方案正文' }, () => {});
+  const empty = await runRejectionItemCheck({ collectJsonResponse: async () => ({ requirements: [] }) }, { mode: 'full', tenderContent: '只有报名时间。', bidContent: '方案正文' }, () => {});
   assert(empty.complianceMatrix.every((row) => row.status === 'unclear'));
   assert(empty.qualificationChecks.every((row) => row.status === 'manual'));
   const omitted = await scenario({ omit: true });

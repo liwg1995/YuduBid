@@ -1,17 +1,20 @@
+import { VisioKindPicker } from './VisioSettingsFields';
+import type { VisioSettings } from '../../../shared/utils/visioCatalog.mjs';
+import VisioStudio from './VisioStudio';
 import KnowledgeImagePicker from '../../knowledge-base/components/KnowledgeImagePicker';
 import VersionComparison from './VersionComparison';
 import { Pencil2Icon, ImageIcon } from '@radix-ui/react-icons';
-import type { PlanExpansionPreviewBlock } from '../../../shared/types/contracts/technicalPlan';
+import type { ContentGenerationOptions, PlanExpansionPreviewBlock } from '../../../shared/types/contracts/technicalPlan';
 import FigureLightbox, { type FigurePreview } from './FigureLightbox';
 import FigureOptions from './FigureOptions';
 import FigureDrawProgress from './FigureDrawProgress';
 import FigureSourcePicker from './FigureSourcePicker';
 import { isSoftwareKind, softwareTemplate } from '../../../shared/utils/softwareFigures.mjs';
 import FigureStudio, { isDirected } from './FigureStudio';
-import { figureBlocks, replaceFigure, flowTable } from '../../../shared/utils/figureDocument.mjs';
+import { figureBlocks, replaceFigure, flowTable, vectorDefaults } from '../../../shared/utils/figureDocument.mjs';
 import { allowReplacement, isLocalFigure } from './figureSync';
-import type { FigureDraft, FigureResponse, FigureStyle, FigureTheme } from '../../../shared/types/figure';
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import type { FigureDraft, FigureResponse } from '../../../shared/types/figure';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { AppDialog, useToast, useAppDialog } from '../../../shared/ui';
 import type { TechnicalPlanProjectPayload } from '../types';
 import './figureTools.css';
@@ -32,7 +35,7 @@ interface Props extends TechnicalPlanProjectPayload {
   initialIndex?: number;
   chapterTitle?: string;
   sourceBlocks?: PlanExpansionPreviewBlock[];
-  defaults?: { figureTheme?: FigureTheme; figureStyle?: FigureStyle };
+  defaults?: Pick<ContentGenerationOptions, 'visio' | 'figureTheme' | 'figureStyle' | 'vectorAppearance' | 'useSvgImages' | 'useVisioImages'>;
   nodeId: string;
   content: string;
   disabled: boolean;
@@ -51,13 +54,22 @@ export default function FigureTools({
   chapterTitle,
   defaults,
 }: Props) {
-  const { showToast } = useToast();
+  const { showToast, dismissToast } = useToast();
+  const errorToast = useRef<number | undefined>(undefined);
+  const dismissError = useCallback(() => {
+    if (errorToast.current !== undefined) dismissToast(errorToast.current);
+    errorToast.current = undefined;
+  }, [dismissToast]);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (open) return dismissError;
+  }, [open, dismissError]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [index, setIndex] = useState(0);
   const [kind, setKind] = useState('auto');
+  const vector = vectorDefaults(defaults);
   const [direction, setDirection] = useState('');
   const [lightbox, setLightbox] = useState<FigurePreview | null>(null);
   const originals = useMemo(() => embeddedPictures(sourceBlocks || []), [sourceBlocks]);
@@ -115,7 +127,18 @@ export default function FigureTools({
   }, [open, key, projectId, workflowKind, nodeId, origin]);
   const source = key && linked?.key === key ? linked : undefined;
   const history = versions.find((row) => String(row.version_id) === version);
+  const slot = key || selected?.originalKey;
   const scope = { projectId, workflowKind, nodeId, expected: origin };
+  const isVisio = selected?.url.startsWith('yibiao-asset://generated-images/visio-');
+  const [targetFormat,setTargetFormat] = useState<'svg'|'visio'>();
+  const [visioKind,setVisioKind] = useState<VisioSettings['type']>('auto');
+  const drawVisio = targetFormat ? targetFormat==='visio' : selected ? isVisio : defaults?.useVisioImages && !defaults.useSvgImages;
+  const [visioSources,setVisioSources] = useState<Record<string, FigureResponse['figure']>>({});
+  useEffect(()=>{
+    setTargetFormat(undefined);
+    setVisioKind('auto');
+    setKind('auto');
+  },[selected?.url,index,open]);
   const local = !!selected && isLocalFigure(selected.url);
   const [parents, setParents] = useState<Record<string, string>>({});
   const savedUrl = local
@@ -139,11 +162,12 @@ export default function FigureTools({
     [projectId, workflowKind, nodeId, origin, savedUrl, originalKey],
   );
   const busyAction = async (fn: () => Promise<void>) => {
+    dismissError();
     setBusy(true);
     try {
       await fn();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '配图操作失败', 'error');
+      errorToast.current = showToast(error instanceof Error ? error.message : '配图操作失败', 'error');
     } finally {
       setBusy(false);
     }
@@ -152,6 +176,7 @@ export default function FigureTools({
     void busyAction(async () => {
       setOrigin(content);
       setParents({});
+      setVisioSources({});
       setFresh({});
       setSources([]);
       setStudio(undefined);
@@ -201,8 +226,8 @@ export default function FigureTools({
           .trim()
           .slice(0, 32) || '新建配图',
       kind: newKind,
-      theme: defaults?.figureTheme || 'software',
-      style: defaults?.figureStyle || {},
+      theme: vector.figureTheme,
+      style: vector.figureStyle,
       ...(isSoftwareKind(newKind)
         ? softwareTemplate(newKind)
         : {
@@ -230,6 +255,7 @@ export default function FigureTools({
     );
     if (!selected) setIndex(figures.length);
     if (savedUrl) setParents((prev) => ({ ...prev, [figure.url]: savedUrl }));
+    if (figure.visioDraft) setVisioSources(prev=>({...prev,[figure.url]:figure}));
     if (figure.draft) setFresh((prev) => ({ ...prev, [figure.url]: figure.draft! }));
     setNotices(figure.notices || []);
     setChanged(true);
@@ -287,16 +313,21 @@ export default function FigureTools({
         result = await window.yibiao!.technicalPlan.figureAction({
           ...scope,
           action: 'draw',
-          kind,
           direction,
-          url: savedUrl,
-          source: sources.map((i) => paragraphs[i]),
-          paired: selected?.table && (kind === 'auto' || isDirected(kind)) ? true : undefined,
+          originalKey: slot,
+          source: slot ? [] : sources.map((i) => paragraphs[i]),
+          ...(drawVisio ? {
+            format:'vsdx',
+            visioStyle:{...vector.visio,type:visioKind},
+          } : {
+            kind, url:savedUrl,
+            paired:selected?.table && (kind === 'auto' || isDirected(kind)) ? true : undefined,
+          }),
         });
       } finally {
         setDrawing(false);
       }
-      await accept(result);
+      await accept(result, false, slot);
     });
   return (
     <>
@@ -438,7 +469,7 @@ export default function FigureTools({
                         {figures.map((match, i) => (
                           <option key={i} value={i}>
                             {i + 1} ·{' '}
-                            {match.originalKey ? '原稿修订' : isLocalFigure(match.url) ? 'SVG' : '图片'} ·{' '}
+                            {match.originalKey ? '原稿修订' : isLocalFigure(match.url) ? 'SVG' : match.url.includes('/visio-') ? 'Visio' : '图片'} ·{' '}
                             {match.title}
                           </option>
                         ))}
@@ -500,7 +531,7 @@ export default function FigureTools({
                         )}
                         {selected && (
                           <div className="figure-editor-files">
-                            {!local && (
+                            {!local && !isVisio && (
                               <small>素材图片没有图稿。选择“在本节末尾新增配图”可手动新建 SVG。</small>
                             )}
                             {origin.includes('(' + selected.url + ')') &&
@@ -564,12 +595,17 @@ export default function FigureTools({
                         <strong>{picture?.title}</strong>
                         <small>
                           {selected?.originalKey
-                            ? '原稿图片的修订版，沿用原图题。'
-                            : 'Word 原稿图片。下方设置用于新增配图。'}
+                            ? '原稿图片的修订版。保存后替换原图，可还原。'
+                            : '按原稿本节正文重绘，保存后在原位置替换。'}
                         </small>
                       </div>
                     )}
-                    {selected && !selected.originalKey && (
+                    {(isVisio || (!selected && !embedded)) && (
+                      <VisioStudio key={selected?.url || 'new'} scope={{...scope, originalKey:slot}} url={selected?.url}
+                        source={visioSources[selected?.url]} defaults={vector.visio} chapterTitle={chapterTitle || ''}
+                        disabled={busy || disabled} onApply={res=>accept(res,true)} />
+                    )}
+                    {selected && !selected.originalKey && !isVisio && (
                       <div className="figure-editor-title">
                         <label>
                           图片标题
@@ -587,13 +623,22 @@ export default function FigureTools({
                         </button>
                       </div>
                     )}
-                    {!selected?.originalKey && (
-                      <>
-                        <label>
-                          绘图类型
-                          <FigureOptions label="绘图类型" value={kind} onChange={setKind} disabled={busy} />
-                        </label>
-                        {!!paragraphs.length && (
+                    <>
+                        <div className="figure-redraw-settings">
+                          <label>绘制格式
+                            <select aria-label="绘制格式" value={drawVisio ? 'visio':'svg'} disabled={busy || disabled}
+                              onChange={e=>setTargetFormat(e.target.value==='visio' ? 'visio':'svg')}>
+                              <option value="svg">SVG</option>
+                              <option value="visio">Visio</option>
+                            </select>
+                          </label>
+                          <label>{drawVisio ? 'Visio 图型' : 'SVG 图型'}
+                            {drawVisio
+                              ? <VisioKindPicker value={visioKind} settings={vector.visio} onChange={setVisioKind} disabled={busy || disabled}/>
+                              : <FigureOptions label="绘图类型" value={kind} onChange={setKind} disabled={busy || disabled} />}
+                          </label>
+                        </div>
+                        {!slot && !!paragraphs.length && (
                           <FigureSourcePicker
                             paragraphs={paragraphs}
                             value={sources}
@@ -613,13 +658,10 @@ export default function FigureTools({
                           />
                         </label>
                         <button className="secondary-action" disabled={busy || disabled} onClick={draw}>
-                          {drawing ? (selected ? '重绘中…' : '生成中…') : selected ? '重新绘制' : '生成配图'}
+                          {drawing ? (picture ? '重绘中…' : '生成中…') : slot ? (drawVisio ? '原位重绘为 Visio' : '原位重绘为 SVG') : selected ? drawVisio && !isVisio ? '重绘为 Visio' : !drawVisio && isVisio ? '重绘为 SVG' : '重新绘制' : '生成配图'}
                         </button>
-                      </>
-                    )}
-                    {selected?.originalKey && (
-                      <small>点左侧“编辑图形”继续修改。若要新增图片，请在左上角切换至“在本节末尾新增配图”。</small>
-                    )}
+                    </>
+                    {slot && <small>如需保留原图并新增配图，请在左上角选择“在本节末尾新增配图”。</small>}
                   </div>
                 </div>
               )}

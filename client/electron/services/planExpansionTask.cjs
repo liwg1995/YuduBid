@@ -93,8 +93,12 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
   const createChildren = options.autoSubchapters && (!rewriting || batchReplace || rewriteScope === 'tree');
   const phases=structuredClone(runtime?.section_phases || {});
   // 不复用旧图型或旧配色的 SVG。其他已完成阶段保留，尤其避免重复请求付费图片。
-  if (applyChanges && (runtime.generation_options?.svgMode !== options.svgMode || runtime.generation_options?.figureTheme !== options.figureTheme || JSON.stringify(runtime.generation_options?.figureStyle)!==JSON.stringify(options.figureStyle))) {
-    for (const phase of Object.values(phases)) if (phase.illustrations) delete phase.illustrations.svg;
+  if (applyChanges && ['svgMode','visioMode','figureTheme','figureStyle','useSvgImages','useVisioImages','visio','visioChapters','vectorAppearance']
+    .some(key => JSON.stringify(runtime.generation_options?.[key]) !== JSON.stringify(options[key]))) {
+    for (const phase of Object.values(phases)) if (phase.illustrations) {
+      delete phase.illustrations.svg;
+      delete phase.illustrations.visio;
+    }
   }
   const requirement = String((applyChanges ? payload.requirement : runtime?.requirement) ?? payload.requirement ?? '').trim().slice(0, 4000);
   // 未显式指定分配方式的旧调用仍可提交逐节参数。
@@ -119,11 +123,8 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
   if (runtime && runtime.skippedWords == null && !applyChanges && options.minimumWords) options.minimumWords += skippedWords;
   const confirmed = !applyChanges && runtime ? runtime.confirmedRows : readConfirmation(payload.confirmedPlan,selected,completed,options,rebuilds);
   const confirmedRows = {...runtime?.confirmedRows,...confirmed};
-  const { createChapterWriters, presetId } = require('./chapterTextModel.cjs');
-  const resolveWriter = createChapterWriters(aiService, configStore);
-  // 包含原有自动子节的重写直接从单节弹窗启动，没有逐节确认页。
-  const rewriteModelPresetId = rewriteDirection !== undefined && rewriteScope !== 'current'
-    ? presetId(runtime ? runtime.rewriteModelPresetId : payload.rewriteModelPresetId) : undefined;
+  for (const row of Object.values(confirmedRows)) delete row.modelPresetId;
+  if (!previewOnly) aiService = require('./planWritingAi.cjs').planWritingAi(aiService, configStore);
   const legacy = runtime && runtime.existingMode == null;
   if (!legacy) for (const [id,row] of Object.entries(confirmedRows)) {
     if (row.summary === false) overviewIds.delete(id);
@@ -151,9 +152,9 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       const previous = confirmedDirection(runtime.confirmedRows[id]);
       instruction = {...previous,summaryWords:previous.summaryWords || instruction.summaryWords};
       const before = runtime.generation_options || {};
-      const changed = ['imageQuantity','illustrateEverySection','useSvgImages','useMermaidImages','useTechnicalDiagrams',
+      const changed = ['imageQuantity','illustrateEverySection','useSvgImages','useVisioImages','useMermaidImages','useTechnicalDiagrams',
         'useAiImages','useHtmlImages','maxAiImages','maxHtmlImages','maxFiguresPerSection'].some(key=>options[key]!==before[key]);
-      if (changed && !['svg','flow'].includes(runtime.confirmedRows[id].figure)) {
+      if (changed && !['svg','flow','visio'].includes(runtime.confirmedRows[id].figure)) {
         instruction = {...directionDetails(previous.direction),summaryWords:instruction.summaryWords};
       } else if (runtime.confirmedRows[id].figure !== 'none') preservedFigures.set(id,runtime.confirmedRows[id]);
       if (options.tableRequirement === runtime.generation_options?.tableRequirement)
@@ -163,8 +164,10 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     // 逐线表和独立 SVG 可以使用同一图型，但不能复用对方的图片及表格。
     if (applyChanges && phases[id]?.illustrations) {
       const before=runtime.confirmedRows?.[id], next=confirmed?.[id];
-      if (next && (next.svgMode!==before?.svgMode || next.figure!==before?.figure || next.direction!==before?.direction))
+      if (next && (next.svgMode!==before?.svgMode || next.visioMode!==before?.visioMode || next.figure!==before?.figure || next.direction!==before?.direction)) {
         delete phases[id].illustrations.svg;
+        delete phases[id].illustrations.visio;
+      }
     }
     directions.set(id,instruction);
     // 旧断点只替换普通段落，不能因升级而扩大已经确认的替换范围。
@@ -185,17 +188,19 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
   const replacing = id => rewriting || !!summaries.get(id)?.replaceBody;
   const atLimit = new Set(!retryFiguresOnly && !rewriting ? ids.filter(id=>
     !summaries.get(id)?.replaceBody && countFigures(available.get(id).content || '')>=options.maxFiguresPerSection) : []);
+  const chosenVisio = id => options.useVisioImages && options.visio?.priority === 'chapter' &&
+    options.visioChapters?.[id] === available.get(id).title;
   const ranking = illustrationOrder(ids, available).filter(id=>{
     const rule = directions.get(id);
     return !atLimit.has(id) && !rule.noFigure && (confirmed?.[id]?.figure === 'auto' || preservedFigures.has(id) || !summaries.has(id) || (rule.overviewFigure ?? rule.wantsFigure));
-  }).sort((a,b)=>Number(directions.get(b).wantsFigure)-Number(directions.get(a).wantsFigure));
+  }).sort((a,b)=>Number(directions.get(b).wantsFigure || chosenVisio(b))-Number(directions.get(a).wantsFigure || chosenVisio(a)));
   const figureSlots = (retryFiguresOnly || options.illustrateEverySection) && options.imageQuantity ? ranking.length : require('./bidFigure.cjs').slots(ranking.length,options.imageQuantity);
   const figureIds = new Set(confirmed
     ? ranking.filter(id=>options.imageQuantity && confirmedRows[id]?.figure !== 'none')
     : ranking.slice(0, figureSlots));
   if (!confirmed && options.imageQuantity) for (const id of preservedFigures.keys()) if (!atLimit.has(id)) figureIds.add(id);
-  // 仅供 SVG 的章节不消耗 AI 生图或 HTML 图的名额。
-  const otherRank = new Map([...figureIds].filter(id=>!['svg','flow'].includes(confirmedRows[id]?.figure))
+  // 指定矢量图的章节不消耗 AI 生图或 HTML 图的名额。
+  const otherRank = new Map([...figureIds].filter(id=>!['svg','flow','visio'].includes(confirmedRows[id]?.figure))
     .map((id,index)=>[id,index]));
   // 只在可补表的普通章节之间分配比例，概述、禁表和逐线表不占用名额。
   const tableIds = ids.filter(id=>!summaries.has(id) && !directions.get(id).noTable &&
@@ -261,7 +266,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
         writingVersion,
         expansionTaskId:task.task_id, skippedWords, manualOptions, rebuildScopes:scopes, confirmedRows:confirmed ? confirmedRows : undefined,
         existingMode:legacy ? undefined : existingMode, replaceSource,
-        summaryIds:[...summaryIds], review, draft, retryFiguresOnly, svgRetries, rewriteScope, replaceExisting, rewriteWords, rewriteModelPresetId,
+        summaryIds:[...summaryIds], review, draft, retryFiguresOnly, svgRetries, rewriteScope, replaceExisting, rewriteWords,
         expand_only:true, expand_target_item_ids:ids, completed_item_ids:[...completed], rewriteDirection,
         requirement, sectionOptions, skipReferenceIds,
         context: status === 'success' || status === 'stopped' ? undefined : context,
@@ -396,10 +401,6 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     // 批量重建只处理确认页列出的自动子节，全部写完后才替换原目录。
     const allowSplit = !overview && (replaceTree || (createChildren && !(batchReplace && existing.length))) && !phase.supplement;
     const planned = allowSplit && canSplit && (rebuild || phase.plan || keep || (options.planFirst && options.subchapterCount));
-    // 暂停可能发生在正文完成与整理下级目录之间，后者仍需使用本节模型。
-    const needsWriter = !retryFiguresOnly && (!phase.prose || planned || (allowSplit && !phase.split));
-    const writer = resolveWriter(needsWriter ? rewriteModelPresetId || confirmedRows[id]?.modelPresetId : undefined);
-    if (writer.name) persist('running', '所选第 ' + (index+1) + ' 节「' + item.title + '」指定模型 ' + writer.name + '（本节写作不自动切换）');
     console.debug('[plan-expansion:settings]', { section:index+1, batchReplace, allowSplit, canSplit,
       planFirst:Boolean(planned), directionLength:direction.length, audit:options.enableConsistencyAudit });
     const previousContent = String(item.content || '').trim();
@@ -421,13 +422,15 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     }
     const svgMode = svgRetries?.[id]?.svgMode ?? confirmedRows[id]?.svgMode ?? options.svgMode ?? 'auto';
     const svgDirection = svgRetries?.[id]?.direction ?? direction;
+    const onlyVisio = confirmedRows[id]?.figure === 'visio';
+    const visioMode = (retryFiguresOnly ? review.failedVisioModes?.[id] : confirmedRows[id]?.visioMode) ?? options.visioMode ?? 'auto';
     const onlySvg = confirmedRows[id]?.figure === 'svg';
     const paired = instruction.flowTable && options.imageQuantity > 0 && options.useSvgImages && figureIds.has(id);
     console.debug('[plan-expansion:assignment]', { section:index+1, overview, summaryWords:summary?.words,
       original:added?0:wordCount(item.description), previous:wordCount(previousContent), target:phase.targetWords, paired });
     const tableRequirement = paired || instruction.noTable ? 'none' : confirmedRows[id]?.table ?? tables.get(id) ?? 'none';
     console.debug('[plan-expansion:effective]', {section:index+1, replaceBody:replaceSource || !!summary?.replaceBody,
-      removedSourceWords:replaceSource && !added ? wordCount(item.description) : summary?.removed || 0, words:phase.targetWords, figure:figureIds.has(id), svgMode, onlySvg, tableRequirement});
+      removedSourceWords:replaceSource && !added ? wordCount(item.description) : summary?.removed || 0, words:phase.targetWords, figure:figureIds.has(id), svgMode, onlySvg, visioMode, onlyVisio, tableRequirement});
     let split;
     if (planned) {
       const start = layout.indexOf(parent);
@@ -437,7 +440,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       }
       split = await generateChildren({item,level:parent.level,existing,excluded,count:rebuild?.count ?? options.subchapterCount,
         rebuild:!!rebuild,
-        phase,scoped,aiService:writer.service,signal:taskControl?.signal,interrupt:()=>stopped()||paused(),keep,
+        phase,scoped,aiService,signal:taskControl?.signal,interrupt:()=>stopped()||paused(),keep,
         report:message=>persist('running',message),direction,
         words:phase.targetWords,tableRequirement,prefix:rewriting?'':previousContent});
       if (!split || stopped() || paused()) return;
@@ -471,7 +474,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
             autoSubchapters:allowSplit, subchapterCount:allowSplit ? options.subchapterCount : undefined,
             words:target, tableRequirement, paired, participants:instruction.participants, correction,
           });
-          result=await writer.service.collectJsonResponse({messages,temperature:.2,logTitle:'方案扩写',
+          result=await aiService.collectJsonResponse({messages,temperature:.2,logTitle:'方案扩写',
             fail_on_truncated_output:true,progressLabel:'扩写正文',
             onExpansionModel:model=>{if(model) phase.model=model;},progressCallback,signal:taskControl?.signal});
           try {
@@ -530,7 +533,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     if (allowSplit && !split) {
       try {
         split = await planSubchapters({
-          aiService:writer.service, signal: taskControl?.signal, layout: replaceTree ? layout.filter(entry => !existing.includes(entry.item)) : layout, item, content, offset: phase.originalLength, count: options.subchapterCount, direction,
+          aiService, signal: taskControl?.signal, layout: replaceTree ? layout.filter(entry => !existing.includes(entry.item)) : layout, item, content, offset: phase.originalLength, count: options.subchapterCount, direction,
           onStart: () => persist('running', `正在按主题整理下级目录：${item.title}`),
         });
       } catch (error) {
@@ -553,14 +556,18 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
     const rank = otherRank.get(id) ?? ranking.indexOf(id);
     const enabled = figureIds.has(id);
     const sectionFigures = {
-      ...options,svgMode,useSvgImages:enabled && options.useSvgImages,
-      useMermaidImages:enabled && !onlySvg && options.useMermaidImages,
-      useHtmlImages:enabled && !onlySvg && options.useHtmlImages,
-      useTechnicalDiagrams:enabled && !onlySvg && options.useTechnicalDiagrams,
-      useAiImages:enabled && !onlySvg && options.useAiImages,
+      ...options,svgMode,visioMode,useSvgImages:enabled && !onlyVisio && options.useSvgImages,
+      useVisioImages:enabled && !onlySvg && options.useVisioImages,
+      useMermaidImages:enabled && !onlyVisio && !onlySvg && options.useMermaidImages,
+      useHtmlImages:enabled && !onlyVisio && !onlySvg && options.useHtmlImages,
+      useTechnicalDiagrams:enabled && !onlyVisio && !onlySvg && options.useTechnicalDiagrams,
+      useAiImages:enabled && !onlyVisio && !onlySvg && options.useAiImages,
     };
     if (retained) content += '\n\n' + retained;
     const enriched = await augmentExpansion({
+      outline: outlineData.outline,
+      vectorContext:{item, parentChapters:paths.get(id).parentChapters, siblingChapters:paths.get(id).group},
+      forceFigure:instruction.wantsFigure,
       layoutPlan, direction, svgDirection, preferSvg:onlySvg, flowTable:paired, onlyFigures: retryFiguresOnly ? figureFailures[id] : undefined,
       onFigureFailure: (key, reason) => {
         figureErrors.add(key);
@@ -642,6 +649,7 @@ async function runPlanExpansionTask({ app,technicalDiagramService,configStore,ai
       (review.figureFailureReasons ||= {})[figureOwner.id] = Object.fromEntries(
         [...figureErrors].filter(key=>reasons[key]).map(key=>[key,reasons[key]]));
       figureDirections[figureOwner.id] = failedDirection ?? direction;
+      if (figureErrors.has('visio')) (review.failedVisioModes ||= {})[figureOwner.id] = visioMode;
       if (figureErrors.has('svg')) {
         (review.failedSvgModes ||= {})[figureOwner.id] = failedSvgMode;
         if (failedFlowTable) (review.flowTableFailures ||= {})[figureOwner.id] = true;

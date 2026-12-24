@@ -1374,7 +1374,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
           </div>
         </div>
         <div className="settings-row">
-          <div className="settings-row-copy"><strong>允许跨页断行</strong></div>
+          <div className="settings-row-copy"><strong>允许跨页断行</strong><span>开启后，8 行及以上的表格仍优先保持普通行完整，长内容可跨页。</span></div>
           <AppSwitch aria-label="允许跨页断行" checked={config.table.allow_row_split} onCheckedChange={allow_row_split => updateTable({ allow_row_split })} />
         </div>
         <div className="settings-row">

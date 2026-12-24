@@ -1,9 +1,9 @@
 // 统计可读正文，忽略图源、链接地址和排版符号。保留表格中的文字。
-export function expansionText(value = '') {
+export function expansionText(value = '', preserveIdentifiers = false) {
   return String(value || '').replace(/^```(?:mermaid|html)[^\n]*\n[\s\S]*?^```\s*$/gim, '')
     .replace(/<!--\s*yibiao-illustration:\w+\s*-->/g, '')
     .replace(/!\[[^\]]*\]\([^\n]*?\)(?:\s*\*图[：:][^*\n]*\*)?/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\[原有表格\]|^\s*\|[\s:|-]+\|\s*$|^\s*#+\s+|[|`*_]/gm, '');
+    .replace(/\[原有表格\]|^\s*\|[\s:|-]+\|\s*$|^\s*#+\s+|[|`*]/gm, '').replace(preserveIdentifiers ? /(?<!\w)_|_(?!\w)/g : /_/g, '');
 }
 
 export function expansionWords(value) {

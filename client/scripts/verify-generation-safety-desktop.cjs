@@ -80,6 +80,7 @@ function seed(dir, workspace) {
       const evidence = i === 2 ? '我方持有星舟运维资质。\n\n我方承建了云帆档案平台项目。\n\n我方提供的 ZX-600 服务器内存为 128 GB。\n\n我方提供的 ZX-600 服务器响应时间为 350 毫秒。' : '';
       return { ...row(chapter, children), content: ['人工实施终稿。'.repeat(650),claims[i],writing[i],evidence].filter(Boolean).join('\n\n') };
     });
+    if (process.argv[4]==='--convert') outline[0].content='设计、开发、验收分阶段核对成果。智慧园区技术架构由应用层、平台层和感知层组成。应用层提供运营驾驶舱、能耗分析、设备告警，平台层提供数据中台、消息总线、设备管理，感知层包含智能电表、摄像头、传感器。标准规范与安全保障贯穿各层。\n\n未选中的保密段落。';
     store.updateTechnicalPlan({
       step: 'content-edit', outlineData: { outline }, referenceKnowledgeDocumentIds: ['lost',doc.id],
       contentGenerationTask: { task_id: 'interrupted', type: 'content-generation', progress: 75, status: 'error', logs: [],
@@ -137,6 +138,152 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
       return ok;
     })()`), true, selector + ' 滚动区被挤压或遮挡');
   };
+  if (process.argv[2] === '--chapters') {
+    const doubleClick = async selector => {
+      const point = await evaluate(`(() => {
+        const rect = document.querySelector('${selector}').getBoundingClientRect();
+        return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
+      })()`);
+      for (const clickCount of [1, 2]) {
+        for (const type of ['mousePressed','mouseReleased']) {
+          await send('Input.dispatchMouseEvent', { type, ...point, button:'left', clickCount });
+        }
+      }
+      await delay(400);
+    };
+    const title = '.chapter-tree-title';
+    const child = 'Array.from(document.querySelectorAll(".chapter-tree-number")).some(el=>el.textContent==="1.1")';
+    await open('modern','content-edit',title);
+    assert.equal(await evaluate(child),false);
+    await doubleClick(title);
+    await until(child);
+    await doubleClick(title);
+    await until('!' + child);
+    await click('.ant-tree-switcher');
+    await until(child);
+    const nested = '.ant-tree-treenode:nth-child(2) .chapter-tree-title';
+    const leaf = 'Array.from(document.querySelectorAll(".chapter-tree-number")).some(el=>el.textContent==="1.1.1")';
+    await delay(400);
+    await doubleClick(nested);
+    await until(leaf);
+    await doubleClick(nested);
+    await until('!' + leaf);
+    await click('.chapter-navigation-search input');
+    await send('Input.insertText',{text:'1.1.1'});
+    await until(child);
+    await doubleClick(title);
+    await until('!' + child);
+    await doubleClick(title);
+    await until(child);
+    const classic = '.content-outline-item strong';
+    await open('classic','content-edit',classic,'light');
+    const classicChild = `!!document.querySelector('.content-outline-item strong[title^="1.1 "]')`;
+    await doubleClick(classic);
+    await until('!(' + classicChild + ')');
+    await doubleClick(classic);
+    await until(classicChild);
+    console.log('章节标题双击、箭头、筛选结果、经典界面通过');
+    return;
+  }
+  if (process.argv[2] === '--convert') {
+    const read = 'window.yibiao.technicalPlan.loadState('+scope+').then(p=>p.outlineData.outline[0].content)';
+    const enter = ()=>click('button','配图与版本');
+    const selectFormat = async value=>{
+      await evaluate(`(()=>{const el=document.querySelector('[aria-label=绘制格式]');el.value='${value}';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await delay(120);
+    };
+    const choose = async (name,kind)=>{
+      await click('.figure-redraw-settings .figure-kind-trigger');
+      await evaluate('document.querySelector(".figure-kind-dialog input").focus()');
+      await send('Input.insertText',{text:name});
+      await click('.figure-kind-results button[value='+kind+']');
+    };
+    const close = async action=>{
+      await click('.bid-figure-dialog .app-dialog-actions button',action);
+      await until('!document.querySelector(".bid-figure-dialog")');
+    };
+    await open('modern','content-edit','.modern-content-document');
+    const text=await evaluate(read);
+    await enter();
+    await choose('卡片','cards');
+    await click('.figure-editor-settings button','生成配图');
+    await close('保存修改');
+    const svg=await evaluate(read);
+    assert(svg.includes('yibiao-illustration:svg') && svg.startsWith(text));
+    for (const commit of [false,true]) {
+      await enter();
+      await selectFormat('visio');
+      await choose('架构','architecture');
+      if (!commit) {
+        // 仅选第一段才会返回图稿，先用全文触发模型拒绝，检查旧图与正文。
+        await click('.figure-editor-settings button','重绘为 Visio');
+        await until('document.body.innerText.includes("绘图依据不符")');
+        assert(await evaluate('document.querySelector(".figure-editor-preview img").src.includes("/figure-") && document.querySelector(".bid-figure-dialog .app-dialog-actions .primary-action").disabled'));
+        assert.equal(await evaluate(read),svg);
+      }
+      await click('.figure-source-trigger');
+      await click('.figure-source-dialog [aria-label="第 1 段"]');
+      await click('.figure-source-dialog .app-dialog-actions .primary-action');
+      if (!commit && process.env.TENDER_SHOTS) {
+        const shot=await send('Page.captureScreenshot',{format:'png'});
+        fs.writeFileSync(path.join(process.env.TENDER_SHOTS,'switch-format.png'),Buffer.from(shot.data,'base64'));
+      }
+      await click('.figure-editor-settings button','重绘为 Visio');
+      await until('document.querySelector(".figure-editor-preview img")?.src.includes("/visio-")');
+      assert.equal(await evaluate(read),svg);
+      assert(await evaluate('document.querySelector(".figure-editor-settings").scrollWidth<=document.querySelector(".figure-editor-settings").clientWidth+1'));
+      await close(commit?'保存修改':'取消');
+      if (!commit) assert.equal(await evaluate(read),svg);
+    }
+    const vs=await evaluate(read);
+    assert(vs.startsWith(text) && vs.includes('yibiao-illustration:visio') && !vs.includes('yibiao-illustration:svg'));
+    await open('classic','content-edit','.content-generation-actions');
+    await enter();
+    await selectFormat('svg');
+    await choose('卡片','cards');
+    await click('.figure-editor-settings button','重绘为 SVG');
+    await close('保存修改');
+    const back=await evaluate(read);
+    assert(back.startsWith(text) && !back.includes('yibiao-illustration:visio') && back.includes('yibiao-illustration:svg'));
+    console.log('通过 已有 SVG 与 Visio 双向重绘、指定段落、预览取消、保存重开与正文保留');
+    return;
+  }
+  if (process.argv[2] === '--overview') {
+    await open('modern','content-edit','.modern-content-document');
+    const read = 'window.yibiao.technicalPlan.loadState('+scope+').then(p=>{' +
+      'const x=p.outlineData.outline[0]; return {title:x.title,content:x.content||"",children:x.children,' +
+      'skip:!!p.contentGenerationOptions?.overviewOverrides?.[x.chapterKey||x.id]?.skip}})';
+    const before = await evaluate(read);
+    assert(before.content.startsWith('人工实施终稿') && !before.skip && before.children.length===6);
+    await click('button','重新生成此小节');
+    const selector = '.content-section-rewrite [aria-label=本节写法]';
+    await until('!!document.querySelector("'+selector+'")');
+    await evaluate(`(() => {
+      const field=document.querySelector('${selector}');
+      field.value='skip';
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await until('document.querySelector(".content-section-rewrite").innerText.includes("本次不调用模型")');
+    await click('.content-section-rewrite button','设为空');
+    await click('.app-action-dialog-card button','取消');
+    assert.deepEqual(await evaluate(read),before);
+    await click('.content-section-rewrite button','设为空');
+    await click('.app-action-dialog-card button','确认清空');
+    await until('!document.querySelector(".content-section-rewrite")');
+    assert.deepEqual(await evaluate(read),{...before,content:'',skip:true});
+    await open('classic','content-edit','.content-generation-actions');
+    await until('document.body.innerText.includes("本节仅保留标题")');
+    assert.deepEqual(await evaluate(read),{...before,content:'',skip:true});
+    await click('.content-reader-actions button','编辑');
+    await until('!!document.querySelector(".content-reader-panel .markdown-editor-textarea")');
+    await evaluate('document.querySelector(".content-reader-panel .markdown-editor-textarea").focus()');
+    await send('Input.insertText',{text:'手动补写章首说明。'});
+    await click('.content-reader-actions button','保存');
+    await until('!document.querySelector(".content-reader-panel .markdown-editor-textarea")');
+    assert.deepEqual(await evaluate(read),{...before,content:'手动补写章首说明。'});
+    console.log('通过 单节为空取消、清空、下级目录保留、跨界面重开与手动补写');
+    return;
+  }
   if (process.argv[2] === '--content-retry') {
     for (const [mode, theme] of [['classic','classic'],['classic','aurora'],['classic','dark'],['modern','dark']]) {
       const action = mode === 'modern' ? '.modern-content-top-actions .modern-content-primary' : '.content-generation-actions .primary-action';
@@ -191,45 +338,49 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
     }
     return;
   }
-  async function verifyChapterModels(mode, width) {
-    if (width === 1100) {
-      await evaluate(`(async()=>{
-        const config = await window.yibiao.config.load();
-        if (!config.text_model_presets.entries.some(entry=>entry.id==='detail-test')) {
-          config.text_model_presets.entries.push({id:'detail-test', name:'专项模型验收'.repeat(8),models:[],
-            config:{provider:'custom',base_url:'http://127.0.0.1:1/v1',model_name:'detail-v1',api_key:'fixture'}});
-          await window.yibiao.config.save(config);
-        }
-      })()`);
-    }
+  async function verifyOverviewSettings(mode, width) {
     if (mode === 'modern') await click('button','生成配置');
     else await click('button[aria-label=打开正文生成配置]');
-    await click('.chapter-model-settings summary');
-    await until('!!document.querySelector(".chapter-model-settings option[value=detail-test]")');
-    const selector = '.chapter-model-settings [aria-label=本节正文模型]';
+    assert(await evaluate('!document.querySelector(".chapter-model-settings,[aria-label=本节正文模型]")'));
+    await click('.overview-settings summary');
+    const selector = '.overview-settings [aria-label=本节写法]';
     const set = value => evaluate(`(() => {
       const field=document.querySelector('${selector}');
       field.value='${value}';
       field.dispatchEvent(new Event('change',{bubbles:true}));
     })()`);
-    assert.equal(await evaluate('document.querySelector("[aria-label=选择模型配置章节]").options.length'),275);
-    assert.equal(await evaluate(`document.querySelector('${selector}').value`), width===1100 ? '' : 'detail-test');
-    if (width===1100) await set('detail-test');
-    await until('document.querySelector(".chapter-model-settings summary").innerText.includes("已指定 1 节")');
+    assert.equal(await evaluate('document.querySelector("[aria-label=选择概述章节]").options.length'),77);
+    assert.equal(await evaluate('document.querySelector(".overview-settings [aria-label=本节写法]").value'), width===1100 ? 'overview' : 'skip');
+    if (width===1100) {
+      await click('.overview-settings button','全部设为空');
+      await until('document.querySelector(".overview-settings summary").innerText.includes("77 节为空")');
+      await click('.overview-settings button','取消全部留空');
+      await set('skip');
+      const readOptions = 'window.yibiao.technicalPlan.loadState('+scope+').then(p=>JSON.stringify(p.contentGenerationOptions))';
+      const before = await evaluate(readOptions);
+      await click('.content-generation-config-card .content-regenerate-actions .primary-action');
+      await until('document.querySelector(".app-action-dialog-card")?.innerText.includes("清空并生成")');
+      await click('.app-action-dialog-card button','取消');
+      await until('!document.querySelector(".app-action-dialog-card")');
+      assert.equal(await evaluate(readOptions),before,mode+' 取消清空不应保存草稿设置');
+      await evaluate('document.querySelector(".content-generation-config-list").scrollTop=0');
+      await delay(200);
+    }
+    await until('document.querySelector(".overview-settings summary").innerText.includes("1 节为空") && !document.querySelector(".overview-settings input")');
     assert(await evaluate(`(() => {
       const card=document.querySelector('.content-generation-config-card');
-      const fields=[...card.querySelectorAll('.chapter-model-settings select,.chapter-model-settings input,.content-regenerate-actions button')];
+      const fields=[...card.querySelectorAll('.overview-settings select,.overview-settings button,.content-regenerate-actions button')];
       return fields.length>=5 && card.scrollWidth<=card.clientWidth+1 && fields.every(el=>{
         const r=el.getBoundingClientRect();
         return r.width>40 && r.top>=0 && r.bottom<=innerHeight && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
       });
-    })()`),mode+' 分节模型选择或操作按钮被遮挡');
+    })()`),mode+' 概述设置或操作按钮被遮挡');
     if (process.env.TENDER_SHOTS && width===1100) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(process.env.TENDER_SHOTS,'models-'+mode+'.png'), Buffer.from(data,'base64'));
+      fs.writeFileSync(path.join(process.env.TENDER_SHOTS,'overview-'+mode+'.png'), Buffer.from(data,'base64'));
     }
     await scroll('.content-generation-config-list');
-    if (width===1512) await set('');
+    if (width===1512) await set('overview');
     await click('.content-generation-config-card button','保存配置');
     await until('!document.querySelector(".content-generation-config-card")');
   }
@@ -344,7 +495,7 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
       assert.equal(new Set(metrics.map(item => item.color)).size, metrics.length, mode+' 正文统计各项应分色显示');
       await scroll(modern ? '.modern-content-editor-body' : '.content-generation-output');
       if (!modern) await scroll('.content-outline-list');
-      await verifyChapterModels(mode,width);
+      await verifyOverviewSettings(mode,width);
       await click('.plan-tools-trigger');
       await until('document.querySelectorAll(".plan-tools-menu button").length>=5');
       assert.equal(await evaluate(`(() => {
@@ -483,9 +634,15 @@ async function run() {
         }
         if (name.endsWith('/aiService.cjs') && value.createAiService) return {...value,createAiService:options=>({
           ...value.createAiService(options),
+          withTextConfig(){return {chat:this.chat,collectJsonResponse:this.collectJsonResponse};},
           chat:async req=>req.logTitle.startsWith('招标解析')?'新解析内容':'新售后正文。',
           collectJsonResponse:async req=>{
-            if(${process.argv[2] === '--content-retry'} && req.logTitle==='SVG 配图') return {
+            if(${process.argv[2] === '--convert'} && req.logTitle==='Visio 配图') {
+              const prompt=JSON.stringify(req.messages);
+              if (!prompt.includes('感知层') || prompt.includes('未选中的保密段落')) throw Error('绘图依据不符');
+              return ${JSON.stringify(require('../src/shared/utils/visioCatalog.mjs').visioExample('architecture'))};
+            }
+            if(${['--convert','--content-retry'].includes(process.argv[2])} && req.logTitle==='SVG 配图') return {
               title:'阶段成果',items:['设计','开发','验收'].map(label => ({label,detail:'核对成果'})),
             };
             if(req.logTitle==='移除附件正文复核'){
@@ -585,7 +742,7 @@ async function run() {
     if (process.argv[2] === '--bid-ui') return await require('./verify-bid-ui.cjs')({ send, evaluate, until, origin, delay });
     if (process.argv[2] === '--bid-storage') return await require('./verify-bid-storage-desktop.cjs').verify({send,evaluate,until,origin,delay,root});
     if (process.argv[2] === '--compact-menu') return await require('./verify-compact-menu.cjs')({send,evaluate,until,origin,delay});
-    if (['--workspace','--content-retry'].includes(process.argv[2])) return await verifyWorkspace({ send, evaluate, until, origin });
+    if (['--workspace','--overview','--convert','--content-retry','--chapters'].includes(process.argv[2])) return await verifyWorkspace({ send, evaluate, until, origin });
     await evaluate(`(async()=>{
       const dep=name=>import(performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname.endsWith('/deps/'+name)).name);
       const {default:React}=await dep('react.js');
@@ -736,7 +893,7 @@ async function run() {
     await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
   }
 }
-if (process.argv[2] === '--seed') seed(process.argv[3], process.argv[4] === '--workspace');
+if (process.argv[2] === '--seed') seed(process.argv[3], ['--workspace','--overview','--convert','--chapters'].includes(process.argv[4]));
 else
   run().catch((e) => {
     console.error(e);

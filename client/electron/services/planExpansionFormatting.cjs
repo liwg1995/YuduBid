@@ -1,6 +1,6 @@
 const { createTableFormatter } = require('./planExpansionTableFormatting.cjs');
 const cheerio = require('cheerio');
-const { readCaption } = require('./planExpansionReferences.cjs');
+const { readCaption, createExpansionReferences } = require('./planExpansionReferences.cjs');
 const { createHeadingNumbering } = require('./planExpansionPreview.cjs');
 const escape = value => String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 
@@ -98,6 +98,14 @@ function createExpansionFormatter(source) {
         const name = requested?.title || (splitDiagram ? slice[1] : /^(图片|文档图片|image)$/i.test(alt) ? '' : alt);
         const part = splitDiagram ? '' : alt.match(/（\d+\/\d+）/u)?.[0] || '';
         const label = name.replace(/^图\s*[:：]\s*/, '') || `${title}示意图`;
+        // 保留原稿格式时，图题在片段生成后才插入。只绑定新增图和本次插入的题注。
+        if (!block.children('w\\:pPr').length) block.prepend('<w:pPr/>');
+        const pPr = block.children('w\\:pPr');
+        if (!pPr.children('w\\:keepNext').length) {
+          const pStyle = pPr.children('w\\:pStyle');
+          if (pStyle.length) pStyle.after('<w:keepNext/>');
+          else pPr.prepend('<w:keepNext/>');
+        }
         block.after(caption(anchor, '图', label.includes(part) ? label : label + part,style?.numbering==='chapter'?chapter:0,requested?.number));
       }
     }
@@ -122,4 +130,79 @@ function createExpansionFormatter(source) {
     return doc('root').html();
   };
 }
-module.exports={createExpansionFormatter};
+// 打开含 Visio 的 Word 时不能依赖全局更新域。合并完毕后只改普通 SEQ 的数字缓存，
+// 保留原有 run、书签和域代码。遇到重置、章节编号或锁定域，整条序列交给 Word。
+function refreshCaptionNumbers(xml, insertedRanges = []) {
+  const $ = cheerio.load(xml,{xmlMode:true,withStartIndices:true,withEndIndices:true});
+  const sequences = new Map(), skip = new Set();
+  const refs = createExpansionReferences(()=>{});
+  const runs = [];
+  // 跟踪插入片段，新增题注的临时序号不能抢占原稿中的同号引用。
+  let rangeIndex = 0;
+  const inserted = new Set();
+  for (const node of $('w\\:body').children('w\\:p').toArray()) {
+    const p = $(node);
+    const fields = p.find('w\\:fldSimple,w\\:instrText').toArray();
+    while (insertedRanges[rangeIndex]?.end <= node.startIndex) rangeIndex++;
+    const added = insertedRanges[rangeIndex]?.start <= node.startIndex;
+    if (!fields.length) {
+      if (!insertedRanges.length || !/[图表]/.test(p.text()) ||
+          p.find('w\\:fldChar,w\\:drawing,w\\:object,w\\:del,w\\:hyperlink,w\\:outlineLvl').length) continue;
+      const text = p.find('w\\:t').text().trim();
+      if (readCaption(text[0],text)) continue;
+      const group = p.find('w\\:t').toArray().filter(n=>n.children.length===1 && n.children[0].type==='text').map(n=>{
+        const start=xml.indexOf('>',n.startIndex)+1;
+        const raw=xml.slice(start,n.endIndex+1-'</w:t>'.length);
+        return {start,length:raw.length,options:{text:raw}};
+      });
+      refs.begin(0,0,!added);
+      refs.collect(group);
+      runs.push(...group);
+      continue;
+    }
+    const simple = fields[0].name === 'w:fldSimple';
+    const instruction = simple ? $(fields[0]).attr('w:instr') : p.find('w\\:instrText').text();
+    const seq = instruction?.trim().match(/^SEQ\s+"?(图|表|(?:YDB)?Figure|(?:YDB)?Table)"?(?=\s|$)(.*)$/i);
+    if (!seq) continue;
+    const id = seq[1].toLowerCase();
+    const markers = p.find('w\\:fldChar').toArray();
+    if (!/^(?:\s+\\\*\s+(?:ARABIC|MERGEFORMAT))*\s*$/i.test(seq[2]) ||
+        p.find('[w\\:fldLock],w\\:del').length || fields.length !== 1 ||
+        (simple ? markers.length : markers.map(n=>n.attribs['w:fldCharType']).join() !== 'begin,separate,end')) {
+      skip.add(id);
+      continue;
+    }
+    const results = simple ? $(fields[0]).find('w\\:t') : p.find('w\\:t').filter((_,n)=>
+      n.startIndex > markers[1].endIndex && n.endIndex < markers[2].startIndex);
+    if (!sequences.has(id)) sequences.set(id,[]);
+    if (added && results.length === 1) inserted.add(results[0]);
+    sequences.get(id).push(results.length === 1 ? results[0] : null);
+  }
+  const edits=[];
+  for (const [id, nodes] of sequences) {
+    if (skip.has(id)) continue;
+    nodes.forEach((n,index)=>{
+      if (!n) return;
+      const start=xml.indexOf('>',n.startIndex)+1;
+      const digits=xml.slice(start,n.endIndex+1).match(/^(\s*)(\d+)\s*<\/w:t>$/);
+      if (!digits) return;
+      if (!inserted.has(n)) {
+        refs.begin(0,0,true);
+        refs.caption(id==='图'||id.endsWith('figure')?'图':'表',String(index+1),{number:digits[2]});
+      }
+      if (Number(digits[2])===index+1) return;
+      edits.push({start:start+digits[1].length,length:digits[2].length,value:index+1});
+    });
+  }
+  refs.finish();
+  for (const run of runs) if (run.updated !== undefined)
+    edits.push({start:run.start,length:run.length,value:run.updated});
+  const parts=[];
+  let cursor=0;
+  for (const edit of edits.sort((a,b)=>a.start-b.start)) {
+    parts.push(xml.slice(cursor,edit.start),edit.value);
+    cursor=edit.start+edit.length;
+  }
+  return parts.join('')+xml.slice(cursor);
+}
+module.exports={createExpansionFormatter,refreshCaptionNumbers};

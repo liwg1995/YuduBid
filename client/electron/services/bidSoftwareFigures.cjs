@@ -1,3 +1,4 @@
+const { balanceLastLine } = require('./figureTextLines.cjs');
 // 只将经过字段校验的内容交给绘图函数。内部编号用于布局，不把正文当作 SVG 或坐标。
 const {
   softwareFigures,
@@ -129,7 +130,7 @@ function validateSoftware(raw, kind, clean) {
   return { items, ...extra, ...(def.subject && { subject: clean(raw.subject || '本系统', 16) }) };
 }
 
-function drawSoftware(kind, items, title, subject, theme, style, preview) {
+function drawSoftware(kind, items, title, subject, theme, style, preview, printRows = false) {
   const colors = palette(theme, style);
   const primary = colors[0],
     accent =
@@ -172,7 +173,7 @@ function drawSoftware(kind, items, title, subject, theme, style, preview) {
       row += ch;
     }
     if (row) rows.push(row);
-    return rows;
+    return balanceLastLine(rows, line => length(line, fs) <= w);
   }
   function block(x, y, s, w, c = ink, bold = false, fs = size) {
     const rows = lines(s, w, fs);
@@ -387,8 +388,86 @@ function drawSoftware(kind, items, title, subject, theme, style, preview) {
     dot(last, end, 24, paper, primary, 7);
     return bottom;
   }
-  // 有向关系允许多条边、回路和分支。先算节点及边标注的包围盒，再按版心选择横排或竖排。
   function graph() {
+    if (printRows && kind === 'deployment') {
+      // 分散的部署节点横排会压缩整幅图。按部署单元分行，保留环境和所有关联目标。
+      let y = 0;
+      const pitch = size + 9;
+      each(items, (r, i) => {
+        const left = lines(r.label, 290);
+        const owner = lines(r.owner || '', 290);
+        const detail = lines(r.detail, r.target ? 466 : 785);
+        const target = lines(r.target || '', 250);
+        const verb = r.target ? lines(r.verb || '', 250) : [];
+        const h = Math.max(3, left.length + owner.length, detail.length, target.length + verb.length) * pitch + 42;
+        const col = i % 2 ? accent : primary;
+        const mid = y + h / 2;
+        function column(x, w, header, body, color) {
+          let cy = mid - (header.length + body.length - 1) * pitch / 2;
+          for (const line of header) { txt(x, cy, line, w, color, true); cy += pitch; }
+          for (const line of body) { txt(x, cy, line, w, ink); cy += pitch; }
+        }
+        box(38, y, 850 + (r.target ? 0 : 314), h, i % 2 ? tint : pale, 8, col);
+        column(206, 290, left, owner, col);
+        box(380, y+10, r.target ? 496 : 810, h-20, paper);
+        column(r.target ? 628 : 785, r.target ? 466 : 785, [], detail, col);
+        if (r.target) {
+          path('M888 '+mid+'h44', col, 3);
+          box(932, y, 270, h, paper, 8, col);
+          column(1067, 250, target, verb, col);
+        }
+        y += h + 22;
+      });
+      return y - 22;
+    }
+    if (printRows && kind === 'collaboration') {
+      // 密集协作图按原消息顺序逐行显示，重复端点，避免将多条回路挤在同一对节点之间。
+      const pitch = size + 9;
+      function wrap(text, max) {
+        const rows = lines(text, max);
+        if (rows.length !== 2) return rows;
+        const chars = Array.from(text);
+        let best = Infinity;
+        for (let cut = 1; cut < chars.length; cut++) {
+          const a = chars.slice(0, cut).join(''), b = chars.slice(cut).join('');
+          const aw = length(a), bw = length(b);
+          if (aw > max || bw > max) continue;
+          const word = /[a-z0-9-]$/i.test(a) && /^[a-z0-9-]/i.test(b);
+          const score = Math.abs(aw - bw) + (word ? max : 0);
+          if (score < best) {
+            best = score;
+            rows[0] = a;
+            rows[1] = b;
+          }
+        }
+        return rows;
+      }
+      let y = 0;
+      for (const [i, item] of items.entries()) {
+        const label = wrap(num(i) + '  ' + item.label, 536);
+        const detail = wrap(item.detail, 536);
+        const from = wrap(item.from, 258), to = wrap(item.to, 258);
+        const center = (label.length + detail.length) * pitch + 26;
+        const h = Math.max(center, Math.max(from.length, to.length) * pitch + 30);
+        const mid = y + h / 2;
+        const axis = mid + (label.length - detail.length) * pitch / 2;
+        for (const [x, rows, fill, color] of [[181, from, pale, primary], [1059, to, tint, accent]]) {
+          const bh = rows.length * pitch + 24;
+          box(x - 144, mid - bh / 2, 288, bh, fill, 8, color, 3);
+          rows.forEach((line, j) => txt(x, mid + (j - (rows.length - 1) / 2) * pitch, line, 258, ink, true));
+        }
+        arrow(337, axis, 903, axis, primary, 'open');
+        label.forEach((line, j) => txt(620, axis - 12 - (label.length - j - .5) * pitch, line, 536, primary, true));
+        detail.forEach((line, j) => txt(620, axis + 12 + (j + .5) * pitch, line, 536));
+        y += h;
+        if (i < items.length - 1) {
+          path('M37 ' + (y + 13) + 'h1166', border, 1);
+          y += 26;
+        }
+      }
+      return y;
+    }
+
     const dagre = require('dagre');
     const nodes = new Map(),
       edges = [];

@@ -1,0 +1,11 @@
+/* 正文生成、扩写和投标检查的用量与计时配色。 */
+:root {
+  --meter-token: #6842b4;
+  --meter-time: #12658a;
+  --meter-eta: #955000;
+}
+:root:is([data-ui-theme="dark"], [data-ui-appearance="modern"]) {
+  --meter-token: #c4afff;
+  --meter-time: #79d9ed;
+  --meter-eta: #ffca78;
+}

@@ -19,7 +19,10 @@ assert(!requirementRisk(item('layout','format','partial','授权委托书的字�
 const sheets = rejectionSheets({ rejectionCheckResult: result });
 const zip = new AdmZip(createXlsx(sheets));
 const styles = zip.readAsText('xl/styles.xml');
-assert(styles.includes('FFDC2626') && styles.includes('wrapText="1"'));
+assert(styles.includes('FFDC2626'));
+assert.equal((styles.match(/<alignment vertical="center" wrapText="1"\/>/g) || []).length,4,
+  '普通单元格、表头、红字和高风险单元格均垂直居中并自动换行');
+assert(!styles.includes('vertical="top"'));
 for (const sheet of sheets) {
  const xml = zip.readAsText(`xl/worksheets/sheet${sheets.indexOf(sheet) + 1}.xml`);
  assert(xml.includes(' s="2"'), sheet.name+'表头有样式');
@@ -43,4 +46,4 @@ const xml = zip.readAsText(`xl/worksheets/sheet${sheets.indexOf(mandatory)+1}.xm
 assert(xml.includes('r="E2" s="3"') && xml.includes('r="E3" s="4"'));
 assert(Number(xml.match(/<row r="2" ht="([\d.]+)"/)[1])>28, '长段落增加行高');
 assert.equal(sheets.find(sheet=>sheet.name==='废标项').cellStyles['1,7'], 4, '高风险废标原因突出显示');
-console.log('通过：全部检查表自动换行和行高、资格/实质响应异常红字、★风险醒目标记、普通格式及待核验不误报、高风险废标原因强调。');
+console.log('通过：全部检查表垂直居中、自动换行和行高、资格/实质响应异常红字、★风险醒目标记、普通格式及待核验不误报、高风险废标原因强调。');

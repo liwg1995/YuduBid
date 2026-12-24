@@ -240,6 +240,7 @@ export function figureItemLimits(kind) {
     ].includes(kind)
   )
     return { min: 2, max: 10 };
+  if (kind === 'mesh') return { min: 2, max: 6 };
   return { min: 3, max: kind === 'branch' ? 9 : 5 };
 }
 export const listParts = (value) =>

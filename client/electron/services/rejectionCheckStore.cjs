@@ -1,3 +1,5 @@
+const { normalizeReviewOptions: normalizeCheckOptions, reviewVersion } = require('../../src/shared/utils/rejectionModes.mjs');
+const { isLegacyExtractionNote } = require('../../src/shared/utils/rejectionRisk.mjs');
 const { restoreTypoLocations } = require('../../src/shared/utils/typoGrouping.mjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -14,7 +16,7 @@ const initialState = {
   activeCheckResultTab: 'rejection',
   invalidBidAndRejectionItems: { status: 'idle', content: '' },
   customCheckItems: '',
-  checkOptions: { rejectionCheck: true, typoCheck: true, logicCheck: true },
+  checkOptions: normalizeCheckOptions(),
   rejectionCheckResult: { status: 'idle', findings: [] },
   typoCheckResult: { status: 'idle', findings: [] },
   logicCheckResult: { status: 'idle', findings: [] },
@@ -85,7 +87,7 @@ function normalizeResultTab(value) {
 }
 
 function normalizeCheckResultTab(value) {
-  return ['format', 'rejection', 'qualification', 'scoring', 'facts', 'typo', 'logic', 'submission'].includes(value) ? value : 'rejection';
+  return ['format', 'rejection', 'qualification', 'scoring', 'facts', 'typo', 'logic', 'completeness', 'submission'].includes(value) ? value : 'rejection';
 }
 
 function normalizeSubmissionChecklist(items) {
@@ -99,14 +101,6 @@ function normalizeSubmissionChecklist(items) {
     note: String(item.note || ''),
     updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
   }));
-}
-
-function normalizeCheckOptions(options) {
-  return {
-    rejectionCheck: true,
-    typoCheck: options?.typoCheck !== false,
-    logicCheck: options?.logicCheck !== false,
-  };
 }
 
 function stripTripleQuoteWrapper(content) {
@@ -139,14 +133,14 @@ function createDocumentSignature(document) {
   ].join('\n---yibiao-rejection-signature---\n');
 }
 
-function createRejectionCheckInputSignature(bidDocument, invalidBidAndRejectionItems, customCheckItems, tenderContent = '') {
+function createRejectionCheckInputSignature(bidDocument, invalidBidAndRejectionItems, customCheckItems, tenderContent = '', mode = 'special') {
   const bidSignature = createDocumentSignature(bidDocument);
   const analysis = String(invalidBidAndRejectionItems || '').trim();
   if (!bidSignature || !analysis) return '';
   const custom = String(customCheckItems || '').trim();
   return [
     bidSignature,
-    'requirement-review-v3-tender-standard',
+    reviewVersion(mode),
     contentFingerprint(analysis),
     contentFingerprint(custom),
     contentFingerprint(tenderContent.trim()),
@@ -176,7 +170,7 @@ function taskFromRow(row) {
   return {
     task_id: row.task_id,
     type: row.type,
-    status: normalizeStatus(row.status, ['running', 'success', 'error'], 'running'),
+    status: normalizeStatus(row.status, ['running', 'pausing', 'paused', 'stopping', 'stopped', 'success', 'error'], 'running'),
     progress: Number(row.progress || 0),
     logs: safeJsonParse(row.logs_json, []),
     started_at: row.started_at,
@@ -424,8 +418,8 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
       return;
     }
     db.prepare(`
-      INSERT INTO rejection_check_results (result_type, status, input_signature, active_finding_id, progress_message, compliance_matrix_json, scoring_matrix_json, resolution_map_json, pricing_checks_json, qualification_checks_json, fact_consistency_checks_json, error, updated_at)
-      VALUES (@result_type, @status, @input_signature, @active_finding_id, @progress_message, @compliance_matrix_json, @scoring_matrix_json, @resolution_map_json, @pricing_checks_json, @qualification_checks_json, @fact_consistency_checks_json, @error, @updated_at)
+      INSERT INTO rejection_check_results (result_type, status, input_signature, active_finding_id, progress_message, compliance_matrix_json, scoring_matrix_json, resolution_map_json, pricing_checks_json, review_scope_json, qualification_checks_json, fact_consistency_checks_json, error, updated_at)
+      VALUES (@result_type, @status, @input_signature, @active_finding_id, @progress_message, @compliance_matrix_json, @scoring_matrix_json, @resolution_map_json, @pricing_checks_json, @review_scope_json, @qualification_checks_json, @fact_consistency_checks_json, @error, @updated_at)
       ON CONFLICT(result_type) DO UPDATE SET
         status = excluded.status,
         input_signature = excluded.input_signature,
@@ -435,13 +429,14 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
         scoring_matrix_json = excluded.scoring_matrix_json,
         resolution_map_json = excluded.resolution_map_json,
         pricing_checks_json = excluded.pricing_checks_json,
+        review_scope_json = excluded.review_scope_json,
         qualification_checks_json = excluded.qualification_checks_json,
         fact_consistency_checks_json = excluded.fact_consistency_checks_json,
         error = excluded.error,
         updated_at = excluded.updated_at
     `).run({
       result_type: resultType,
-      status: normalizeStatus(result.status, ['idle', 'running', 'success', 'error'], 'idle'),
+      status: normalizeStatus(result.status, ['idle', 'running', 'stopped', 'success', 'error'], 'idle'),
       input_signature: result.inputSignature ? String(result.inputSignature) : null,
       active_finding_id: result.activeFindingId ? String(result.activeFindingId) : null,
       progress_message: result.progressMessage ? String(result.progressMessage) : null,
@@ -449,6 +444,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
       scoring_matrix_json: resultType === 'rejection' ? jsonOrNull(result.scoringMatrix || []) : null,
       resolution_map_json: resultType === 'rejection' ? jsonOrNull(result.resolutions || {}) : null,
       pricing_checks_json: null,
+      review_scope_json: resultType === 'rejection' && result.reviewScope ? jsonOrNull(result.reviewScope) : null,
       qualification_checks_json: resultType === 'rejection' ? jsonOrNull(result.qualificationChecks || []) : null,
       fact_consistency_checks_json: resultType === 'rejection' ? jsonOrNull(result.factConsistencyChecks || []) : null,
       error: result.error ? String(result.error) : null,
@@ -540,14 +536,15 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
     };
     if (!row) return base;
     return {
-      status: normalizeStatus(row.status, ['idle', 'running', 'success', 'error'], 'idle'),
+      status: normalizeStatus(row.status, ['idle', 'running', 'stopped', 'success', 'error'], 'idle'),
       findings: loadFindingRows(resultType),
       inputSignature: row.input_signature || undefined,
       activeFindingId: row.active_finding_id || undefined,
       progressMessage: row.progress_message || undefined,
-      complianceMatrix: resultType === 'rejection' ? safeJsonParse(row.compliance_matrix_json, []) : undefined,
+      complianceMatrix: resultType === 'rejection' ? safeJsonParse(row.compliance_matrix_json, []).filter(item => !isLegacyExtractionNote(item)) : undefined,
       scoringMatrix: resultType === 'rejection' ? safeJsonParse(row.scoring_matrix_json, []) : undefined,
       resolutions: resultType === 'rejection' ? safeJsonParse(row.resolution_map_json, {}) : undefined,
+      reviewScope: resultType === 'rejection' && row.review_scope_json ? safeJsonParse(row.review_scope_json, undefined) : undefined,
       qualificationChecks: resultType === 'rejection' ? safeJsonParse(row.qualification_checks_json, []) : undefined,
       factConsistencyChecks: resultType === 'rejection' ? safeJsonParse(row.fact_consistency_checks_json, []) : undefined,
       error: row.error || undefined,
@@ -637,6 +634,9 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
   function loadRejectionCheck() {
     const meta = ensureMetaRow();
     const tasks = loadTasks();
+    const storedOptions = safeJsonParse(meta.check_options_json, null);
+    // 旧版没有范围字段，不能把原先默认开启的附加检查带进新的专项默认值。
+    const checkOptions = normalizeCheckOptions(storedOptions?.mode ? storedOptions : undefined);
     return {
       ...initialState,
       tenderDocument: loadDocument('tender'),
@@ -648,7 +648,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
       activeCheckResultTab: normalizeCheckResultTab(meta.active_check_result_tab),
       invalidBidAndRejectionItems: loadExtraction(),
       customCheckItems: meta.custom_check_items || '',
-      checkOptions: normalizeCheckOptions(safeJsonParse(meta.check_options_json, initialState.checkOptions)),
+      checkOptions,
       rejectionCheckResult: loadResult('rejection'),
       typoCheckResult: loadResult('typo'),
       logicCheckResult: loadResult('logic'),
@@ -666,7 +666,14 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
     return updateRejectionCheck(state || {});
   }
 
+  function assertCheckInactive() {
+    if (['running', 'pausing', 'paused', 'stopping'].includes(loadTasks().checkTask?.status)) {
+      throw new Error('请先结束废标项检查，再调整文件。');
+    }
+  }
+
   async function importDocument(role) {
+    assertCheckInactive();
     if (!fileService?.importRejectionCheckDocument) {
       throw new Error('文件导入服务尚未初始化');
     }
@@ -684,6 +691,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
       importedAt: now(),
     };
     const transaction = db.transaction(() => {
+      assertCheckInactive();
       if (documentRole === 'bid') clearBidDocuments();
       saveDocument(document);
       if (documentRole === 'tender') clearExtractionAndCheckResults();
@@ -699,6 +707,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
     if (!content) throw new Error('可导入的招标文件内容为空');
     const document = { role: 'tender', fileName: String(fileName || '投标机会招标文件'), content, source: 'bid-opportunity', sourceProjectId: String(sourceProjectId || ''), parserLabel: String(parserLabel || '投标机会模块'), importedAt: now() };
     const transaction = db.transaction(() => {
+      assertCheckInactive();
       saveDocument(document); clearExtractionAndCheckResults(); updateMeta({ active_document_tab: 'tender', step: 'documents' });
     });
     transaction();
@@ -706,6 +715,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
   }
 
   async function importBidDocuments() {
+    assertCheckInactive();
     if (!fileService?.importRejectionCheckDocuments) throw new Error('文件导入服务尚未初始化');
     const result = await fileService.importRejectionCheckDocuments();
     if (!result?.success || !Array.isArray(result.documents) || !result.documents.length) {
@@ -723,6 +733,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
     const aggregate = documents.map((item) => `\n\n<!-- 投标文件：${item.fileName} -->\n# 文件：${item.fileName}\n\n${item.content}`).join('\n');
     const primary = { role: 'bid', fileName: `${documents.length} 份投标文件`, content: aggregate, source: 'upload', parserLabel: '多文件解析', importedAt: now() };
     const transaction = db.transaction(() => {
+      assertCheckInactive();
       saveDocument(primary);
       saveBidDocuments(documents);
       clearCheckResults();
@@ -757,6 +768,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
     const discardedBids = getTechnicalPlanDiscardedBids(technicalPlan);
     const tenderSignature = createDocumentSignature(document);
     const transaction = db.transaction(() => {
+      assertCheckInactive();
       saveDocument(document);
       clearExtractionAndCheckResults();
       if (discardedBids) {
@@ -802,6 +814,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
       importedAt: now(),
     };
     const transaction = db.transaction(() => {
+      assertCheckInactive();
       saveDocument(document);
       clearCheckResults();
       updateMeta({ active_document_tab: 'bid' });
@@ -811,6 +824,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
   }
 
   function removeDocument(role) {
+    assertCheckInactive();
     const transaction = db.transaction(() => {
       clearDocument(role);
       updateMeta({ active_document_tab: normalizeDocumentRole(role) });
@@ -830,6 +844,7 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
   }
 
   function clearRejectionCheck() {
+    assertCheckInactive();
     const transaction = db.transaction(() => {
       db.prepare('DELETE FROM rejection_check_tasks').run();
       db.prepare('DELETE FROM rejection_check_extraction').run();
@@ -852,6 +867,8 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
   fs.mkdirSync(rejectionCheckDir, { recursive: true });
 
   return {
+    // 检查期间不重读投标文件、附件及招标正文。最终结果仍返回完整工作区。
+    saveReviewProgress: partial => updateRejectionCheckTransaction(partial),
     createReviewCache: profileKey => require('./rejectionReviewPerformance.cjs').createReviewCache(path.join(rejectionCheckDir, 'review-cache'), profileKey),
     loadRejectionCheck,
     saveRejectionCheck,
@@ -872,4 +889,6 @@ function createRejectionCheckStore({ app, db, fileService, technicalPlanStore })
 
 module.exports = {
   createRejectionCheckStore,
+  createDocumentSignature,
+  createRejectionCheckInputSignature,
 };

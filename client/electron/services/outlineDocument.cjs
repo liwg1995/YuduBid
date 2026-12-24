@@ -162,29 +162,58 @@ function outlineRows(headings) {
   });
 }
 
+// Windows 上 pdf-parse 的原生画布随 Worker 卸载时可能使整个 Electron 进程退出。
+// 仅让 PDF 走独立进程，等待正常退出再采用结果。其他格式仍用原来的线程。
 function recognizeOutline(file,signal,onNotice) {
   signal?.throwIfAborted();
+  const isolated = process.platform === 'win32' && path.extname(file).toLowerCase() === '.pdf';
   return new Promise((resolve,reject)=>{
-    const worker = new Worker(__filename,{workerData:{outlineFile:file}});
-    const stop = ()=>{ void worker.terminate(); reject(Error('已停止识别目录。')); };
+    const worker = isolated ? require('node:child_process').fork(__filename, ['--outline-pdf'], {
+      windowsHide:true, execArgv:[], stdio:['ignore','ignore','inherit','ipc'],
+      env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},
+    }) : new Worker(__filename,{workerData:{outlineFile:file}});
+    let result;
+    const stop = ()=>{
+      reject(Error('已停止识别目录。'));
+      if (isolated) worker.kill();
+      else void worker.terminate();
+    };
     signal?.addEventListener('abort',stop,{once:true});
-    worker.once('message',({items,error,notice})=>{
-      if (error) return reject(Error(error));
-      if (notice) onNotice?.(notice);
-      resolve(items);
-    });
+    worker.once('message',message=>{ result = message; });
     worker.once('error',reject);
-    worker.once('exit',()=>{
+    worker.once(isolated?'close':'exit',code=>{
       signal?.removeEventListener('abort',stop);
-      reject(Error('目录识别进程已退出，请检查文件。'));
+      if (signal?.aborted) return;
+      if (code !== 0 || !result) {
+        console.warn('[outline] 目录识别异常退出', { isolated, code });
+        return reject(Error('目录识别进程已退出，请检查文件。'));
+      }
+      if (result.error) return reject(Error(result.error));
+      try {
+        if (result.notice) onNotice?.(result.notice);
+        resolve(result.items);
+      } catch (error) { reject(error); }
     });
+    if (isolated) worker.send(file,error=>{ if (error) { reject(error); worker.kill(); } });
   });
 }
 
-if (workerData?.outlineFile && parentPort) {
+async function readOutline(file) {
   const notices = [];
-  readHeadings(workerData.outlineFile, notices).then(outlineRows)
-    .then(items=>parentPort.postMessage({items,notice:notices.join('')}))
-    .catch(error=>parentPort.postMessage({error:'文档读取失败，请检查文件和加密状态。'+error.message}));
+  try {
+    const items = outlineRows(await readHeadings(file, notices));
+    return {items,notice:notices.join('')};
+  } catch (error) {
+    return {error:'文档读取失败，请检查文件和加密状态。'+error.message};
+  }
+}
+
+if (workerData?.outlineFile && parentPort) {
+  readOutline(workerData.outlineFile).then(result=>parentPort.postMessage(result));
+} else if (require.main === module && process.send && process.argv[2] === '--outline-pdf') {
+  process.once('message',async file=>{
+    const result = await readOutline(file);
+    if (process.connected) process.send(result,()=>process.disconnect());
+  });
 }
 module.exports = { chooseOutlineDocument, recognizeOutline, outlineRows };

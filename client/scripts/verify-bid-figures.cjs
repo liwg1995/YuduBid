@@ -1,3 +1,4 @@
+const { reviewed } = require('./figure-review-fixture.cjs');
 const { app } = require('electron');
 const fs = require('node:fs'),
   path = require('node:path'),
@@ -30,6 +31,7 @@ app
       payload:{targetItemIds:[parent,child],summaryIds:[parent],replaceExisting:true,requirement,
         generationOptions:{overviewIds:[parent],minimumWords:6000,allocation:'smart',imageQuantity:30,useSvgImages:true,tableRequirement:'moderate'}},
       aiService:{collectJsonResponse:({messages,logTitle})=>{
+        if (logTitle==='配图正文复核') return reviewed({items:entries});
         const prompt=messages.map(m=>m.content).join(' ');
         assert(!prompt.includes('旧版独有文字'));
         if(logTitle==='SVG 配图'){
@@ -96,6 +98,7 @@ app
     assert.match(state.contentGenerationRuntime.review.figureFailureReasons[child].svg,/找不到参与方/);
     let requests=0;
     await retry([{id:child,svgMode:'moduleExchange',direction:nested}],({logTitle,messages})=>{
+      if (logTitle==='配图正文复核') return reviewed({items:entries});
       assert.equal(logTitle,'SVG 配图');
       assert.match(messages[0].content,/多模块信息交互图/);
       assert(messages.some(m=>m.content.includes(JSON.stringify(actors))));
@@ -146,7 +149,7 @@ app
       ['architecture','exploded','architecture','exploded','architecture','exploded']);
     for (const kind of ['auto','architecture']) {
       const result = await figures.draw({app,kind,title:'总体架构',content:'系统架构',previousLayouts:['architecture'],
-        aiService:{ collectJsonResponse:async()=>payload }});
+        aiService:{ collectJsonResponse:async req=>req.logTitle==='配图正文复核'?reviewed(payload):payload }});
       assert.equal(result.kind,kind==='auto'?'exploded':'architecture');
     }
     assert.equal(autoLayout('技术设计','按业务流程依次执行'), 'flow');
@@ -196,7 +199,7 @@ app
     for (const kind of ['info', 'diagram', 'iso']) {
       const result = await figures.draw({
         app,
-        aiService: { collectJsonResponse: async () => payload },
+        aiService: { collectJsonResponse: async req => req.logTitle === '配图正文复核' ? reviewed(payload) : payload },
         title: '测试',
         content: '测试',
         kind,
@@ -275,7 +278,7 @@ app
           chats++;
           return '系统实施包括需求、设计、开发和验收。';
         },
-        collectJsonResponse: async (req) => (req.normalizer ? req.normalizer({}) : payload),
+        collectJsonResponse: async (req) => req.logTitle==='配图正文复核'?reviewed(payload):(req.normalizer ? req.normalizer({}) : payload),
         getImageModelAvailability: () => ({ available: true }),
         generateImage: async () => {
           images++;

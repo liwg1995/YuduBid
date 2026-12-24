@@ -1,4 +1,10 @@
 export type FigureTheme = 'software' | 'engineering' | 'service' | 'business' | 'official' | 'mono';
+export type VisioDraft = { title: string; type: import('../utils/visioCatalog.mjs').VisioType; [field: string]: unknown };
+interface VisioSource {
+  visioSourceHash?: string;
+  visioDraft?: VisioDraft;
+  visioStyle?: import('../utils/visioCatalog.mjs').VisioSettings;
+}
 export interface FigureStyle {
   font?: 'yahei' | 'song' | 'hei' | 'deng';
   size?: number;
@@ -40,7 +46,7 @@ export interface FigureDraft {
   legacy?: boolean;
   legacyText?: string[];
 }
-export interface RenderedFigure {
+export interface RenderedFigure extends VisioSource {
   url: string;
   title: string;
   kind: string;
@@ -50,7 +56,8 @@ export interface RenderedFigure {
   notices?: string[];
   draft?: FigureDraft;
 }
-export interface FigureRequest {
+export interface FigureRequest extends VisioSource {
+  draftOnly?: boolean;
   mermaidStart?: number;
   nodeId: string;
   action: 'draw' | 'history' | 'export' | 'draft' | 'preview' | 'render' | 'restyle';
@@ -68,12 +75,13 @@ export interface FigureRequest {
   draft?: FigureDraft;
   paired?: boolean;
 }
-export interface FigureResponse {
+export interface FigureResponse extends VisioSource {
   originalPreview?: string;
   usage?: { tokens: number; unknown: number };
   missing?: string[];
   unavailable?: string;
-  issues?: Array<{ nodeId: string; title: string; index: number; alt: string; reason: string }>;
+  scoringNotice?: string;
+  issues?: Array<{ smallVisio?:boolean; nodeId: string; title: string; index: number; alt: string; reason: string }>;
   versions?: Array<{ version_id: number; content: string; saved_at: string }>;
   figure?: RenderedFigure;
   saved?: boolean;

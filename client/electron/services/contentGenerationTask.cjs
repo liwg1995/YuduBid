@@ -1,5 +1,8 @@
 const figures = require('./bidFigure.cjs');
-const { contentFailureKind } = require('../../src/shared/utils/planChapters.mjs');
+const visio = require('./visioFigure.cjs');
+const { chooseVector, selectSections } = require('./contentVectorPolicy.cjs');
+const { vectorDefaults, inspectIllustrations } = require('../../src/shared/utils/figureDocument.mjs');
+const { contentFailureKind, skipsOverview } = require('../../src/shared/utils/planChapters.mjs');
 const { styleMermaid } = require('../../src/shared/utils/mermaidSource.mjs');
 const { consistencyTrace } = require('./bidConsistencyTrace.cjs');
 const { chapterWithIndicators } = require('./documentIndicators.cjs');
@@ -1440,9 +1443,9 @@ function normalizeChildren(item) {
 
 function collectChapterContexts(items, parents = []) {
   const results = [];
-  for (const item of items || []) {
+  for (const [siblingIndex, item] of (items || []).entries()) {
     const children = normalizeChildren(item);
-    results.push({ item, parentChapters: parents, siblingChapters: items || [] });
+    results.push({ item, parentChapters: parents, siblingChapters: items, siblingIndex });
     if (children.length) results.push(...collectChapterContexts(children, [...parents, item]));
   }
   return results;
@@ -1886,12 +1889,13 @@ function hasUnexpectedGeneratedIllustration(content) {
 }
 
 function containsImageForWord(content) {
-  return /!\[[^\]]*\]\([^)]*\)|<img\b|```\s*mermaid\b/i.test(String(content || ''));
+  return inspectIllustrations(String(content || '')).count > 0;
 }
 
 async function checkSectionImagesForWord(item, content) {
-  if (!containsImageForWord(content)) return [];
-  if (/<img\b/i.test(content)) {
+  const images = inspectIllustrations(String(content || ''));
+  if (!images.count) return [];
+  if (images.html) {
     return ['图片无法导出：正文包含 HTML 图片，请重新生成或改用本地 Markdown 图片'];
   }
   try {
@@ -1907,26 +1911,21 @@ async function checkSectionImagesForWord(item, content) {
 }
 
 function hasExistingIllustration(content, illustrationType) {
-  const text = String(content || '');
-  if (!text.trim()) {
-    return false;
-  }
-
-  const hasMarkdownImage = /!\[[^\]]*\]\([^)]*\)/.test(text) || /<img\b[^>]*>/i.test(text);
-  const hasMermaidBlock = /```\s*mermaid[\s\S]*?```/i.test(text);
-  const hasIllustrationMarkers = /<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html|svg)\s*-->/i.test(text);
+  const { prose:text, count } = inspectIllustrations(String(content || ''));
+  if (!count) return false;
+  const hasIllustrationMarkers = /<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html|svg|visio)\s*-->/i.test(text);
   const marker = new RegExp(`<!--\\s*yibiao-illustration:${illustrationType}\\s*-->`, 'i');
 
   if (illustrationType === 'ai' || illustrationType === 'mermaid' || illustrationType === 'diagram' || illustrationType === 'html') {
     if (hasIllustrationMarkers) return marker.test(text);
-    return hasMarkdownImage || hasMermaidBlock;
+    return true;
   }
   return false;
 }
 
 function stripIllustrationsForExpansion(content) {
   return String(content || '')
-    .replace(/<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html|svg)\s*-->/gi, '\n')
+    .replace(/<!--\s*yibiao-illustration:(?:ai|mermaid|diagram|html|svg|visio)\s*-->/gi, '\n')
     .replace(/```\s*mermaid[\s\S]*?```/gi, '\n')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/^\s*\*?图[:：][^\n]*\*?\s*$/gm, ' ')
@@ -2456,8 +2455,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   if (scope !== 'technical' && storedPlan.contentGenerationOptions?.bidderCompanyId && !bidderFacts) {
     throw new Error('当前全局事实缺少投标企业资料，请重新生成全局事实');
   }
-  const { chapterModelIds, createChapterWriters } = require('./chapterTextModel.cjs');
-  const resolveWriter = createChapterWriters(aiService, configStore);
+  aiService = require('./planWritingAi.cjs').planWritingAi(aiService, configStore);
   aiService = scopedAi(aiService, scope, bidderFacts);
   const globalFactTitlesText = formatGlobalFactTitlesForPrompt(globalFacts);
   const allowedFactTitles = new Set(globalFacts.map((group) => singleLine(group?.title)).filter(Boolean));
@@ -2485,36 +2483,24 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   // 旧稿一直是正式内容。只有取得完整的新正文后才切换对应小节。
   const pendingRewrites = new Set(contentRuntime.rewrite_item_ids);
 
-  let leaves = collectChapterContexts(outlineData.outline);
-  const withIndicators = retryFigures ? null : chapterWithIndicators(storedPlan, workspaceStore, leaves);
+  let allChapters = collectChapterContexts(outlineData.outline);
+  const withIndicators = retryFigures ? null : chapterWithIndicators(storedPlan, workspaceStore, allChapters);
   const evidence = retryFigures ? null : require('./tenderWritingBasis.cjs').chapterEvidence(workspaceStore.readWritingBasis?.());
-  const paths = new Map(leaves.map(({item,parentChapters}) => [item.id,parentChapters.map(p=>p.title).join(' / ')]));
+  const paths = new Map(allChapters.map(({item,parentChapters}) => [item.id,parentChapters.map(p=>p.title).join(' / ')]));
   const writingChapter = item => {
     const chapter = withIndicators(item);
     if (!writingVersion || scope === 'business' || ['business','pricing'].includes(item.section_purpose)) return chapter;
     return { ...chapter, description: [chapter.description,evidence(item,paths.get(item.id))].filter(Boolean).join('\n') };
   };
-  if (!leaves.length) {
+  if (!allChapters.length) {
     throw new Error('当前目录没有可生成正文的小节');
   }
   const regenerateRequirement = resume ? contentRuntime.regenerate_requirement : String(payload.requirement || '').trim();
-  const generationOptions = resume && (failureRetry || expandOnly || targetItemId)
+  const { chapterModelIds: ignoredModels, ...generationOptions } = resume && (failureRetry || expandOnly || targetItemId)
     ? contentRuntime.generation_options || storedPlan.contentGenerationOptions || {}
     : payload.generationOptions || payload.generation_options || storedPlan.contentGenerationOptions || { useSvgImages: true, imageQuantity: 30 };
-  const modelIds = chapterModelIds(leaves.map(({item})=>item),
-    (resume ? contentRuntime.generation_options?.chapterModelIds : undefined)
-      ?? generationOptions.chapterModelIds ?? storedPlan.contentGenerationOptions?.chapterModelIds);
-  const chapterWriters = new Map();
-  function writerFor(item) {
-    const key = item.chapterKey || item.id;
-    if (!Object.hasOwn(modelIds,key)) return aiService;
-    if (!chapterWriters.has(key)) {
-      const writer = resolveWriter(modelIds[key]);
-      reportModelProgress('指定模型', item, writer.name + '（本节写作不自动切换）');
-      chapterWriters.set(key, scopedAi(writer.service, scope, bidderFacts));
-    }
-    return chapterWriters.get(key);
-  }
+  const writable = ({ item }) => !skipsOverview(item, generationOptions.overviewOverrides);
+  let leaves = allChapters.filter(writable);
   const factPolicy = storedPlan.contentGenerationOptions?.missingFactPolicy || 'infer';
   const generatedFactPolicy = storedPlan.globalFactsTask?.stats?.globalFactsPolicy;
   if (generatedFactPolicy && generatedFactPolicy !== factPolicy) {
@@ -2563,25 +2549,37 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const imageAvailability = aiService.getImageModelAvailability
     ? aiService.getImageModelAvailability()
     : { available: false, message: '生图模型不可用' };
-  const svgEnabled = !failureRetry && generationOptions.useSvgImages === true;
+  const vector = vectorDefaults(generationOptions);
+  const priority = generationOptions.useVisioImages && generationOptions.imageQuantity !== 0
+    ? generationOptions.visio?.priority : undefined;
+  const onlyVisio = priority === 'only';
+  const visioEnabled = generationOptions.useVisioImages === true && generationOptions.imageQuantity !== 0;
+  const svgEnabled = !onlyVisio && !failureRetry && generationOptions.useSvgImages === true;
   const singleDirection = targetItemId ? require('../../src/shared/utils/expansionDirections.mjs').directionDetails(regenerateRequirement) : null;
-  const noFigures = !!failureRetry || generationOptions.imageQuantity === 0 || singleDirection?.noFigure === true ||
+  const singleFigure = targetItemId && !failureRetry ? generationOptions.singleFigure : undefined;
+  if (singleFigure) {
+    const { format, kind } = singleFigure;
+    if (format==='visio' ? kind!=='auto' && !require('../../src/shared/utils/visioCatalog.mjs').visioType(kind)
+      : format==='svg' ? typeof kind!=='string' || (!['auto','info','diagram'].includes(kind) && !Object.hasOwn(require('./bidFigureLayouts.cjs').layouts,kind))
+      : format!=='none') throw Error('本节配图格式或图型无效，请重新选择。');
+  }
+  const noFigures = !!singleFigure || !!failureRetry || generationOptions.imageQuantity === 0 || singleDirection?.noFigure === true ||
     !leaves.some(context => (!targetItemId || context.item.id === targetItemId) && ordinary(context));
-  const requestedAiImages = generationOptions.useAiImages ?? generationOptions.use_ai_images;
+  const requestedAiImages = !onlyVisio && (generationOptions.useAiImages ?? generationOptions.use_ai_images);
   if (!noFigures && requestedAiImages === true && !imageAvailability.available) {
     throw new Error(`已启用 AI 配图，但${imageAvailability.message || '生图模型不可用'}。请先检查生图模型设置。`);
   }
   const aiImagesEnabled = !noFigures && requestedAiImages === true && imageAvailability.available;
-  const mermaidImagesEnabled = !noFigures && Boolean(generationOptions.useMermaidImages ?? generationOptions.use_mermaid_images ?? false);
-  const htmlImagesEnabled = !noFigures && Boolean(generationOptions.useHtmlImages);
+  const mermaidImagesEnabled = !onlyVisio && !noFigures && Boolean(generationOptions.useMermaidImages ?? generationOptions.use_mermaid_images ?? false);
+  const htmlImagesEnabled = !onlyVisio && !noFigures && Boolean(generationOptions.useHtmlImages);
   const illustrateEverySection = !noFigures && generationOptions.illustrateEverySection === true;
   const maxHtmlImages = Math.max(0, Math.min(30, Math.round(Number(generationOptions.maxHtmlImages ?? 10) || 0)));
-  const technicalDiagramEnabled = !noFigures && Boolean(
+  const technicalDiagramEnabled = !onlyVisio && !noFigures && Boolean(
     technicalDiagramService?.generateDiagram
     && aiService.isSkillEnabled?.('technical-diagram')
     && (generationOptions.useTechnicalDiagrams ?? generationOptions.use_technical_diagrams ?? false),
   );
-  if (!noFigures && !svgEnabled && !htmlImagesEnabled && illustrateEverySection && !mermaidImagesEnabled && !technicalDiagramEnabled && !aiImagesEnabled) {
+  if (!noFigures && !svgEnabled && !visioEnabled && !htmlImagesEnabled && illustrateEverySection && !mermaidImagesEnabled && !technicalDiagramEnabled && !aiImagesEnabled) {
     throw new Error('每小节至少配一张图需要至少启用一种配图策略。');
   }
   const enableConsistencyAudit = !failureRetry && Boolean(generationOptions.enableConsistencyAudit ?? generationOptions.enable_consistency_audit ?? true);
@@ -2595,7 +2593,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const configuredMaxMermaidImages = mermaidImagesEnabled
     ? Math.max(0, Math.min(DEFAULT_MAX_MERMAID_IMAGES, targetItemId ? 1 : leaves.length))
     : 0;
-  const imageStats = { svg:createImageStat(), ai: createImageStat(), mermaid: createImageStat(), diagram: createImageStat(), html: createImageStat() };
+  const imageStats = { visio: createImageStat(), svg:createImageStat(), ai: createImageStat(), mermaid: createImageStat(), diagram: createImageStat(), html: createImageStat() };
   const expansionCompletedItemIds = new Set();
   const expansionFailedItemIds = new Set();
   const contentStats = {
@@ -2634,7 +2632,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     expand_target_item_ids: [...expandTargetItemIds],
     failureRetry,
     generation_options: failureRetry || expandOnly || targetItemId
-      ? { ...generationOptions, chapterModelIds:modelIds } : { chapterModelIds:modelIds },
+      ? generationOptions : undefined,
   });
   const contentPlans = new Map();
   let storedContentPlans = failureRetry ? { ...storedPlan.contentGenerationPlans } : pruneContentGenerationPlans(fullRegenerate ? {} : storedPlan.contentGenerationPlans, leaves);
@@ -2650,13 +2648,22 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const section = storedPlan.contentGenerationSections?.[item.id];
     return section?.status === 'idle' && String(section.content || item.content || '').trim();
   }).length;
-  let sections = failureRetry ? { ...storedPlan.contentGenerationSections } : createInitialSections(leaves, storedPlan.contentGenerationSections);
+  let sections = failureRetry ? { ...storedPlan.contentGenerationSections } : createInitialSections(allChapters, storedPlan.contentGenerationSections);
   if (failureRetry) {
     for (const { item } of leaves) {
       const section = sections[item.id];
       if (section && item.content != null && section.content !== item.content) {
         sections[item.id] = { ...section, content:item.content };
       }
+    }
+  }
+  // 保存设置、单节重写及重试均不改动其他章节。保留标题及下级，只清空本节。
+  if (!resume && !targetItemId && !expandOnly && !failureRetry) {
+    for (const context of allChapters) {
+      if (writable(context)) continue;
+      const { item } = context;
+      item.content = '';
+      sections[item.id] = { id:item.id, title:item.title, content:'', status:'idle' };
     }
   }
   const invalidExistingImages = [];
@@ -2883,7 +2890,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
       // 编排时先按计划估计，进入配图后改用实际队列。各类配图串行切换，类内并发。
       const queues = [['html', HTML_IMAGE_CONCURRENCY], ['ai', AI_IMAGE_CONCURRENCY],
-        ['diagram', TECHNICAL_DIAGRAM_CONCURRENCY], ['mermaid', MERMAID_IMAGE_CONCURRENCY], ['svg', SVG_IMAGE_CONCURRENCY]];
+        ['diagram', TECHNICAL_DIAGRAM_CONCURRENCY], ['mermaid', MERMAID_IMAGE_CONCURRENCY], ['visio', SVG_IMAGE_CONCURRENCY], ['svg', SVG_IMAGE_CONCURRENCY]];
       let finished = stats.illustration_completed;
       let planned = 0;
       for (const [kind, concurrency] of queues) {
@@ -2894,10 +2901,10 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         finished -= completed;
         planned += total;
       }
-      if (phase !== 'illustrating' && !noFigures && svgEnabled) {
+      if (phase !== 'illustrating' && !noFigures && (svgEnabled || visioEnabled)) {
         const scope = expandOnly ? expandTargetItemIds.size : targetItemId ? 1 : ordinaryCount;
         const slots = figures.slots(scope, illustrateEverySection ? 100 : generationOptions.imageQuantity);
-        if (slots > planned) add('svg', slots - planned, 0, SVG_IMAGE_CONCURRENCY);
+        if (slots > planned) add(visioEnabled ? 'visio' : 'svg', slots - planned, 0, SVG_IMAGE_CONCURRENCY);
       }
     }
     if (layoutCheck && !targetItemId) add('layout-checking', 1, 0, 1);
@@ -2914,7 +2921,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     contentStats.current_words = countTotalContentWords();
     contentStats.minimum_words = minimumWords;
     taskControl?.setMeterWork?.(meterWork());
-    return { images: { total: sumImageStats(imageStats.ai, imageStats.mermaid, imageStats.diagram, imageStats.html, imageStats.svg), svg:{...imageStats.svg}, ai: { ...imageStats.ai }, mermaid: { ...imageStats.mermaid }, diagram: { ...imageStats.diagram }, html: { ...imageStats.html } }, content: { ...contentStats } };
+    return { images: { total: sumImageStats(imageStats.ai, imageStats.mermaid, imageStats.diagram, imageStats.html, imageStats.svg, imageStats.visio), visio: { ...imageStats.visio }, svg:{...imageStats.svg}, ai: { ...imageStats.ai }, mermaid: { ...imageStats.mermaid }, diagram: { ...imageStats.diagram }, html: { ...imageStats.html } }, content: { ...contentStats } };
   }
 
   function syncRuntime(partial = {}) {
@@ -3004,6 +3011,13 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     },
   });
 
+  if (!leaves.length) {
+    contentStats.phase = 'done';
+    const done = { status:'success', progress:100, logs:[...logs, '全部设为空，已保留章节标题。'], stats:statsSnapshot() };
+    const saved = workspaceStore.updateTechnicalPlan({ contentGenerationTask:updateTask(done), contentGenerationRuntime:null });
+    updateTask(done, saved);
+    return;
+  }
   if (!failureRetry && !tasksToRun.length) {
     logs = [...logs, '正文已全部生成，将继续执行已启用的字数、审计、配图和版式检查。'];
   }
@@ -3038,7 +3052,19 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     };
     outlineData = nextOutlineData;
     const runtime = syncRuntime();
+    // 只在重写成功后解除该节的留空设置。取消、失败和暂停时仍沿用旧设置。
+    const restored = {};
+    if (item.id === targetItemId && nextPartial.status === 'success' && outlineContent.trim()
+        && skipsOverview(item, prev.contentGenerationOptions?.overviewOverrides)) {
+      const key = item.chapterKey || item.id;
+      const overrides = { ...prev.contentGenerationOptions.overviewOverrides };
+      const rule = generationOptions.overviewOverrides?.[key];
+      if (rule) overrides[key] = rule;
+      else delete overrides[key];
+      restored.contentGenerationOptions = { ...prev.contentGenerationOptions, overviewOverrides:overrides };
+    }
     const saved = workspaceStore.updateTechnicalPlan({
+      ...restored,
       contentGenerationSections: sections,
       outlineData: nextOutlineData,
       contentGenerationRuntime: runtime,
@@ -3200,7 +3226,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const overview = overviewFor(item);
 
     try {
-      contentPlan = await writerFor(item).collectJsonResponse({
+      contentPlan = await aiService.collectJsonResponse({
         messages: buildChapterContentPlanMessages({
           chapter: writingChapter(item),
           parentChapters,
@@ -3402,7 +3428,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       const attempts = overview ? 2 : 3;
       for (let attempt = 0; attempt < attempts; attempt += 1) {
         let truncated = false;
-        generatedContent = await writerFor(item).chat({
+        generatedContent = await aiService.chat({
           reject_truncated_output: true,
           progressCallback: message => reportModelProgress('正文生成', item, message),
           responseMetaCallback: meta => { truncated = meta?.finishReason === 'length'; },
@@ -3468,11 +3494,12 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       delete storedContentPlans[itemId];
       contentPlans.delete(itemId);
     }
-    leaves = collectChapterContexts(outlineData.outline);
+    allChapters = collectChapterContexts(outlineData.outline);
+    leaves = allChapters.filter(writable);
     overviewPolicies.clear();
     ordinaryCount = leaves.filter(ordinary).length;
     sectionWordTarget = ordinaryWordTarget();
-    sections = createInitialSections(leaves, sections);
+    sections = createInitialSections(allChapters, sections);
     for (const id of pendingRewrites) if (sections[id]?.status === 'success') sections[id].status = 'idle';
     storedContentPlans = pruneContentGenerationPlans(storedContentPlans, leaves);
     pruneRuntimeContentPlans();
@@ -3896,7 +3923,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         tableRequirement,
       });
       if (options.layoutRepair) messages.push({ role: 'user', content: `这是 Word 第 ${context.layoutPage || '相关'} 页的图片挤出留白修复。当前页末尾文字：${context.precedingText || '未取得'}。请在这处文字之后、下一张图片或图示之前补充约 250 字有实质内容的实施说明。不得放在图片之后，不得新增标题，也不得修改原图。` });
-      const patch = await writerFor(item).collectJsonResponse({
+      const patch = await aiService.collectJsonResponse({
         messages,
         temperature: 0.7,
         logTitle: `正文扩写-${item.id}-${item.title || '未命名章节'}`,
@@ -4000,7 +4027,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       const { item, content, words } = context;
       const selectedFactsText = resolveSelectedFactsText(normalizeStoredContentPlan(storedContentPlans[item.id])?.plan, globalFacts);
       try {
-        const patch = await writerFor(item).collectJsonResponse({
+        const patch = await aiService.collectJsonResponse({
           messages: [
             { role: 'user', content: `你是投标技术方案正文精简助手。全文超过字数上限，请只精简当前小节一个重复或冗长的纯文字段落。返回 JSON：{"operation":"replace","anchor":"原段落连续摘录","content":"精简后的完整段落"}。必须保留事实、数值、承诺、范围、风险、验收要求和全局事实；不得修改标题、表格、图片、Mermaid、代码块或引用。新段落必须短于原段落，不得删除实质信息。不要返回完整正文。` },
             { role: 'user', content: `项目概述：${projectOverview || '未提供'}\n相关全局事实：${selectedFactsText || '无'}\n小节：${item.title || '未命名章节'}\n当前字数：${words}\n全文超额：${countTotalContentWords() - maximumWords}\n当前正文：\n${content}` },
@@ -4319,7 +4346,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       }
 
       try {
-        const response = await writerFor(item).collectJsonResponse({
+        const response = await aiService.collectJsonResponse({
           messages: buildConsistencyRepairMessages({
             context,
             conflicts,
@@ -4656,24 +4683,55 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
   async function runIllustrations() {
     const candidates = leaves.filter(({item})=>(!targetItemId || item.id===targetItemId) && (!expandOnly || expandTargetItemIds.has(item.id)));
-    // 逐节选的本地 SVG 独立于全篇配图比例。自动配图不触碰未指定配图的概述。
-    const summarySvg = candidates.filter(({item})=>overviewFor(item)?.figure && (touchedItemIds.has(item.id) || figureFailure(sections[item.id]))
+    // 单节重写只覆盖本次任务。正文生成失败或恢复时已有图，均不可重绘旧正文。
+    if (singleFigure) {
+      const ctx = candidates[0];
+      if (!ctx || singleFigure.format==='none' || !canIllustrate(sections[ctx.item.id])) return;
+      const base = getCurrentSuccessfulContent(ctx.item);
+      if (!base || containsImageForWord(base)) return;
+      const profile = chooseVector(ctx.item.title,base,undefined,priority,ctx);
+      const target = {...ctx,profile};
+      return singleFigure.format==='visio'
+        ? executeIllustrationQueue(candidates,[],[],[{...target,visioMode:singleFigure.kind}])
+        : executeIllustrationQueue(candidates,[{...target,svgMode:singleFigure.kind}],[],[]);
+    }
+    // 逐节指定配图的概述独立于全篇配图比例。
+    const summaryTargets = candidates.filter(({item})=>overviewFor(item)?.figure && (touchedItemIds.has(item.id) || figureFailure(sections[item.id]))
       && canIllustrate(sections[item.id]) && !containsImageForWord(getLeafContentForWords(item)));
-    if (noFigures && !summarySvg.length) return;
+    const summaryVisio = visioEnabled && !svgEnabled ? summaryTargets : [];
+    const summarySvg = summaryVisio.length ? [] : summaryTargets;
+    if (noFigures && !summaryTargets.length) return;
     const scoped = noFigures ? [] : candidates.filter(ordinary);
-    const ranked = scoped.map(ctx=>{
-      const {item} = ctx;
-      const text = sections[item.id]?.content || item.content || '';
-      return {ctx, text, score:figures.score(item.title,text)};
-    });
-    const hasFigure = text => /!\[[^\]]*\]\(|```\s*mermaid|<img\b/i.test(text);
-    const free = Math.max(0,figures.slots(scoped.length,illustrateEverySection ? 100 : generationOptions.imageQuantity)
-      - ranked.filter(row=>hasFigure(row.text)).length);
-    const queue = ranked.filter(({ctx,text,score})=>canIllustrate(sections[ctx.item.id]) && !hasFigure(text)
-      && (figureFailure(sections[ctx.item.id]) || scoped.length === 1 || illustrateEverySection || generationOptions.imageQuantity == null || score || storedContentPlans[ctx.item.id]?.plan?.illustration_needed))
-      .sort((a,b)=>b.score-a.score).slice(0,free).map(row=>row.ctx);
     const forceSvg = svgEnabled && singleDirection?.flowTable;
-    const allowed = new Set(forceSvg ? [] : queue.map(({item})=>item.id));
+    const mixed = svgEnabled && visioEnabled && !forceSvg && priority !== 'chapter';
+    const vectors = svgEnabled || visioEnabled;
+    const otherTargets = new Set([...aiImageTargets, ...technicalDiagramTargets, ...mermaidImageTargets].map(t => t.item.id));
+    const ranked = scoped.map((ctx, index) => {
+      const { item } = ctx;
+      const text = getLeafContentForWords(item);
+      const hasFigure = containsImageForWord(text);
+      const chosen = priority === 'chapter' && generationOptions.visioChapters?.[item.id] === item.title;
+      const plan = contentPlans.get(item.id) || storedContentPlans[item.id]?.plan;
+      const profile = vectors ? chooseVector(item.title, text, plan, priority, ctx) : undefined;
+      const required = chosen || illustrateEverySection || figureFailure(sections[item.id]) || !!singleDirection?.wantsFigure;
+      const other = otherTargets.has(item.id) || (htmlImagesEnabled && plan?.illustration_needed);
+      const score = profile ? profile.score : figures.score(item.title, text);
+      const worthDrawing = vectors ? profile.needed || other :
+        scoped.length === 1 || generationOptions.imageQuantity == null || score || plan?.illustration_needed;
+      const eligible = canIllustrate(sections[item.id]) && (required || worthDrawing);
+      return { ctx, index, score, chosen, required, eligible, hasFigure, profile };
+    });
+    const free = Math.max(0, figures.slots(scoped.length, illustrateEverySection ? 100 : generationOptions.imageQuantity)
+      - ranked.filter(row => row.hasFigure).length);
+    const queue = selectSections(ranked, free).map(({ctx, profile, required, chosen}) => {
+      const allowVector = Boolean(profile && (required || profile.needed));
+      const prefersVisio = allowVector && visioEnabled && !forceSvg &&
+        (priority === 'chapter' ? chosen : onlyVisio || profile.format === 'visio');
+      return { ...ctx, profile, allowVector, prefersVisio, vectorChoice: mixed ? profile : undefined };
+    });
+    // 先保留 Visio 名额，再依次安排其他已启用的策略和剩余 SVG，避免同一小节重复出图。
+    const preferredIds = new Set(queue.filter(row => row.prefersVisio).map(row => row.item.id));
+    const allowed = new Set(forceSvg ? [] : queue.map(({item}) => item.id).filter(id => !preferredIds.has(id)));
     const eligible = ({item})=>allowed.has(item.id);
     aiImageTargets = aiImageTargets.filter(eligible);
     technicalDiagramTargets = technicalDiagramTargets.filter(eligible);
@@ -4682,7 +4740,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     aiImageTargets = aiImageTargets.slice(0,aiBudget);
     const htmlBudget = htmlImagesEnabled ? remainingImageBudget('html') : 0;
     const htmlCandidates = htmlBudget && !forceSvg ? queue
-      .map(({ item }) => {
+      .map(({ item, profile }) => {
+        if (preferredIds.has(item.id)) return null;
         const content = getCurrentSuccessfulContent(item);
         if (!((!targetItemId || item.id === targetItemId)
           && (!expandOnly || !expandTargetItemIds.size || expandTargetItemIds.has(item.id))
@@ -4691,7 +4750,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         if (!illustrateEverySection && !storedContentPlan?.plan?.illustration_needed && !svgEnabled) return null;
         if ([...aiImageTargets,...technicalDiagramTargets,...mermaidImageTargets].some(t=>t.item.id===item.id)) return null;
         const plan = planHtmlChart(item.title, content);
-        return plan ? { item, plan } : null;
+        return plan ? { item, plan, profile } : null;
       }).filter(Boolean) : [];
     const htmlTargetIds = new Set([...htmlCandidates]
       .sort((left, right) => right.plan.score - left.plan.score)
@@ -4699,22 +4758,33 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       .map(({ item }) => item.id));
     const htmlTargets = htmlCandidates.filter(({ item }) => htmlTargetIds.has(item.id));
     const reserved = new Set([...aiImageTargets,...technicalDiagramTargets,...mermaidImageTargets,...htmlTargets].map(t=>t.item.id));
-    const svgTargets = [...summarySvg, ...(svgEnabled ? queue.filter(t=>!reserved.has(t.item.id)) : [])];
-    await executeIllustrationQueue(candidates, svgTargets, htmlTargets);
+    const visioTargets = visioEnabled && !forceSvg
+      ? queue.filter(({item, allowVector, prefersVisio}) => prefersVisio ||
+        (allowVector && priority !== 'chapter' && !svgEnabled && !reserved.has(item.id)))
+      : [];
+    visioTargets.push(...summaryVisio);
+    for (const { item } of visioTargets) reserved.add(item.id);
+    const svgTargets = [...summarySvg, ...(svgEnabled ? queue.filter(t=>t.allowVector && !reserved.has(t.item.id)) : [])];
+    await executeIllustrationQueue(candidates, svgTargets, htmlTargets, visioTargets);
   }
 
   // 直接使用失败记录里的图种，不再按全篇比例排名，也不允许其他小节占用名额。
   async function retrySelectedFigures() {
     const targets = leaves.filter(retryPending);
+    const visioTargets = [];
     const svgTargets = [];
     const htmlTargets = [];
     const aiLimit = remainingImageBudget('ai');
     const htmlLimit = remainingImageBudget('html');
     for (const context of targets) {
       const { item } = context;
-      const { kind, svgMode } = retryItems.get(item.id);
+      const { kind, svgMode, visioMode } = retryItems.get(item.id);
       const plan = normalizeStoredContentPlan(storedContentPlans[item.id])?.plan;
       if (plan) contentPlans.set(item.id, plan);
+      if (kind === 'visio') {
+        visioTargets.push({...context,visioMode});
+        continue;
+      }
       if (kind === 'svg') {
         svgTargets.push({ item, svgMode });
         continue;
@@ -4739,28 +4809,30 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         technicalDiagramTargets.push(context);
         continue;
       }
-      const reason = kind === 'ai' && !imageAvailability.available ? '生图模型不可用' :
+      const reason = kind === 'visio' ? '请开启 Visio 配图并将配图比例设为大于零' :
+        kind === 'ai' && !imageAvailability.available ? '生图模型不可用' :
         (kind === 'ai' && aiImageTargets.length >= aiLimit) || (kind === 'html' && htmlTargets.length >= htmlLimit)
           ? '已达配图上限' : '原配图方案不可用';
       const message = sections[item.id].error.split(/[：:]/)[0] + '：' + reason + '，请在配图与版本中处理。';
       logs = [...logs, item.id + ' ' + message];
       saveSection(item, { status:'error', error:message });
     }
-    await executeIllustrationQueue(targets, svgTargets, htmlTargets);
+    await executeIllustrationQueue(targets, svgTargets, htmlTargets, visioTargets);
   }
 
-  async function executeIllustrationQueue(candidates, svgTargets, htmlTargets) {
+  async function executeIllustrationQueue(candidates, svgTargets, htmlTargets, visioTargets) {
+    imageStats.visio.planned = visioTargets.length;
     imageStats.svg.planned = svgTargets.length;
     imageStats.html.planned = htmlTargets.length;
     imageStats.ai.planned = aiImageTargets.length;
     imageStats.diagram.planned = technicalDiagramTargets.length;
     imageStats.mermaid.planned = mermaidImageTargets.length;
-    const illustrationTotal = svgTargets.length + aiImageTargets.length + technicalDiagramTargets.length + mermaidImageTargets.length + htmlTargets.length;
+    const illustrationTotal = visioTargets.length + svgTargets.length + aiImageTargets.length + technicalDiagramTargets.length + mermaidImageTargets.length + htmlTargets.length;
     contentStats.phase = 'illustrating';
     contentStats.illustration_total = illustrationTotal;
     contentStats.illustration_completed = 0;
     logs = [...logs, illustrationTotal
-      ? `开始配图：SVG 图 ${svgTargets.length} 张，HTML 图 ${htmlTargets.length} 张，AI 生图 ${aiImageTargets.length} 张，技术图谱 ${technicalDiagramTargets.length} 张，Mermaid 图 ${mermaidImageTargets.length} 张。`
+      ? `开始配图：Visio 图 ${visioTargets.length} 张，SVG 图 ${svgTargets.length} 张，HTML 图 ${htmlTargets.length} 张，AI 生图 ${aiImageTargets.length} 张，技术图谱 ${technicalDiagramTargets.length} 张，Mermaid 图 ${mermaidImageTargets.length} 张。`
       : '本次没有需要执行的配图。'];
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
 
@@ -4768,7 +4840,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       return;
     }
 
-    await runItemsWithWorkerPool(htmlTargets, HTML_IMAGE_CONCURRENCY, async ({ item, plan }) => {
+    await runItemsWithWorkerPool(htmlTargets, HTML_IMAGE_CONCURRENCY, async ({ item, plan, profile }) => {
       const baseContent = getCurrentSuccessfulContent(item);
       const chartType = plan.type;
       imageStats.html.attempted += 1;
@@ -4791,7 +4863,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         logs = [...logs, `HTML 配图失败：${item.id} ${error.message || '生成失败'}，已保留正文。`];
         saveSection(item, { status: 'error', content: baseContent, error: 'HTML 配图失败：' + (error.message || '生成失败') }, baseContent, { logs });
         if (svgEnabled && !isStopRequested()) {
-          svgTargets.push({ item });
+          svgTargets.push({ item, profile });
           imageStats.svg.planned += 1;
           contentStats.illustration_total += 1;
         }
@@ -4802,22 +4874,53 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     await runItemsWithWorkerPool(technicalDiagramTargets, TECHNICAL_DIAGRAM_CONCURRENCY, runTechnicalDiagramIllustration, isPauseRequested);
     await runItemsWithWorkerPool(mermaidImageTargets, MERMAID_IMAGE_CONCURRENCY, runMermaidIllustration, isPauseRequested);
 
+    await runItemsWithWorkerPool(visioTargets, SVG_IMAGE_CONCURRENCY, async ({ item, vectorChoice, profile, visioMode }) => {
+      const base = getCurrentSuccessfulContent(item);
+      if (!base) return;
+      imageStats.visio.attempted++;
+      try {
+        const figure = await visio.drawVisio({ app, aiService, outline: outlineData.outline, settings: visioMode ? {...vector.visio,type:visioMode} : vector.visio, title: item.title, content: base, profile, direction:singleDirection?.direction, signal: taskControl?.signal });
+        if (isStopRequested()) return;
+        const content = base.trimEnd() + '\n\n<!-- yibiao-illustration:visio -->\n![' + figure.title + '](' + figure.url + ')';
+        logs = [...logs, item.id + ' Visio 智能生成 · ' + figure.kind + (vectorChoice ? '（' + vectorChoice.reason + '）' : '')];
+        imageStats.visio.success++;
+        contentStats.illustration_completed++;
+        saveSection(item, { status: 'success', content, error: undefined }, content, { logs });
+      } catch (error) {
+        if (isStopRequested()) return;
+        imageStats.visio.failed++;
+        contentStats.illustration_completed++;
+        const message = 'Visio 配图失败：' + error.message;
+        // 仅混合分配的普通小节可改用 SVG。指定章节、单图重试和中止均保留原意。
+        if (vectorChoice && !taskControl?.signal?.aborted && error.name !== 'AbortError') {
+          logs = [...logs, item.id + ' ' + message + '，改用 SVG。'];
+          svgTargets.push({ item, profile, vectorChoice: { reason: 'Visio 失败后改用 SVG' } });
+          imageStats.svg.planned++;
+          contentStats.illustration_total++;
+          return;
+        }
+        logs = [...logs, item.id + ' ' + message + '，已保留正文。'];
+        saveSection(item, { status: 'error', content: base, error: message }, base, { logs });
+      }
+    }, isPauseRequested);
+
     // 按目录顺序选图，保留原来的评分优先级、并发和配图数量。
     let layoutPlan;
-    if (svgTargets.length && (retryFigures || !generationOptions.svgMode || generationOptions.svgMode === 'auto')) {
-      const ids = new Set(svgTargets.map(({item}) => item.id));
-      layoutPlan = figures.planLayouts(candidates.filter(({item}) => ids.has(item.id))
-        .map(({item}) => ({id:item.id, title:item.title, content:getLeafContentForWords(item)})));
+    if (svgTargets.length) {
+      const profiles = new Map(svgTargets.map(({item, profile}) => [item.id, profile]));
+      layoutPlan = figures.planLayouts(candidates.filter(({item}) => profiles.has(item.id))
+        .map(({item}) => ({id:item.id, title:item.title, content:getLeafContentForWords(item), preferred: profiles.get(item.id)?.svgKind})));
     }
-    await runItemsWithWorkerPool(svgTargets, SVG_IMAGE_CONCURRENCY, async ({item, svgMode})=>{
+    await runItemsWithWorkerPool(svgTargets, SVG_IMAGE_CONCURRENCY, async ({item, svgMode, vectorChoice, profile})=>{
       const base = getCurrentSuccessfulContent(item);
       if (!base) return;
       imageStats.svg.attempted++;
       try {
-        const figure = await figures.draw({app,aiService,title:item.title,content:base,layoutPlan,nodeId:item.id,kind:svgMode ?? generationOptions.svgMode,theme:generationOptions.figureTheme,style:generationOptions.figureStyle,direction:singleDirection?.direction,participants:singleDirection?.participants,signal:taskControl?.signal});
+        const figure = await figures.draw({app,aiService,outline:outlineData.outline,title:item.title,content:base,chapterPath:profile?.path,layoutPlan,nodeId:item.id,kind:svgMode,theme:vector.figureTheme,style:vector.figureStyle,detail:vector.visio.detail,direction:singleDirection?.direction,participants:singleDirection?.participants,signal:taskControl?.signal});
         if (isStopRequested()) return;
         imageStats.svg.success++;
         contentStats.illustration_completed++;
+        if (vectorChoice) logs = [...logs, item.id + ' SVG（' + vectorChoice.reason + '）'];
         const content = figures.append(base,figure);
         saveSection(item,{status:'success',content,error:undefined},content,{logs});
       } catch(error) {
@@ -4886,7 +4989,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       await runConsistencyAuditIfEnabled({ targetItemId });
     }
 
-    if (!expandOnly || aiImageTargets.length || technicalDiagramTargets.length || mermaidImageTargets.length || htmlImagesEnabled || svgEnabled) {
+    if (!expandOnly || aiImageTargets.length || technicalDiagramTargets.length || mermaidImageTargets.length || htmlImagesEnabled || svgEnabled || visioEnabled) {
       pauseIfRequested(expandOnly ? '继续扩写已在配图前暂停，可导出当前已完成内容，稍后继续。' : '正文生成已在配图前暂停，可导出当前已完成内容，稍后继续。');
       await runIllustrations();
       pauseIfRequested(expandOnly ? '继续扩写已在完成前暂停，可导出当前已完成内容，稍后继续。' : '正文生成已在完成前暂停，可导出当前已完成内容，稍后继续。');

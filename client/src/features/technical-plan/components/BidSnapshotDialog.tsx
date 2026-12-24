@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppDialog, useToast } from '../../../shared/ui';
+import { AppDialog, useAppDialog, useToast } from '../../../shared/ui';
 import type { TechnicalPlanProject } from '../types';
 
 interface Snapshot {
@@ -18,12 +18,13 @@ export default function BidSnapshotDialog({
   close: () => void;
   onRestore: () => void;
 }) {
+  const { confirm } = useAppDialog();
   const { showToast } = useToast();
   const [rows, setRows] = useState<Snapshot[]>([]);
   const [selected, setSelected] = useState<Snapshot>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const request = (action: 'list' | 'create' | 'restore', id?: string) =>
+  const request = (action: 'list' | 'create' | 'restore' | 'delete' | 'clear', id?: string) =>
     window.yibiao!.technicalPlan.projectSnapshots({
       workflowKind: project.workflowKind,
       projectId: project.id,
@@ -47,6 +48,36 @@ export default function BidSnapshotDialog({
       current = false;
     };
   }, [project.id, project.workflowKind]);
+
+  const removeSnapshots = async (row?: Snapshot) => {
+    const target = row
+      ? `快照“${row.label}”${row.date ? `（${new Date(row.date).toLocaleString('zh-CN')}）` : ''}`
+      : `全部 ${rows.length} 份快照`;
+    const accepted = await confirm({
+      title: row ? '删除这份快照？' : '清空全部快照？',
+      description: `将永久删除项目“${project.name}”的${target}。当前项目内容不受影响。此操作无法撤销。`,
+      confirmLabel: row ? '确认删除' : '确认清空',
+      danger: true,
+    });
+    if (!accepted) return;
+    setBusy(true);
+    setError('');
+    try {
+      setRows(await request(row ? 'delete' : 'clear', row?.id));
+      showToast(row ? '快照已删除' : '已清空本项目的全部快照', 'success');
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : '删除快照失败', 'error');
+      // 批量删除中途遇到文件占用时，重新读取实际剩余的快照。
+      try {
+        setRows(await request('list'));
+      } catch {
+        setRows([]);
+        setError('无法读取快照，请重新打开项目快照。');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -80,6 +111,16 @@ export default function BidSnapshotDialog({
       }
       actions={
         <>
+          {!selected && rows.length > 0 && (
+            <button
+              className="danger-action"
+              style={{ marginRight: 'auto' }}
+              disabled={busy}
+              onClick={() => void removeSnapshots()}
+            >
+              清空全部快照
+            </button>
+          )}
           <button
             className="secondary-action"
             disabled={busy}
@@ -124,6 +165,13 @@ export default function BidSnapshotDialog({
                 }}
               >
                 恢复
+              </button>
+              <button
+                className="danger-action"
+                disabled={busy}
+                onClick={() => void removeSnapshots(row)}
+              >
+                删除
               </button>
             </div>
           ))}

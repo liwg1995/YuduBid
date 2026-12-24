@@ -49,8 +49,8 @@ async function test(root,app,db) {
   let respond,draws=0;
   figures.draw = async()=>{draws++;throw Error('模拟绘图失败');};
   const tasks = createTaskService({technicalPlanStore:store,knowledgeBaseService:createKnowledgeBaseStore({app,db}),
-    configStore:{load:()=>({text_model_presets:{entries:[{id:'special',config:{
-      provider:'custom',base_url:'http://127.0.0.1:1/v1',model_name:'detail-v1',api_key:'fixture',
+    configStore:{load:()=>({model_name:'selected',text_model_presets:{entries:[{id:'special',config:{
+      provider:'custom',base_url:'http://127.0.0.1:1/v1',model_name:'obsolete',api_key:'fixture',
     }}]}})},
     aiService:{
       collectJsonResponse:async req=>respond(req.messages[0].content,req),
@@ -85,16 +85,8 @@ async function test(root,app,db) {
   let calls=0;
   const initialPlan=await preview(replace);
   initialPlan.rows[0].modelPresetId='removed';
-  respond=()=>{calls++;throw Error('不应切回默认模型');};
-  const unavailable=await start({...replace,confirmedPlan:initialPlan});
-  assert.equal(unavailable.status,'error');
-  assert.match(JSON.stringify(unavailable),/已不存在/);
-  assert.equal(load().outlineData.outline[1].content,'旧稿');
-  assert.equal(calls,0);
-  reset('旧稿');
-  initialPlan.rows[0].modelPresetId='special';
   respond=(text,req,model)=>{
-    assert.equal(model,'detail-v1');
+    assert.equal(model,'selected');
     calls++;
     if(calls===1) tasks.pauseContentGeneration(project);
     return {paragraphs:[(calls===1?'草':'补').repeat(calls===1?500:1100)]};
@@ -106,7 +98,7 @@ async function test(root,app,db) {
   const resume={resume:true,resumeTaskId:paused.task_id,applyChanges:true,generationOptions:{minimumWords:1600}};
   const resumePlan=await preview(resume);
   assert.equal(resumePlan.rows[0].words,1600);
-  assert.equal(resumePlan.rows[0].modelPresetId,'special');
+  assert.equal(resumePlan.rows[0].modelPresetId,undefined);
   assert.equal((await success({...resume,confirmedPlan:resumePlan})).current_words,1600);
   assert.equal(calls,2);
 
@@ -447,6 +439,49 @@ async function test(root,app,db) {
   assert.equal(load().contentGenerationRuntime.review.failedSvgModes[a],undefined);
   assert.equal(load().outlineData.outline[1].sourceReplaced,true);
   reset();
+  const visioService = require('../electron/services/visioFigure.cjs');
+  const realDraw = visioService.drawVisio;
+  const visioOnly = {targetItemIds:[a],generationOptions:{imageQuantity:100,useVisioImages:true,visio:{icons:true}}};
+  const choice = await preview(visioOnly);
+  assert.equal(choice.rows[0].figure, 'auto');
+  respond=()=>({paragraphs:['核心交换机上联路由器，路由器连接防火墙。']});
+  const seenVisio = [];
+  Object.assign(choice.rows[0],{figure:'visio',visioMode:'invalid'});
+  await assert.rejects(preview({...visioOnly,confirmedPlan:choice}),/有效的图型/);
+  choice.rows[0].visioMode='network';
+  try {
+    visioService.drawVisio=async ({profile,settings})=>{
+      seenVisio.push([profile.kind,settings.icons,settings.type]);
+      if (seenVisio.length === 1) throw Error('模拟扩写绘图失败');
+      return {title:'网络拓扑',url:'yibiao-asset://generated-images/visio-12345678-1234-1234-1234-123456789012.png'};
+    };
+    await success({...visioOnly,confirmedPlan:choice});
+    assert.deepEqual(load().contentGenerationRuntime.review.figureFailures[a],['visio']);
+    assert.equal(load().contentGenerationOptions.useVisioImages,true);
+    respond=()=>assert.fail('重试图稿不改写正文');
+    await success({...visioOnly,retryFiguresOnly:true});
+    assert.deepEqual(seenVisio,[['network',true,'network'],['network',true,'network']]);
+    assert.equal(load().contentGenerationRuntime.review.failedVisioModes?.[a],undefined);
+    assert.match(load().outlineData.outline[1].content,/核心交换机[\s\S]*yibiao-illustration:visio/);
+    assert.equal(load().contentGenerationRuntime.review.figureFailures[a],undefined);
+    reset();
+    respond=()=>({paragraphs:['核心交换机上联路由器，路由器连接防火墙。']});
+    const mixed = {...visioOnly,generationOptions:{...visioOnly.generationOptions,useSvgImages:true,visio:{icons:true,priority:'chapter'}}};
+    const override = await preview(mixed);
+    Object.assign(override.rows[0],{figure:'visio',visioMode:'deployment'});
+    await success({...mixed,confirmedPlan:override});
+    assert.deepEqual(seenVisio.at(-1),['network',true,'deployment']);
+    assert.equal(seenVisio.length,3);
+    assert.equal(kinds.length,2);
+    reset();
+    const pinned = {...visioOnly,generationOptions:{...visioOnly.generationOptions,visioMode:'architecture'}};
+    await success({...pinned,confirmedPlan:await preview(pinned)});
+    assert.deepEqual(seenVisio.at(-1),['network',true,'architecture']);
+    console.log('通过 扩写 Visio 固定图型、混合模式逐节指定、失败重试及非法图型拦截');
+  } finally {
+    visioService.drawVisio = realDraw;
+  }
+  reset();
   const selectedOne={...perSvg,rewriteDirection:'为本节补充可核验的要求',rewriteWords:880};
   assert.equal((await preview(selectedOne)).rows[0].words,880);
   const kb=createKnowledgeBaseStore({app,db});
@@ -493,7 +528,7 @@ async function test(root,app,db) {
   const splitPlan=await preview(splitRequest);
   splitPlan.rows[0].modelPresetId='special';
   respond=(text,req,model)=>{
-    assert.equal(model,'detail-v1');
+    assert.equal(model,'selected');
     assert.equal(req.logTitle,'方案扩写');
     tasks.pauseContentGeneration(project);
     return {paragraphs:['实施概述。'.repeat(70),'采集数据。'.repeat(70),'整理数据。'.repeat(70)]};
@@ -507,7 +542,7 @@ async function test(root,app,db) {
     return {headings:[{title:'采集',start:2},{title:'整理',start:3}]};
   };
   await success({resume:true});
-  assert.deepEqual(splitModels,['detail-v1']);
+  assert.deepEqual(splitModels,['selected']);
   // 预览页选择重写自动子节时没有逐节确认窗口，模型从单节入口传入。
   const childModels=[];
   respond=(text,req,model)=>{
@@ -517,7 +552,7 @@ async function test(root,app,db) {
   };
   await success({...splitRequest,replaceExisting:false,rewriteDirection:'保留目录，补充交付依据',
     rewriteScope:'keep',rewriteModelPresetId:'special'});
-  assert.deepEqual(childModels,['detail-v1','detail-v1']);
+  assert.deepEqual(childModels,['selected','selected']);
   reset();
   respond=(text,req)=>req.logTitle==='方案扩写-目录规划' ? {intro:'旧版上级概述。',titles:['旧接收','旧处理']}
     : {paragraphs:[text.includes('章节：旧接收')?'旧接收正文。'.repeat(60):'旧处理正文。'.repeat(60)]};
@@ -544,7 +579,7 @@ async function test(root,app,db) {
   let generated=[];
   rebuildPlan.rows[0].modelPresetId='special';
   respond=(text,req,model)=>{
-    assert.equal(model,'detail-v1');
+    assert.equal(model,'selected');
     if (req.logTitle==='方案扩写-目录规划') {
       assert.match(text,/现场手动补充/);
       assert.doesNotMatch(text,/旧接收|旧处理/);
@@ -567,7 +602,7 @@ async function test(root,app,db) {
   assert.match((await start({resume:true})).error,/新反馈中断/);
   assert.deepEqual(load().outlineData.outline,priorOutline);
   respond=(text,req,model)=>{
-    assert.equal(model,'detail-v1');
+    assert.equal(model,'selected');
     assert.equal(req.logTitle,'方案扩写-子节正文');
     assert.match(text,/章节：新反馈/);
     generated.push('反馈');

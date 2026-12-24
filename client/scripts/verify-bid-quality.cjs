@@ -25,10 +25,10 @@ const base = {
 };
 const row = { title: '交付', source: '要求于180天内交付', evidence: [{ id: first.id, title: '旧名称', quote }], label: '已找到响应', notes: [] };
 const pending = { ...row, title: '服务承诺', label: '响应不足', source: '原件 <承诺> & ![图](https://invalid.test/logo.png)', notes: ['核对到场承诺'] };
-const task = (rows, total = rows.length, state = base) => ({
-  status: 'success', content: JSON.stringify({ version: 2, fingerprint: coverageFingerprint(state), total, rows }),
+const task = (rows, total = rows.length, state = base, version = 3) => ({
+  status: 'success', content: JSON.stringify({ version, fingerprint: coverageFingerprint(state), total, rows }),
 });
-const tasks = { scoringCoverage: task([row, pending]), deviationReview: task([{ ...pending, label: '疑似偏离' }]) };
+const tasks = { scoringCoverage: task([row, pending]), deviationReview: task([{ ...pending, label: '疑似偏离' }], 1, base, 2) };
 const state = { ...base, bidAnalysisTasks: tasks };
 const scan = overrides => buildQualityReport({ ...state, ...overrides });
 const section = (report, category) => report.sections.find(item => item.category === category);
@@ -36,6 +36,13 @@ const issue = (report, title) => report.issues.find(item => item.title.includes(
 const fakeAudit = async () => ({ issues: [{ nodeId: '1.1', index: 0, alt: '架构', reason: '本地图片缺失' }] });
 
 async function verifyChecks() {
+  const blank = await scan({
+    outlineData:{outline:[{id:'1',title:'项目概述',chapterKey:'overview'},{id:'2',title:'验收标准'}]},
+    contentGenerationOptions:{overviewOverrides:{overview:{skip:true},'2':{skip:true}}},
+    contentGenerationSections:{},
+  });
+  assert.equal(section(blank, 'body').summary, '有正文 0 / 1');
+  assert.deepEqual(blank.issues.filter(item=>item.title==='小节正文为空').map(item=>item.places[0].id),['2']);
   const report = await scan();
   assert.equal(report.sections.length, 6);
   assert.equal(report.sections.reduce((count, s) => count + s.count, 0), report.issues.length);
@@ -85,7 +92,7 @@ async function verifyChecks() {
     globalFactsTask: { status: 'success' }, globalFacts: [{ title: '期限', content: '工期为180天。' }],
   };
   const ok = task([row], 1, clean);
-  clean.bidAnalysisTasks = { scoringCoverage: ok, deviationReview: ok };
+  clean.bidAnalysisTasks = { scoringCoverage: ok, deviationReview: task([row], 1, clean, 2) };
   assert.deepEqual((await buildQualityReport(clean)).issues, []);
 
   const trace = consistencyTrace(clean, 1, 1, [{
@@ -274,7 +281,7 @@ async function verifyExport(dir) {
   copy.referenceKnowledgeDocumentIds = ['test'];
   copy.bidAnalysisTasks = {
     scoringCoverage: task([row, pending], 2, copy),
-    deviationReview: task([{ ...pending, label:'疑似偏离' }], 1, copy),
+    deviationReview: task([{ ...pending, label:'疑似偏离' }], 1, copy, 2),
   };
   let tender = '工期为150天。';
   const store = { loadTechnicalPlan: () => copy, getTenderSource: () => original, readTenderMarkdownForGeneration: () => tender };

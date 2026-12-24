@@ -6,11 +6,87 @@ const { EventEmitter } = require('node:events');
 const { createSqliteDatabase } = require('../electron/services/sqliteDatabase.cjs');
 const { createTechnicalPlanStore } = require('../electron/services/technicalPlanStore.cjs');
 const { runBidAnalysisTask } = require('../electron/services/bidAnalysisTask.cjs');
-const { getCurrentCoverageReport } = require('../electron/services/scoringCoverage.cjs');
+const { checkScoringCoverage, getCurrentCoverageReport } = require('../electron/services/scoringCoverage.cjs');
+const { buildQualityReport } = require('../electron/services/bidQuality.cjs');
 const { scoringRules } = require('../src/shared/utils/scoringRules.mjs');
 const { buildDocxResult } = require('../electron/services/exportService.cjs');
 
+async function verifyOwnershipAndConditions() {
+  const title = '培训安排';
+  const both = '明确培训时间和培训地点。';
+  const delivery = '提供交付清单。';
+  const tender = `|评分项|评分标准|分值|\n|---|---|---|\n|${title}|${both}|5分|\n|实施交付|${delivery}|4分|`;
+  const met = requirement => ({ requirement, status: 'met', references: [0], reason: '正文已说明' });
+  const time = met('培训时间');
+  const place = met('培训地点');
+  const missing = { requirement: '培训地点', status: 'missing', references: [], reason: '未找到地点' };
+  const failed = [];
+  async function verify(name, standard, conditions, expected, options = {}) {
+    const quote = options.quote || '培训时间为周二。';
+    const state = {
+      tenderFile: { contentHash: 'fixture' },
+      techRequirements: `【评分项名称】：${title}\n【评分标准】：${standard}\n【数据来源】：评分表`,
+      outlineData: { outline: [{ id: '1', title: '实施安排', content: quote }] },
+    };
+    let calls = 0;
+    const ai = { async chat({ messages }) {
+      calls++;
+      return JSON.stringify(JSON.parse(messages[1].content).passages
+        ? { evidence: [{ section: 0, quote }] } : { conditions });
+    } };
+    const content = await checkScoringCoverage(ai, state, undefined, { tender, ...options.source });
+    state.bidAnalysisTasks = { scoringCoverage: { status: 'success', content } };
+    const report = getCurrentCoverageReport(state);
+    const row = report.rows[0];
+    const quality = await buildQualityReport(state);
+    const section = quality.sections.find(s => s.category === 'scoring');
+    const passed = expected === '已找到响应';
+    if (row.label !== expected || section.matched !== Number(passed) || section.count !== Number(!passed) ||
+        calls !== (options.unlocated ? 0 : 2) || (options.unlocated && row.source) ||
+        (options.note && !options.note.test(row.notes.join('')))) {
+      failed.push({ name, actual: row.label, expected, calls, matched: section.matched, notes: row.notes });
+    }
+    return { state, content };
+  }
+  await verify('唯一标准挂错行', delivery, [met('交付清单')], '待核验', { quote: delivery, unlocated: true });
+  await verify('备注列出现同名标题不算归属', delivery, [met('交付清单')], '待核验', {
+    unlocated: true, source: { tender: '|评分项|备注|标准|\n|---|---|---|\n|实施交付|培训安排|提供交付清单。|' },
+  });
+  await verify('仅命中同一格后半段', '培训地点。', [place], '待核验', { unlocated: true });
+  await verify('仅命中同一格前半段', '明确培训时间', [time], '待核验', { unlocated: true });
+  await verify('多文件错行', delivery, [met('交付清单')], '待核验', {
+    quote: delivery, unlocated: true, source: { basis: { title: '评分表', entries: [{ text: tender, citations: [] }] } },
+  });
+  await verify('漏查地点', both, [time], '待核验', { note: /培训地点/ });
+  await verify('重复时间不能补齐地点', both, [time, time], '待核验');
+  for (const standard of ['明确培训时间与培训地点。', '（1）培训时间；（2）培训地点。', '1、培训时间；2、培训地点。']) {
+    await verify('并列或编号条件漏项', standard, [time], '待核验', {
+      source: { tender: '## 培训安排\n' + standard }, note: /培训地点/,
+    });
+  }
+  await verify('整条笼统判满足', both, [met(both)], '待核验');
+  await verify('明确缺少地点', both, [time, missing], '响应不足');
+  await verify('正确匹配单条件', '说明培训时间。', [time], '已找到响应', {
+    source: { tender: '【评分项名称】：培训安排\n【评分标准】：说明培训时间。' },
+  });
+  const complete = await verify('逆序完整且同一引文', both, [place, time], '已找到响应', {
+    quote: '培训时间为周二，培训地点为一号会议室。',
+  });
+  const list = '提供培训时间、培训地点及培训对象，每项2分，最高6分。';
+  await verify('三项漏一项', list, [time, place], '待核验', { source: { tender: title + '：' + list }, note: /培训对象/ });
+  await verify('分值不作为独立条件', list, [time, place, met('培训对象')], '已找到响应', {
+    source: { tender: title + '：' + list }, quote: '培训时间为周二，培训地点为一号会议室，培训对象为管理员。',
+  });
+  assert.deepEqual(failed, []);
+  const old = JSON.parse(complete.content);
+  old.version = 2;
+  complete.state.bidAnalysisTasks.scoringCoverage.content = JSON.stringify(old);
+  assert.equal(getCurrentCoverageReport(complete.state).status, 'stale', '旧评分结论不得继续用于报告和导出');
+  assert.equal((await buildQualityReport(complete.state)).sections.find(s => s.category === 'scoring').status, 'stale');
+}
+
 async function main() {
+  await verifyOwnershipAndConditions();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '评分核查-'));
   const app = Object.assign(new EventEmitter(), { getPath: () => dir });
   const { db } = createSqliteDatabase(app);
@@ -123,7 +199,6 @@ async function main() {
     for (const keyword of ['响应不足', '疑似遗漏', '未明确地点', 'PAGEREF', '评分原文', response])
       assert(xml.includes(keyword), keyword);
     assert.match(xml, /第 1、6 行/);
-    const { checkScoringCoverage } = require('../electron/services/scoringCoverage.cjs');
     const repeated = JSON.parse(await checkScoringCoverage({ chat: async () => '{"evidence":[]}' },
       { ...state, techRequirements: entry }, undefined, { tender: '## 培训\n\n提供培训计划。\n## 培训\n\n提供培训计划。' }));
     assert.match(repeated.rows[0].notes[0], /第 3、6 行/);
@@ -144,7 +219,7 @@ async function main() {
     }
     store.saveChapterContent({ nodeId: '1', content: '内容已修改' });
     assert.equal(getCurrentCoverageReport(store.loadTechnicalPlan()).status, 'stale');
-    console.log('通过：短承诺、跨段合并、空章、响应不足、错引及无出处降级、断点重试、Word 引用、版本失效。');
+    console.log('通过：评分项归属、多条件完整性、综合质量报告计数、跨段合并、空章、证据核验、断点重试、Word 引用、版本失效。');
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

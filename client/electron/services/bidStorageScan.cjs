@@ -11,7 +11,7 @@ const { projectWorkspaces } = require('./knowledgeImageReferences.cjs');
 const week = 7 * 86400000;
 const uuid = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}';
 const asset = new RegExp(
-  '^(figure-|html-|\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-)(' + uuid + ')\\.(\\w+)$',
+  '^(figure-|visio-|html-|\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-)(' + uuid + ')\\.(\\w+)$',
   'i',
 );
 const tempPattern = 'original-plan-\\d{13}\\.tmp\\.md|\\.requirements-' + uuid;
@@ -100,7 +100,7 @@ function scan(root) {
     groups.set(key, row);
     add(row, file, stat);
     const valid =
-      prefix === 'figure-'
+      prefix === 'visio-' ? ['png', 'json'] : prefix === 'figure-'
         ? ['png', 'svg', 'json']
         : prefix === 'html-'
           ? ['png', 'html', 'json']

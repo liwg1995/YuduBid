@@ -1,10 +1,12 @@
 import ExpansionNumberInput from './ExpansionNumberInput';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { AppSwitch } from '../../../shared/ui';
 import type { ContentGenerationOptions } from '../types';
-import FigureStyleFields, { PaletteOptions } from './FigureStyleFields';
+import FigureStyleFields from './FigureStyleFields';
 import FigureOptions from './FigureOptions';
+import { vectorDefaults } from '../../../shared/utils/figureDocument.mjs';
+import { FigureDetail, VisioOptions, VisioKindPicker } from './VisioSettingsFields';
 import './figureTools.css';
 
 type Layout = 'modern' | 'classic' | 'dialog' | 'expansion';
@@ -16,7 +18,7 @@ function Field({
   children,
 }: {
   layout: Layout;
-  title: string;
+  title: ReactNode;
   hint: ReactNode;
   children: ReactNode;
 }) {
@@ -46,8 +48,18 @@ function Field({
 
 type Strategy = 'useSvgImages' | 'useAiImages' | 'useMermaidImages' | 'useHtmlImages' | 'useTechnicalDiagrams';
 
+const vectorModes = [['svg', '仅 SVG'], ['visio', '仅 Visio'], ['mixed', '混合使用']] as const;
+const policies = [
+  ['auto', '智能混合', '工程图用 Visio，要点和简单流程用 SVG。'],
+  ['svg', 'SVG 优先', '优先用 SVG，专业工程图用 Visio。'],
+  ['visio', 'Visio 优先', '优先用 Visio，要点和统计图用 SVG。'],
+  ['chapter', '按章节指定', '指定小节用 Visio，其余小节用 SVG。'],
+] as const;
+type VectorMode = typeof vectorModes[number][0];
+type Priority = typeof policies[number][0];
+
 export default function FigureSettings({
-  value, change, disabled = false, layout, imageModelAvailable, technicalDiagramAvailable, maxImages,
+  value, change, chapters = [], disabled = false, layout, imageModelAvailable, technicalDiagramAvailable, maxImages,
 }: {
   value: ContentGenerationOptions;
   change: (patch: Partial<ContentGenerationOptions>) => void;
@@ -55,8 +67,10 @@ export default function FigureSettings({
   layout: Layout;
   imageModelAvailable: boolean;
   technicalDiagramAvailable: boolean;
+  chapters?: Array<{id:string;title:string}>;
   maxImages?: number;
 }) {
+  const [query,setQuery] = useState('');
   const limitWarningId = useId();
   const sectionLimit = value.maxFiguresPerSection ?? 4;
   const expansion = layout === 'expansion';
@@ -64,6 +78,51 @@ export default function FigureSettings({
   const locked = disabled || quantity === 0;
   const everySection = quantity > 0 && !!value.illustrateEverySection;
   const group = expansion ? 'bid-figure-section modern-expand-setting-group' : 'bid-figure-section';
+
+  // 沿用项目已有的开关与分配字段，旧版 only 还会排除非矢量策略。
+  const visio = !!value.useVisioImages;
+  const legacyOnly = visio && value.visio?.priority === 'only';
+  const svg = !!value.useSvgImages && !legacyOnly;
+  const enabled = svg || visio;
+  const mode: VectorMode = visio ? (svg ? 'mixed' : 'visio') : 'svg';
+  const priority = value.visio?.priority ?? 'auto';
+  const [lastMode, setLastMode] = useState<VectorMode>('svg');
+  function selectMode(next: VectorMode) {
+    change({
+      ...(next !== 'visio' ? { visioMode: 'auto' as const } : {}),
+      ...(next !== 'svg' ? { svgMode: 'auto' as const } : {}),
+      useSvgImages: next !== 'visio', useVisioImages: next !== 'svg',
+      ...(priority === 'only' || (priority === 'chapter' && next !== 'mixed')
+        ? { visio: { ...value.visio, priority: 'auto' } } : {}),
+    });
+  }
+  function toggleVector(checked: boolean) {
+    if (checked) selectMode(lastMode);
+    else {
+      setLastMode(mode);
+      change({ useSvgImages: false, useVisioImages: false });
+    }
+  }
+  const vector = vectorDefaults(value);
+  function updateStyle(patch: Partial<ContentGenerationOptions>) {
+    const { figureTheme, figureStyle, visio } = vectorDefaults({ ...vector, ...patch });
+    change({ vectorAppearance: { figureTheme, figureStyle }, visio, svgMode: expansion && mode === 'svg' ? value.svgMode : 'auto' });
+  }
+  function updateDiagramStyle(patch: Partial<ContentGenerationOptions>) {
+    // 旧项目共用主色。首次改动时保留矢量图原有风格，避免两组配置互相覆盖。
+    change({ ...patch, vectorAppearance: value.vectorAppearance ?? {
+      figureTheme: vector.figureTheme, figureStyle: vector.figureStyle,
+    } });
+  }
+
+  const diagramStyle = <details className="svg-style-fold diagram-style-fold">
+    <summary>{value.useMermaidImages && value.useHtmlImages ? 'Mermaid 和 HTML 风格' : value.useMermaidImages ? 'Mermaid 风格' : 'HTML 风格'}</summary>
+    <fieldset disabled={locked}>
+      <FigureStyleFields svg={false} mixed style={value.figureStyle} theme={value.figureTheme || 'software'}
+        onTheme={figureTheme => updateDiagramStyle({figureTheme, figureStyle: {...value.figureStyle,color:undefined}})}
+        onChange={figureStyle => updateDiagramStyle({figureStyle})}/>
+    </fieldset>
+  </details>;
 
   function strategy(key: Strategy, title: string, hint: string, children?: ReactNode, available = true) {
     const checked = available && !!value[key];
@@ -98,14 +157,73 @@ export default function FigureSettings({
   return <>
     <section className={group} aria-label="配图策略">
       <h4>配图策略</h4>
-      {strategy('useSvgImages', '启用本地 SVG 绘图', '使用文本模型提取要点，在本地绘图，无需图片模型。',
-        <>
-          <Field layout={layout} title="图型" hint="按标题和正文匹配，或为新图统一指定图型。">
-            <FigureOptions label="图型" value={value.svgMode || 'auto'} disabled={locked}
-              onChange={svgMode => change({ svgMode })} />
+      <div className="bid-figure-strategy">
+          <Field layout={layout}
+            title={<>矢量配图<span className="vector-format-note">支持 SVG、Visio 生图</span></>}
+            hint={expansion ? "根据每节正文自动选图型，可在「配图管理」中单独调整。" : "根据每节正文自动选图型，可在「配图与版本」中单独调整。"}>
+            <AppSwitch aria-label="启用矢量配图" checked={enabled} disabled={locked} onCheckedChange={toggleVector} />
           </Field>
-        </>
-      )}
+          {enabled && <div className="bid-figure-children vector-settings">
+            <div className="vector-modes" role="group" aria-label="矢量配图方式">
+              {vectorModes.map(([key, label]) => (
+                <button type="button" key={key} disabled={locked} aria-pressed={mode === key}
+                  value={key} onClick={() => selectMode(key)}>{label}</button>
+              ))}
+            </div>
+            {expansion && mode === 'svg' && (
+              <Field layout={layout} title="图型" hint="按正文匹配，或统一指定图型。">
+                <FigureOptions label="图型" value={value.svgMode || 'auto'} disabled={locked}
+                  onChange={svgMode => change({ svgMode })} />
+              </Field>
+            )}
+            {expansion && mode === 'visio' && (
+              <Field layout={layout} title="图型" hint="可在扩写确认时逐节调整。">
+                <VisioKindPicker value={value.visioMode} settings={vector.visio} disabled={locked}
+                  onChange={visioMode => change({ visioMode })} />
+              </Field>
+            )}
+            {legacyOnly && <small>此项目沿用旧版“仅用 Visio”，其他配图方式已暂停。重新选择模式可解除限制。</small>}
+            {mode === 'mixed' && <div className="vector-policy">
+              <label>分配策略
+                <select aria-label="矢量配图分配策略" disabled={locked} value={priority}
+                  onChange={event => change({ visio: { ...value.visio, priority: event.target.value as Priority } })}>
+                  {policies.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+              <small>{policies.find(([key]) => key === priority)?.[2]}{priority !== 'chapter' && 'Visio 失败时改用 SVG。'}</small>
+            </div>}
+            {visio && priority === 'chapter' && <fieldset disabled={locked} className="vs-chapters">
+              <legend>选择 Visio 章节（已选 {chapters.filter(c=>value.visioChapters?.[c.id]===c.title).length}）</legend>
+              <small>在全篇配图比例内优先安排已选小节。已有图和概述不重复生成。</small>
+              {chapters.length ? <>
+                <input type="search" placeholder="搜索章节名称或编号" value={query} onChange={e=>setQuery(e.target.value)}/>
+                <div>{chapters.filter(c=>(c.id+' '+c.title).includes(query.trim())).map(c=>
+                  <label key={c.id}><input type="checkbox" checked={value.visioChapters?.[c.id]===c.title} onChange={e=>{
+                    const visioChapters = {...value.visioChapters};
+                    if (e.target.checked) visioChapters[c.id]=c.title;
+                    else delete visioChapters[c.id];
+                    change({visioChapters});
+                  }}/>{c.id} {c.title}</label>)}</div>
+              </> : <small>生成目录后可在正文生成配置中勾选小节。</small>}
+            </fieldset>}
+            <label className="vector-detail">配图详略
+              <FigureDetail value={vector.visio} disabled={locked} onChange={next => change({visio: next})}/>
+            </label>
+            <details className="svg-style-fold vector-style-fold">
+              <summary>矢量图风格<small>仅对新图生效</small></summary>
+              <fieldset disabled={locked}>
+                <FigureStyleFields svg={svg} vectorMode={mode}
+                  style={vector.figureStyle} theme={vector.figureTheme}
+                  onTheme={figureTheme => updateStyle({figureTheme, figureStyle: { ...vector.figureStyle, color: undefined }})}
+                  onChange={figureStyle => updateStyle({figureStyle})}/>
+                {visio && <div className="svg-style-fields">
+                  <strong className="vector-style-title">Visio 节点</strong>
+                  <VisioOptions value={vector.visio} disabled={locked} onChange={next => updateStyle({visio:next})}/>
+                </div>}
+              </fieldset>
+            </details>
+          </div>}
+        </div>
       {strategy('useAiImages', expansion ? 'AI 生图' : '启用 AI 生图',
         imageModelAvailable ? '使用已配置的图片模型生成插图，可能产生费用。' : '请先在设置中配置可用的图片模型。',
         <>
@@ -128,9 +246,10 @@ export default function FigureSettings({
           </Field>}
         </>, imageModelAvailable
       )}
-      {strategy('useMermaidImages', expansion ? 'Mermaid 图' : '启用 Mermaid 图', '适合简单流程、层级和关系图。')}
+      {strategy('useMermaidImages', expansion ? 'Mermaid 图' : '启用 Mermaid 图', '适合简单流程、层级和关系图。',
+        !value.useHtmlImages && diagramStyle)}
       {strategy('useHtmlImages', expansion ? 'HTML 配图' : '启用 HTML 生图', '根据小节内容匹配甘特图、WBS、拓扑等图型。',
-        limit('maxHtmlImages', 'HTML 配图上限')
+        <>{limit('maxHtmlImages', 'HTML 配图上限')}{diagramStyle}</>
       )}
       {strategy('useTechnicalDiagrams', expansion ? '技术图谱' : '启用技术图谱',
         technicalDiagramAvailable ? '用于架构、拓扑、数据流和复杂流程。' : '请先在技能管理启用 technical-diagram。',
@@ -139,32 +258,6 @@ export default function FigureSettings({
     </section>
     <section className={group} aria-label="全局设置">
       <h4>全局设置</h4>
-      {(value.useSvgImages || value.useMermaidImages || value.useHtmlImages) && (
-        <>
-          <Field layout={layout} title="行业预设" hint="同步新 SVG、Mermaid 和 HTML 配图的主色与字体。">
-            <select
-              aria-label="行业预设"
-              disabled={locked}
-              value={value.figureTheme || 'software'}
-              onChange={(e) =>
-                change({
-                  figureTheme: e.target.value as ContentGenerationOptions['figureTheme'],
-                  figureStyle:{...value.figureStyle,color:undefined},
-                })
-              }
-            >
-              <PaletteOptions/>
-            </select>
-          </Field>
-          <details className="svg-style-fold">
-            <summary>字体、版式与图题</summary>
-            <fieldset disabled={locked}>
-              <FigureStyleFields svg={!!value.useSvgImages} mixed={!!(value.useMermaidImages || value.useHtmlImages)} style={value.figureStyle} theme={value.figureTheme} onChange={figureStyle=>change({figureStyle})}/>
-              <small>已生成的图可在“批量配图”中选择“本地换样式”。</small>
-            </fieldset>
-          </details>
-        </>
-      )}
       <Field layout={layout} title="配图比例" hint={everySection ? '已按每节配图。关闭“每小节至少配一张图”后可调整比例。' : quantity === 0 ? '已暂停新增配图，调高比例可恢复原有选项。' : '设为 0% 时，所有小节都不再新增配图。'}>
         <div className="bid-figure-range">
           <span>{everySection ? 100 : quantity}%</span>

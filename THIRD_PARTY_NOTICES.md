@@ -273,6 +273,12 @@ YuduBid 对自己依法享有著作权的原创代码和修改内容主张相应
 
 https://github.com/liwg1995/YuduBid
 
+## Visio 设备示意图
+
+客户端依据 [NetBox Community Device Type Library 的设备定义](https://github.com/netbox-community/devicetype-library/tree/9ebe32181457a7d5cd84e5177c757c76ddb6b106/device-types) 中的型号、机箱高度和接口资料自行绘制设备示意图。设备定义采用 [CC0 1.0](https://github.com/netbox-community/devicetype-library/blob/9ebe32181457a7d5cd84e5177c757c76ddb6b106/LICENSE.txt)，随包的 `electron/assets/device-symbols/models.json` 和 `CC0-1.0.txt` 记录逐项来源和许可。
+
+图标由本项目绘制，未使用上游照片、厂商标志或原厂模具。厂商名和型号仅用于识别设备。示意图不代表厂商背书、设备选型或精确的端口布局。
+
 ---
 
-最后更新：2026年8月
+最后更新：2026年12月

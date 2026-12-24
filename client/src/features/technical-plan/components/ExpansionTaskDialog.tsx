@@ -3,9 +3,10 @@ import { AppDialog, useToast } from '../../../shared/ui';
 import { directionDetails } from '../../../shared/utils/expansionDirections.mjs';
 import type { ContentGenerationOptions, ExpansionConfirmation, ExpansionPlanRow } from '../types';
 import { expansionTableOptions } from './ExpansionSettings';
+import { VisioKindPicker } from './VisioSettingsFields';
+import { visioType } from '../../../shared/utils/visioCatalog.mjs';
 import FigureOptions, { figureNames } from './FigureOptions';
 import { directedKinds } from '../../../shared/utils/softwareFigures.mjs';
-import { ChapterModelSelect, useChapterModels } from './ChapterModels';
 import './expansionTaskDialog.css';
 
 interface Props {
@@ -26,7 +27,6 @@ const format = (value:number) => value.toLocaleString('zh-CN') + ' 字';
 
 export default function ExpansionTaskDialog({plan,options,requirement,busy,onConfirm,onCancel}:Props) {
   const {showToast} = useToast();
-  const models = useChapterModels();
   const [suggestions,setSuggestions] = useState<Record<string,string>>({});
   const [pendingId,setPendingId] = useState('');
   const [rows,setRows] = useState(plan.rows);
@@ -47,22 +47,27 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
   const invalid = rows.find(row=>!Number.isSafeInteger(row.words) || row.words<0 ||
     (row.summary && (row.words<1 || row.words>5000)) || (options.allocation==='manual' && !row.proseReady && (row.words<100 || row.words>5000)));
   const replacements = rows.filter(row=>row.replaceBody);
-  const canDraw = options.imageQuantity !== 0 && (options.useSvgImages || options.useMermaidImages ||
+  const canDraw = options.imageQuantity !== 0 && (options.useSvgImages || options.useVisioImages || options.useMermaidImages ||
     options.useTechnicalDiagrams || (options.useHtmlImages && !!options.maxHtmlImages) || (options.useAiImages && !!options.maxAiImages));
   const globalMode = options.svgMode || 'auto';
+  const canVisio = canDraw && options.useVisioImages;
+  const globalVisio = options.useSvgImages ? 'auto' : options.visioMode || 'auto';
   const canSvg = canDraw && options.useSvgImages;
   const allowFigure = canDraw && !active?.figureAtLimit;
   const selectedMode = active ? svgFor(active,globalMode) : globalMode;
   const figureLabel = (row:ExpansionPlanRow) => row.figure === 'none' ? '不配图' :
+    row.figure === 'visio' || (row.figure==='auto' && canVisio && globalVisio!=='auto')
+      ? 'Visio · ' + (visioType(row.visioMode ?? globalVisio)?.name || '智能生成') :
     row.figure === 'auto' && (!canSvg || globalMode === 'auto') ? '按全局策略' : 'SVG · ' + figureNames[svgFor(row,globalMode)];
   function chooseSvg(svgMode:SvgMode) {
     const paired = active.figure === 'flow' && directedKinds.includes(svgMode);
     editField('figure',paired ? 'flow' : 'svg');
-    update({svgMode});
+    update({svgMode,visioMode:undefined});
   }
   function changeStrategy(figure:ExpansionPlanRow['figure']) {
     editField('figure',figure);
     if (figure !== 'svg') update({svgMode:undefined});
+    if (figure !== 'visio') update({visioMode:undefined});
   }
   function editDirection(direction:string) {
     const rule = directionDetails(direction);
@@ -120,7 +125,7 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
         <div className="expansion-plan-list">
           {visible.map(row=><button key={row.id} type="button" aria-current={row===active} onClick={()=>setActiveId(row.id)}>
             <strong>{row.title}</strong>
-            <small>{row.mode}{row.modelPresetId ? ' · 已指定模型' : ''}{row.removedFigures ? ` · 移除旧图 ${row.removedFigures} 张` : ''} · {row.words || row.proseReady ? format(row.retained+row.words) : '一轮'} · {figureLabel(row)} · {row.figure==='flow'?'逐线说明表':row.table==='none'?'不加表':'按需加表'}</small>
+            <small>{row.mode}{row.removedFigures ? ` · 移除旧图 ${row.removedFigures} 张` : ''} · {row.words || row.proseReady ? format(row.retained+row.words) : '一轮'} · {figureLabel(row)} · {row.figure==='flow'?'逐线说明表':row.table==='none'?'不加表':'按需加表'}</small>
           </button>)}
           {!visible.length && <p>没有匹配的章节</p>}
         </div>
@@ -147,6 +152,7 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
               onChange={e=>changeStrategy(e.target.value as ExpansionPlanRow['figure'])}>
               <option value="none">不配图</option><option value="auto">按全局策略</option>
               {canSvg && <option value="svg">只绘制 SVG</option>}
+              {canVisio && <option value="visio">只绘制 Visio</option>}
               {canSvg && <option value="flow">SVG 连线图＋逐线表</option>}
             </select>
           </label>
@@ -158,7 +164,16 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
             </select>
           </label>
         </div>
-        {canSvg && allowFigure && <div className="expansion-plan-svg">
+        {canVisio && allowFigure && !['svg','flow'].includes(active.figure) && <div className="expansion-plan-svg">
+          <div>
+            <span>Visio 图型</span>
+            <small>{active.figure==='visio' ? '仅本节生效，配色与版式沿用全局设置。' : '选图型后本节只绘制 Visio。'}</small>
+          </div>
+          <VisioKindPicker label="本节 Visio 图型" value={active.visioMode ?? globalVisio} settings={options.visio}
+            disabled={busy} triggerText={active.figure==='none' ? '选择图型并配图' : undefined}
+            onChange={visioMode=>{changeStrategy('visio');update({visioMode});}}/>
+        </div>}
+        {canSvg && active.figure!=='visio' && allowFigure && <div className="expansion-plan-svg">
           <div>
             <span>SVG 图型</span>
             <small>{active.figure==='none' ? `全局为「${figureNames[globalMode]}」，选图型可开启本节配图。`
@@ -169,11 +184,6 @@ export default function ExpansionTaskDialog({plan,options,requirement,busy,onCon
           </div>
           <FigureOptions label="本节 SVG 图型" value={selectedMode} disabled={busy} confirmCurrent onChange={chooseSvg}
             triggerText={active.figure==='none' ? '选择图型并配图' : undefined}/>
-        </div>}
-        {(!active.proseReady || initial?.modelPresetId) && <div className="expansion-chapter-model">
-          <label>正文模型<ChapterModelSelect choices={models} value={active.modelPresetId} disabled={busy}
-            onChange={modelPresetId=>update({modelPresetId:modelPresetId || undefined})}/></label>
-          <small>{models?.failed ? '读取模型配置失败，请重新打开。' : '本节写作及自动子节只用所选模型。配图和方向解析沿用全局设置。'}</small>
         </div>}
         <small>{active.proseReady?'保留已写正文，继续处理配图或检查。':active.summary?'概述默认约 500 字，优先一段，最多两段。字数和图表以本节设置为准。':options.allocation==='manual'?'本节可写 100–5,000 字。':'填 0 表示写一轮。'}
           {active.figureAtLimit?'已有图片达到每节上限。可返回调高上限或选择重新生成。':canDraw?'配图受已启用的图型和每节上限限制。':'本次未启用配图。'}</small>

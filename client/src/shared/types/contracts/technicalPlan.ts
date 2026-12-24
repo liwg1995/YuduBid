@@ -1,3 +1,4 @@
+import type { TaskMeterSnapshot } from './taskMeter';
 import type { OutlineData, OutlineMode } from '../outline';
 
 export type TechnicalPlanStep = 'document-analysis' | 'generation-settings' | 'bid-analysis' | 'outline-generation' | 'global-facts' | 'content-edit' | 'expand';
@@ -15,19 +16,25 @@ export interface ContentGenerationOptions {
   parentMode?: 'auto' | 'leaves' | 'all';
   parentOverrides?: Record<string, 'write' | 'skip'>;
   overviewIds?: string[];
-  chapterModelIds?: Record<string, string>;
-  overviewOverrides?: Record<string, {regular?:boolean; words?:number; figure?:boolean; table?:boolean}>;
+  overviewOverrides?: Record<string, {skip?:boolean; regular?:boolean; words?:number; figure?:boolean; table?:boolean}>;
   rebuildAutoSubchapters?: boolean;
   bidGenerationScope?: 'technical' | 'complete' | 'business';
   bidderCompanyId?: string;
   bidderMaterials?: import('../../utils/bidderMaterials.mjs').BidderMaterial[];
   useSvgImages?: boolean;
+  useVisioImages?: boolean;
+  singleFigure?: { format:'none' } | { format:'visio'; kind:NonNullable<ContentGenerationOptions['visioMode']> }
+    | { format:'svg'; kind:NonNullable<ContentGenerationOptions['svgMode']> };
+  visioMode?: import('../../utils/visioCatalog.mjs').VisioType | 'auto';
+  visioChapters?: Record<string,string>;
+  visio?: import('../../utils/visioCatalog.mjs').VisioSettings;
   imageQuantity?: number;
   maxFiguresPerSection?: number;
   figureIndex?: boolean;
   svgMode?: import('../../utils/softwareFigures.mjs').SoftwareKind|'branch'|'exchange'|'integration'|'zones'|'hierarchy'|'matrix'|'roadmap'|'disaster'|'bars'|'trend'|'share'|'mesh'|'cluster'|'exploded'|'sequence'|'swimlane'|'rack'|'fishbone'|'funnel'|'wbs'|'mindmap'|'modules'|'pyramid'|'ring'|'cards'|'auto'|'info'|'diagram'|'iso'|'architecture'|'network'|'flow'|'gantt'|'org'|'timeline'|'cycle'|'dataflow';
   figureTheme?: import('../figure').FigureTheme;
   figureStyle?: import('../figure').FigureStyle;
+  vectorAppearance?: { figureTheme: import('../figure').FigureTheme; figureStyle: import('../figure').FigureStyle };
   useAiImages: boolean;
   aiImageStyle?: ContentAiImageStyle;
   maxAiImages: number;
@@ -79,17 +86,7 @@ export interface BackgroundTaskState {
   pause_requested?: boolean;
   stop_requested?: boolean;
   stats?: {
-    meter?: {
-      tokens: number;
-      input: number;
-      output: number;
-      unknown: number;
-      reported: number;
-      elapsedMs: number;
-      remainingMs?: number;
-      phased?: boolean;
-      batchMs?: Record<string, number>;
-    };
+    meter?: TaskMeterSnapshot;
     scheduleId?: string;
     lastFactFailure?: string;
     bidReview?: { mode: BidAnalysisMode; scope: string; items: BidAnalysisTasks };
@@ -144,6 +141,7 @@ export interface BackgroundTaskState {
       total?: ContentImageStats;
       ai?: ContentImageStats;
       svg?: ContentImageStats;
+      visio?: ContentImageStats;
       mermaid?: ContentImageStats;
       html?: ContentImageStats;
       diagram?: ContentImageStats;
@@ -226,7 +224,6 @@ export interface ExpansionDraft {
   sectionOptions: Record<string, {words:number; direction:string}>;
 }
 export interface ExpansionPlanRow {
-  modelPresetId?: string;
   id: string;
   title: string;
   mode: string;
@@ -239,7 +236,8 @@ export interface ExpansionPlanRow {
   retained: number;
   words: number;
   direction: string;
-  figure: 'none' | 'auto' | 'flow' | 'svg';
+  figure: 'none' | 'auto' | 'flow' | 'svg' | 'visio';
+  visioMode?: ContentGenerationOptions['visioMode'];
   figureAtLimit?: boolean;
   svgMode?: ContentGenerationOptions['svgMode'];
   table: ContentTableRequirement;
@@ -271,6 +269,7 @@ export interface ContentGenerationRuntimeState {
   review?: {
     figureFailures?: Record<string,string[]>;
     figureFailureReasons?: Record<string,Record<string,string>>;
+    failedVisioModes?: Record<string, NonNullable<ContentGenerationOptions['visioMode']>>;
     failedSvgModes?: Record<string,NonNullable<ContentGenerationOptions['svgMode']>>;
     failedSvgDirections?: Record<string,string>;
     figureDirections?: Record<string,string>;

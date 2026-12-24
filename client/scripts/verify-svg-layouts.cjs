@@ -1,3 +1,4 @@
+const { reviewed } = require('./figure-review-fixture.cjs');
 const { app } = require('electron');
 const assert = require('node:assert/strict'),
   os = require('node:os'),
@@ -178,7 +179,7 @@ async function checkSoftware(figures) {
     const { payload, content } = softwareCase(kind, 3);
     const image = await figures.draw({
       app,
-      aiService: { collectJsonResponse: async () => payload },
+      aiService: { collectJsonResponse: async req => req.logTitle === '配图正文复核' ? reviewed(payload) : payload },
       title: payload.title,
       content,
       kind: 'auto',
@@ -276,7 +277,7 @@ app
     const kinds = [...Object.keys(layouts), 'info', 'diagram'];
     const errors = [];
     for (const kind of kinds) {
-      for (const n of [3, 4, 5]) {
+      for (const n of kind === 'mesh' ? [2, 3, 4, 5, 6] : [3, 4, 5]) {
         let payload = {
           title: (layouts[kind] || kind).split('，')[0],
           items: Array.from({ length: n }, (_, i) => ({
@@ -331,7 +332,7 @@ app
             }
             const fig = await figures.draw({
               app,
-              aiService: { collectJsonResponse: async () => payload },
+              aiService: { collectJsonResponse: async req => req.logTitle === '配图正文复核' ? reviewed(payload) : payload },
               title: payload.title,
               content,
               kind,
@@ -382,6 +383,10 @@ app
     assert.deepEqual(doc.warnings, []);
     const xml = new (require('adm-zip'))(doc.buffer).readAsText('word/document.xml');
     assert.equal((xml.match(/<w:drawing>/g) || []).length, kinds.length);
+    if (process.env.SVG_SAMPLE_DIR) {
+      fs.mkdirSync(process.env.SVG_SAMPLE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(process.env.SVG_SAMPLE_DIR, 'catalog.docx'), doc.buffer);
+    }
     console.log(kinds.length + ' 种图型均已嵌入 Word', dir);
     app.quit();
   })

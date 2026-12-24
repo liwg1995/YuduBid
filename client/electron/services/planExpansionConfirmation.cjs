@@ -2,6 +2,7 @@ const { expansionArtwork, figureBlocks } = require('../../src/shared/utils/figur
 const { createHash } = require('node:crypto');
 const { expansionWords } = require('../../src/shared/utils/expansionText.mjs');
 const { directedKinds } = require('../../src/shared/utils/softwareFigures.mjs');
+const { visioType } = require('../../src/shared/utils/visioCatalog.mjs');
 const { layouts } = require('./bidFigureLayouts.cjs');
 const { directionDetails, retrySvgMode } = require('../../src/shared/utils/expansionDirections.mjs');
 
@@ -52,12 +53,15 @@ function readConfirmation(plan,selected,completed,options,rebuilds) {
     const row = plan.rows[index];
     if (!row || row.id !== item.id || typeof row.summary !== 'boolean' || typeof row.direction !== 'string' || row.direction.length > 12000 ||
         !Number.isSafeInteger(row.words) || row.words < 0 ||
-        !['none','auto','flow','svg'].includes(row.figure) || !['none','light','moderate','heavy'].includes(row.table))
+        !['none','auto','flow','svg','visio'].includes(row.figure) || !['none','light','moderate','heavy'].includes(row.table))
       throw Error('扩写任务的章节或参数无效，请重新确认。');
     if (row.summary && (!options.overviewIds.includes(item.id) || row.words < 1 || row.words > 5000))
       throw Error('请核对概述的范围和字数。');
     if (options.allocation === 'manual' && !row.proseReady && (row.words < 100 || row.words > 5000))
       throw Error('逐节指定字数须为 100–5000 的整数。');
+    const visioMode = row.figure==='visio' ? row.visioMode ?? options.visioMode ?? 'auto' : undefined;
+    if (row.figure==='visio' && (!options.useVisioImages || !options.imageQuantity ||
+        (visioMode!=='auto' && !visioType(visioMode)))) throw Error('请启用 Visio 配图并选择有效的图型。');
     const explicitSvg = row.figure==='svg' || row.figure==='flow';
     if (explicitSvg && (!options.useSvgImages || !options.imageQuantity))
       throw Error('请先开启本地 SVG 绘图并设置配图比例。');
@@ -65,8 +69,7 @@ function readConfirmation(plan,selected,completed,options,rebuilds) {
     if (explicitSvg && !validMode(svgMode))
       throw Error('本节 SVG 图型无效，请重新选择。');
     if (row.figure==='flow' && !directedKinds.includes(svgMode)) svgMode='sequence';
-    const modelPresetId = require('./chapterTextModel.cjs').presetId(row.modelPresetId);
-    rows[item.id] = {...(modelPresetId && {modelPresetId}),direction:row.direction.trim(),words:row.words,figure:row.figure,svgMode,table:row.table,summary:row.summary===true};
+    rows[item.id] = {direction:row.direction.trim(),words:row.words,figure:row.figure,svgMode,visioMode,table:row.table,summary:row.summary===true};
   }
   return rows;
 }
@@ -75,7 +78,7 @@ function confirmedDirection(row) {
   const details = directionDetails(row.direction);
   // 确认框的结构化选择是最终要求，不再从旧方向文字反推开关。
   return {...details, noFigure:row.figure==='none', flowTable:row.figure==='flow', noTable:row.table==='none',
-    wantsFigure:row.figure==='svg' || row.figure==='flow' || (row.figure==='auto' && details.wantsFigure), summaryWords:row.summary ? row.words : undefined};
+    wantsFigure:row.figure==='visio' || row.figure==='svg' || row.figure==='flow' || (row.figure==='auto' && details.wantsFigure), summaryWords:row.summary ? row.words : undefined};
 }
 
 function tableFor(options,index,count) {
@@ -85,7 +88,7 @@ function tableFor(options,index,count) {
 
 function previewConfirmation({selected,completed,confirmedRows,options,summaries,phases,directions,figureIds,atLimit,preservedFigures,tables,batchReplace,replaceSource,rewriting,skippedWords,rebuilds}) {
   const rows = [];
-  const canDraw = options.imageQuantity && (options.useMermaidImages || options.useSvgImages || options.useTechnicalDiagrams ||
+  const canDraw = options.imageQuantity && (options.useMermaidImages || options.useSvgImages || options.useVisioImages || options.useTechnicalDiagrams ||
     (options.useAiImages && options.maxAiImages) || (options.useHtmlImages && options.maxHtmlImages));
   let fixedWords = skippedWords;
   for (const {item,added,numberedTitle} of selected) {
@@ -109,13 +112,15 @@ function previewConfirmation({selected,completed,confirmedRows,options,summaries
     const words = proseReady ? Math.max(0,expansionWords(prepared) - (phase.plan && !batchReplace ? expansionWords(item.content) : 0))
       : phase?.targetWords || 0;
     const figure = !canDraw || !figureIds.has(id) ? 'none'
+      : options.useVisioImages && preservedFigures.get(id)?.figure==='visio' ? 'visio'
       : options.useSvgImages && instruction.flowTable ? 'flow' : options.useSvgImages && preservedFigures.get(id)?.figure==='svg' ? 'svg' : 'auto';
-    rows.push({id,title:numberedTitle,modelPresetId:confirmedRows?.[id]?.modelPresetId,summary:!!summary,replaceBody:replaceSource || !!summary?.replaceBody,retained,proseReady,
+    rows.push({id,title:numberedTitle,summary:!!summary,replaceBody:replaceSource || !!summary?.replaceBody,retained,proseReady,
       ordinary:summary && !proseReady && !phase?.proseSaved ? {retained:ordinaryRetained,replaceBody:replaceSource,mode:ordinaryMode,removedFigures:ordinaryRemoved} : undefined,
       removedFigures:summary?.replaceBody ? figureBlocks(item.content || '').length : ordinaryRemoved,
       rebuild:rebuild ? {titles:rebuild.children.map(child=>child.title),count:rebuild.count} : undefined,
       mode:rebuild ? '重建自动下级' : proseReady ? '正文已写好' : summary ? summary.replaceBody ? '重写概述' : '追加概述' : ordinaryMode,
       words:summary?.words ?? words,direction:instruction.direction,figure,figureAtLimit:atLimit.has(id),
+      visioMode:figure==='visio' ? preservedFigures.get(id)?.visioMode : undefined,
       svgMode:figure==='svg' || figure==='flow' ? preservedFigures.get(id)?.svgMode : undefined,
       table:instruction.noTable || figure==='flow' ? 'none' : tables.get(id) ?? 'none'});
   }

@@ -1,0 +1,79 @@
+.visio-settings {
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  container: visio / inline-size;
+}
+.visio-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.visio-panel .svg-style-fields { margin: 0; }
+.visio-options {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-block: 4px;
+}
+.visio-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.vector-style-fold .visio-options {
+  display: grid;
+  grid-template-columns: subgrid;
+  gap: 10px 20px;
+}
+.vector-style-fold .visio-options label {
+  display: grid;
+  grid-template-columns: 5.25em auto;
+  gap: 8px;
+  justify-content: start;
+  color: var(--yb-text);
+}
+@container figure-style (max-width: 315px) {
+  .vector-style-fold .visio-options { grid-template-columns: 1fr; }
+}
+@container visio (max-width: 394px) {
+  .visio-options { flex-direction: column; }
+  .visio-options label { justify-content: space-between; }
+}
+@container visio (max-width: 360px) {
+  .visio-panel .svg-style-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+:root body .vs-dialog { width: min(1100px, 94vw); max-width: 94vw; }
+.vs-body { display:grid; grid-template-columns:minmax(300px, 38%) minmax(0,1fr); gap:18px; height:min(65vh,690px); min-height:0; }
+.vs-controls,.vs-preview { overflow:auto; padding: 4px 10px 8px 2px; margin:0; border:0; min-width:0; }
+.vs-preview { text-align:center; background:var(--yb-control-bg); padding:12px; border-radius:8px; }
+.vs-preview img { width:100%; display:block; margin-top:10px; }
+.vs-actions,.vs-row { display:flex; gap:6px; align-items:flex-start; }
+.vs-actions { margin:12px 0; flex-wrap:wrap; }
+.vs-list { display:grid; gap:6px; min-width:0; flex:1; }
+.vs-row { padding-left:6px; border-left:2px solid var(--yb-border); }
+.vs-list span { color:var(--yb-text-soft); font-size:12px; }
+.vs-list input { display:block; width:100%; min-width:0; box-sizing:border-box; padding:7px; color:var(--yb-text); border:1px solid var(--yb-control-border); background:var(--yb-control-bg); border-radius:5px; }
+@media(max-width:660px) { .vs-body { grid-template-columns:1fr; grid-template-rows: 1fr 1fr; } }
+
+.vs-chapters { display:grid; gap:8px; padding:10px; border:1px solid var(--yb-border); border-radius:8px; min-width:0; }
+.vs-chapters > div { max-height:180px; overflow:auto; }
+.vs-chapters label { display:flex; align-items:center; gap:8px; padding:5px; overflow-wrap:anywhere; }
+.vs-chapters input[type=checkbox] { width:15px; height:15px; flex:none; accent-color:var(--yb-primary); }
+.vs-chapters input[type=search] { padding:7px; border:1px solid var(--yb-control-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-text); }
+
+.vs-tabs { position:sticky; top:-4px; z-index:1; display:flex; gap:6px; padding:4px 0 8px; background:var(--yb-panel-bg,var(--yb-control-bg)); }
+.vs-tabs button { flex:1; }
+.vs-tabs button[aria-pressed=true] { color:var(--yb-primary); border-color:var(--yb-primary); }
+.vs-controls .vs-actions button { flex:1; }
+@container visio (min-width:310px) {
+  .vs-controls .visio-panel .svg-style-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

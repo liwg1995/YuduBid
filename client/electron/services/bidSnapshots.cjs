@@ -152,9 +152,12 @@ function createBidSnapshots(app, db) {
       fs.rmSync(tmp, { force: true, recursive: true });
     }
   }
-  function readSnapshot(id) {
+  function snapshotPath(id) {
     if (typeof id !== 'string' || !uuid.test(id)) throw Error('无效快照');
-    const source = path.join(root, id);
+    return path.join(root, id);
+  }
+  function readSnapshot(id) {
+    const source = snapshotPath(id);
     const meta = JSON.parse(fs.readFileSync(path.join(source, 'meta.json'), 'utf8'));
     const state = fs.readFileSync(path.join(source, 'state.gz'));
     if (digest(state) !== meta.checksum || fingerprint(source) !== meta.files)
@@ -241,7 +244,12 @@ function createBidSnapshots(app, db) {
       throw Error('请先暂停或停止项目任务。');
     if (action === 'create') save('手动保存');
     else if (action === 'restore') restore(id);
-    else throw Error('不支持的快照操作');
+    else if (action === 'delete' || action === 'clear') {
+      if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) throw Error('快照目录不能是符号链接');
+      // 允许删除损坏的快照，保留恢复过程的临时备份。
+      const targets = action === 'clear' ? list() : [{ id }];
+      for (const target of targets) fs.rmSync(snapshotPath(target.id), { recursive: true, force: true });
+    } else throw Error('不支持的快照操作');
     return list();
   }
   return {

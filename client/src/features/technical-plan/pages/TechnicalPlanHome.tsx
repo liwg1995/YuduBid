@@ -1,5 +1,7 @@
+import { PAPER_DIMENSIONS } from '../../../shared/types/exportFormat';
+import { contentArea } from '../../../shared/utils/templateTable.mjs';
 import './planWorkspace.css';
-import { contentChapters } from '../../../shared/utils/planChapters.mjs';
+import { contentChapters, skipsOverview } from '../../../shared/utils/planChapters.mjs';
 import { launchGeneration, type LaunchGeneration } from '../services/generationLaunch';
 import { useFigureCheck } from '../components/useFigureCheck';
 import { repeatedParagraphs } from '../../../shared/utils/expansionText.mjs';
@@ -314,9 +316,11 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const hasOriginalPlan = Boolean(state.originalPlanFile);
   const [originalPlanBusy, setOriginalPlanBusy] = useState(false);
   const outlineLeaves = useMemo(() => state.outlineData?.outline ? contentChapters(state.outlineData.outline) : [], [state.outlineData]);
+  const writableChapters = useMemo(() => outlineLeaves.filter(item => !skipsOverview(item, state.contentGenerationOptions?.overviewOverrides)),
+    [outlineLeaves, state.contentGenerationOptions?.overviewOverrides]);
   const generatedLeaves = useMemo(
-    () => outlineLeaves.filter((item) => getLeafContent(item, state.contentGenerationSections).trim()),
-    [outlineLeaves, state.contentGenerationSections],
+    () => writableChapters.filter((item) => getLeafContent(item, state.contentGenerationSections).trim()),
+    [writableChapters, state.contentGenerationSections],
   );
   const generatedLeafIdSet = useMemo(() => new Set(generatedLeaves.map((item) => item.id)), [generatedLeaves]);
   const selectedExpandLeaves = useMemo(
@@ -459,7 +463,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     setExpandConcurrency(Math.max(1, Math.round(Number(savedOptions?.contentConcurrency || 3))));
     setExpandConsistencyAudit(savedOptions?.enableConsistencyAudit ?? true);
     setExpandTableRequirement(savedOptions?.tableRequirement || 'none');
-    setExpandFigures({illustrateEverySection:savedOptions?.illustrateEverySection,maxFiguresPerSection:savedOptions?.maxFiguresPerSection,figureIndex:savedOptions?.figureIndex,useSvgImages:savedOptions?.useSvgImages ?? true, imageQuantity:savedOptions?.imageQuantity ?? (savedOptions ? 100 : 30),svgMode:savedOptions?.svgMode,figureTheme:savedOptions?.figureTheme,figureStyle:savedOptions?.figureStyle});
+    setExpandFigures({visioMode:savedOptions?.visioMode,useVisioImages:savedOptions?.useVisioImages,visio:savedOptions?.visio,visioChapters:savedOptions?.visioChapters,vectorAppearance:savedOptions?.vectorAppearance,illustrateEverySection:savedOptions?.illustrateEverySection,maxFiguresPerSection:savedOptions?.maxFiguresPerSection,figureIndex:savedOptions?.figureIndex,useSvgImages:savedOptions?.useSvgImages ?? true, imageQuantity:savedOptions?.imageQuantity ?? (savedOptions ? 100 : 30),svgMode:savedOptions?.svgMode,figureTheme:savedOptions?.figureTheme,figureStyle:savedOptions?.figureStyle});
     setExpandUseMermaidImages(Boolean(savedOptions?.useMermaidImages ?? false));
     setExpandUseHtmlImages(Boolean(savedOptions?.useHtmlImages ?? false));
     setExpandMaxHtmlImages(Math.max(0, Math.min(30, Math.round(Number(savedOptions?.maxHtmlImages ?? 10) || 0))));
@@ -698,7 +702,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     if (!bidAnalysisReady) nextAction = 'bid-analysis';
     else if (!state.outlineData?.outline?.length) nextAction = 'outline-generation';
     else if (!globalFactsReady) nextAction = 'global-facts';
-    else if (!outlineLeaves.length || generatedLeaves.length < outlineLeaves.length || state.contentGenerationTask?.status !== 'success') nextAction = 'content-generation';
+    else if (generatedLeaves.length < writableChapters.length || state.contentGenerationTask?.status !== 'success') nextAction = 'content-generation';
     else nextAction = 'completed';
 
     const nextTask = nextAction === 'bid-analysis' ? state.bidAnalysisTask
@@ -714,7 +718,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
 
     if (nextAction === 'completed') {
       setAgentContinuousStatus('completed');
-      setAgentContinuousMessage(`连续执行已完成：${generatedLeaves.length}/${outlineLeaves.length} 个正文小节已生成。请复核内容后手动导出。`);
+      setAgentContinuousMessage(`连续执行已完成：${generatedLeaves.length}/${writableChapters.length} 个正文小节已生成。请复核内容后手动导出。`);
       switchStep('content-edit');
       showToast('技术方案连续执行已完成，请复核正文', 'success');
       return;
@@ -743,6 +747,12 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         } else {
           const config = await window.yibiao?.config.load();
           const savedOptions = state.contentGenerationOptions;
+          if (outlineLeaves.some(item => skipsOverview(item, savedOptions?.overviewOverrides) && item.content?.trim())) {
+            setAgentContinuousStatus('blocked');
+            setAgentContinuousMessage('设为「为空」的章节仍有正文，请在正文生成配置中确认是否清空。');
+            switchStep('content-edit');
+            return;
+          }
           const imageAvailable = config?.image_model?.status === 'available';
           const diagramAvailable = Boolean(config?.skill_settings?.skills?.['technical-diagram']?.enabled);
           const generationOptions: ContentGenerationOptions = {
@@ -774,7 +784,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         agentContinuousLaunchingRef.current = false;
       }
     })();
-  }, [agentContinuousStatus, bidAnalysisReady, generatedLeaves.length, globalFactsReady, outlineLeaves.length, projectId, hasOriginalPlan, scope, state.bidAnalysisMode, state.bidAnalysisTask, state.contentGenerationOptions, state.contentGenerationTask, state.revisionTask, state.scheduleTask, state.globalFactsTask, state.outlineData, state.outlineGenerationTask, state.outlineMode, state.referenceKnowledgeDocumentIds, state.responseFileRequirements, workflowKind]);
+  }, [agentContinuousStatus, bidAnalysisReady, generatedLeaves.length, writableChapters.length, globalFactsReady, outlineLeaves.length, projectId, hasOriginalPlan, scope, state.bidAnalysisMode, state.bidAnalysisTask, state.contentGenerationOptions, state.contentGenerationTask, state.revisionTask, state.scheduleTask, state.globalFactsTask, state.outlineData, state.outlineGenerationTask, state.outlineMode, state.referenceKnowledgeDocumentIds, state.responseFileRequirements, workflowKind]);
 
   const startExpandOnly = async () => {
     if (!state.outlineData?.outline?.length) {
@@ -805,6 +815,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     const normalizedTargetWords = Math.max(0, Math.round(Number(expandTargetWords) || 0));
     const normalizedConcurrency = Math.max(1, Math.round(Number(expandConcurrency) || 1));
     const savedOptions: ContentGenerationOptions = {
+      overviewOverrides: state.contentGenerationOptions?.overviewOverrides,
       useAiImages: expandUseAiImages && expandImageModelAvailable,
       aiImageStyle: state.contentGenerationOptions?.aiImageStyle ?? 'auto',
       maxAiImages: expandUseAiImages ? Math.max(0, Math.min(Math.round(Number(expandMaxAiImages) || 0), selectedExpandLeaves.length)) : 0,
@@ -1119,9 +1130,20 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
     const leaves = contentChapters(exportOutline);
     const repeated = repeatedParagraphs(leaves);
-    if (!await figureCheck.check(leaves.map(item => item.id))) return;
+    const config = mode==='custom-template' ? template?.config : undefined;
+    const area = config && contentArea(config.page,PAPER_DIMENSIONS[config.page.paper_size]);
+    const printArea = {
+      width: area && config ? Math.floor(area.width/15*config.image.max_width_percent/100)*25.4/96 : 156,
+      height: Math.min(222, area ? area.height*25.4/1440-25 : Infinity),
+    };
+    if (!await figureCheck.check(leaves.map(item => item.id),printArea,config?.page.two_column)) return;
     const issues = [
-      { label: '正文为空', rows: leaves.filter(item => !item.content?.trim()) },
+      { label: '正文含待补充内容', rows: leaves.filter(item => /(?:待补充|待填写|未完待续|正在编写当中|暂未完成|【占位】)/.test(item.content || '')) },
+      { label: '图题编号重复', rows: leaves.filter(item => {
+        const numbers = [...(item.content || '').matchAll(/^\s*\*?图\s*(\d+(?:[-.]\d+)*)[：:\s]/gm)].map(m=>m[1]);
+        return numbers.length !== new Set(numbers).size;
+      }) },
+      { label: '正文为空', rows: leaves.filter(item => !item.content?.trim() && !skipsOverview(item, state.contentGenerationOptions?.overviewOverrides)) },
       { label: '正文输出被截断，请重试', rows: leaves.filter(item => state.contentGenerationSections[item.id]?.error?.includes('截断')) },
       { label: '生成异常', rows: leaves.filter(item => state.contentGenerationSections[item.id]?.status === 'error' && !state.contentGenerationSections[item.id]?.error?.includes('截断')) },
       { label: '存在跨节重复段落', rows: leaves.filter(item => repeated.has(item.id)) },
@@ -1171,6 +1193,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         includeToc: !outlineOverride && !includeScoringResponse && includeToc,
         figureIndex: state.contentGenerationOptions?.figureIndex,
         exportFormat: template?.config,
+        singleColumn: figureCheck.singleColumn.current,
         templateId: template?.templateId,
         workflowKind,
         projectId,
@@ -1298,12 +1321,12 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
   };
 
-  const saveChapterContent = async (item: OutlineItem, content: string, discardFigureFailure = false) => {
+  const saveChapterContent = async (item: OutlineItem, content: string, discardFigureFailure = false, leaveOverviewBlank = false) => {
     if (!state.outlineData?.outline?.length) {
       throw new Error('当前没有可保存的目录');
     }
 
-    const saved = await window.yibiao?.technicalPlan.saveChapterContent({ workflowKind, projectId, nodeId: item.id, content, expectedContent:item.content || '', expectedChapterKey:item.chapterKey, discardFigureFailure });
+    const saved = await window.yibiao?.technicalPlan.saveChapterContent({ workflowKind, projectId, nodeId: item.id, content, expectedContent:item.content || '', expectedChapterKey:item.chapterKey, discardFigureFailure, leaveOverviewBlank });
     if (saved) setState((prev) => ({ ...prev, ...saved }));
   };
 
@@ -1425,7 +1448,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       : step === 'generation-settings' ? Boolean(state.generationSettingsSnapshot)
       : step === 'outline-generation' ? Boolean(state.outlineData?.outline?.length)
       : step === 'global-facts' ? Boolean(state.globalFacts.length) && task?.status === 'success'
-      : step === 'content-edit' ? leaves.length > 0 && leaves.every((item) => item.content?.trim()) && task?.status === 'success'
+      : step === 'content-edit' ? leaves.length > 0 && leaves.every((item) => skipsOverview(item, state.contentGenerationOptions?.overviewOverrides) || item.content?.trim()) && task?.status === 'success'
       : task?.status === 'success';
     return complete ? 'success' : 'pending';
   }
@@ -1682,7 +1705,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
 
       {state.step === 'generation-settings' && (
-        <GenerationSettingsPage
+        <GenerationSettingsPage chapters={outlineLeaves}
           openKnowledge={openKnowledge}
           options={state.contentGenerationOptions}
           initialTemplateId={state.initialExportTemplateId}
@@ -1812,6 +1835,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           outlineData={state.outlineData}
           task={state.contentGenerationTask}
           contentGenerationOptions={state.contentGenerationOptions}
+          previousFigureId={state.contentGenerationRuntime?.target_item_id}
+          previousFigure={state.contentGenerationRuntime?.generation_options?.singleFigure}
           sections={state.contentGenerationSections}
           onDraftDirtyChange={reportDraftDirty}
           onSelectedItemChange={setContentEditSelectedItemId}
@@ -1871,7 +1896,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             <section className="modern-expand-settings">
               <div className="modern-expand-panel-head"><div><h3>扩写参数</h3><p>按目标控制篇幅，按内容需要添加图示。</p></div></div>
               <div className="modern-expand-setting-scroll">
-                <ExpansionSettings options={{...expandFigures,minimumWords:expandTargetWords,tableRequirement:expandTableRequirement,contentConcurrency:expandConcurrency,useMermaidImages:expandUseMermaidImages,useHtmlImages:expandUseHtmlImages,maxHtmlImages:expandMaxHtmlImages,useTechnicalDiagrams:expandUseTechnicalDiagrams,useAiImages:expandUseAiImages,maxAiImages:expandMaxAiImages,enableConsistencyAudit:expandConsistencyAudit}} disabled={expandStarting || isContentGenerating || isContentPaused} selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable} imageModelAvailable={expandImageModelAvailable} onChange={options=>{setExpandFigures({illustrateEverySection:options.illustrateEverySection,maxFiguresPerSection:options.maxFiguresPerSection,figureIndex:options.figureIndex,useSvgImages:options.useSvgImages,imageQuantity:options.imageQuantity,svgMode:options.svgMode,figureTheme:options.figureTheme,figureStyle:options.figureStyle});setExpandTargetWords(options.minimumWords||0);setExpandTableRequirement(options.tableRequirement||'moderate');setExpandConcurrency(options.contentConcurrency||3);setExpandUseMermaidImages(Boolean(options.useMermaidImages));setExpandUseHtmlImages(Boolean(options.useHtmlImages));setExpandMaxHtmlImages(options.maxHtmlImages||0);setExpandUseTechnicalDiagrams(Boolean(options.useTechnicalDiagrams));setExpandUseAiImages(Boolean(options.useAiImages));setExpandMaxAiImages(options.maxAiImages||0);setExpandConsistencyAudit(Boolean(options.enableConsistencyAudit));}}/>
+                <ExpansionSettings chapters={selectedExpandLeaves} options={{...expandFigures,minimumWords:expandTargetWords,tableRequirement:expandTableRequirement,contentConcurrency:expandConcurrency,useMermaidImages:expandUseMermaidImages,useHtmlImages:expandUseHtmlImages,maxHtmlImages:expandMaxHtmlImages,useTechnicalDiagrams:expandUseTechnicalDiagrams,useAiImages:expandUseAiImages,maxAiImages:expandMaxAiImages,enableConsistencyAudit:expandConsistencyAudit}} disabled={expandStarting || isContentGenerating || isContentPaused} selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable} imageModelAvailable={expandImageModelAvailable} onChange={options=>{setExpandFigures({useVisioImages:options.useVisioImages,visio:options.visio,visioChapters:options.visioChapters,vectorAppearance:options.vectorAppearance,illustrateEverySection:options.illustrateEverySection,maxFiguresPerSection:options.maxFiguresPerSection,figureIndex:options.figureIndex,useSvgImages:options.useSvgImages,imageQuantity:options.imageQuantity,svgMode:options.svgMode,figureTheme:options.figureTheme,figureStyle:options.figureStyle});setExpandTargetWords(options.minimumWords||0);setExpandTableRequirement(options.tableRequirement||'moderate');setExpandConcurrency(options.contentConcurrency||3);setExpandUseMermaidImages(Boolean(options.useMermaidImages));setExpandUseHtmlImages(Boolean(options.useHtmlImages));setExpandMaxHtmlImages(options.maxHtmlImages||0);setExpandUseTechnicalDiagrams(Boolean(options.useTechnicalDiagrams));setExpandUseAiImages(Boolean(options.useAiImages));setExpandMaxAiImages(options.maxAiImages||0);setExpandConsistencyAudit(Boolean(options.enableConsistencyAudit));}}/>
               </div>
             </section>
           </div>
@@ -2396,14 +2421,14 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
   };
 
   const deleteProject = async (project: TechnicalPlanProject) => {
-    if ((project.id === 'default' && project.workflowKind !== 'existing-plan-expansion') || projectActionRef.current) return;
+    if (projectActionRef.current) return;
     projectActionRef.current = true;
     setProjectAction('delete');
     try {
       const accepted = await confirm({
         title: '删除项目？',
-        description: `删除“${project.name}”将同时移除该项目的招标文件、解析结果、目录、正文和项目快照，此操作无法撤销。`,
-        confirmLabel: '删除项目',
+        description: `将永久删除${project.id === 'default' ? '历史项目' : '项目'}“${project.name}”及其导入文件、解析结果、目录、正文和全部快照。此操作无法撤销。`,
+        confirmLabel: '确认删除',
         danger: true,
       });
       if (!accepted) return;
@@ -2526,11 +2551,9 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
                 </button>
               )}
               <button type="button" className="secondary-action" disabled={Boolean(projectAction)} onClick={() => setSnapshotProject(project)}>项目快照</button>
-              {(project.id !== 'default' || project.workflowKind === 'existing-plan-expansion') && (
-                <button type="button" className="secondary-action danger-action" onClick={() => deleteProject(project)}>
-                  删除
-                </button>
-              )}
+              <button type="button" className="secondary-action danger-action" disabled={Boolean(projectAction)} onClick={() => deleteProject(project)}>
+                删除
+              </button>
               <button type="button" className="primary-action" onClick={() => enterProject(project)}>
                 进入项目
               </button>

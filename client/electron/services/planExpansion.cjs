@@ -212,12 +212,14 @@ function expansionInsertion(item, anchor, xml) {
   return [...removal, {offset:anchor.insertion, xml}];
 }
 
-function insertExpansionXml(original, inserts) {
+function insertExpansionXml(original, inserts, insertedRanges) {
   // Several new headings and their prose can share the preceding original section's anchor.
   const parts = [];
-  let cursor = 0;
+  let cursor = 0, delta = 0;
   for (const { offset, end = offset, xml } of inserts.slice().sort((a,b)=>a.offset-b.offset || Number(!!a.end)-Number(!!b.end))) {
     if (offset < cursor) throw Error('原稿段落范围重叠，请重新检查目录。');
+    if (xml) insertedRanges?.push({start:offset+delta,end:offset+delta+xml.length});
+    delta += (xml?.length || 0) - (end-offset);
     parts.push(original.slice(cursor,offset),xml);
     cursor = end;
   }
@@ -237,7 +239,7 @@ function buildPreservedDocx(filePath, outlineData) {
     return expansionInsertion(item, anchor, heading + body);
   });
   if (!inserts.length) return fs.readFileSync(filePath);
-  const xml = insertExpansionXml(source.xml, inserts);
+  const xml = require('./planExpansionTableFormatting.cjs').keepLongTableRows(insertExpansionXml(source.xml, inserts));
   source.zip.updateFile('word/document.xml', Buffer.from(xml, 'utf-8'));
   return source.zip.toBuffer();
 }

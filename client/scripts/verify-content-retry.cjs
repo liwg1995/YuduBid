@@ -23,6 +23,7 @@ async function verify() {
     },
     collectJsonResponse: async req => {
       calls.push(req.logTitle);
+      if (req.logTitle==='Visio 配图') return require('../src/shared/utils/visioCatalog.mjs').visioExample('architecture');
       if (req.logTitle !== 'SVG 配图') return req.normalizer ? req.normalizer({}) : {};
       if (pause) { pause(); pause = undefined; }
       if (fail) throw Error('本地模拟配图失败');
@@ -140,6 +141,21 @@ async function verify() {
     assert(calls.some(call => call?.startsWith('正文生成-3-')));
     assert(!calls.some(call => call?.startsWith('正文生成-2-')));
     console.log('通过 不可用生图模型不触发写作，完整继续仍生成空缺正文并执行审计');
+    const last = read();
+    store.updateTechnicalPlan({contentGenerationSections:{...last.contentGenerationSections,
+      1:{status:'error',error:'Visio 配图失败：图型不符',content:last.outlineData.outline[0].content}}});
+    const retryVisio=request('figure',['1']);
+    Object.assign(retryVisio.items[0],{kind:'visio',visioMode:'wrong'});
+    assert.throws(()=>service.retryContentGeneration(retryVisio),/有效的 Visio/);
+    calls.length=0;
+    retryVisio.items[0].visioMode='architecture';
+    service.retryContentGeneration(retryVisio);
+    const fixed=await settled();
+    assert.deepEqual(calls,['Visio 配图']);
+    assert.match(fixed.outlineData.outline[0].content,/yibiao-illustration:visio/);
+    assert.equal(fixed.contentGenerationSections[1].status,'success');
+    assert.equal(fixed.contentGenerationOptions.imageQuantity,0);
+    console.log('通过 仅重试失败 Visio 时指定图型，保留禁用全篇配图的设置');
   } finally { database.close(); }
 }
 app.whenReady().then(verify).then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1); });

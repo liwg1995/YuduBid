@@ -332,9 +332,22 @@ async function renderHtmlToPng(source, signal, appearance) {
       console.warn(`[html-illustration] layout rejected: canvas=${layout.width}x${layout.height}, text=${layout.text}, issues=${layout.issues.join('；')}, warnings=${layout.warnings.join('；')}`);
       throw new Error(`HTML 图排版需修复：${layout.issues.join('；')}`);
     }
-    const image = await win.webContents.capturePage({ x: 0, y: 0, width: WIDTH, height: HEIGHT });
-    if (image.isEmpty()) throw new Error('HTML 图截图为空');
-    return { html, png: image.toPNG(), layoutWarnings: layout.warnings, smallestFont:layout.smallestFont };
+    // 隐藏窗口中排版完成时，合成器仍可能返回换色前的画面。跨帧确认后再保存。
+    let previous;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt) await win.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
+      signal?.throwIfAborted();
+      const image = await win.webContents.capturePage({ x: 0, y: 0, width: WIDTH, height: HEIGHT });
+      if (image.isEmpty()) throw new Error('HTML 图截图为空');
+      if (!appearance) return { html, png: image.toPNG(), layoutWarnings: layout.warnings, smallestFont:layout.smallestFont };
+      const pixels = image.toBitmap();
+      if (previous?.equals(pixels)) {
+        if (attempt > 1) console.debug('[html-illustration] 换色后画面已稳定', { frames: attempt + 1 });
+        return { html, png: image.toPNG(), layoutWarnings: layout.warnings, smallestFont:layout.smallestFont };
+      }
+      previous = pixels;
+    }
+    throw new Error('HTML 图画面尚未稳定，请检查是否包含动态效果');
   }, signal);
 }
 

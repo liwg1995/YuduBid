@@ -52,6 +52,7 @@ function createTaskMeter(previous, clock = Date.now) {
   const timer = createWorkTimer(old);
   const start = clock();
   const usage = {
+    requests: old?.requests || 0,
     tokens: old?.tokens || 0,
     input: old?.input || 0,
     output: old?.output || 0,
@@ -99,6 +100,6 @@ function createTaskMeter(previous, clock = Date.now) {
         : undefined;
     return { ...usage, elapsedMs, remainingMs };
   }
-  return { onUsage, snapshot };
+  return { onRequestStart() { usage.requests++; }, onUsage, snapshot };
 }
 module.exports = { createTaskMeter };

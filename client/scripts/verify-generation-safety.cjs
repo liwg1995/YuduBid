@@ -59,7 +59,7 @@ async function fixture(run) {
       chat: async () => '新正文。',
     };
     const kb = {};
-    const config = { text_model_presets: { entries: [{ id: 'special', config: {
+    const config = { model_name:'主模型', text_model_routing:{enabled:true,backup_ids:['special']}, text_model_presets: { entries: [{ id: 'special', config: {
       provider: 'custom', base_url: 'http://127.0.0.1:1/v1', model_name: 'detail-v1', api_key: 'private-fixture',
     } }] } };
     const service = createTaskService({ app, configStore: { load: () => config }, technicalPlanStore: store, aiService: ai, knowledgeBaseService: kb });
@@ -166,10 +166,9 @@ test('缺图不覆盖正文，单节重写不更改其它章节状态', async ({
   assert.match(state().contentGenerationSections['1'].error, /图片|配图/);
 });
 
-test('重排后历史、分节模型与技术卷跟随原章，整份替换不继承旧稿', async ({ store, state, edit }) => {
+test('重排后历史与技术卷跟随原章，清理旧模型设置，整份替换不继承旧稿', async ({ store, state, edit }) => {
   const key = state().outlineData.outline[0].chapterKey;
   assert(key);
-  assert.throws(() => store.saveContentGenerationOptions({ ...options, chapterModelIds: { [key]: { api_key: 'invalid' } } }), /重新选择/);
   store.saveContentGenerationOptions({ ...options, chapterModelIds: { [key]: 'special', removed: 'obsolete' } });
   edit('1', '实施二稿');
   store.saveTechnicalVolume({ nodeIds: ['1'] });
@@ -178,7 +177,7 @@ test('重排后历史、分节模型与技术卷跟随原章，整份替换不�
     .map((item, i) => ({ ...item, id: String(i + 1) }));
   store.saveOutline({ outline: swapped });
   assert.deepEqual(state().technicalVolume.nodeIds, ['2']);
-  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, { [state().outlineData.outline[1].chapterKey]: 'special' });
+  assert.equal(state().contentGenerationOptions.chapterModelIds, undefined);
   assert.deepEqual(
     store.chapterVersions('2').map((row) => row.content),
     ['实施二稿', '人工实施终稿。'],
@@ -201,44 +200,35 @@ test('重排后历史、分节模型与技术卷跟随原章，整份替换不�
   assert.deepEqual(store.chapterVersions('1'), []);
   assert.deepEqual(state().technicalVolume.nodeIds, []);
   store.saveContentGenerationOptions(state().contentGenerationOptions);
-  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, {});
+  assert.equal(state().contentGenerationOptions.chapterModelIds, undefined);
 });
 
-test('并发编排与写作按章节绑定，单节临时改回默认不覆盖项目选择', async ({ store, state, ai, generate, body }) => {
+test('并发编排、写作及单节重写固定使用当前模型，忽略旧的章节预设', async ({ store, state, ai, generate, body }) => {
   const key = state().outlineData.outline[0].chapterKey || '1';
-  const selection = { ...options, contentConcurrency: 2, chapterModelIds: { [key]: 'special' } };
+  const selection = { ...options, contentConcurrency:2, chapterModelIds:{[key]:'special','2':'missing'} };
   store.saveContentGenerationOptions(selection);
-  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, selection.chapterModelIds);
+  assert.equal(state().contentGenerationOptions.chapterModelIds, undefined);
   const requests = [];
+  let bindings = 0;
   ai.withTextConfig = config => {
-    assert.equal(config.model_name, 'detail-v1');
+    bindings++;
+    assert.equal(config.model_name,'主模型');
     return {
       collectJsonResponse: async req => { requests.push('编排'); return req.normalizer({}); },
-      chat: async () => { requests.push('写作'); await delay(10); return '专属正文。'; },
+      chat: async () => { requests.push('写作'); await delay(10); return '统一正文。'; },
     };
   };
-  const done = await generate({ regenerate: true, generationOptions: selection });
-  assert.deepEqual(body(), ['专属正文。', '新正文。']);
-  assert.deepEqual(requests, ['编排', '写作']);
-  assert.match(JSON.stringify(done.contentGenerationTask.logs), /detail-v1/);
+  const done = await generate({regenerate:true,generationOptions:selection});
+  assert.deepEqual(body(),['统一正文。','统一正文。']);
+  assert.equal(bindings,1);
+  assert.deepEqual(requests,['编排','编排','写作','写作']);
   assert(!JSON.stringify(done).includes('private-fixture'));
-  await generate({ regenerate: true, targetItemId: '1', generationOptions: { ...selection, chapterModelIds: { [key]: '' } } });
-  assert.deepEqual(body(), ['新正文。', '新正文。']);
-  assert.deepEqual(state().contentGenerationOptions.chapterModelIds, selection.chapterModelIds);
+  await generate({regenerate:true,targetItemId:'1',generationOptions:selection});
+  assert.equal(bindings,2);
+  assert.deepEqual(body(),['统一正文。','统一正文。']);
 });
 
-test('已删除的分节模型不回落到默认模型，保留旧稿', async ({ state, ai, generate, body }) => {
-  const key = state().outlineData.outline[0].chapterKey || '1';
-  let called = 0;
-  ai.chat = async () => { called++; return '错误路径。'; };
-  const done = await generate({ targetItemId: '1', regenerate: true,
-    generationOptions: { ...options, chapterModelIds: { [key]: 'missing' } } });
-  assert.equal(called, 0);
-  assert.deepEqual(body(), ['人工实施终稿。', '售后终稿。']);
-  assert.match(JSON.stringify(done.contentGenerationTask), /已不存在/);
-});
-
-test('临时分节模型在编排后暂停并恢复仍然生效', async ({ ai, generate, service, state, body }) => {
+test('编排后暂停并恢复不再保存旧的分节模型', async ({ ai, generate, service, state, body }) => {
   const key = state().outlineData.outline[0].chapterKey || '1';
   ai.withTextConfig = () => ({
     collectJsonResponse: async req => { service.pauseContentGeneration(params); return req.normalizer({}); },
@@ -247,7 +237,7 @@ test('临时分节模型在编排后暂停并恢复仍然生效', async ({ ai, g
   const paused = await generate({ targetItemId: '1', regenerate: true,
     generationOptions: { ...options, chapterModelIds: { [key]: 'special' } } });
   assert.equal(paused.contentGenerationTask.status, 'paused');
-  assert.equal(paused.contentGenerationRuntime.generation_options.chapterModelIds[key], 'special');
+  assert.equal(paused.contentGenerationRuntime.generation_options.chapterModelIds, undefined);
   await generate({ resume: true });
   assert.deepEqual(body(), ['恢复后新稿。', '售后终稿。']);
 });
@@ -302,33 +292,17 @@ test('已启用的招标依据用于编排与正文，切换版本后拒绝旧�
   assert.deepEqual(body(),['按期交付。','售后终稿。']);
 });
 
-test('正文编排、生成的限流切换及默认模型恢复均记录到对应章节', async ({ ai, generate, body, state }) => {
-  let now = 1000;
-  const route = require('../electron/services/textModelRouting.cjs').createTextModelRouter(() => now);
-  const config = {
-    model_name: '主模型', text_model_routing: {enabled:true, backup_ids:['backup']},
-    text_model_presets: {entries:[{id:'backup', config:{
-      provider:'custom', model_name:'备用模型', base_url:'https://model.invalid/v1', api_key:'fixture-secret',
-    }}]},
-  };
-  const seen = [];
-  ai.collectJsonResponse = request => route(config, request, model => {
-    seen.push(model.model_name);
-    if (seen.length === 1) throw Object.assign(Error('限流'), {status:429, retryAfterMs:60000});
-    return request.normalizer({});
+test('正文限流时不得调用自动切换链路或覆盖旧稿', async ({ ai, generate, body }) => {
+  let routed = 0;
+  ai.chat = ai.collectJsonResponse = async () => { routed++; throw Error('不应自动切换'); };
+  ai.withTextConfig = () => ({
+    collectJsonResponse:async req=>req.normalizer({}),
+    chat:async ()=>{throw Object.assign(Error('限流'),{status:429});},
   });
-  ai.chat = request => route(config, request, model => {
-    seen.push(model.model_name);
-    now += 61000;
-    return model.model_name + '的新正文。';
-  });
-  await generate({ regenerate:true });
-  assert.deepEqual(body(), ['备用模型的新正文。','主模型的新正文。']);
-  const logs = state().contentGenerationTask.logs.join('\n');
-  assert.match(logs, /正文编排.*1.*自动切换至 备用模型/);
-  assert.match(logs, /正文生成.*1.*自动切换至 备用模型/);
-  assert.match(logs, /正文生成.*2.*默认模型已恢复/);
-  assert.doesNotMatch(logs, /fixture-secret|model\.invalid/);
+  const result = await generate({ regenerate:true });
+  assert.equal(result.contentGenerationTask.status,'error');
+  assert.equal(routed,0);
+  assert.deepEqual(body(),['人工实施终稿。','售后终稿。']);
 });
 
 test('模型截断不得覆盖旧稿', async ({ ai, generate, body, state }) => {
@@ -351,6 +325,35 @@ test('全局事实第二轮失败仍保留事实与原稿', async ({ ai, service
   assert.equal(state().globalFacts[0].title, '交付');
   assert.equal(body()[0], '人工实施终稿。');
   assert.equal(state().globalFactsTask.status, 'success');
+});
+
+test('单节矢量图型独立于全局设置，只改选中正文',async ({generate,state,ai,body})=>{
+  const svg = require('../electron/services/bidFigure.cjs');
+  const visio = require('../electron/services/visioFigure.cjs');
+  const draw = svg.draw, drawVisio = visio.drawVisio;
+  const calls=[];
+  const request = singleFigure=>({targetItemId:'1',regenerate:true,
+    generationOptions:{...options,imageQuantity:0,useSvgImages:false,useVisioImages:false,singleFigure}});
+  try {
+    ai.chat=async()=> '云平台应用层调用服务层，服务层把数据写入存储层。';
+    svg.draw=async ({kind})=>{
+      calls.push(['svg',kind]);
+      return {title:'服务关系',url:'yibiao-asset://generated-images/figure-12345678-1234-1234-1234-123456789012.png'};
+    };
+    visio.drawVisio=async ({settings})=>{
+      calls.push(['visio',settings.type]);
+      return {title:'技术架构',url:'yibiao-asset://generated-images/visio-12345678-1234-1234-1234-123456789012.png'};
+    };
+    await generate(request({format:'visio',kind:'architecture'}));
+    assert.match(body()[0],/yibiao-illustration:visio/);
+    await generate(request({format:'svg',kind:'cards'}));
+    assert.match(body()[0],/yibiao-illustration:svg/);
+    await generate(request({format:'none'}));
+    assert.doesNotMatch(body()[0],/yibiao-illustration/);
+    assert.deepEqual(calls,[['visio','architecture'],['svg','cards']]);
+    assert.equal(body()[1],'售后终稿。');
+    assert.equal(state().contentGenerationOptions.singleFigure,undefined);
+  } finally {svg.draw=draw;visio.drawVisio=drawVisio;}
 });
 
 test('禁图和配图失败记录', async ({ ai, store, generate, state }) => {
@@ -621,6 +624,91 @@ test('全文自动补字和精简不改变已写概述', async ({store,generate,
     assert.equal(result.outlineData.outline[0].children[0].content,outline[0].children[0].content);
   }
   assert.deepEqual(calls,[]);
+});
+
+test('单节留空在同一事务中保存，冲突回滚，恢复成功前保留不写设置', async ({store,generate,ai,state,db})=>{
+  store.updateTechnicalPlan({outlineData:{outline:[
+    {id:'1',title:'技术方案',content:'章首说明。',children:[{id:'1.1',title:'验收标准',content:'保留验收指标。'}]},
+    {id:'2',title:'项目概述',content:'概述原文。'},
+  ]},contentGenerationSections:{},contentGenerationPlans:{}});
+  const [top,overview] = state().outlineData.outline;
+  const blank = (item,expectedContent=item.content) => store.saveChapterContent({
+    nodeId:item.id, expectedChapterKey:item.chapterKey, expectedContent, content:'',leaveOverviewBlank:true,
+  });
+  assert.throws(()=>blank(top.children[0]),/仅概述/);
+  assert.throws(()=>blank(top,'不同版本'),/正文已变化/);
+  db.exec("CREATE TEMP TRIGGER abort_blank BEFORE UPDATE OF content ON technical_plan_outline_nodes WHEN NEW.content='' BEGIN SELECT RAISE(ABORT,'中断写入'); END");
+  assert.throws(()=>blank(top),/中断写入/);
+  db.exec("DROP TRIGGER abort_blank");
+  assert.equal(state().outlineData.outline[0].content,top.content);
+  assert.equal(state().contentGenerationOptions.overviewOverrides,undefined);
+  blank(overview);
+  blank(top);
+  const check = item=>state().contentGenerationOptions.overviewOverrides[item.chapterKey || item.id]?.skip;
+  assert(check(top) && check(overview));
+  assert.equal(state().outlineData.outline[0].content || '','');
+  assert.equal(store.chapterVersions(top.id)[0].content,top.content);
+  assert.throws(()=>store.saveChapterContent({fillEmptyChapters:[{nodeId:overview.id,content:'过期预览'}]}),/重新预览/);
+  store.saveChapterContent({nodeId:overview.id,expectedContent:'',content:overview.content});
+  assert(check(top) && !check(overview));
+  assert.equal(state().outlineData.outline[1].content,overview.content);
+  blank(overview);
+  const request = {regenerate:true,targetItemId:top.id,generationOptions:{...options,overviewOverrides:{}}};
+  ai.chat = async ()=>{throw Error('模拟失败');};
+  await generate(request);
+  assert(check(top));
+  ai.chat = async ()=>'文'.repeat(500);
+  await generate(request);
+  assert(!check(top) && check(overview));
+  assert.equal(state().outlineData.outline[0].content,'文'.repeat(500));
+  assert.equal(state().outlineData.outline[0].children[0].content,'保留验收指标。');
+});
+
+test('不写仅限上级与概述，保留标题并正常生成普通子节、导出和恢复', async ({store,generate,ai,state})=>{
+  const outline = [{id:'1',title:'技术方案',content:'原来上级的文字',children:[
+    {id:'1.1',title:'项目概述',content:'原来概述的文字'},
+    {id:'1.2',title:'接口实现'},
+  ]}];
+  store.updateTechnicalPlan({outlineData:{outline},contentGenerationSections:{},contentGenerationPlans:{}});
+  const [parent] = state().outlineData.outline;
+  const overrides = Object.fromEntries([parent,...parent.children].map(item=>[item.chapterKey || item.id,{skip:true,words:0,table:true,figure:true}]));
+  const settings = {...options,overviewOverrides:overrides};
+  store.saveContentGenerationOptions(settings);
+  assert.equal(state().outlineData.outline[0].content,'原来上级的文字');
+  const calls = [];
+  ai.chat = async req=>{calls.push(req.logTitle);return '接口内容。';};
+  const result = await generate({regenerate:true,generationOptions:settings});
+  assert.equal(result.contentGenerationTask.status,'success',result.contentGenerationTask.error);
+  assert.equal(result.contentGenerationTask.progress,100);
+  assert.equal(calls.length,1);
+  const [top] = result.outlineData.outline;
+  assert.equal(top.content || '','');
+  assert.equal(top.children[0].content || '','');
+  assert.equal(top.children[1].content,'接口内容。');
+  assert.deepEqual(Object.keys(result.contentGenerationPlans),['1.2']);
+  const {buildDocxResult} = require('../electron/services/exportService.cjs');
+  const doc = await buildDocxResult({documentScope:'bid',exportMode:'basic',outline:result.outlineData.outline});
+  const xml = new (require('adm-zip'))(doc.buffer).readAsText('word/document.xml');
+  assert.match(xml,/技术方案[\s\S]*项目概述[\s\S]*接口实现[\s\S]*接口内容/);
+  assert.doesNotMatch(xml,/原来上级|原来概述/);
+  await generate({generationOptions:settings});
+  assert.equal(calls.length,1);
+  ai.chat = async ()=>'新'.repeat(500);
+  const restored = await generate({generationOptions:options});
+  assert.equal(restored.outlineData.outline[0].content,'新'.repeat(500));
+  assert.equal(restored.outlineData.outline[0].children[1].content,'接口内容。');
+});
+
+test('全为概述且不写时不编排、补写或配图', async ({store,generate,ai,state})=>{
+  store.updateTechnicalPlan({outlineData:{outline:[{id:'1',title:'项目概述',content:'原稿'}]},contentGenerationSections:{},contentGenerationPlans:{}});
+  const item = state().outlineData.outline[0];
+  let requests = 0;
+  ai.chat = ai.collectJsonResponse = async ()=>{requests++; throw Error('应跳过');};
+  const result = await generate({generationOptions:{...options,minimumWords:3000,wordCountRepair:true,
+    overviewOverrides:{[item.chapterKey || item.id]:{skip:true}}}});
+  assert.equal(result.contentGenerationTask.status,'success',result.contentGenerationTask.error);
+  assert.equal(requests,0);
+  assert.equal(result.outlineData.outline[0].content || '','');
 });
 
 test('概述和上级正文独立生成、逐节覆盖、图表隔离与 Word 顺序', async ({store,generate,ai,state,edit})=>{

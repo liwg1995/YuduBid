@@ -1,5 +1,22 @@
 import type { OutlineItem } from '../../../shared/types';
 
+// 通过树结构定位上级，不依赖章节编号格式。
+export function chapterAncestors(items: OutlineItem[], selectedId: string): string[] {
+  const path: string[] = [];
+  function visit(nodes: OutlineItem[]): boolean {
+    for (const item of nodes) {
+      if (item.id === selectedId) return true;
+      if (!item.children?.length) continue;
+      path.push(item.id);
+      if (visit(item.children)) return true;
+      path.pop();
+    }
+    return false;
+  }
+  visit(items);
+  return path;
+}
+
 // 与正文生成共用同一口径：每个标题计一节，搜索、折叠不改变原目录的统计。
 export function outlineCounts(items: OutlineItem[]) {
   const descendants = new Map<string, number>();

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AppDialog } from '../../../shared/ui';
 import type { ContentFailureKind } from '../../../shared/utils/planChapters.mjs';
 import type { ContentGenerationOptions } from '../types';
+import { VisioKindPicker } from './VisioSettingsFields';
 import FigureOptions from './FigureOptions';
 import './contentRetryDialog.css';
 
@@ -13,8 +14,9 @@ export interface RetryRow {
   reason: string;
   kind: ContentFailureKind;
   updatedAt?: string;
+  previousFigure?: ContentGenerationOptions['singleFigure'];
 }
-export type RetryItem = Pick<RetryRow, 'id' | 'kind' | 'updatedAt'> & { svgMode?: SvgMode };
+export type RetryItem = Pick<RetryRow, 'id' | 'kind' | 'updatedAt'> & { svgMode?: SvgMode; visioMode?:ContentGenerationOptions['visioMode'] };
 export const fullGenerationWarning = '将继续生成未完成的正文，并按配置执行全文审计、字数调整和配图等步骤。已生成的其他章节也可能被修改。';
 const isFigure = (row: RetryRow) => row.kind !== 'text' && row.kind !== 'validation';
 
@@ -37,9 +39,12 @@ export default function ContentRetryDialog({ rows, defaultMode, busy, onCancel, 
   const validation = rows.filter(row => row.kind === 'validation');
   const [mode, setMode] = useState<RetryMode>(figures.length ? 'figure' : text.length ? 'text' : 'full');
   const [selected, setSelected] = useState(() => new Set(rows.map(row => row.id)));
+  const [visioLayouts,setVisioLayouts] = useState<Record<string, ContentGenerationOptions['visioMode']>>(()=>Object.fromEntries(
+    figures.filter(row=>row.kind==='visio').map(row=>[row.id,row.previousFigure?.format==='visio' ? row.previousFigure.kind : 'auto']),
+  ));
   const [layouts, setLayouts] = useState<Record<string, SvgMode>>(() => Object.fromEntries(
     figures.filter(row => row.kind === 'svg').map(row => [row.id,
-      row.reason.includes('拓扑连接缺少正文依据') ? 'cards' : defaultMode || 'auto']),
+      row.previousFigure?.format==='svg' ? row.previousFigure.kind : row.reason.includes('拓扑连接缺少正文依据') ? 'cards' : defaultMode || 'auto']),
   ));
   const visible = mode === 'figure' ? figures : mode === 'text' ? text : [];
   const checked = visible.filter(row => selected.has(row.id));
@@ -51,9 +56,9 @@ export default function ContentRetryDialog({ rows, defaultMode, busy, onCancel, 
     }
     return next;
   });
-  const topology = visible.some(row => row.kind === 'svg' && row.reason.includes('拓扑连接缺少正文依据'));
+  const topology = visible.some(row => row.kind === 'svg' && !row.previousFigure && row.reason.includes('拓扑连接缺少正文依据'));
   const submit = () => onConfirm(mode, checked.map(({ id, kind, updatedAt }) => ({
-    id, kind, updatedAt, svgMode:kind === 'svg' ? layouts[id] : undefined,
+    id, kind, updatedAt, visioMode:kind==='visio' ? visioLayouts[id] : undefined, svgMode:kind === 'svg' ? layouts[id] : undefined,
   })));
   const info = mode === 'full' ? fullGenerationWarning : mode === 'figure'
     ? '只为勾选的小节补图，保留原有文字。跳过全文审计、字数调整和版式补写。'
@@ -86,6 +91,8 @@ export default function ContentRetryDialog({ rows, defaultMode, busy, onCancel, 
           <span><strong>{row.id}　{row.title}</strong><small>{row.reason}</small>
           </span>
         </label>
+        {row.kind === 'visio' && <VisioKindPicker label={row.id + ' 本次 Visio 图型'} value={visioLayouts[row.id]}
+          onChange={kind=>setVisioLayouts(prev=>({...prev,[row.id]:kind}))} disabled={busy || !selected.has(row.id)}/>}
         {row.kind === 'svg' && <FigureOptions label={row.id + ' 本次 SVG 图型'} value={layouts[row.id]}
           onChange={svgMode => setLayouts(prev => ({ ...prev, [row.id]:svgMode }))} disabled={busy || !selected.has(row.id)} />}
       </div>)}

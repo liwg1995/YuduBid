@@ -59,7 +59,8 @@ function inspectDocxStructure(buffer) {
       const type = field[1];
       const number = Number(field[2].match(/<w:t\b[^>]*>(\d+)<\/w:t>/)?.[1]);
       if (++seq[type] !== number) add('caption-sequence', '图表编号不连续，请更新域：' + text.slice(0,45));
-      if (type==='YDBFigure' && (!previous.includes('<w:drawing>') || !enabled(previous,'keepNext'))) {
+      const hasFigure = /<w:drawing\b|<o:OLEObject\b[^>]*\bProgID="Visio\.Drawing(?:\.\d+)?"/.test(previous);
+      if (type==='YDBFigure' && (!hasFigure || !enabled(previous,'keepNext'))) {
         add('detached-figure', '图片与图题可能分居两页：' + text.slice(0,45));
       }
       if (type==='YDBTable' && !enabled(part,'keepNext')) add('detached-table', '表题可能与表格分离：' + text.slice(0,45));

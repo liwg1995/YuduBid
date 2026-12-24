@@ -337,7 +337,7 @@
   border-inline-start: 1px solid var(--yb-border); color: var(--yb-text-soft);
   font-size: 12px; font-weight: 400; line-height: 20px; letter-spacing: normal; white-space: nowrap;
 }
-.plan-expansion-page .expansion-selection-count strong { color: var(--yb-primary); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.plan-expansion-page .expansion-selection-count strong { display: inline; color: var(--yb-primary); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .plan-expansion-page .expansion-selection-count > span { color: var(--yb-text-soft); font-size: inherit; font-weight: 400; letter-spacing: normal; }
 .plan-expansion-page .expansion-selection-head .modern-expand-select-tools { padding: 0; border: 0; gap: 6px; margin-inline-start: auto; }
 .plan-expansion-page .expansion-selection-head button { min-height: 28px; padding: 2px 8px; font-size: 12px; line-height: 20px; }

@@ -258,6 +258,9 @@ __marimo__/
 tools/测试文件/
 tools/对比结果/
 
+# Raw vendor artwork is local only. Distribute the generated device-symbols instead.
+/client/electron/assets/cisco/
+
 # Generated OpenXML helper build artifacts
 /openxmlhelper/**/bin/
 /openxmlhelper/**/obj/

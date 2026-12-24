@@ -17,7 +17,8 @@ function reviewMessages(rule, quotes) {
       role: 'system',
       content:
         guard +
-        '所有章节均已检索，合并各章证据后逐一核对评分标准的独立条件。仅按所给证据判断，严禁猜测。返回 {"conditions":[{"requirement":"评分标准的连续逐字短语","status":"met 或 partial 或 missing 或 uncertain","references":[0],"reason":"具体依据，说明尚缺什么"}]}。references 是支持此条件的引文整数编号。met 表示充分回应，partial 表示回应不完整或不满足要求，missing 表示没有实质性响应且 references 为空，uncertain 表示无法核实。列出全部条件，包括未响应条件。',
+        '所有章节均已检索，合并各章证据后逐一核对评分标准的独立条件。仅按所给证据判断，严禁猜测。返回 {"conditions":[{"requirement":"评分标准的连续逐字短语","status":"met 或 partial 或 missing 或 uncertain","references":[0],"reason":"具体依据，说明尚缺什么"}]}。references 是支持此条件的引文整数编号。met 表示充分回应，partial 表示回应不完整或不满足要求，missing 表示没有实质性响应且 references 为空，uncertain 表示无法核实。列出全部条件，包括未响应条件。' +
+        (rule.checks ? '对 rule.checks 逐条返回，requirement 原样复制对应条目。结合完整标准判断，不能合并、跳过或重复，拆分有歧义时标记 uncertain。' : ''),
     },
     { role: 'user', content: JSON.stringify({ rule, quotes }) },
   ];

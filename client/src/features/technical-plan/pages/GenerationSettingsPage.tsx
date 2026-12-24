@@ -46,6 +46,7 @@ export interface GenerationSettingsNavigation {
 }
 
 interface GenerationSettingsPageProps {
+  chapters?: Array<{id:string;title:string}>;
   initialTemplateId?: string;
   options?: ContentGenerationOptions;
   projectName?: string;
@@ -69,13 +70,13 @@ interface GenerationSettingsPageProps {
 
 const defaults: ContentGenerationOptions = {
   useAiImages: false, aiImageStyle: 'auto', maxAiImages: 6,
-  useMermaidImages: false, useSvgImages: true, figureIndex: false, imageQuantity: 30, illustrateEverySection: false, useHtmlImages: false, maxHtmlImages: 10, useTechnicalDiagrams: false,
+  useMermaidImages: false, useSvgImages: true, useVisioImages: false, figureIndex: false, imageQuantity: 30, illustrateEverySection: false, useHtmlImages: false, maxHtmlImages: 10, useTechnicalDiagrams: false,
   tableRequirement: 'heavy', minimumWords: 0, maximumWords: 0, sectionWords: 0, wordCountRepair: false, layoutCheck: false, contentConcurrency: 5,
   enableConsistencyAudit: true, enableOriginalPlanCoverageAudit: false,
   missingFactPolicy: 'infer',
 };
 
-export default function GenerationSettingsPage({ openKnowledge, options, initialTemplateId, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
+export default function GenerationSettingsPage({ chapters, openKnowledge, options, initialTemplateId, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<SettingsTab>(openKnowledge ? 'knowledge' : 'content');
   const pageRef = useRef<HTMLDivElement>(null);
@@ -240,7 +241,7 @@ export default function GenerationSettingsPage({ openKnowledge, options, initial
 
   const saveOnBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.target)) return;
-    if (changed && event.target.matches('input, select, textarea, button[role="radio"], button[role="switch"]')) {
+    if (changed && event.target.matches('input, select, textarea, button[role="radio"], button[role="switch"], .vector-modes button, .vector-style-fold .svg-look-options button, .svg-style-fold .svg-color button')) {
       void save();
     }
   };
@@ -427,7 +428,7 @@ export default function GenerationSettingsPage({ openKnowledge, options, initial
             <div className="modern-generation-field"><div><strong>字数不达标修复</strong><small>全文低于下限或超过上限 10% 以内不调整。偏差更大时，开启后尝试补写或精简，关闭时只提示。</small></div><AppSwitch checked={Boolean(draft.wordCountRepair)} disabled={generationRunning} onCheckedChange={(checked) => setDraft((current) => ({ ...current, wordCountRepair: checked }))} aria-label="字数不达标修复" /></div>
           </div>}
           {activeTab === 'illustration' && <div className="modern-generation-stack">
-            <FigureSettings layout="modern" value={draft} disabled={generationRunning}
+            <FigureSettings chapters={chapters} layout="modern" value={draft} disabled={generationRunning}
               imageModelAvailable={imageModelStatus === 'available'} technicalDiagramAvailable={technicalDiagramAvailable}
               change={patch => setDraft(current => ({ ...current, ...patch }))} />
           </div>}
@@ -557,7 +558,7 @@ export default function GenerationSettingsPage({ openKnowledge, options, initial
         </section>}
 
         {activeTab === 'illustration' && <section className="generation-settings-section generation-settings-illustration">
-            <FigureSettings layout="classic" value={draft} disabled={generationRunning}
+            <FigureSettings chapters={chapters} layout="classic" value={draft} disabled={generationRunning}
               imageModelAvailable={imageModelStatus === 'available'} technicalDiagramAvailable={technicalDiagramAvailable}
               change={patch => setDraft(current => ({ ...current, ...patch }))} />
         </section>}

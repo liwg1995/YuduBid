@@ -699,7 +699,7 @@ function normalizeJsonPayload(request, parsed) {
   return normalized;
 }
 
-async function repairJsonResponse(app, config, invalidContent, issues, temperature, responseFormat, progressCallback, progressLabel, repairMessagesBuilder, logTitle, usageStatsStore, signal, abortMessage, responseMetaCallback) {
+async function repairJsonResponse(app, config, invalidContent, issues, temperature, responseFormat, progressCallback, progressLabel, repairMessagesBuilder, logTitle, usageStatsStore, signal, abortMessage, responseMetaCallback, outputLimit) {
   await emitProgress(progressCallback, `${progressLabel}校验未通过：${issues.join('；').slice(0, 200)}。正在修复当前结果。`);
   return chatWithConfig(app, config, {
     messages: repairMessagesBuilder
@@ -710,6 +710,7 @@ async function repairJsonResponse(app, config, invalidContent, issues, temperatu
     logTitle: logTitle ? `${logTitle}修复` : `${progressLabel}修复`,
     signal,
     abort_message: abortMessage,
+    output_token_limit: outputLimit,
     responseMetaCallback,
   }, usageStatsStore);
 }
@@ -764,12 +765,14 @@ async function collectJsonResponseWithConfig(app, config, request, usageStatsSto
       messages: request.messages,
       temperature,
       response_format: responseFormat,
+      output_token_limit: request.output_token_limit,
       timeout_ms: request.timeout_ms,
       first_response_timeout_ms: request.first_response_timeout_ms,
       bid_stream: request.bid_stream,
       stream: request.stream,
       timeout_message: request.timeout_message,
       max_request_attempts: request.max_request_attempts,
+      retry_empty_output: request.retry_empty_output,
       progressCallback: request.progressCallback,
       logTitle,
       signal: request.signal,
@@ -794,6 +797,12 @@ async function collectJsonResponseWithConfig(app, config, request, usageStatsSto
       const issues = formatJsonIssues(error);
       const finishReason = responseMeta?.finishReason || '未提供';
       await emitProgress(request.progressCallback, `${progressLabel}第 ${attempt + 1}/${totalAttempts} 轮校验问题：${issues.join('；').slice(0, 200)}（输出 ${content.length} 字，结束原因 ${finishReason}）。`);
+      if (request.split_on_invalid_json) {
+        // 长技术清单由调用方按原文拆分，避免把超长错误响应再发给模型修复。
+        const failure = new Error(failureMessage);
+        failure.code = 'JSON_STRUCTURE_INVALID';
+        throw failure;
+      }
       if (parsedSuccessfully && request.repair_syntax_only) {
         await emitProgress(request.progressCallback, `${progressLabel}结构不符合要求，跳过整份修复并改用分步生成。`);
         const failure = new Error(failureMessage);
@@ -818,6 +827,7 @@ async function collectJsonResponseWithConfig(app, config, request, usageStatsSto
           request.signal,
           request.abort_message,
           (meta) => { repairMeta = meta; },
+          request.output_token_limit,
         );
         if (request.fail_on_truncated_output && repairMeta?.finishReason === 'length') {
           throw new Error(`修复结果达到 Token 上限（${repairedContent.length} 字）`);
@@ -1067,7 +1077,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
           console.warn('[ai-empty-output]', JSON.stringify({model:config.model_name,provider:config.text_model_provider,finishReason:parsed.finishReason||'unknown',reasoningChars:parsed.reasoningChars||0}));
           const emptyError = new Error('模型服务返回空正文，自动重试仍未取得有效内容，请稍后重试本次操作。');
           emptyError.code = 'AI_EMPTY_OUTPUT';
-          throw markAiRequestError(emptyError, {retryable:true});
+          throw markAiRequestError(emptyError, { retryable: request.retry_empty_output !== false });
         }
         return parsed;
       } catch (error) {
@@ -1636,7 +1646,7 @@ async function generateImageWithConfig(app, config, request) {
 function createAiService({ app, configStore, usageStatsStore }) {
   const routeText = createTextModelRouter();
   return {
-    reviewProfile() { const config = configStore.load(); return { key: crypto.createHash('sha256').update(JSON.stringify(config)).digest('hex'), concurrency: Math.max(1, Math.min(3, Number(getActiveTextProfile(config).concurrency_limit) || 3)) }; },
+    reviewProfile() { const config = configStore.load(); return { key: crypto.createHash('sha256').update(JSON.stringify(config)).digest('hex'), concurrency: Math.max(1, Math.floor(Number(getActiveTextProfile(config).concurrency_limit) || 3)) }; },
     contextLimits(){const config=configStore.load(),profile=getActiveTextProfile(config);return {modelKey:[config.text_model_provider,config.base_url,config.model_name].join('|'),contextTokens:profile.context_length_limit,outputTokens:profile.output_token_limit};},
     withTextConfig(config) {
       const snapshot = JSON.parse(JSON.stringify(config));

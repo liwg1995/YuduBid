@@ -10,8 +10,26 @@ function appendXml(xml,root,addition) {
   if(closing.test(xml))return xml.replace(closing,match=>addition+match);
   return xml.replace(/\/>\s*$/,`>${addition}</${root}>`);
 }
+// Word 将分节设置放在该节末尾。按插入位置选取版心，分栏时按最窄栏等比缩放。
+function sectionWidths(xml) {
+  const $=cheerio.load(xml,{xmlMode:true,withStartIndices:true});
+  return $('w\\:sectPr').toArray().filter(node=>!$(node).parents('w\\:sectPrChange').length).map(node=>{
+    const section=$(node), margin=section.children('w\\:pgMar'), cols=section.children('w\\:cols');
+    const page=Number(section.children('w\\:pgSz').attr('w:w'));
+    const inner=page-Number(margin.attr('w:left'))-Number(margin.attr('w:right'))-Number(margin.attr('w:gutter')||0);
+    const count=Number(cols.attr('w:num'))||1;
+    const sizes=cols.children('w\\:col').toArray().map(col=>Number($(col).attr('w:w'))).filter(n=>n>0);
+    const available=sizes.length?Math.min(...sizes):(inner-(count-1)*Number(cols.attr('w:space')??720))/count;
+    // 为题注和段落间距预留 25 mm。
+    const height=Number(section.children('w\\:pgSz').attr('w:h'))-Number(margin.attr('w:top'))-Number(margin.attr('w:bottom'))-1418;
+    return {offset:node.startIndex,height:height>0?Math.floor(height/15):undefined,width:available>0?Math.max(1,Math.floor(available/15)):undefined};
+  });
+}
 async function buildRichPreservedDocx(file,outlineData,options={}) {
   const source=inspectOriginalDocx(file),layout=planExpansionLayout(source,outlineData);
+  const pendingVisio = new Map();
+  const widths = layout.some(({item})=>item.content?.includes('yibiao-asset://generated-images/'))
+    ? sectionWidths(source.xml) : [];
   const formatFragment=require('./planExpansionFormatting.cjs').createExpansionFormatter(source);
   let relations=source.zip.readAsText('word/_rels/document.xml.rels')||'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
   let types=source.zip.readAsText('[Content_Types].xml');
@@ -29,10 +47,11 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
     if(replacements.length && !item.summaryOnly && !item.sourceReplaced){
       const {readOriginalBlocks}=require('./planExpansionPreview.cjs');
       const {pictures}=require('./bidFigureOrigin.cjs');
-      const {resolveAssetImagePath}=require('./exportService.cjs');
-      const originals=new Set(added?[]:pictures(readOriginalBlocks(source,anchor)).map(p=>p.imageKey));
-      for(const {originalKey,url} of replacements){
-        if(!originals.delete(originalKey) || !/^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(url))
+      const {fitReplacementImage}=require('./exportService.cjs');
+      const originals=new Map(added?[]:pictures(readOriginalBlocks(source,anchor)).map(p=>[p.imageKey,p.alt]));
+      for(const {originalKey,url,title} of replacements){
+        const originalTitle=originals.get(originalKey);
+        if(!originals.delete(originalKey) || !/^yibiao-asset:\/\/generated-images\/(?:figure|visio)-[\da-f-]{36}\.png$/.test(url))
           throw Error('原稿图片位置已变化，请重新核对本节配图。');
         const offset=Number(originalKey.split('_')[0]);
         const tag=xml.slice(offset,xml.indexOf('>',offset)+1);
@@ -40,10 +59,44 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
           throw Error('不能定位原稿图片，已停止导出。');
         // 单独建立图片关系，避免同一张素材的其他引用也被替换。
         const name='ybedit'+crypto.randomBytes(12).toString('hex');
-        const bytes=fs.readFileSync(resolveAssetImagePath(url));
+        const area=widths.find(section=>section.offset>=offset);
+        const drawing=await fitReplacementImage(url,title,area,pendingVisio,options.warnings);
+        const bytes=drawing.buffer;
         source.zip.addFile('word/media/'+name+'.png',bytes);
         relations=appendXml(relations,'Relationships',`<Relationship Id="rId${name}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}.png"/>`);
-        additions.push({offset,end:offset+tag.length,xml:tag.replace(/\br:(embed|id)="[^"]+"/, `r:$1="rId${name}"`)});
+        const nextTag=tag.replace(/\br:(embed|id)="[^"]+"/, `r:$1="rId${name}"`);
+        // 只修改这一次引用。行内图同时更新外框和内部绘图区，避免按原图纵横比拉伸。
+        const start=xml.lastIndexOf('<w:drawing',offset);
+        const end=xml.indexOf('</w:drawing>',offset);
+        const inline=start>=0 && end>=0 && !xml.slice(start,offset).includes('</w:drawing>') &&
+          /<wp:inline\b/.test(xml.slice(start,offset));
+        const editable=pendingVisio.has(drawing.name);
+        if (!inline) {
+          if (editable) throw Error('原稿中的浮动图片暂不支持替换为 Visio，请先在 Word 中改为嵌入型。');
+          additions.push({offset,end:offset+tag.length,xml:nextTag});
+          continue;
+        }
+        const section=xml.slice(start,end);
+        if ((section.match(/<a:blip\b/g)||[]).length!==1) throw Error('原稿组合图片无法单独替换，请先拆分。');
+        const resized=section.replace(tag,nextTag)
+          .replace(/<(?:wp:extent|a:ext)\b[^>]*>/g,extent=>extent
+            .replace(/\bcx="\d+"/,`cx="${drawing.width*9525}"`)
+            .replace(/\bcy="\d+"/,`cy="${drawing.height*9525}"`))
+          .replace(/<wp:docPr\b[^>]*>/,props=>props.replace(/\bname="[^"]*"/,()=>`name="${escape(drawing.name)}"`));
+        additions.push({offset:start,end,xml:resized});
+        // 图型变更只同步紧邻、题名完全匹配的题注，保留原有 SEQ 域和书签。
+        if (originalTitle && title && title!==originalTitle) {
+          const next=xml.indexOf('</w:p>',end);
+          const caption=next>=0 ? xml.slice(next+6,xml.indexOf('</w:p>',next+6)) : '';
+          const old=escape(originalTitle);
+          if (/^\s*<w:p\b/.test(caption) && /\bSEQ\s+图(?:\s|<)/.test(caption)) {
+            const at=caption.indexOf(old+'</w:t>');
+            if(at>=0 && caption.lastIndexOf(old)===at) {
+              const position=next+6+at;
+              additions.push({offset:position,end:position+old.length,xml:escape(title)});
+            }
+          }
+        }
       }
       if(!/<Default\b[^>]*\bExtension="png"/i.test(types))
         types=appendXml(types,'Types','<Default Extension="png" ContentType="image/png"/>');
@@ -61,8 +114,10 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
     });
     reportSection(0);
     const {buildDocxBuffer}=require('./exportService.cjs');
+    const area=widths.find(section=>section.offset>=anchor.insertion);
     const buffer=await buildDocxBuffer({documentScope:'bid',exportMode:'basic',outline:[{id:item.id,title:item.title,content}]},{
-      fragmentOnly:true,
+      fragmentOnly:true, pendingVisio, warnings:options.warnings,
+      fragmentWidth:area?.width, fragmentHeight:area?.height,
       onProgress: event => reportSection(event.progress),
     });
     reportSection(100);
@@ -111,10 +166,14 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
     additions.push(...expansionInsertion(item,anchor,heading+fragment));
   }
   if(!additions.length)return fs.readFileSync(file);
-  xml=insertExpansionXml(xml,additions);
+  const insertedRanges=[];
+  xml=insertExpansionXml(xml,additions,insertedRanges);
+  const hasVisio = pendingVisio.size > 0 || /\bProgID=["']Visio\.Drawing/i.test(xml);
+  if (hasVisio) xml = require('./planExpansionFormatting.cjs').refreshCaptionNumbers(xml,insertedRanges);
+  xml = require('./planExpansionTableFormatting.cjs').keepLongTableRows(xml);
   const root=/<w:document\b[^>]*>/;
-  xml=xml.replace(root,tag=>{for(const [name,value] of namespaces)if(!tag.includes(`${name}=`))tag=tag.replace(/>$/,` ${name}="${escape(value)}">`);return tag;});
-  if(additions.some(entry=>/<w:fldSimple\b/.test(entry.xml))) {
+  xml=xml.replace(root,tag=>{for(const [name,value] of namespaces)if(!tag.includes(name+'='))tag=tag.replace(/>$/,' '+name+'="'+escape(value)+'">');return tag;});
+  if(!hasVisio && additions.some(entry=>/<w:fldSimple\b/.test(entry.xml))) {
     const settings=source.zip.readAsText('word/settings.xml');
     if(settings)source.zip.updateFile('word/settings.xml',Buffer.from(settings.replace(/<w:updateFields\b[^>]*\/>/g,'').replace('</w:settings>','<w:updateFields w:val="true"/></w:settings>'),'utf8'));
   }
@@ -122,6 +181,7 @@ async function buildRichPreservedDocx(file,outlineData,options={}) {
   source.zip.updateFile('word/_rels/document.xml.rels',Buffer.from(relations,'utf8'));
   source.zip.updateFile('[Content_Types].xml',Buffer.from(types,'utf8'));
   if(styles!==originalStyles)source.zip.updateFile('word/styles.xml',Buffer.from(styles,'utf8'));
+  require('./visioWord.cjs').embedVisioInZip(source.zip,pendingVisio);
   return source.zip.toBuffer();
 }
 module.exports={buildRichPreservedDocx};

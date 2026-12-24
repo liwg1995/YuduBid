@@ -3,7 +3,7 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const { getWorkspaceDatabasePath } = require('../utils/paths.cjs');
 
-const schemaVersion = 41;
+const schemaVersion = 42;
 
 function createInitialSchema(db) {
   db.exec(`
@@ -1405,6 +1405,9 @@ END;
   { version: 41, description: '按项目保存行业专项附表和核对记录', up(db) {
     db.exec('CREATE TABLE IF NOT EXISTS technical_plan_schedules (form_id TEXT PRIMARY KEY, data TEXT NOT NULL)');
   } },
+  { version: 42, description: '保存废标项检查的资格与商务核验范围', up(db) {
+    addColumnIfMissing(db, 'rejection_check_results', 'review_scope_json', 'TEXT');
+  } },
 ];
 
 function timestampForFileName() {
@@ -1450,6 +1453,7 @@ function applyMigrations(db, databasePath) {
   for (const migration of migrations.filter((item) => item.version > currentVersion).sort((a, b) => a.version - b.version)) {
     try {
       runMigration(migration);
+      if (currentVersion > 0) console.debug('[sqlite] 已完成数据库升级', migration.version, migration.description);
     } catch (error) {
       throw new Error(`数据库升级失败（v${migration.version} ${migration.description}）：${error.message || String(error)}`);
     }

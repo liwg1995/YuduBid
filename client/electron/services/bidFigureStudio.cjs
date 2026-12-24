@@ -1,3 +1,4 @@
+const { balanceLastLine } = require('./figureTextLines.cjs');
 // 坐标与图元只在本地确定。图中文字在 bidFigure.validate 中统一清洗。
 const advanced = {
   branch:
@@ -12,6 +13,7 @@ const advanced = {
 };
 const { softwareMode, isSoftwareKind, directedKinds } = require('../../src/shared/utils/softwareFigures.mjs');
 const directed = new Set(directedKinds);
+const { messageDirections } = require('./figureEvidence.cjs');
 const {
   figureThemeColors: themes, figureFonts: fonts, normalizeFigureStyle: normalizeStyle, figurePalette: palette,
 } = require('../../src/shared/utils/figureDocument.mjs');
@@ -227,6 +229,18 @@ function instructions(direction, options = {}) {
     participants: options.participants || intent.participants,
   };
 }
+function messageWarnings(items, source, strict = false) {
+  const path = messageDirections(source, items.flatMap(row => [row.from, row.to]));
+  const warnings = [];
+  for (const [i, row] of items.entries()) {
+    if (strict && row.from === row.to) throw Error('交互双方需为不同参与方');
+    if (path(row.from, row.to)) continue;
+    if (strict && path(row.to, row.from)) throw Error('第 ' + (i + 1) + ' 条连线方向与原文相反');
+    warnings.push('连线 ' + (i + 1) + ' 的方向需要核对');
+  }
+  return warnings;
+}
+
 function checkEvidence(kind, items, source) {
   const src = source.normalize('NFKC').replace(/\s/g, '');
   const warnings = [];
@@ -238,30 +252,7 @@ function checkEvidence(kind, items, source) {
       actors.some((name) => !src.includes(name.normalize('NFKC').replace(/\s/g, '')))
     )
       throw Error('请从正文逐字提取 2 至 6 个参与方');
-    const path = (a, b) =>
-      [
-        '→',
-        '->',
-        '向',
-        '发送到',
-        '发送至',
-        '调用',
-        '上报至',
-        '传输至',
-        '转发至',
-        '推送至',
-        '返回给',
-        '同步至',
-        '接入',
-        '请求',
-      ].some((v) => src.includes((a + v + b).normalize('NFKC').replace(/\s/g, '')));
-    for (const [i, row] of items.entries()) {
-      if (row.from === row.to) throw Error('交互双方需为不同参与方');
-      if (!path(row.from, row.to)) {
-        if (path(row.to, row.from)) throw Error('第 ' + (i + 1) + ' 条连线方向与原文相反');
-        warnings.push('连线 ' + (i + 1) + ' 的方向需要核对');
-      }
-    }
+    warnings.push(...messageWarnings(items, source, true));
   }
   if (kind === 'gantt') {
     const phrases = src.split(/[。；;，,\n]/);
@@ -334,17 +325,28 @@ function adaptive(kind, items, title, theme, style, preview) {
     let str = '',
       used = 0;
     const rows = [];
-    for (const ch of s) {
-      const gap = (/[a-z0-9 .-]/.test(ch) ? 0.65 : 1) * fs;
-      if (used + gap > width && str) {
+    const advance = ch => (/[a-z0-9 .-]/.test(ch) ? 0.65 : 1) * fs;
+    // 与高度计算共用相同的换行结果，不把可整行容纳的编号和计量单位拆开。
+    const tokens = s.match(/[A-Za-z0-9]+(?:[./×-][A-Za-z0-9]+)*(?:%|秒|分钟|小时|工作日|年|月|日|个|地)?|./gu) || [];
+    for (const token of tokens) {
+      const span = [...token].reduce((sum,c)=>sum+advance(c),0);
+      if (span<=width && used+span>width && str) {
         rows.push(str);
         str = '';
         used = 0;
       }
-      str += ch;
-      used += gap;
+      for (const ch of token) {
+        const gap = advance(ch);
+        if (used + gap > width && str) {
+          rows.push(str);
+          str = '';
+          used = 0;
+        }
+        str += ch;
+        used += gap;
+      }
     }
-    return rows.concat(str);
+    return balanceLastLine(rows.concat(str), line => [...line].length * fs <= width);
   }
   function label(x, cy, s, width, c = ink, bold = false, fs = size) {
     const rows = lines(s, width, fs);
@@ -650,6 +652,7 @@ module.exports = {
   adaptive,
   previewLayers,
   checkEvidence,
+  messageWarnings,
   instructions,
   themes,
   fonts,

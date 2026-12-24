@@ -1,3 +1,4 @@
+const { physicalLinks } = require('./figureEvidence.cjs');
 // 只把经过正文核验的值交给绘图函数。模型不提供 SVG、坐标或样式。
 const units = /^(\d{1,9}(?:\.\d{1,4})?)(%|台|套|人次|人|个|件|次|项|万元|元|天|周|月|小时|分钟|秒|毫秒|万次|户|吨|米|平方米|GB|MB|TB|GBps|Mbps|Gbps|ms|s|QPS|kW|kWh)$/;
 const compact = text => text.normalize('NFKC').replace(/\s/g, '');
@@ -25,7 +26,7 @@ function chartType(title, source) {
 }
 
 function chartValues(items, source, kind) {
-  const body = compact(source);
+  const body = compact(source.replace(/[\r\n]+/g,';'));
   let unit, lastPosition = -1;
   const values = items.map(row => {
     const value = compact(row.detail);
@@ -49,14 +50,12 @@ function chartValues(items, source, kind) {
 function topology(items, source) {
   const labels = items.map(item => item.label);
   const edges = new Set();
-  const body = compact(source);
+  const linked = physicalLinks(labels, source);
   for (const [i,row] of items.entries()) {
     if (!Array.isArray(row.links) || row.links.length >= labels.length) throw Error('请列出每个节点的直接连接');
     for (const name of row.links) {
       const j = labels.indexOf(name);
-      const linked = (a,b) => ['连接','连接至','直连','接入','对接','→','—','与'].some(verb =>
-        verb === '与' ? ['相连','直连','连接','互联'].some(end => body.includes(compact(a+verb+b+end))) : body.includes(compact(a+verb+b)));
-      if (j<0 || j===i || !(linked(row.label,name) || linked(name,row.label))) throw Error('拓扑连接缺少正文依据');
+      if (j<0 || j===i || !linked(row.label,name)) throw Error('拓扑连接缺少正文依据');
       edges.add([Math.min(i,j),Math.max(i,j)].join(':'));
     }
   }

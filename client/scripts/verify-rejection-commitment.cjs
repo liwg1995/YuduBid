@@ -46,7 +46,7 @@ async function integration(actual, { invalidQuote = false } = {}) {
   }
   const req = JSON.parse(prompt.split('【要求】')[1].split('\n【全文证据】')[0]);
   return { requirementId: req.id, complianceMatrix: [{ requirement: fixed, response: '语义相同，满足要求', evidence: '承诺函正文', status: actual ? 'met' : 'missing' }] };
- } }, { tenderContent: fixed, bidContent: actual || '只有其他方案正文。' }, () => {}, checkpoint => checkpoints.push(checkpoint));
+ } }, { mode: 'full', tenderContent: fixed, bidContent: actual || '只有其他方案正文。' }, () => {}, checkpoint => checkpoints.push(checkpoint));
  const row = result.complianceMatrix.find(row => row.commitmentCheck);
  assert(row, '逐字核验结果进入权威矩阵');
  return row;

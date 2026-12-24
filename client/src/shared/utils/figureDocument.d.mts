@@ -1,4 +1,8 @@
 import type { FigureItem, FigureTheme, RenderedFigure } from '../types/figure';
+import type { VisioSettings } from './visioCatalog.mjs';
+import type { FigureStyle } from '../types/figure';
+type VectorDefaults = { figureTheme: FigureTheme; figureStyle: FigureStyle; visio: VisioSettings };
+export function vectorDefaults(options?: Partial<VectorDefaults> & {vectorAppearance?: Omit<VectorDefaults,'visio'>; useSvgImages?: boolean; useVisioImages?: boolean}): VectorDefaults;
 export const figureThemeColors: Readonly<Record<FigureTheme, string>>;
 export interface FigureBlock {
   index: number;
@@ -27,4 +31,5 @@ export function originalFigures(content: string): { content: string; replacement
 type Block = import('../types/contracts/technicalPlan').PlanExpansionPreviewBlock;
 export function mapOriginalImages(blocks: Block[], replacements: FigureBlock[]): Block[];
 export function expansionArtwork(content?: string): { first: boolean; retained: string; removed: number };
+export function inspectIllustrations(text?: string): { prose: string; html: number; count: number };
 export function illustrationBlocks(text?: string): (FigureBlock & { mermaid?: boolean })[];

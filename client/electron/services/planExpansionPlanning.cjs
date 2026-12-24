@@ -8,7 +8,7 @@ function chapterContexts(layout) {
     if (!siblings.has(parent)) siblings.set(parent, []);
     const group = siblings.get(parent);
     group.push(item);
-    contexts.set(item.id, { path: [...stack.map(entry => entry.item.title), item.title].join(' > '), group });
+    contexts.set(item.id, { parentChapters:stack.map(entry => entry.item), path: [...stack.map(entry => entry.item.title), item.title].join(' > '), group });
     stack.push({item, level});
   }
   for (const [id,entry] of contexts) entry.childTitles = (siblings.get(id) || []).map(item=>item.title);

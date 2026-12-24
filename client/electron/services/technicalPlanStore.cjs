@@ -1,4 +1,4 @@
-const { contentChapters } = require('../../src/shared/utils/planChapters.mjs');
+const { contentChapters, isOverviewTitle } = require('../../src/shared/utils/planChapters.mjs');
 const { MARKER, prepareExpansion, inspectOriginalDocx, isNewExpansionChapter, saveExpansionChapter } = require('./planExpansion.cjs');
 const { normalizeSectionPurpose } = require('./bidScopeWorkflow.cjs');
 const { assertOutlineEditable } = require('./outlineEditPolicy.cjs');
@@ -1143,9 +1143,8 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore, cr
       contentGenerationOptions, current.contentGenerationOptions, credentialLibraryService,
     );
     if (contentGenerationOptions?.chapterModelIds !== undefined) {
-      const items = contentChapters(current.outlineData?.outline);
-      const ids = require('./chapterTextModel.cjs').chapterModelIds(items, contentGenerationOptions.chapterModelIds);
-      contentGenerationOptions = { ...contentGenerationOptions, chapterModelIds: ids };
+      contentGenerationOptions = { ...contentGenerationOptions };
+      delete contentGenerationOptions.chapterModelIds;
     }
     const contentSettings = (options) => {
       // 执行并发、字数和配图偏好只影响后续任务，绝不能抹掉已审核的正文。
@@ -1207,29 +1206,48 @@ function createTechnicalPlanStore({ app, db, fileService, knowledgeBaseStore, cr
     })();
   }
 
-  function saveChapterContent({ nodeId, content, fillEmptyChapters, expectedContent, expectedChapterKey, discardFigureFailure }) {
+  function saveChapterContent({ nodeId, content, fillEmptyChapters, expectedContent, expectedChapterKey, discardFigureFailure, leaveOverviewBlank }) {
     const transaction = db.transaction(() => {
       const timestamp = now();
       const batch = fillEmptyChapters !== undefined;
       if (batch && (!Array.isArray(fillEmptyChapters) || !fillEmptyChapters.length)) {
         throw new Error('请选择需要回填的小节');
       }
-      const readNode = db.prepare(`SELECT n.content,n.chapter_key,s.error FROM technical_plan_outline_nodes n
+      const readNode = db.prepare(`SELECT n.title,n.content,n.chapter_key,s.error FROM technical_plan_outline_nodes n
         LEFT JOIN technical_plan_content_sections s ON s.node_id=n.node_id WHERE n.node_id = ?`);
       const hasChildren = db.prepare('SELECT 1 FROM technical_plan_outline_nodes WHERE parent_node_id = ? LIMIT 1');
+      const settings = safeJsonParse(ensureMetaRow().content_generation_options_json, {}) || {};
       const updates = batch ? fillEmptyChapters : [{ nodeId, content }];
       for (const { nodeId, content } of updates) {
         const node = readNode.get(nodeId);
         if (!node) throw new Error('当前目录中未找到该章节');
         if (!batch && expectedChapterKey && node.chapter_key !== expectedChapterKey) throw Error('章节已变更，请刷新后重试。');
         if (!batch && expectedContent !== undefined && (node.content || '') !== expectedContent) throw new Error('正文已变化，请重新打开后操作。');
-        if (batch && (node.content?.trim() || hasChildren.get(nodeId) || !String(content || '').trim())) {
+        const key = node.chapter_key || nodeId;
+        const rule = settings.overviewOverrides?.[key];
+        const nextContent = String(content || '');
+        if (batch && (node.content?.trim() || hasChildren.get(nodeId) || !nextContent.trim()
+            || (rule?.skip && isOverviewTitle(node.title)))) {
           throw new Error('目录或正文已变化，请重新预览批量回填');
         }
-        const nextContent = String(content || '');
+        if (leaveOverviewBlank) {
+          if (batch || content !== '' || expectedContent === undefined || (!hasChildren.get(nodeId) && !isOverviewTitle(node.title))) {
+            throw Error('仅概述与上级目录可设为空，请刷新目录后重试。');
+          }
+          // 设置、正文与旧编排在同一事务中更新，版本冲突或写入失败时全部回滚。
+          settings.overviewOverrides = { ...settings.overviewOverrides, [key]:{ ...rule, skip:true } };
+          delete settings.chapterModelIds;
+          updateMeta({ content_generation_options_json:jsonOrNull(settings) });
+          db.prepare('DELETE FROM technical_plan_content_plans WHERE node_id = ?').run(nodeId);
+        } else if (!batch && rule?.skip && nextContent.trim()) {
+          // 手动补入正文或恢复历史版本后，保留本节的字数与图表偏好。
+          delete rule.skip;
+          if (!Object.keys(rule).length) delete settings.overviewOverrides[key];
+          updateMeta({ content_generation_options_json:jsonOrNull(settings) });
+        }
         db.prepare('UPDATE technical_plan_outline_nodes SET content = ?, updated_at = ? WHERE node_id = ?').run(nextContent, timestamp, nodeId);
         const images = value => (value || '').match(/!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|`{3}\s*mermaid/g)?.join('\n') || '';
-        const keepFailure = !discardFigureFailure && nextContent.trim() && /^(AI 配图|Mermaid 配图|技术图谱|SVG 配图|HTML 配图|配图校验)失败|^图片无法导出/.test(node.error)
+        const keepFailure = !discardFigureFailure && nextContent.trim() && /^(AI 配图|Mermaid 配图|技术图谱|SVG 配图|Visio 配图|HTML 配图|配图校验)失败|^图片无法导出/.test(node.error)
           && images(nextContent) === images(node.content);
         db.prepare(`
           INSERT INTO technical_plan_content_sections (node_id, status, error, updated_at)

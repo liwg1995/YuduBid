@@ -1,5 +1,6 @@
 /* 设置页、章节编辑和批量配图共用入口。 */
 :root body button.figure-kind-trigger {
+  appearance: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -32,7 +33,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+@media (min-width: 561px) {
+  .content-generation-config-row.bid-figure-field:has(.figure-kind-trigger) {
+    grid-template-columns: minmax(0, 1fr) 180px;
+  }
+}
 .figure-kind-trigger > svg { flex: none; color: var(--yb-text-soft); }
+.figure-kind-trigger:is(:hover,[aria-expanded='true']) > svg { color: var(--yb-primary); }
 :root body button.figure-kind-trigger:hover:not(:disabled) { border-color: var(--yb-primary); }
 :root body button.figure-kind-trigger:disabled { cursor: not-allowed; opacity: .55; }
 
@@ -66,15 +73,18 @@
 }
 :root body .figure-kind-dialog .figure-kind-browser {
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
+  --group-width: 158px;
+  --picker-gap: 24px;
+  grid-template-columns: var(--group-width) minmax(0, 1fr);
   --picker-height: 422px;
   grid-template-rows: auto minmax(0, var(--picker-height));
-  gap: 18px;
+  gap: 16px var(--picker-gap);
   padding: 18px 22px 22px;
   min-height: 0;
   overflow: hidden;
 }
 .figure-kind-browser button {
+  appearance: none;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -99,9 +109,10 @@
   font-weight: 600;
 }
 .figure-kind-tools {
+  --tools-gap: 14px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--tools-gap);
   grid-column: 1/-1;
 }
 .figure-kind-search {
@@ -139,9 +150,50 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.figure-kind-groups button { flex: 1 0 36px; text-align: start; }
-.figure-kind-groups button svg { flex: none; }
-.figure-kind-groups small { margin-inline-start: auto; color: var(--yb-text-soft); font-variant-numeric: tabular-nums; }
+.figure-kind-groups button {
+  position: relative;
+  flex: 0 0 44px;
+  gap: 10px;
+  text-align: start;
+  white-space: nowrap;
+  border-radius: 8px;
+}
+.figure-kind-groups button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--yb-text-soft);
+}
+.figure-kind-groups small {
+  min-width: 22px;
+  margin-inline-start: auto;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--yb-text-soft) 10%, transparent);
+  border-radius: 6px;
+}
+.figure-kind-groups button[aria-pressed='true'] :is(svg, small) { color: inherit; }
+.figure-kind-groups button[aria-pressed='true'] small {
+  background: color-mix(in srgb, var(--yb-primary) 16%, transparent);
+}
+@media (min-width: 541px) {
+  .figure-kind-groups button[aria-pressed='true']::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -1px;
+    width: 3px;
+    height: 18px;
+    border-radius: 2px;
+    background: var(--yb-primary);
+  }
+  .figure-kind-filter-wrap {
+    flex: 0 0 var(--group-width);
+    margin-inline-end: calc(var(--picker-gap) - var(--tools-gap));
+  }
+}
 .figure-kind-results {
   --sample-ink: light-dark(#4669b0, #94b5fb);
   --sample-accent: light-dark(#198676, #62caba);
@@ -159,8 +211,9 @@
   align-content: start;
   scrollbar-width: thin;
 }
-.figure-kind-results > button {
+.figure-kind-card > button {
   position: relative;
+  text-wrap: balance;
   padding: 8px 4px;
   gap: 4px;
   flex-direction: column;
@@ -168,7 +221,7 @@
   border-color: var(--yb-border);
   background: var(--yb-control-bg);
 }
-.figure-kind-results > button:is(:hover,[aria-pressed='true']),
+.figure-kind-card > button:is(:hover,[aria-pressed='true']),
 .figure-kind-auto[aria-pressed='true'] { border-color: var(--yb-primary); }
 .figure-kind-sample { width: min(100%, 110px); height: 48px; flex: none; margin-bottom: 1px; }
 .figure-kind-check { position: absolute; right: 7px; top: 7px; width: 18px; height: 18px; }
@@ -189,11 +242,11 @@
 }
 :root body .figure-kind-dialog .figure-kind-browser button:focus-visible,
 :root body .figure-kind-trigger:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
-.figure-kind-results > button > span { line-height: 20px; }
+.figure-kind-card > button > span { line-height: 20px; }
 /* 宽屏六张图平分两行。保留最小行高，窗口较矮时仍可在右侧滚动。 */
 @media (min-width: 705px) {
   .figure-kind-results[data-count='6'] { grid-auto-rows: minmax(134px, 1fr); }
-  .figure-kind-results[data-count='6'] > button { gap: 6px; }
+  .figure-kind-results[data-count='6'] .figure-kind-card > button { gap: 6px; }
   .figure-kind-results[data-count='6'] .figure-kind-sample {
     width: min(90%, 148px);
     height: clamp(48px, 38%, 68px);
@@ -201,16 +254,16 @@
   }
 }
 @media (min-width: 541px) and (max-width: 805px) {
-  :root body .figure-kind-dialog .figure-kind-browser { grid-template-columns: 156px minmax(0, 1fr); }
-  .figure-kind-groups button { flex-basis: 46px; font-size: 13px; }
+  :root body .figure-kind-dialog .figure-kind-browser { --group-width: 146px; --picker-gap: 16px; }
+  .figure-kind-groups button { font-size: 13px; gap: 7px; padding-inline: 8px; }
 }
 @media (min-width: 705px) and (max-width: 805px) {
-  .figure-kind-results > button > span { font-size: 13px; }
-  .figure-kind-results > button > small { font-size: 11px; }
+  .figure-kind-card > button > span { font-size: 13px; }
+  .figure-kind-card > button > small { font-size: 11px; }
 }
 @media (max-width: 704px) {
   .figure-kind-results { grid-auto-rows: 122px; }
-  :root body .figure-kind-dialog .figure-kind-browser { grid-template-rows: auto minmax(0, 386px); gap: 12px; padding: 14px; }
+  :root body .figure-kind-dialog .figure-kind-browser { --picker-gap: 12px; grid-template-rows: auto minmax(0, 386px); gap: 12px; padding: 14px; }
   .figure-kind-results { grid-template-columns: repeat(2, minmax(0, 1fr)); height: min(386px, 100%); }
 }
 @media (max-width: 540px) {
@@ -220,10 +273,90 @@
   }
   .figure-kind-tools { flex-wrap: wrap; gap: 8px; }
   .figure-kind-search { flex-basis: 160px; }
-  .figure-kind-groups { flex-direction: row; overflow-x: auto; }
+  .figure-kind-groups { flex-direction: row; overflow-x: auto; scrollbar-width: thin; }
   .figure-kind-groups button { flex: none; min-height: 32px; }
   .figure-kind-groups small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .figure-kind-browser button { transition: none; }
+}
+
+/* Visio 缩略图保留整张图的比例。 */
+.visio-kind-dialog .figure-kind-results {
+  grid-auto-rows: minmax(166px, 206px);
+  align-content: stretch;
+}
+.visio-kind-dialog .figure-kind-card > button {
+  gap: 5px;
+  padding: 10px;
+}
+.visio-kind-dialog .figure-kind-card > button > span {
+  font-size: 13px;
+  line-height: 18px;
+}
+.visio-kind-sample {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: 4px;
+  padding: 5px;
+  box-sizing: border-box;
+}
+.figure-large-sample .visio-kind-sample { background: #fff; }
+.visio-kind-dialog .figure-kind-check {
+  padding: 2px;
+  width: 21px;
+  height: 21px;
+  color: white;
+  border-radius: 50%;
+  background: var(--yb-primary);
+}
+@media (max-width: 704px) {
+  .visio-kind-dialog .figure-kind-results { grid-auto-rows: 168px; }
+  .visio-kind-dialog .figure-kind-card > button { padding: 7px; }
+}
+
+.figure-kind-filter-wrap { position: relative; }
+.figure-kind-filter-wrap > svg {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  color: var(--yb-text-soft);
+  pointer-events: none;
+}
+.figure-kind-filter-wrap .figure-kind-filter {
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  padding: 0 32px 0 11px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--yb-text);
+  background: var(--yb-control-bg);
+  border: 1px solid var(--yb-control-border);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.figure-kind-card { position:relative; min-width:0; min-height:0; }
+.figure-kind-card > button { width:100%; height:100%; }
+.figure-kind-actions { position:absolute; top:5px; left:5px; display:flex; border-radius:5px; background:var(--yb-control-bg); border:1px solid var(--yb-border); }
+.figure-kind-actions button { padding:4px; color:var(--yb-text-soft); }
+.figure-kind-actions button[aria-pressed=true] { color:var(--yb-primary); }
+/* 放大预览和图型选择器各有独立的 Radix Portal，遮罩也要盖住下层卡片。 */
+.app-dialog-modal:has(+ .figure-large-dialog) {
+  z-index: 126;
+  -webkit-app-region: no-drag;
+}
+:root body .app-dialog-card.figure-large-dialog {
+  z-index: 127;
+  width: min(88vw, 850px);
+  max-width: 94vw;
+  -webkit-app-region: no-drag;
+}
+.figure-large-sample { display:grid; place-items:center; min-height:0; overflow:auto; }
+.figure-large-sample :is(img,svg) { width:100%; height:min(59vh,560px); object-fit:contain; }
+@media(hover:hover) {
+ .figure-kind-card:not(:hover,:focus-within) .figure-kind-actions:not(:has([aria-pressed=true])) { opacity:0; }
 }

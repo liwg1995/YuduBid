@@ -1,8 +1,73 @@
+const { balanceLastLine } = require('./figureTextLines.cjs');
 // 固定画布与受控图元。所有文字在 bidFigure.validate 中校验。
 const { specs, chartType, renderSpecial } = require('./bidFigureSpecial.cjs');
 const { advanced, previewLayers } = require('./bidFigureStudio.cjs');
 const { softwareSpecs } = require('../../src/shared/prompts/bidFigure.cjs');
 const { softwareMode } = require('../../src/shared/utils/softwareFigures.mjs');
+const { hasCycleEvidence, supportsReturn } = require('./figureEvidence.cjs');
+
+// 明确列举且数量与名称完全吻合时，只保留同级成员。贯通机制、验收动作不另算一层。
+// 不按数字截断，遇到缺项或多个匹配时仍交给正文复核。
+function listedGroups(draft, source) {
+  if (draft.kind === 'flow') {
+    const paths = [...source.matchAll(/按([^，。；\n]{4,72})的流水线/g)];
+    if (paths.length !== 1) return draft;
+    const names = paths[0][1].split('、');
+    if (names.length >= 3 && draft.items.length > names.length &&
+        names.every((name,i)=>name === draft.items[i].label))
+      return { ...draft, items:draft.items.slice(0,names.length) };
+    return draft;
+  }
+  if (!['exploded','architecture','diagram','cards'].includes(draft.kind)) return draft;
+  const sets = [];
+  for (const match of source.matchAll(/(?:采用|由|分为|划分为)([^。；，\n]{4,96}?)([三四五六七八3-8])个(层次|层级|功能组|功能单元)/g)) {
+    const count = Number(match[2]) || '零一二三四五六七八'.indexOf(match[2]);
+    if (draft.items.length <= count) continue;
+    const names = match[1].split(/、|以及|和|与|及/);
+    if (names.length !== count || names.some(name=>name.length<2)) continue;
+    const found = names.map(name=>draft.items.filter(({label})=>{
+      const stem = label.replace(/(?:功能组|功能单元|层)$/,'');
+      return stem.length >= 2 && (name === label || name === stem || (stem.length>=4 && name.endsWith(stem)));
+    }));
+    const keep = new Set(found.flat());
+    if (keep.size === count && found.every(group=>group.length===1)) sets.push(keep);
+  }
+  return sets.length === 1 ? { ...draft, items:draft.items.filter(item=>sets[0].has(item)) } : draft;
+}
+
+// 没有整环依据时保留原有事实，交给无方向的布局复核，避免靠删掉一根线留下错误的顺序。
+function parallelLayout(draft, source) {
+  if (draft.kind !== 'cycle' || supportsReturn(draft.items, source)) return draft;
+  const title = draft.title.replace(/闭环(?:结构图?|流程图?|图)?/g, '').trim();
+  return { ...draft, kind: 'cards', title: title || '主要环节' };
+}
+
+// 分栏前优先在完整的标准编号、数值和单位之间断行。固定框放不下时保持原有行数上限。
+function labelLines(value, width, balanced = false) {
+  const chars = [...value], rows = [];
+  const cuts = new Set();
+  for (const m of value.matchAll(/[A-Za-z0-9]+(?:[./×-][A-Za-z0-9]+)*(?:%|秒|分钟|小时|工作日|年|月|日|个|地)?/gu)) {
+    const start = [...value.slice(0,m.index)].length;
+    for (let i=1; i<m[0].length; i++) cuts.add(start+i);
+  }
+  for (let start=0; start<chars.length;) {
+    const remaining = Math.ceil((chars.length-start)/width)-1;
+    const lineSize = balanced ? Math.ceil((chars.length-start)/(remaining+1)) : width;
+    let end = Math.min(chars.length,start+lineSize);
+    const limit = chars.length-remaining*width;
+    while (end>limit && (cuts.has(end) || /[，、。；）]/.test(chars[end]))) end--;
+    if (cuts.has(end)) {
+      const next = start + lineSize;
+      end = next;
+      while (end<start+width && cuts.has(end)) end++;
+      if (cuts.has(end)) end=next;
+    }
+    rows.push(chars.slice(start,end).join(''));
+    start=end;
+  }
+  return balanceLastLine(rows, line => [...line].length <= width);
+}
+
 const layouts = {
   ...softwareSpecs,
   ...advanced,
@@ -29,8 +94,27 @@ const layouts = {
   dataflow: '数据流向图，按从数据源到输出的真实方向排列',
   iso: '等轴测架构图，按系统组成排列',
 };
-function autoLayout(title, body = '') {
+
+function matchLayout(title, body = '') {
   const source = body.slice(0, 10000);
+  // 表中的并列流程、验收对应关系和年度服务期限没有天然的首尾箭头。
+  if (/需求满足性|要求响应|符合性|响应映射/.test(title) && /验证方法|验证方式|响应措施/.test(source)) return 'diagram';
+  if (/任务理解|交付要求|质保要求/.test(title) && /质保/.test(source) && /上报|故障响应|响应时限/.test(source)) return 'cards';
+  if (/工作流程|业务流程/.test(title) && /触发条件|触发事件/.test(source) && /流程名称|业务流程|流程类别/.test(source)) return 'diagram';
+  if (/待补证/.test(source) && /依据状态/.test(source) && /验证方式|验收方式/.test(source) &&
+      !/流程图|时序图|拓扑图/.test(title)) return 'diagram';
+  // 现状、依据和并列验证范围里常提到业务“流程”，不能由此推断各项先后。
+  if (/现状分析|国内外现状|依据文件|使用需求理解/.test(title) &&
+      !/流程图|时间轴|按时间顺序|演进路线/.test(title)) return 'diagram';
+  if (/数据流向/.test(title) && (source.match(/验证.{0,8}覆盖/g)||[]).length >= 2 &&
+      !/依次|随后|流向|流入|传送至|传递给|发送至/.test(source)) return 'cards';
+  // 结构说明中的局部调用关系不应盖过正文明确的分层。
+  if (/(?:软件|系统|模块)结构(?:图)?$/.test(title) &&
+      /[二三四五六七八九2-9]层结构|分层架构|分层设计|划分为.{0,16}层/.test(source.slice(0,400)))
+    return 'architecture';
+  if (source && /使用模式|功能概述|关键技术|核验要点/.test(title) &&
+      !/依次|顺序|先后|下一步|→/.test(source.slice(0,250)) && !hasCycleEvidence(source)) return 'cards';
+  if (/闭环/.test(title) && !hasCycleEvidence(source)) return 'diagram';
   const software = softwareMode(title);
   if (software) return software;
   const periods = new Map();
@@ -74,14 +158,34 @@ function autoLayout(title, body = '') {
     [/保障体系|评价维度|核心优势|能力体系/, 'ring'],
   ];
   for (const text of [title, source]) {
+    // 指标说明中常出现“打包流程”等局部词语，不应据此把整组并列约束画成时序。
+    if (text === source && /要求|指标|约束|重难点/.test(title) &&
+        !/步骤|依次|阶段|先后顺序/.test(source.slice(0,180)) &&
+        (source.match(/(?:不(?:大于|小于|高于|低于|少于|超过)|[≥≤]|[<>]=?)\s*\d/g)||[]).length >= 3)
+      return 'diagram';
     const systemKind = text === source && softwareMode(text);
     if (systemKind) return systemKind;
-    const hit = rules.find(([pattern]) => pattern.test(text));
+    // 测试记录、交付清单里出现“网络拓扑”不等于本节给出了设备之间的连线。
+    const hit = rules.find(([pattern, kind]) => {
+      if (!pattern.test(text)) return false;
+      if (text === source && kind === 'rack' && !/机柜|机架|[0-9]+\s*U\b/i.test(source)) return false;
+      if (kind === 'cycle' && !hasCycleEvidence(source)) return false;
+      if (text === source && kind === 'mesh' &&
+          !/直连|连接到|相连|上联|下联|互连|接入到|接至|连接至|互联至|链路[：:]/.test(source) &&
+          /(?:网络拓扑|网络互联)[^。；;\n]{0,28}(?:记录|清单|文档|报告|材料)/.test(source)) return false;
+      return true;
+    });
     if (hit) return hit[1];
   }
+}
+
+function autoLayout(title, body = '') {
+  const matched = matchLayout(title, body);
+  if (matched) return matched;
+  const source = body.slice(0, 256);
   // 未说明顺序或层级时只使用并列布局。同一章节重试时保持稳定。
   let hash = 0;
-  for (const ch of title + source.slice(0, 256)) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  for (const ch of title + source) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
   return ['cards', 'ring', 'mindmap', 'diagram'][hash % 4];
 }
 // 只在表达同一种关系的图型之间选择。数值图、拓扑和有特定含义的图保留原匹配结果。
@@ -150,17 +254,16 @@ function renderLayout(kind, items, color, raw, source, preview) {
       `<text x="${x}" y="${y}" text-anchor="middle" fill="${c}" font-size="${size}"${limit ? ` data-max-size="${limit}"` : ''} font-weight="${bold ? 'bold' : 'normal'}">${t}</text>`,
     );
   const dot = (x, y, r, c) => parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`);
-  const detail = (x, y, t) => Array.from(t.match(/.{1,9}/gu) || []).forEach((s, j) => text(x, y + j * 28, s, 21));
+  const detail = (x, y, t) => labelLines(t,9).forEach((s, j) => text(x, y + j * 28, s, 21));
   const card = (x, y, row, c = color) => {
     rect(x - 107, y - 86, 214, 172, pale);
     rect(x - 107, y - 86, 214, 50, c);
     text(x, y - 50, row.label, 22, 'white', true);
     // 说明在标题下方的 122 单位可用高度内垂直居中，为放大字号和标题阴影留出间距。
-    const letters = [...row.detail];
-    const count = Math.ceil(letters.length / 9);
-    const perLine = Math.ceil(letters.length / count);
+    const lines = labelLines(row.detail,9,true);
+    const count = lines.length;
     for (let i = 0; i < count; i++) {
-      const value = letters.slice(i * perLine, (i + 1) * perLine).join('');
+      const value = lines[i];
       text(x, y + 36 + (i - (count - 1) / 2) * 28, value, 21, ink, false, count === 3 ? 29 : 34);
     }
   };
@@ -209,7 +312,7 @@ function renderLayout(kind, items, color, raw, source, preview) {
       dot(anchor,cy,6,c);
       rect(x-166,cy-65,332,130,pale);
       text(x,cy-22,row.label,24,c,true);
-      row.detail.match(/.{1,14}/gu).forEach((t,j)=>text(x,cy+13+j*27,t,21));
+      labelLines(row.detail,14).forEach((t,j)=>text(x,cy+13+j*27,t,21));
     });
     text(620,673,'功能示意 · 不代表实际安装位置或尺寸',19,'#516880');
   } else if (kind === 'fishbone') {
@@ -263,7 +366,7 @@ function renderLayout(kind, items, color, raw, source, preview) {
     });
     if (!core) {
       rect(478, 324, 284, 136, color, 32);
-      const lines = raw.title.trim().match(/.{1,11}/gu);
+      const lines = labelLines(raw.title.trim(),11);
       lines.forEach((t, i) => text(620, 400 + (i-(lines.length-1)/2)*32, t, 22, 'white', true));
     }
     each(positions, ({row,x,y,anchor,edge}, i) => {
@@ -275,7 +378,7 @@ function renderLayout(kind, items, color, raw, source, preview) {
       rect(x-177, y-70, 354, 140, pale, 16);
       dot(edge,y,6,colors[i]);
       text(x, y-23, (core ? number(i)+'  ' : '')+row.label, 25, colors[i], true);
-      row.detail.match(/.{1,14}/gu).forEach((t,j)=>text(x,y+14+j*28,t,21));
+      labelLines(row.detail,14).forEach((t,j)=>text(x,y+14+j*28,t,21));
     });
   } else if (kind === 'pyramid' || kind === 'ring') {
     const step = 510 / n;
@@ -399,4 +502,4 @@ function renderLayout(kind, items, color, raw, source, preview) {
   }
   return parts.join('');
 }
-module.exports = { layouts, autoLayout, renderLayout, chooseLayout, createLayoutPlan };
+module.exports = { listedGroups, parallelLayout, labelLines, layouts, matchLayout, autoLayout, renderLayout, chooseLayout, createLayoutPlan };

@@ -1,6 +1,7 @@
 const { ipcMain } = require('electron');
 
 function registerTechnicalPlanIpc({ technicalPlanStore, taskService }) {
+  ipcMain.handle('technical-plan:visio-icons', (_event, request) => technicalPlanStore.visioIcons(request));
   ipcMain.handle('technical-plan:industry-schedules', (_event, request) => taskService.industrySchedules(request));
   ipcMain.handle('technical-plan:content-revision', (_event, request) => taskService.contentRevision(request));
   ipcMain.handle('technical-plan:snapshots', (_event, payload) => technicalPlanStore.projectSnapshots(payload));
@@ -33,8 +34,8 @@ function registerTechnicalPlanIpc({ technicalPlanStore, taskService }) {
   ipcMain.handle('technical-plan:save-business-draft', (_event, payload) => technicalPlanStore.saveBusinessDraft(payload));
   ipcMain.handle('technical-plan:figure-action', (_event,payload)=>technicalPlanStore.figureAction(payload));
   ipcMain.handle('technical-plan:save-chapter-content', (_event, payload) => {
-    if (payload?.fillEmptyChapters && taskService?.peekActiveTasks().some((task) => task.group === 'technical-plan')) {
-      throw new Error('请等待技术方案后台任务结束后再回填');
+    if ((payload?.fillEmptyChapters || payload?.leaveOverviewBlank) && taskService?.peekActiveTasks().some((task) => task.group === 'technical-plan')) {
+      throw new Error('请等待技术方案后台任务结束后再修改正文');
     }
     return technicalPlanStore.saveChapterContent(payload);
   });

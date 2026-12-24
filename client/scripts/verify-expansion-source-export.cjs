@@ -19,6 +19,20 @@ async function verify(root) {
     exports: { app: { getPath: () => root }, dialog: { showSaveDialog: async () => ({ filePath: target }) } },
   };
   const { createExportService } = require('../electron/services/exportService.cjs');
+  const {refreshCaptionNumbers} = require('../electron/services/planExpansionFormatting.cjs');
+  const simple = '<w:p><w:fldSimple w:instr="SEQ 图 \\* ARABIC"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
+  const complex = '<w:p><w:r><w:t>图 </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+    + '<w:r><w:instrText> SEQ 图 \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+    + '<w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t> 原图</w:t></w:r></w:p>';
+  const captions='<w:body>'+simple+complex+simple.replace('SEQ 图','SEQ 表')+'</w:body>';
+  assert.equal(refreshCaptionNumbers(captions),captions.replace(complex,complex.replace('>1<','>2<')));
+  for (const special of [captions.replace('SEQ 图','SEQ 图 \\r 10'),captions.replace('w:instr=', 'w:fldLock="1" w:instr=')])
+    assert.equal(refreshCaptionNumbers(special),special);
+  const captionReference='<w:p><w:r><w:t>参见图 </w:t></w:r><w:r><w:t>1，施工图1张。</w:t></w:r></w:p>';
+  const mixedCaptions='<w:body>'+simple+complex+captionReference+'</w:body>';
+  const ranges=[{start:8,end:8+simple.length}];
+  assert(refreshCaptionNumbers(mixedCaptions,ranges).includes('>2，施工图1张。<'));
+  assert(refreshCaptionNumbers(mixedCaptions.replace(complex,complex+complex),ranges).includes(captionReference),'重复原号保留原引用');
   const config = cloneDefaultBidExportTemplate();
   const service = createExportService({
     getTemplateStore: () => ({ get: () => ({ templateId: 'test', config }) }),

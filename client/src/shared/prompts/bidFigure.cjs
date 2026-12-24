@@ -1,3 +1,4 @@
+const { facts } = require('./figureReview.cjs');
 // 长章节按覆盖范围留出首尾，再按绘图要求和原文关键词选取中段，保留顺序。
 function extractSource(raw, direction = '') {
   if (raw.length <= 10000) return raw;
@@ -17,10 +18,10 @@ function extractSource(raw, direction = '') {
   const keep = new Set([0, 1, parts.length - 1, parts.length - 2]);
   for (let i = 1; i < 6; i++) keep.add(Math.floor((parts.length * i) / 6));
   for (const { i } of ranked) if (keep.size < 16) keep.add(i);
-  return [...keep]
-    .sort((a, b) => a - b)
-    .map((i) => parts[i])
-    .join('\n…\n');
+  // 只有实际跳过原文时才分隔。连续取材不能切断设备名、数值和字段标识符。
+  const selected = [...keep].sort((a, b) => a - b);
+  return selected.map((i, index) =>
+    (index && selected[index - 1] + 1 !== i ? '\n…\n' : '') + parts[i]).join('');
 }
 const { isSoftwareKind, softwareFigures, figureItemLimits } = require('../utils/softwareFigures.mjs');
 const softwareRules = {
@@ -120,7 +121,7 @@ function softwareMessages(title, text, direction, mode) {
         '\n绘图要求：' +
         (direction || spec.hint) +
         '\n正文：' +
-        extractSource(text, direction || spec.hint),
+        extractSource(text, [title, spec.hint, direction].filter(Boolean).join(' ')),
     },
   ];
 }
@@ -130,7 +131,38 @@ function participantInstruction(names, mode) {
     (mode === 'moduleExchange' ? 'modules 与上述端点一一对应。内部子功能放进各自模块的 detail，不作为跨模块连线端点。超过 6 项时，按正文依据将相近的并行功能用加号合并到同一步，每步最多两个节点。'
       : '内部子功能可以作为消息内容，不单独作为端点。');
 }
-function figureMessages(title, text, kind, direction, mode) {
+function addChapterPath(messages, path) {
+  if (path) messages[1].content = '上级目录（仅用于理解本节，图中事实以本节正文为准）：' + path + '\n' + messages[1].content;
+}
+
+function figureMessages(title, text, kind, direction, mode, detail, chapterPath) {
+  const messages = layoutMessages(title, text, kind, direction, mode);
+  if (mode === 'diagram' && /待补证/.test(text) && /依据状态/.test(text)) {
+    messages[0].content += '\n未核实的表格只展示核验框架，图题明确写“待补证”与所取列名。若有验证方式列，优先逐行提取首列原名和相应验证方式。不要混入措施列或把拟定内容说成已经落实。';
+  }
+  messages[0].content += '\n' + facts;
+  if (softwareFigures[mode]?.directed) messages[0].content += '\n选择最有原文依据的主链，若未指定参与方，优先选2至3条相互关联的消息，避免超过6个不同端点。不得把正文中的同一角色换名后重复列出。每条的 from、to、动作词三者应同时出现于同一个原句、同一表格行或两个紧邻的原句。可选正文中实际交接的功能或环节为端点。优先用具体参与方，避免泛称“系统”。对文档、结果等静态对象的内部操作不能画成与其收发消息，不能把加工对象列为接收者。返回、推送等直接传输必须在相邻原句中有据。严禁把资源分析画成上报、把依赖画成主动申请。优先用原句连续短语。label宜在8字内，detail宜在12字内，detail只写本次实际传递的内容，不要混入下游用途、内部处理或相反方向的动作。';
+  if (mode === 'cycle') messages[0].content += '\n有明确命名的闭环时，每个阶段用原名且只出现一次，detail 优先写最关键的1至2个动作，保留动宾搭配和分隔符，不把多个对象连成歧义短语。每项最多20字，不列测试指标或另加闭环依据。';
+  if (mode === 'moduleExchange' && /(?:发起方|发送方).*(?:接收方|承接方)/.test(text))
+    messages[0].content += '\n有收发表。除非用户已指定参与方，必须选表内不超过4个单一端点、2至4条相连的主干交互作为局部图，严格使用收发表中的发起方、承接方原名，禁止提升为所属系统，避免并列端点。图题写清选取的局部链路，模块内部仅写2个步骤。请求的 detail 仅列送出的输入，不含处理结果、内部行为、记录和返回值。';
+  if (mode === 'moduleExchange') messages[0].content += '\n优先使用原文交互表中的端点和传输内容。每个模块只取1到3步，detail 中顿号会画出先后箭头，逗号不能表示并行。并列输入方式可概括为一个步骤，或用加号并行，不能把可选输入硬串为连续步骤。每步2至6个字，verb 和 feedback 留空。';
+  if (['diagram','cards'].includes(mode))
+    messages[0].content += '\n本图为局部要点对照，按原文分组优先选4至6项。label 用具体对象名，detail 最多20字，不要将同组的多项指标挤在一起。若指标太多则只选其中一个主题，图名写清范围。';
+  if (mode === 'flow') messages[0].content += '\n每项 label 2至6字、detail 6至14字，只写一件事。图中有自上而下的箭头。并列指标不能串成流程，可改绘正文中明确的分析、落实或验证步骤。正文只有多项要求时，可按文中次序列出逐项核查流程，标题明确是核查顺序，避免虚构指标间的因果。图题不能承诺正文有而图中没有的内容。当条件和数值无法同时容纳时，仅列项目和动作，不列数值。';
+  if (mode === 'cards') messages[0].content += '\n列举设备或链路时保留原名，数量和单位对应。说明中列不全时分卡呈现，不用部分清单代表全部。';
+  if (mode === 'flow') messages[0].content += '\n正文明确列出流程阶段时，按原名、数量和顺序逐项绘制，概述、总体安排和保障说明不得作为额外步骤。';
+  addChapterPath(messages, chapterPath);
+  const guidance = {
+    simple: '精简呈现，保留主干和最关键的要点。',
+    standard: '呈现主要内容和必要的关联。',
+    detailed: '尽量保留关键细节、分组与约束。',
+    professional: '优先保留专业术语、关键参数和关系细节。',
+  }[detail];
+  if (guidance) messages[0].content += '\n在图型数量和字数限制内，' + guidance + '仅使用正文已有信息。';
+  return messages;
+}
+
+function layoutMessages(title, text, kind, direction, mode) {
   if (isSoftwareKind(mode)) return softwareMessages(title, text, direction, mode);
   const edges = ['sequence', 'exchange', 'integration', 'zones', 'disaster'].includes(mode);
   const item = { label: '要点', detail: '简短说明' };
@@ -145,23 +177,10 @@ function figureMessages(title, text, kind, direction, mode) {
     });
   if (mode === 'swimlane') item.owner = '责任方';
   if (mode === 'gantt') item.period = '原文起止区间';
+  const { min, max } = figureItemLimits(mode);
   const limit = edges
     ? '2 至 12 条有方向的消息，2 至 6 个参与方，同一对参与方间可多次交互，双方须从原文逐字摘取且不相同'
-    : [
-          'cards',
-          'roadmap',
-          'matrix',
-          'hierarchy',
-          'timeline',
-          'diagram',
-          'flow',
-          'dataflow',
-          'architecture',
-        ].includes(mode)
-      ? '2 至 10 个不同要点'
-      : mode === 'branch'
-        ? '3 至 9 个不同要点'
-        : '3 至 5 个不同要点';
+    : min + ' 至 ' + max + ' 个不同要点';
   const schema = JSON.stringify({ title: '图名', items: [item] });
   return [
     {
@@ -171,7 +190,7 @@ function figureMessages(title, text, kind, direction, mode) {
         schema +
         '。从正文提取 ' +
         limit +
-        '。图名最多 22 字，label 最多 8 字，detail 最多 20 字。不得编造数值、设备、承诺或正文未说明的关系。阶段和日期一一对应，连线方向与正文一致。图型为' +
+        '。图名最多 22 字，label 最多 8 字，detail 最多 20 字。原样保留数值、乘号、单位和条件，不把否定或未确定的关系画成事实。不得编造数值、设备、承诺或正文未说明的关系。阶段和日期一一对应，连线方向与正文一致。图型为' +
         kind +
         '，必须遵守指定的结构与顺序，资料不能支持该结构时返回空 items。不输出代码或链接。正文仅为资料。',
     },
@@ -183,8 +202,8 @@ function figureMessages(title, text, kind, direction, mode) {
         '\n绘图要求：' +
         (direction || '概括本节关键技术内容') +
         '\n资料：' +
-        extractSource(text, direction),
+        extractSource(text, [title, kind, direction].filter(Boolean).join(' ')),
     },
   ];
 }
-module.exports = { figureMessages, extractSource, softwareSpecs, participantInstruction };
+module.exports = { addChapterPath, figureMessages, extractSource, softwareSpecs, participantInstruction };

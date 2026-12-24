@@ -57,7 +57,12 @@ const client=path.resolve(__dirname,'..');
  const data='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3XcAAAAASUVORK5CYII=';
  fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(require('node:path').join(dir,'demo.png'),Buffer.from(data,'base64'));
  return {...value.createKnowledgeImageService(options),listFolders:()=>[{id:'images',name:'技术图库'},{id:'empty',name:'参考图库'}],list:(id,query)=>id==='empty'||(query&&!'项目素材'.includes(query))?[]:[{id:'demo',name:'项目素材',folder_id:'images',mime_type:'image/png',size:68,description:'',tags:[],asset_url:'yibiao-asset://knowledge-images/demo.png'}],getThumbnailDataUrl:()=>'data:image/png;base64,'+data};
-}};if(name.endsWith('/knowledgeBaseService.cjs')&&value.createKnowledgeBaseService)return {...value,createKnowledgeBaseService:options=>({...value.createKnowledgeBaseService(options),list:()=>(${JSON.stringify(knowledgeIndex)}),readItems:()=>${JSON.stringify(knowledgeItems)}})};if(name.endsWith('/htmlIllustrationService.cjs')&&value.generateHtmlIllustration)return {...value,generateHtmlIllustration:async()=>({asset_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3XcAAAAASUVORK5CYII='})};if(name.endsWith('/aiService.cjs')&&value.createAiService)return {...value,createAiService:options=>{const ai=value.createAiService(options);ai.chat=async request=>{if(!request.logTitle?.startsWith('招标解析-'))throw Error('禁止真实模型请求：'+request.logTitle);if(request.logTitle!=='招标解析-项目概述'){const gate=${JSON.stringify(releaseAnalysis)};for(let i=0;i<150&&!require('node:fs').existsSync(gate);i++)await new Promise(resolve=>setTimeout(resolve,100));if(!require('node:fs').existsSync(gate))throw Error('解析检查点等待超时');}return request.response_format?'{"fixture":"经核对无额外要求"}':'技术要求解析验证结果。';};let failedBatch=false;ai.collectJsonResponse=async request=>{
+}};if(name.endsWith('/knowledgeBaseService.cjs')&&value.createKnowledgeBaseService)return {...value,createKnowledgeBaseService:options=>({...value.createKnowledgeBaseService(options),list:()=>(${JSON.stringify(knowledgeIndex)}),readItems:()=>${JSON.stringify(knowledgeItems)}})};if(name.endsWith('/htmlIllustrationService.cjs')&&value.generateHtmlIllustration)return {...value,generateHtmlIllustration:async()=>({asset_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3XcAAAAASUVORK5CYII='})};if(name.endsWith('/aiService.cjs')&&value.createAiService)return {...value,createAiService:options=>{const ai=value.createAiService(options);ai.withTextConfig=()=>({chat:ai.chat,collectJsonResponse:ai.collectJsonResponse});ai.chat=async request=>{if(!request.logTitle?.startsWith('招标解析-'))throw Error('禁止真实模型请求：'+request.logTitle);if(request.logTitle!=='招标解析-项目概述'){const gate=${JSON.stringify(releaseAnalysis)};for(let i=0;i<150&&!require('node:fs').existsSync(gate);i++)await new Promise(resolve=>setTimeout(resolve,100));if(!require('node:fs').existsSync(gate))throw Error('解析检查点等待超时');}return request.response_format?'{"fixture":"经核对无额外要求"}':'技术要求解析验证结果。';};let failedBatch=false;ai.collectJsonResponse=async request=>{
+ if(request.logTitle==='配图正文复核'){
+   const result={issues:[],refs:[]};
+   request.validator(result);
+   return result;
+ }
  if(request.logTitle==='SVG 配图'){
    const gate=${JSON.stringify(pendingDraw)}, fs=require('node:fs');
    if(fs.existsSync(gate)){
@@ -316,19 +321,39 @@ const client=path.resolve(__dirname,'..');
     await delay(100);
   }
   const mainPicker='.modern-expand-settings .figure-kind-trigger[aria-label=图型]';
+  const selectVisioType = async (selector, name, type) => {
+    await evaluate(`document.querySelector('${selector}').click()`);
+    await wait(()=>evaluate('!!document.querySelector(".visio-kind-dialog input")'),'Visio 图型库');
+    await evaluate(`(()=>{const el=document.querySelector('.visio-kind-dialog input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'${name}');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await wait(()=>evaluate(`!!document.querySelector('.visio-kind-dialog button[value=${type}]')`),'Visio 搜索 '+name);
+    await evaluate(`document.querySelector('.visio-kind-dialog button[value=${type}]').click()`);
+    await wait(()=>evaluate('!document.querySelector(".visio-kind-dialog")'),'应用 Visio 图型');
+  };
+  await evaluate('document.querySelector(".modern-expand-settings .vector-modes button[value=visio]").click()');
+  const visioPicker='.modern-expand-settings .vector-settings .figure-kind-trigger';
+  await wait(()=>evaluate(`document.querySelector('${visioPicker}')?.innerText.includes('智能生成')`),'仅 Visio 图型入口');
+  await selectVisioType(visioPicker,'架构','architecture');
+  await clickAction('.modern-expand-controls button','开始扩写');
+  await wait(()=>evaluate('document.querySelectorAll(".expansion-plan-list button").length===2'),'Visio 逐节确认');
+  await clickAction('.expansion-plan-list button','验收方案');
+  await selectVisioType('.expansion-plan-svg .figure-kind-trigger','时序','sequence');
+  await wait(()=>evaluate('document.querySelector("select[aria-label=本节配图]").value==="visio"'),'仅所选章节指定 Visio');
+  await clickAction('.expansion-plan-list button','实施方案');
+  await clickAction('.expansion-plan-list button','验收方案');
+  assert(await evaluate('document.querySelector(".expansion-plan-svg button").textContent.includes("时序")'));
+  await clickAction('.expansion-task-dialog .app-dialog-actions button','返回调整');
+  await wait(()=>evaluate('!document.querySelector(".expansion-task-dialog")'),'取消 Visio 确认');
+  assert(await evaluate(`document.querySelector('${visioPicker}').innerText.includes('架构')`));
+  await evaluate('document.querySelector(".modern-expand-settings .vector-modes button[value=svg]").click()');
+  console.log('通过 仅 Visio 默认图型、逐节覆盖与取消隔离');
   await clickAction(mainPicker,'自动匹配');
   await clickAction('.figure-kind-results button[value=cycle]','闭环流程图');
   await setBatchOptions('replace','实施方案这一级概述为500字。验收方案说明交付要求。全篇请补充验收依据。');
   await clickAction('.modern-expand-controls button','开始扩写');
   await wait(()=>evaluate('document.querySelectorAll(".expansion-plan-list button").length===2'),'逐节核对扩写任务');
-  const chapterModel = 'select[aria-label=本节正文模型]';
-  await wait(()=>evaluate('!!document.querySelector(".expansion-task-dialog select[aria-label=本节正文模型] option[value=fixture-model]")'),'读取分节模型');
-  await editPlan(chapterModel,'fixture-model');
+  assert(await evaluate('!document.querySelector(".expansion-task-dialog [aria-label=本节正文模型]")'));
   await clickAction('.expansion-plan-list button','验收方案');
-  assert.equal(await evaluate('document.querySelector(".expansion-task-dialog [aria-label=本节正文模型]").value'),'');
   await clickAction('.expansion-plan-list button','实施方案');
-  assert.equal(await evaluate('document.querySelector(".expansion-task-dialog [aria-label=本节正文模型]").value'),'fixture-model');
-  await editPlan(chapterModel,'');
   assert.equal(await evaluate('document.querySelector(".expansion-plan-options input").value'),'500');
   assert.equal(await evaluate('document.querySelector("select[aria-label=本节配图]").value'),'none');
   assert.equal(await evaluate('document.querySelector("select[aria-label=本节表格]").value'),'none');
@@ -411,7 +436,7 @@ const client=path.resolve(__dirname,'..');
         color: panel.querySelector('input[type=color]').offsetHeight};
     })()`);
     console.log(name, 'SVG 设置尺寸', JSON.stringify(metrics));
-    assert(metrics.width && metrics.overflow<=1 && metrics.heights.length===5 && metrics.looks===4 &&
+    assert(metrics.width && metrics.overflow<=1 && metrics.heights.length===6 && metrics.looks===4 &&
       metrics.heights.every(h=>h>=30 && h<=40) && metrics.color<=40, 'SVG 版式控件高度和宽度');
     const shot = await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(shots,'figure-style-'+name+'.png'),Buffer.from(shot.data,'base64'));
@@ -471,15 +496,15 @@ const client=path.resolve(__dirname,'..');
       select.dispatchEvent(new Event('change',{bubbles:true}));
     })()`);
     await setRewriteScope('tree');
-    await wait(()=>evaluate('!!document.querySelector(".expansion-rewrite [aria-label=本节正文模型] option[value=fixture-model]")'),'重建自动下级时选择正文模型');
+    assert(await evaluate('!document.querySelector(".expansion-rewrite [aria-label=本节正文模型]")'));
     assert(await evaluate(`(() => {
       const footer=document.querySelector('.expansion-rewrite');
       const button=footer.querySelector('button.secondary-action');
       footer.scrollTop=footer.scrollHeight;
       const rect=button.getBoundingClientRect();
       return footer.scrollWidth<=footer.clientWidth+1 && button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
-    })()`),appearance+' 重写设置可滚动至取消按钮，模型不撑宽弹窗');
-    await takeFigureShot('chapter-model-'+appearance);
+    })()`),appearance+' 重写设置可滚动至取消按钮');
+    await takeFigureShot('chapter-rewrite-'+appearance);
     await setRewriteScope('current');
     await clickAction('.expansion-rewrite button','取消');
     await clickAction('.expansion-rewrite button','配图管理');
@@ -512,7 +537,7 @@ const client=path.resolve(__dirname,'..');
     await wait(()=>evaluate('!!document.querySelector(".figure-create button")'),'原图和新建入口分开');
     await clickAction('.figure-create button','新建 SVG');
     await clickAction('.figure-kind-groups button','架构与场景');
-    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===10'),'综合图清单');
+    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-card > button").length===10'),'综合图清单');
     await delay(200);
     await takeFigureShot('panorama-picker-'+appearance);
     await clickAction('.figure-kind-results button[value=moduleExchange]','多模块信息交互图');
@@ -540,7 +565,7 @@ const client=path.resolve(__dirname,'..');
     await clickAction('.svg-studio-foot button','取消编辑');
     await clickAction('.figure-create button','新建 SVG');
     await clickAction('.figure-kind-groups button','软件与系统');
-    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===12'),'显示软件与系统图型');
+    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-card > button").length===12'),'显示软件与系统图型');
     await delay(250);
     await takeFigureShot('software-picker-'+appearance);
     const pickerTheme=await evaluate('document.documentElement.dataset.uiTheme');
@@ -601,6 +626,25 @@ const client=path.resolve(__dirname,'..');
     await wait(()=>evaluate('!document.querySelector(".expansion-original-modal")'),'确定退出小节预览');
     await delay(300);
     await checkStyleFields('expansion-'+appearance);
+    if (appearance === 'classic') {
+      assert(await evaluate(`(() => {
+        const count = document.querySelector('.classic-expansion-range .expansion-selection-count');
+        return count && count.clientHeight <= Math.ceil(parseFloat(getComputedStyle(count).lineHeight)) + 1;
+      })()`),'守矩宽窗的已选数量、单位和处理节数应在同一行');
+    }
+    for (const mode of ['visio', 'mixed', 'svg']) {
+      await evaluate('document.querySelector(".bid-figure-section .vector-modes button[value='+mode+']").click()');
+      await wait(()=>evaluate('!!document.querySelector(".bid-figure-section .vector-modes button[value='+mode+'][aria-pressed=true]")'),'扩写矢量模式 '+mode);
+      const layout = await evaluate(`(() => {
+        const group = document.querySelector('.bid-figure-section .vector-settings');
+        group.querySelector('details').open = true;
+        return {over:group.scrollWidth-group.clientWidth, policy:!!group.querySelector('.vector-policy'),
+          nodes:!!group.querySelector('.vector-style-title')};
+      })()`);
+      assert.deepEqual(layout,{over:0,policy:mode==='mixed',nodes:mode!=='svg'},appearance+' 扩写矢量配图 '+mode);
+      await takeFigureShot('expansion-'+appearance+'-'+mode);
+      await evaluate('document.querySelector(".bid-figure-section .vector-settings details").open=false');
+    }
     for(const theme of ['classic','aurora','dark']) {
       await evaluate('document.documentElement.dataset.uiTheme='+JSON.stringify(theme));await delay(100);
       if (appearance === 'classic' && theme === 'dark') {
@@ -1065,8 +1109,11 @@ const client=path.resolve(__dirname,'..');
   fs.unlinkSync(pendingDraw);
   await wait(()=>evaluate(`!document.querySelector('.figure-draw-progress') && [...document.querySelectorAll('.bid-figure-tools button')].some(el=>el.textContent==='重新绘制'&&!el.disabled)`),'重绘失败后可以重试');
   assert.equal(await evaluate('document.querySelector(".bid-figure-tools img")?.src'),drawnUrl,'重绘失败后恢复原图');
+  const redrawError = `[...document.querySelectorAll('.app-toast.is-error')].some(el=>el.textContent.includes('模拟重绘失败'))`;
+  await wait(()=>evaluate(redrawError),'重绘失败时显示具体原因');
   await clickVisibleButton('.bid-figure-dialog .app-dialog-actions button','保存修改');
   await wait(()=>evaluate('!document.querySelector(".bid-figure-tools") && !!document.querySelector(".expansion-original-modal select[aria-label=历史版本]")'),'保存图片并保留历史版本');
+  assert(!await evaluate(redrawError),'不能把上一次重绘失败的提示带回正文');
   await wait(()=>evaluate('document.querySelector(".expansion-original-modal .expansion-reading-body img")?.naturalWidth > 0'),'保存后正文保留 SVG 图片');
   assert(!await evaluate('document.querySelector(".expansion-original-modal .expansion-reading-body").textContent.includes("yibiao-illustration:")'),'正文不显示内部配图标记');
   await clickVisibleButton('.expansion-original-modal button','配图管理');
@@ -1540,7 +1587,8 @@ const client=path.resolve(__dirname,'..');
         return React.createElement(Settings,{options,originalPlanFile:null,originalPlanMarkdown:'',referenceKnowledgeDocumentIds,
           onSave:async next=>{
             await new Promise(resolve=>setTimeout(resolve,300));
-            window.settingWrites.push([next.useSvgImages,next.figureIndex]);
+            window.settingWrites.push([next.useSvgImages,next.figureIndex,next.useVisioImages]); window.savedVisio=next.visio;
+            window.savedAppearance=next.vectorAppearance; window.savedDiagramTheme=next.figureTheme;
             setOptions(next);
             return true;
           }});
@@ -1566,13 +1614,90 @@ const client=path.resolve(__dirname,'..');
     await evaluate(`document.querySelector('${tab.replace('illustration','knowledge')}').click()`);
     await wait(()=>evaluate(`document.querySelectorAll('${groupSelector}').length===2`),'生成设置按文件夹归类');
     await evaluate(`document.querySelector('${tab}').click()`);
-    await wait(()=>evaluate('!!document.querySelector(".bid-figure-field select")'),'SVG 图型设置');
+    await wait(()=>evaluate('!!document.querySelector(".vector-detail select")'),'矢量配图设置');
+    const checkGlobal = async () => assert(await evaluate('!document.querySelector(".figure-kind-trigger,.visio-sample") && !document.querySelector(".vector-settings .vector-style-fold").open && !document.querySelector("[aria-label=全局设置] .vector-style-fold")'),'全局按正文选图，统一样式默认收起');
+    await checkGlobal();
     assert.deepEqual(await evaluate('[...document.querySelectorAll(".bid-figure-strategy [role=switch]")].map(el=>el.getAttribute("aria-checked"))'),['true','false','false','false','false']);
-    assert(await evaluate('!!document.querySelector(".figure-kind-trigger[aria-label=图型]") && !!document.querySelector("select[aria-label=行业预设]") && !!document.querySelector(".bid-figure-section[aria-label=全局设置] [aria-label=配图比例]")'));
     await checkStyleFields('generation-'+appearance);
-    await evaluate('document.querySelector(".figure-kind-trigger").scrollIntoView({block:"center"})');
+    const dimensions=await evaluate(`['启用矢量配图','文末附插图清单','每小节至少配一张图'].map(name=>{
+      const toggle=document.querySelector('[role=switch][aria-label="'+name+'"]');
+      const field=toggle.parentElement;
+      return [toggle.offsetWidth,toggle.offsetHeight,getComputedStyle(field.querySelector('strong')).fontSize,getComputedStyle(field.querySelector('small')).fontSize];
+    })`);
+    const initialShot = await send('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(path.join(shots,'figure-default-'+appearance+'.png'),Buffer.from(initialShot.data,'base64'));
+    assert.deepEqual(dimensions[0],dimensions[2]);
+    assert.deepEqual(dimensions[1],dimensions[2]);
+    await evaluate('document.querySelector(".bid-figure-field [role=switch]").focus();document.querySelector(".bid-figure-field [role=switch]").click()');
+    await wait(()=>evaluate('!document.querySelector(".vector-settings")'),'关闭矢量配图收起策略');
+    assert(await evaluate('document.querySelector(".vector-format-note")?.innerText === "支持 SVG、Visio 生图" && document.querySelector(".vector-format-note").offsetWidth > 0'),'关闭时仍展示支持的矢量格式');
+    await evaluate('document.querySelector("[role=switch][aria-label=文末附插图清单]").focus();document.querySelector("[role=switch][aria-label=文末附插图清单]").click()');
+    await wait(()=>evaluate('document.querySelector("[role=switch][aria-label=文末附插图清单]").getAttribute("aria-checked")==="true"'),'插图清单独立开关');
+    await wait(()=>evaluate('window.settingWrites.at(-1)?.[1]===true'),'自动保存期间继续修改不会被旧回包覆盖');
+    assert.deepEqual(await evaluate('window.settingWrites'),[[false,false,false],[false,true,false]]);
+    await evaluate('document.querySelector("[aria-label=启用矢量配图]").click()');
+    await wait(()=>evaluate('!!document.querySelector(".vector-modes button[value=svg][aria-pressed=true]")'),'恢复原矢量模式');
+    await evaluate('document.querySelector(".vector-modes button[value=mixed]").click()');
+    await wait(()=>evaluate('!!document.querySelector(".vector-policy select")'),'混合模式按策略选图');
+    await checkGlobal();
+    await evaluate(`{const el=document.querySelector('.vector-policy select');el.focus();el.value='svg';el.dispatchEvent(new Event('change',{bubbles:true}));el.blur();}`);
+    await wait(()=>evaluate('window.savedVisio?.priority==="svg" && window.settingWrites.at(-1)?.[0] && window.settingWrites.at(-1)?.[2]'),'混合模式保存 SVG 优先');
+    await evaluate('document.querySelector(".vector-modes button[value=visio]").focus();document.activeElement.click()');
+    await evaluate('document.activeElement.blur()');
+    await wait(()=>evaluate('!document.querySelector(".vector-policy") && !window.settingWrites.at(-1)?.[0] && window.settingWrites.at(-1)?.[2]'),'仅 Visio 收起混合策略');
+    assert.deepEqual(await evaluate('window.settingWrites.at(-1)'),[false,true,true]);
+    await checkGlobal();
+    await evaluate('document.querySelector(".vector-style-fold").open=true');
+    await wait(()=>evaluate('!!document.querySelector(".vector-style-fold [aria-label=编辑配色]")'),'Visio 共用配色');
+    await evaluate(`{const el=document.querySelector('.vector-style-fold [aria-label=编辑配色]');el.focus();el.value='service';el.dispatchEvent(new Event('change',{bubbles:true}));el.blur()}`);
+    await wait(()=>evaluate('window.savedVisio?.theme==="service" && window.savedVisio?.type==="auto"'),'统一配色保存并保留自动图型');
+    await evaluate('{const el=document.querySelector(`[aria-label="Visio 节点图标"]`);el.focus();el.click()}');
+    await wait(()=>evaluate('document.activeElement.getAttribute("aria-checked")==="true"'),'节点图标状态更新');
+    await evaluate('document.activeElement.blur()');
+    await wait(()=>evaluate('window.savedVisio?.icons && window.savedVisio.iconSet==="auto" && window.savedVisio.deviceView==="auto"'),'开启节点图标后自动选用设备素材');
+    assert(await evaluate('!/设备图标库|图标设置|导入图标|设备外观/.test(document.querySelector(".vector-style-fold").textContent)'),'全局设置不展示图库选项');
+    await evaluate('{const el=document.querySelector(`[aria-label="Visio 节点图标"]`);el.focus();el.click()}');
+    await wait(()=>evaluate('document.activeElement.getAttribute("aria-checked")==="false"'),'节点图标状态更新');
+    await evaluate('document.activeElement.blur()');
+    await wait(()=>evaluate('window.savedVisio?.icons===false'),'节点图标开关可独立关闭');
+    await evaluate('document.querySelector(".vector-style-fold").open=false');
+    await evaluate(`document.querySelector('[aria-label="启用 HTML 生图"]').click()`);
+    await wait(()=>evaluate('!!document.querySelector(".bid-figure-children input[type=number]")'),'开启 HTML 展开数量上限');
+    await evaluate(`{document.querySelector('.diagram-style-fold').open=true;const el=document.querySelector('.diagram-style-fold [aria-label=编辑配色]');el.focus();el.value='official';el.dispatchEvent(new Event('change',{bubbles:true}));el.blur()}`);
+    await wait(()=>evaluate('window.savedDiagramTheme==="official" && window.savedAppearance?.figureTheme==="service" && window.savedVisio?.theme==="service"'),'HTML 换色不影响矢量图');
+    await evaluate(`document.querySelector('[aria-label="启用 HTML 生图"]').click()`);
+    await wait(()=>evaluate('!document.querySelector(".bid-figure-children input[type=number]")'),'关闭 HTML 收起设置');
+    await evaluate('document.querySelector("[aria-label=每小节至少配一张图]").click()');
+    await wait(()=>evaluate('document.querySelector("[aria-label=配图比例]").disabled && document.querySelector("[aria-label=配图比例]").value==="100"'),'每节配图时暂停比例设置');
+    await evaluate('document.querySelector("[aria-label=每小节至少配一张图]").click()');
+    await wait(()=>evaluate('document.querySelector("[aria-label=配图比例]").value==="30"'),'恢复原比例');
+    await evaluate(`(()=>{const el=document.querySelector('[aria-label=配图比例]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'0');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await wait(()=>evaluate('document.querySelector(".bid-figure-field [role=switch]").disabled && !document.querySelector("[aria-label=文末附插图清单]").disabled'),'比例为零只禁用新增配图');
+    await send('Emulation.setDeviceMetricsOverride',{width:660,height:640,deviceScaleFactor:1,mobile:false});
+    assert(await evaluate('[...document.querySelectorAll(".bid-figure-field,.visio-settings,.visio-panel")].every(row=>row.scrollWidth<=row.clientWidth+1)'), '窄窗口下配图设置未溢出');
+    await send('Emulation.clearDeviceMetricsOverride');
+    await delay(150);
+    const shot=await send('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(path.join(shots,'figure-settings-'+appearance+'.png'),Buffer.from(shot.data,'base64'));
+    // 在实际章节编辑器中验证两个选图入口，包含图型选择器之上的放大弹窗。
+    await evaluate(`(async()=>{
+      const resolve = name => performance.getEntriesByType('resource').find(({name:url}) => new URL(url).pathname.endsWith('/deps/' + name)).name;
+      const {default:React}=await import(resolve('react.js'));
+      const {default:Providers}=await import('/src/app/providers/AppProviders.tsx');
+      const {default:Tools}=await import('/src/features/technical-plan/components/FigureTools.tsx');
+      window.__settingsRoot.render(React.createElement(Providers,null,React.createElement(Tools,{
+        workflowKind:'technical-plan',nodeId:'fixture',content:'平台调用接口，服务返回响应。',chapterTitle:'调用时序',
+        defaults:{useVisioImages:true,figureTheme:'service',visio:{type:'network'}},save:async()=>true
+      })));
+    })()`);
+    await wait(()=>evaluate('document.querySelector("#expansion-smoke button")?.textContent==="配图与版本"'),'章节管理入口');
+    await evaluate('document.querySelector("#expansion-smoke button").click()');
+    await wait(()=>evaluate('document.querySelector(".figure-redraw-settings select")?.value==="visio"'),'新增默认跟随仅 Visio');
+    await evaluate(`(()=>{const s=document.querySelector('.figure-redraw-settings select');s.value='svg';s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await wait(()=>evaluate('!!document.querySelector(".figure-redraw-settings .figure-kind-trigger[aria-label=绘图类型]")'),'章节 SVG 图型');
+    await evaluate('document.querySelector(".figure-kind-trigger[aria-label=绘图类型]").scrollIntoView({block:"center"})');
     await delay(200);
-    await clickVisibleButton('.figure-kind-trigger','自动匹配');
+    await clickVisibleButton('.figure-kind-trigger[aria-label=绘图类型]','自动匹配');
     await delay(300);
     await takeFigureShot('figure-picker-'+appearance);
     const groupNames=await evaluate('[...document.querySelectorAll(".figure-kind-groups button")].map(button=>button.getAttribute("aria-label"))');
@@ -1587,7 +1712,7 @@ const client=path.resolve(__dirname,'..');
     const checkSixCards=async columns=>{
       const grid=await evaluate(`(()=>{
         const list=document.querySelector('.figure-kind-results');
-        const cards=[...list.querySelectorAll('button')];
+        const cards=[...list.querySelectorAll('.figure-kind-card > button')];
         const boxes=cards.map(card=>card.getBoundingClientRect());
         return {
           columns:boxes.filter(box=>box.top===boxes[0].top).length,
@@ -1621,7 +1746,7 @@ const client=path.resolve(__dirname,'..');
         assert.deepEqual(await pickerBounds(),bounds,'滚动时弹窗和分类栏保持不动');
         await takeFigureShot('software-scrolled-'+appearance);
       }
-      const found=await evaluate(`[...document.querySelectorAll('.figure-kind-results button')].map(button =>
+      const found=await evaluate(`[...document.querySelectorAll('.figure-kind-card > button')].map(button =>
         button.querySelector('svg')?.childElementCount && button.querySelector('small')?.textContent.trim() && button.value)`);
       const expectedCount=groupName==='软件与系统'?12:groupName==='架构与场景'?10:6;
       assert(found.length===expectedCount && found.every(Boolean), groupName+'分类图型数与结构示意图');
@@ -1644,41 +1769,65 @@ const client=path.resolve(__dirname,'..');
     await evaluate('document.querySelector(".figure-kind-search input").select()');
     await evaluate('document.querySelector(".figure-kind-search input").focus()');
     await send('Input.insertText',{text:'拓扑'});
-    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-results button").length===3'),'按名称跨分类搜索');
+    await wait(()=>evaluate('document.querySelectorAll(".figure-kind-card > button").length===3'),'按名称跨分类搜索');
     assert.deepEqual(await pickerBounds(),bounds,'搜索图型保持弹窗尺寸');
     await clickVisibleButton('.figure-kind-dialog .app-dialog-close','');
     await wait(()=>evaluate('!document.querySelector(".figure-kind-dialog")'),'取消选择图型');
-    const dimensions=await evaluate(`['启用本地 SVG 绘图','文末附插图清单','每小节至少配一张图'].map(name=>{
-      const toggle=document.querySelector('[role=switch][aria-label="'+name+'"]');
-      const field=toggle.parentElement;
-      return [toggle.offsetWidth,toggle.offsetHeight,getComputedStyle(field.querySelector('strong')).fontSize,getComputedStyle(field.querySelector('small')).fontSize];
-    })`);
-    const initialShot = await send('Page.captureScreenshot',{format:'png'});
-    fs.writeFileSync(path.join(shots,'figure-default-'+appearance+'.png'),Buffer.from(initialShot.data,'base64'));
-    assert.deepEqual(dimensions[0],dimensions[2]);
-    assert.deepEqual(dimensions[1],dimensions[2]);
-    await evaluate('document.querySelector(".bid-figure-field [role=switch]").focus();document.querySelector(".bid-figure-field [role=switch]").click()');
-    await wait(()=>evaluate('!document.querySelector(".bid-figure-field select")'),'关闭 SVG 收起图型');
-    await evaluate('document.querySelector("[role=switch][aria-label=文末附插图清单]").focus();document.querySelector("[role=switch][aria-label=文末附插图清单]").click()');
-    await wait(()=>evaluate('document.querySelector("[role=switch][aria-label=文末附插图清单]").getAttribute("aria-checked")==="true"'),'插图清单独立开关');
-    await wait(()=>evaluate('window.settingWrites.at(-1)?.[1]===true'),'自动保存期间继续修改不会被旧回包覆盖');
-    assert.deepEqual(await evaluate('window.settingWrites'),[[false,false],[false,true]]);
-    await evaluate(`document.querySelector('[aria-label="启用 HTML 生图"]').click()`);
-    await wait(()=>evaluate('!!document.querySelector(".bid-figure-children input[type=number]")'),'开启 HTML 展开数量上限');
-    await evaluate(`document.querySelector('[aria-label="启用 HTML 生图"]').click()`);
-    await wait(()=>evaluate('!document.querySelector(".bid-figure-children")'),'关闭 HTML 收起设置');
-    await evaluate('document.querySelector("[aria-label=每小节至少配一张图]").click()');
-    await wait(()=>evaluate('document.querySelector("[aria-label=配图比例]").disabled && document.querySelector("[aria-label=配图比例]").value==="100"'),'每节配图时暂停比例设置');
-    await evaluate('document.querySelector("[aria-label=每小节至少配一张图]").click()');
-    await wait(()=>evaluate('document.querySelector("[aria-label=配图比例]").value==="30"'),'恢复原比例');
-    await evaluate(`(()=>{const el=document.querySelector('[aria-label=配图比例]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'0');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-    await wait(()=>evaluate('document.querySelector(".bid-figure-field [role=switch]").disabled && !document.querySelector("[aria-label=文末附插图清单]").disabled'),'比例为零只禁用新增配图');
-    await send('Emulation.setDeviceMetricsOverride',{width:660,height:640,deviceScaleFactor:1,mobile:false});
-    assert(await evaluate('[...document.querySelectorAll(".bid-figure-field")].every(row=>row.scrollWidth<=row.clientWidth+1)'), '窄窗口下配图设置未溢出');
-    await send('Emulation.clearDeviceMetricsOverride');
-    await delay(150);
-    const shot=await send('Page.captureScreenshot',{format:'png'});
-    fs.writeFileSync(path.join(shots,'figure-settings-'+appearance+'.png'),Buffer.from(shot.data,'base64'));
+    await evaluate('Array.from(document.querySelectorAll(".figure-editor-settings button")).find(el=>el.textContent==="新增 Visio 配图").click()');
+    await wait(()=>evaluate('document.querySelector(".vs-dialog .figure-kind-trigger")?.textContent==="智能生成"'),'新图忽略已保存的全局固定图型');
+    assert(await evaluate('document.querySelector(".vs-dialog [aria-label=\\\'Visio 配色\\\']").value==="service"'));
+    await evaluate('document.querySelector(`.vs-dialog [aria-label="Visio 节点图标"]`).click()');
+    await wait(()=>evaluate('document.querySelector(`.vs-dialog [aria-label="Visio 节点图标"]`).getAttribute("aria-checked")==="true"'),'章节图标开启');
+    assert(await evaluate('!/设备图标库|图标设置|导入图标|设备外观/.test(document.querySelector(".vs-dialog").textContent)'),'章节设置不展示图库选项');
+    const openVisio = async () => {
+      await evaluate(`document.querySelector('[aria-label="Visio 图型"]').click()`);
+      await wait(()=>evaluate('!!document.querySelector(".visio-kind-dialog")'),'打开 Visio 图型库');
+      await delay(250);
+    };
+    await openVisio();
+    assert.equal(await evaluate('document.querySelector(".visio-kind-dialog .figure-kind-auto").textContent'),'智能生成');
+    assert.equal(await evaluate('document.querySelectorAll(".visio-kind-dialog .figure-kind-groups button").length'),6);
+    await wait(()=>evaluate('Array.from(document.querySelectorAll(".visio-kind-sample")).filter(img=>img.naturalWidth>0).length===6'),'六张全景图预览');
+    await takeFigureShot('visio-picker-'+appearance);
+    await evaluate('document.querySelector(".visio-kind-dialog .figure-kind-actions button:last-child").click()');
+    await wait(()=>evaluate(`(() => {
+      const preview=document.querySelector('.figure-large-dialog');
+      const picker=document.querySelector('.visio-kind-dialog');
+      const overlay=preview?.previousElementSibling;
+      return preview && picker && overlay?.matches('.app-dialog-modal') &&
+        Number(getComputedStyle(overlay).zIndex)>Number(getComputedStyle(picker).zIndex) &&
+        preview.contains(document.elementFromPoint(innerWidth/2, innerHeight/2));
+    })()`),'放大图和遮罩均在图型选择器前方');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await wait(()=>evaluate('!document.querySelector(".figure-large-dialog") && !!document.querySelector(".visio-kind-dialog")'),'Esc 仅关闭放大图');
+    await evaluate('document.querySelector(".visio-kind-dialog button[value=domainTopology]").click()');
+    await wait(()=>evaluate('document.querySelector(".vs-dialog .figure-kind-trigger")?.textContent.includes("多安全域")'),'选中多安全域网络');
+    await openVisio();
+    await evaluate('document.querySelector(".visio-kind-dialog .figure-kind-auto").click()');
+    await wait(()=>evaluate(`document.querySelector('[aria-label="Visio 图型"]').textContent==="智能生成"`),'恢复智能生成');
+    await openVisio();
+    await evaluate(`(()=>{const el=document.querySelector('.visio-kind-dialog input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'时序');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await wait(()=>evaluate('document.querySelector(".visio-kind-dialog .figure-kind-results button")?.value==="sequence"'),'跨类搜索时序图');
+    await evaluate('document.querySelector(".visio-kind-dialog button[value=sequence]").click()');
+    await wait(()=>evaluate('!document.querySelector(".visio-kind-dialog")'),'选定图型后关闭');
+    for (const [field,value] of [['配色','service'],['风格','technical'],['字号','12']]) {
+      await evaluate(`{const el=document.querySelector('[aria-label="Visio ${field}"]');el.focus();el.value="${value}";el.dispatchEvent(new Event('change',{bubbles:true}))}`);
+    }
+    await evaluate('document.activeElement.blur()');
+    await evaluate('Array.from(document.querySelectorAll(".vs-dialog .vs-actions button")).find(el=>el.textContent==="载入示例").click()');
+    await wait(()=>evaluate('document.querySelector(".vs-preview img")?.naturalWidth>0 && document.querySelector(".vs-preview small").textContent.includes("时序图")'),'章节独立预览所选时序图');
+    await takeFigureShot('visio-'+appearance);
+    await evaluate('document.querySelector(".vs-dialog .vs-tabs button").click()');
+    await openVisio();
+    await evaluate('document.querySelector(".visio-kind-dialog button[value=network]").click()');
+    await wait(()=>evaluate('document.querySelector(".vs-dialog .primary-action")?.disabled && document.querySelector(".vs-dialog [role=status]")?.textContent.includes("预览仍为原图")'),'更换图型后不允许误存上一张图');
+    assert(await evaluate('window.savedVisio?.type==="auto"'),'章节选图不改写全局设置');
+    await evaluate('document.querySelector(".vs-dialog .app-dialog-close").click()');
+    await wait(()=>evaluate('!document.querySelector(".vs-dialog")'),'关闭章节 Visio');
+    await evaluate('document.querySelector(".bid-figure-dialog .app-dialog-close").click()');
+    await wait(()=>evaluate('!document.querySelector(".bid-figure-dialog")'),'关闭章节配图');
+
   }
 
   await evaluate(`(async () => {
@@ -1718,14 +1867,24 @@ const client=path.resolve(__dirname,'..');
   await wait(()=>evaluate('document.querySelector(".modern-content-document")?.innerText.includes("上级独立概述")'),'展示上级独立概述');
   await clickAction('#expansion-smoke button','重新生成此小节');
   await wait(()=>evaluate('document.querySelector(".overview-fields input")?.placeholder==="500"'),'概述逐节字数设置');
-  await wait(()=>evaluate('!!document.querySelector(".content-section-rewrite [aria-label=本节正文模型] option[value=fixture-model]")'),'单节重写可选模型');
+  assert(await evaluate('!document.querySelector(".content-section-rewrite [aria-label=本节正文模型]")'));
+  await evaluate('(()=>{const s=document.querySelector(".content-section-rewrite [aria-label=本节写法]");s.value="skip";s.dispatchEvent(new Event("change",{bubbles:true}));})()');
+  await wait(()=>evaluate('!document.querySelector(".content-section-rewrite textarea,.overview-fields input") && document.querySelector(".content-section-rewrite").innerText.includes("设为空")'),'为空时不再输入字数、配图、表格或附加要求');
   assert(await evaluate('[...document.querySelectorAll(".overview-fields select")].every(el=>el.scrollWidth<=el.clientWidth+1)'));
   await clickAction('.content-section-rewrite button','取消');
   await clickAction('#expansion-smoke button','生成配置');
   await wait(()=>evaluate('!!document.querySelector(".overview-settings")'),'批量概述逐节设置');
-  await evaluate('document.querySelector(".chapter-model-settings summary").click()');
-  assert.equal(await evaluate('document.querySelector("[aria-label=选择模型配置章节]").options.length'),2);
-  await wait(()=>evaluate('!!document.querySelector(".chapter-model-settings option[value=fixture-model]")'),'批量配置可选模型');
+  await evaluate('document.querySelector(".content-generation-config-card .vector-modes button[value=mixed]").click()');
+  await wait(()=>evaluate('!!document.querySelector(".vector-policy select")'),'正文生成配置的混合策略');
+  for (const [width,height] of [[1076,880],[660,640]]) {
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await evaluate('document.querySelector(".content-generation-config-card .bid-figure-section").scrollIntoView({block:"start"})');
+    await delay(200);
+    assert(await evaluate('!document.querySelector(".content-generation-config-card .figure-kind-trigger") && [...document.querySelectorAll(".vector-settings,.vector-detail,.vector-policy")].every(el=>el.clientWidth+1>=el.scrollWidth)'),'正文配置只保留策略，窄窗口不溢出');
+    await takeFigureShot('content-config-'+width);
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
+  assert(await evaluate('!document.querySelector(".chapter-model-settings,[aria-label=本节正文模型]")'));
   await evaluate('document.querySelector(".overview-settings summary").click()');
   assert.equal(await evaluate('document.querySelector("[aria-label=选择概述章节]").options.length'),2);
   await clickAction('.content-generation-config-card button','取消');
@@ -1827,6 +1986,9 @@ const client=path.resolve(__dirname,'..');
   console.log('通过：启象和守矩、三套主题、长目录预览滚动位置、实时进度和连续正文、配图、四种 Word 导出及进度与路径、项目重置与文件隔离。截图：'+shots);
  }finally{
   socket?.close();try{if(windows){const killer=spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{stdio:'ignore'});await once(killer,'exit');}else process.kill(-child.pid,'SIGTERM');}catch{}
-  await delay(600);fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  if(child.exitCode===null && child.signalCode===null) {
+    await Promise.race([once(child,'exit'),delay(5000,undefined,{ref:false})]);
+  }
+  await fs.promises.rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:200});
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});

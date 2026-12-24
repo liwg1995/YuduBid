@@ -5,6 +5,8 @@ const zlib = require('node:zlib');
 const { fileURLToPath } = require('node:url');
 const { app, dialog, nativeImage, shell } = require('electron');
 const AdmZip = require('adm-zip');
+const { visioAsset, VISIO_WIDTH_MM, visioForWord } = require('./visioFigure.cjs');
+const { registerVisio, embedVisio } = require('./visioWord.cjs');
 const { neutralWordText, neutralizeWordBuffer, neutralizeWordPackage } = require('./wordNeutralText.cjs');
 const { ReferenceRun, collectReferenceRuns, createExpansionReferences, readCaption } = require('./planExpansionReferences.cjs');
 const { qualityBlocks } = require('./bidQualityWord.cjs');
@@ -1177,7 +1179,8 @@ function createProjectManagementTocPage(outline) {
       hyperlink: true,
       headingStyleRange: '1-4',
       useAppliedParagraphOutlineLevel: true,
-      stylesWithLevels: [1, 2, 3, 4].map((level) => ({ styleName: `Heading${level}`, level })),
+      // docx 会把 stylesWithLevels 同时用于缓存段落。缓存套用 Heading 会让目录把自身收录为正文。
+      stylesWithLevels: cachedEntries.length ? undefined : [1, 2, 3, 4].map((level) => ({ styleName: `Heading${level}`, level })),
     }),
   ];
 }
@@ -1420,12 +1423,14 @@ function createTableCell({ children, grid, columnIndex, rowSpan, isHeader = fals
   });
 }
 
-function createContentRow(cells, grid, style, header, keepShortRow) {
+function createContentRow(cells, grid, style, header, keepShortRow, rowCount) {
+  // 模板允许断行时，长表仍优先整行换页，超长内容可拆分。明确禁止断行的模板维持原设置。
+  const keepTogether = style ? !style.allow_row_split || (rowCount >= 8 && keepShortRow) : keepShortRow;
   return new TableRow({
     children: cells,
     height: grid?.row ? { value: grid.row, rule: style.row_rule } : undefined,
     tableHeader: header && style?.repeat_header !== false || undefined,
-    cantSplit: (style ? !style.allow_row_split : keepShortRow) || undefined,
+    cantSplit: keepTogether || undefined,
   });
 }
 
@@ -2402,6 +2407,16 @@ async function imageRunFromNode(node, context, options = {}) {
   } catch (error) {
     return failedImage('图片尺寸识别失败');
   }
+  const image = await fitWordImage(node, context, options, loaded, size, imageLabel);
+  return new ImageRun({
+    type: image.type, data: image.buffer,
+    transformation: { width:image.width, height:image.height },
+    altText: { title: cleanText(node.alt || '图片'), description: cleanText(node.alt || '文档图片'), name:image.name },
+  });
+}
+
+// 原稿中的行内图和追加段落共用字号补偿、重排及 Visio 登记逻辑。
+async function fitWordImage(node, context, options, loaded, size, imageLabel) {
   const maxImageWidth = context.projectManagementDocumentEnabled
     ? PROJECT_MANAGEMENT_IMAGE_MAX_WIDTH
     : context.presalesProposalDocumentEnabled
@@ -2418,36 +2433,86 @@ async function imageRunFromNode(node, context, options = {}) {
       : DEFAULT_IMAGE_MAX_HEIGHT;
   const sourceWidth = options.displaySize?.width || size.width || maxImageWidth;
   const sourceHeight = options.displaySize?.height || size.height || Math.round(maxImageWidth * 0.62);
-  let widthLimit = maxImageWidth, heightLimit = maxImageHeight;
+  const isVisio = context.bidLayout && visioAsset.test(node.url);
+  let widthLimit = isVisio ? Math.floor(VISIO_WIDTH_MM * 96 / 25.4) : maxImageWidth, heightLimit = isVisio ? Math.floor(222*96/25.4) : maxImageHeight;
+  // 普通招投标文档采用 A4、四边 1 英寸页边距。原稿按分节版心，模板按纸张、分栏和图片上限。
+  const a4 = PAPER_DIMENSIONS_MM.a4;
+  const pixels = mm => Math.floor(mm * 96 / 25.4);
+  let printWidth = context.fragmentWidth ?? pixels(a4.width - 50.8);
+  let printHeight = context.fragmentHeight ?? pixels(a4.height - 50.8 - 25);
   if (context.bidLayout && context.customTemplateEnabled) {
     const page = context.exportFormat.page;
     const area = contentArea(page, PAPER_DIMENSIONS_MM[page.paper_size]);
     widthLimit = Math.max(1, Math.floor(area.width / 15 * context.exportFormat.image.max_width_percent / 100));
-    heightLimit = Math.min(heightLimit, Math.max(1, Math.floor((area.height - centimetersToTwips(2.5)) / 15)));
+    printWidth = widthLimit;
+    printHeight = Math.max(1, Math.floor((area.height - centimetersToTwips(2.5)) / 15));
+    heightLimit = Math.min(heightLimit, printHeight);
+  }
+  const generated = context.bidLayout && /^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(node.url);
+  if (isVisio || generated) {
+    if (context.fragmentWidth) widthLimit = Math.min(widthLimit, context.fragmentWidth);
+    if (context.fragmentHeight) heightLimit = Math.min(heightLimit, context.fragmentHeight);
   }
   if (options.widthLimit) widthLimit = Math.min(widthLimit, options.widthLimit);
-  const ratio = Math.min(1, widthLimit / sourceWidth, heightLimit / sourceHeight);
-  const width = Math.round(sourceWidth * ratio);
-  const height = Math.round(sourceHeight * ratio);
-  // 使用当前模板实际嵌入尺寸估算印刷字号，避免把小字误报为缺图。
-  if(context.bidLayout && /^yibiao-asset:\/\/generated-images\/figure-[\da-f-]{36}\.png$/.test(node.url)){
-    const metrics=require('./bidFigure.cjs').metadata(resolveAssetImagePath(node.url))?.metrics;
-    if(metrics?.width && metrics.height && metrics.minText){
-      const points=metrics.minText * 0.75 * Math.min(width/metrics.width,height/metrics.height);
-      if(points<8.95) addWarning(context,'配图“'+imageLabel+'”按当前版式最小字号约 '+points.toFixed(1)+' 磅，请核对打印效果。');
+  function fit(w, h, limit = heightLimit) {
+    const ratio = Math.min(1, widthLimit / w, limit / h);
+    return { width:Math.round(w * ratio), height:Math.round(h * ratio) };
+  }
+  let { width, height } = fit(sourceWidth, sourceHeight);
+  if (generated) {
+    const { metadata, printCollaboration } = require('./bidFigure.cjs');
+    const meta = metadata(resolveAssetImagePath(node.url));
+    let metrics = meta?.metrics;
+    if (metrics?.width && metrics.height && metrics.minText) {
+      const points = () => metrics.minText * .75 * Math.min(width / metrics.width, height / metrics.height);
+      if (points() < 8.95 && !options.displaySize && !options.widthLimit) {
+        // 先按 9 磅所需的尺寸放大，仍不达标时才按消息顺序重排。
+        const available = Math.min(printHeight, pixels(222));
+        const requiredWidth = Math.ceil(9 * metrics.width / (.75 * metrics.minText));
+        widthLimit = Math.min(printWidth, Math.max(widthLimit, requiredWidth));
+        ({ width, height } = fit(sourceWidth, sourceHeight, available));
+        if (points() < 8.95) {
+          try {
+            const print = await printCollaboration(meta.draft, widthLimit, available);
+            if (print) {
+              metrics = print.metrics;
+              loaded = { type:'png', buffer:print.buffer };
+              ({ width, height } = fit(metrics.width, metrics.height, available));
+            }
+          } catch (error) {
+            console.warn('[bid:print] 配图重排失败，保留原图', error.message);
+          }
+        }
+      }
+      if (points() < 8.95) addWarning(context,'配图“'+imageLabel+'”按当前版式最小字号约 '+points().toFixed(1)+' 磅，请核对打印效果。');
     }
   }
 
-  return new ImageRun({
-    type: loaded.type,
-    data: loaded.buffer,
-    transformation: { width, height },
-    altText: {
-      title: cleanText(node.alt || '图片'),
-      description: cleanText(node.alt || '文档图片'),
-      name: cleanText(node.alt || 'image'),
-    },
-  });
+  let name = cleanText(node.alt || 'image');
+  if (isVisio) {
+    try {
+      const file = resolveAssetImagePath(node.url);
+      const area = options.displaySize ? undefined : { width:widthLimit, height:heightLimit };
+      const { layout, png, reflow } = await visioForWord(file, loaded.buffer, area);
+      if (reflow) ({ width, height } = fit(png.readUInt32BE(16), png.readUInt32BE(20)));
+      const drawing = registerVisio(context.visioObjects, file, png, width, height, layout);
+      loaded = { type:'png', buffer:png };
+      name = drawing.name;
+      const points = drawing.pt * width * 25.4 / (96 * VISIO_WIDTH_MM);
+      if (points < 8.95) addWarning(context, 'Visio 配图“' + imageLabel + '”在此版式下字号约为 ' + points.toFixed(1) + ' 磅，建议增大图片宽度或使用单栏。');
+    } catch (error) {
+      addWarning(context, '图片无法导出：' + imageLabel + '，' + error.message + '，已保留静态预览。');
+    }
+  }
+  return { ...loaded, name, width, height };
+}
+
+async function fitReplacementImage(url, alt, area, visioObjects, warnings) {
+  const buffer = fs.readFileSync(resolveAssetImagePath(url));
+  return fitWordImage({ url, alt }, {
+    bidLayout:true, fragmentWidth:area?.width, fragmentHeight:area?.height, visioObjects, warnings,
+  }, {}, { type:'png', buffer }, getSafeImageDimensions(buffer), cleanText(alt));
+
 }
 
 async function imageParagraphFromSource(source, alt, context, options = {}) {
@@ -2684,7 +2749,7 @@ async function htmlTableToDocx($, tableNode, context) {
     }
     const header = rows.length === 0 && (optimized || (context.bidLayout && row.cells.some(cell => htmlTagName(cell.node) === 'th')));
     const shortRow = row.cells.every(cell => $(cell.node).text().length <= 240 && $(cell.node).find('img,br,p').length < 5);
-    rows.push(createContentRow(cells, grid, templateStyle, header, context.bidLayout && shortRow));
+    rows.push(createContentRow(cells, grid, templateStyle, header, context.bidLayout && shortRow, rowDescriptors.length));
   }
 
   if (!rows.length) {
@@ -3170,7 +3235,9 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         const withCaption = auto || (manual && style?.caption !== 'inside');
         blocks.push(await imageParagraphFromSource(imageNode?.url, imageNode?.alt || '图片', context, {withCaption}));
         if (auto || (captions && withCaption)) {
-          const title = pairedTitle ?? (style ? imageNode?.alt : undefined);
+          // 已有矢量图题可能带有范围、前提或“示例”，不能按普通图片说明摘要截断。
+          const authoredTitle = style || (context.bidLayout && visioAsset.test(imageNode?.url));
+          const title = pairedTitle ?? (authoredTitle && imageNode?.alt ? imageNode.alt : undefined);
           blocks.push(createCaptionParagraph(context, 'figure', imageNode?.alt || '', '图片', title, style?.numbering, captions?.originals.get(nodeIndex)));
         }
         context.lastParagraphText = '';
@@ -3271,7 +3338,7 @@ async function markdownNodesToDocx(nodes = [], context = {}, options = {}) {
         // 普通行完整换页，长行允许跨页，避免超出单页高度时正文被截断。
         const shortRow = rowCells.every(cell => nodeText(cell).length <= 240 && !cell.children?.some(child => child.type === 'image'));
         const header = (context.bidLayout || optimized || projectManagementDocument) && rowIndex === 0;
-        rows.push(createContentRow(cells, grid, templateStyle, header, context.bidLayout && shortRow));
+        rows.push(createContentRow(cells, grid, templateStyle, header, context.bidLayout && shortRow, node.children.length));
       }
       if (rows.length) {
         if (pairedTitle !== undefined || (optimized && (!context.customTemplateEnabled || context.exportFormat.table.caption_enabled))) {
@@ -3471,10 +3538,10 @@ async function sourceTable(block, context) {
         templateCellStyle:templateStyle && (isHeader ? templateStyle.header_row : first ? templateStyle.first_column : templateStyle.body_cell),
       }));
     }
-    const shortRow = context.basicExpansion && row.cells.every(cell =>
+    const shortRow = context.bidLayout && row.cells.every(cell => cell.blocks.length < 5 &&
       cell.blocks.every(block => block.type === 'paragraph' && block.parts.every(part => part.type === 'text')) &&
       cell.blocks.flatMap(block => block.parts).map(part => part.text).join('').length <= 240);
-    rows.push(createContentRow(cells, grid, templateStyle, isHeader, shortRow));
+    rows.push(createContentRow(cells, grid, templateStyle, isHeader, shortRow, block.rows.length));
   }
   return createDocxTable(rows, count, { grid, optimized, templateStyle });
 }
@@ -3706,6 +3773,9 @@ async function buildDocxResult(payload, options = {}) {
   );
   const context = {
     bidLayout: documentScope === 'bid',
+    visioObjects: options.pendingVisio || new Map(),
+    fragmentWidth: options.fragmentWidth,
+    fragmentHeight: options.fragmentHeight,
     autoFigureCaption: wordOptimizationEnabled && (!customTemplateEnabled || exportFormat.image.caption_enabled),
     fragmentOnly: options.fragmentOnly === true,
     reformattedExpansion: options.reformattedExpansion === true,
@@ -4099,7 +4169,9 @@ async function buildDocxResult(payload, options = {}) {
 
   const doc = new Document({
     ...(numbering ? { numbering } : {}),
-    ...(documentScope === 'bid' || wordOptimizationEnabled || structuredDocumentEnabled || patentDisclosureEnabled ? { features: { updateFields: true } } : {}),
+    // 全局更新域会让 Word 打开时逐个激活 Visio。保留目录自身的 dirty 标志和题注缓存。
+    ...(!context.visioObjects.size && (documentScope === 'bid' || wordOptimizationEnabled || structuredDocumentEnabled || patentDisclosureEnabled)
+      ? { features: { updateFields: true } } : {}),
     ...(wordOptimizationEnabled || structuredDocumentEnabled || patentDisclosureEnabled ? { defaultTabStop: 0 } : {}),
     styles: {
       default: {
@@ -4157,7 +4229,9 @@ async function buildDocxResult(payload, options = {}) {
     sections,
   });
 
-  const buffer = await Packer.toBuffer(doc);
+  // 保留原稿版式时先让片段以图片参与排版和题注匹配，再在完整文档中统一嵌入。
+  const packed = await Packer.toBuffer(doc);
+  const buffer = options.pendingVisio ? packed : embedVisio(packed, context.visioObjects);
   return {
     buffer: customTemplateEnabled ? applyTemplateCharacterIndents(buffer, exportFormat) : buffer,
     warnings: context.warnings,
@@ -4223,7 +4297,8 @@ function bidLayoutWarnings(buffer) {
 
 async function exportPreservedPlanWord(payload, templatePath, onProgress) {
   const { buildPreservedDocx, inspectOriginalDocx } = require('./planExpansion.cjs');
-  const progressContext = { onProgress };
+  const warnings = [];
+  const progressContext = { onProgress, warnings };
   const result = await dialog.showSaveDialog({
     title: '按原稿格式导出方案扩写',
     defaultPath: path.join(app.getPath('documents'), `${sanitizeFilename(payload.project_name || '方案扩写')}-扩写.docx`),
@@ -4239,14 +4314,14 @@ async function exportPreservedPlanWord(payload, templatePath, onProgress) {
   const data = { project_overview: payload.originalSourceMarker, outline: payload.outline };
   const hasRich = payload.outline.some(item => /^\s*\||```|!\[/m.test(item.content || ''));
   const buffer = hasRich
-    ? await require('./planExpansionRichExport.cjs').buildRichPreservedDocx(templatePath, data, { onProgress })
+    ? await require('./planExpansionRichExport.cjs').buildRichPreservedDocx(templatePath, data, { onProgress, warnings })
     : buildPreservedDocx(templatePath, data);
 
   reportProgress(progressContext, 95, '正在写入 Word 文件。');
   if (inspectOriginalDocx(templatePath).marker !== payload.originalSourceMarker) throw new Error('原稿已变化，未写入导出文件，请重新检查。');
-  const warnings = bidLayoutWarnings(buffer);
+  warnings.push(...bidLayoutWarnings(buffer));
   await fs.promises.writeFile(result.filePath, buffer);
-  const message = '已保留原稿格式导出方案。';
+  const message = warnings.length ? '已保留原稿格式导出方案，请核对 ' + warnings.length + ' 条导出提示。' : '已保留原稿格式导出方案。';
   reportProgress(progressContext, 100, message, { phase: 'success' });
   return { success: true, path: result.filePath, filePath: result.filePath, message, warnings };
 }
@@ -4339,7 +4414,8 @@ function resolveBidTemplatePayload(payload = {}, templateStore) {
   return {
     ...payload,
     templateId: template.templateId,
-    exportFormat: template.config,
+    exportFormat: payload.singleColumn === true
+      ? { ...template.config, page:{ ...template.config.page, two_column:false } } : template.config,
   };
 }
 
@@ -4516,6 +4592,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
 module.exports = {
   countMermaidBlocks,
   assertImageExportable,
+  fitReplacementImage,
   resolveAssetImagePath,figureExportStyle,
   buildDocxBuffer,
   buildDocxResult,

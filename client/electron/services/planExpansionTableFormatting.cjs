@@ -83,4 +83,47 @@ function createTableFormatter($) {
     });
   };
 }
-module.exports = { createTableFormatter };
+// 只在合并后的导出副本中插入行分页属性，避免重新序列化原稿的域、书签和格式。
+function keepLongTableRows(xml) {
+  const $ = require('cheerio').load(xml, { xmlMode:true, withStartIndices:true, withEndIndices:true });
+  const edits = [];
+  function addFlag(node, key, flag, before) {
+    const props = node.children('w\\:' + key);
+    if (props.children('w\\:' + flag).length || props.children('w\\:' + key + 'Change').length) return;
+    const value = '<w:' + flag + '/>';
+    const tag = props[0] || node[0];
+    const end = xml.indexOf('>', tag.startIndex);
+    if (!props.length) {
+      const after = key === 'trPr' && node.children('w\\:tblPrEx')[0];
+      edits.push({index:after ? after.endIndex + 1 : end + 1, value:'<w:' + key + '>' + value + '</w:' + key + '>'});
+    } else if (xml[end-1] === '/') {
+      edits.push({index:end-1, remove:2, value:'>' + value + '</w:' + key + '>'});
+    } else {
+      const next = props.children().toArray().find(n => !before.includes(n.name));
+      const index = next?.startIndex ?? xml.lastIndexOf('</w:' + key, tag.endIndex);
+      if (index > end) edits.push({index, value});
+    }
+  }
+  $('w\\:body').children('w\\:tbl').each((_, table) => {
+    const rows = $(table).children('w\\:tr');
+    if (rows.length < 8) return;
+    const caption = $(table).prev('w\\:p');
+    if (caption.length && require('./planExpansionReferences.cjs').readCaption('表', caption.find('w\\:t').text().trim())) {
+      addFlag(caption, 'pPr', 'keepNext', ['w:pStyle']);
+    }
+    rows.each((_, row) => {
+      const cells = $(row).children('w\\:tc');
+      if (!cells.length || cells.find('w\\:tbl,w\\:drawing,w\\:object,w\\:pict,w\\:vMerge,w\\:br').length ||
+          cells.toArray().some(cell => $(cell).text().trim().length > 240 || $(cell).children('w\\:p').length >= 5)) return;
+      addFlag($(row), 'trPr', 'cantSplit', ['w:cnfStyle','w:divId','w:gridBefore','w:gridAfter','w:wBefore','w:wAfter']);
+    });
+  });
+  const parts = [];
+  let from = 0;
+  for (const {index, remove=0, value} of edits) {
+    parts.push(xml.slice(from,index), value);
+    from = index + remove;
+  }
+  return parts.join('') + xml.slice(from);
+}
+module.exports = { createTableFormatter, keepLongTableRows };

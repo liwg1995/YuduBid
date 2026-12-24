@@ -33,7 +33,6 @@ import type { TechnicalPlanStep } from '../types';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import useExpansionOriginalPreview from '../hooks/useExpansionOriginalPreview';
-import { SingleChapterModel } from '../components/ChapterModels';
 import ExpansionTaskDialog from '../components/ExpansionTaskDialog';
 import ExpansionFigureRetry, { type FigureRetryPlan, type SvgRetry } from '../components/ExpansionFigureRetry';
 import { retrySvgMode } from '../../../shared/utils/expansionDirections.mjs';
@@ -68,7 +67,6 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
   const [view,setView] = useState('merged');
   const [versionKey,setVersionKey] = useState('');
   const [rewriteScope,setRewriteScope] = useState('current');
-  const [rewriteModelId,setRewriteModelId] = useState('');
   const [rewriteWords,setRewriteWords] = useState('');
   const [rebuildSelected,setRebuildSelected] = useState(false);
   const [existingMode,setExistingMode] = useState<'auto'|'append'|'skip'|'replace'>('auto');
@@ -225,7 +223,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       if (other) list.push({id,title,kind:'重复',detail:`与「${titles.get(other)}」存在相同长段落。`});
       const failedFigures = review?.figureFailures?.[id];
       if (failedFigures?.length) {
-        const names:Record<string,string> = {mermaid:'Mermaid 图',html:'HTML 配图',image:'AI 生图',diagram:'技术图谱',svg:'SVG 绘图'};
+        const names:Record<string,string> = {mermaid:'Mermaid 图',html:'HTML 配图',image:'AI 生图',diagram:'技术图谱',visio:'Visio 配图',svg:'SVG 绘图'};
         const details = review?.figureFailureReasons?.[id];
         list.push({id,title,kind:'配图',detail:failedFigures.map(key=>
           `${names[key]} · ${details?.[key] || '未完成，请核对配图设置后重试。'}`).join('　')});
@@ -366,7 +364,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
     const enabled: Record<string,boolean> = {
       image: generationSettings.useAiImages && !!settings.maxAiImages,
       diagram: generationSettings.useTechnicalDiagrams,
-      svg: !!settings.useSvgImages, html: !!settings.useHtmlImages && !!settings.maxHtmlImages,
+      visio: !!settings.useVisioImages, svg: !!settings.useSvgImages, html: !!settings.useHtmlImages && !!settings.maxHtmlImages,
       mermaid: !!settings.useMermaidImages,
     };
     const targets = pendingFigures.filter(item=>review?.figureFailures?.[item.id]?.some(key=>enabled[key]));
@@ -421,7 +419,6 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       replaceExisting:!rewrite && existingMode==='replace', rewriteScope:rewrite ? rewriteScope : 'current',
       rewriteWords:rewrite && rewriteWords ? Number(rewriteWords) : undefined,
       rewriteDirection: rewrite?.direction, requirement, generationOptions,
-      rewriteModelPresetId: rewrite && !reviewSingle ? rewriteModelId : undefined,
       sectionOptions:settings.allocation==='manual' ? sectionOptions : {},
     };
     if (reviewSingle || (!rewrite && (!resume || (applyChanges && !runtime?.rewriteDirection && !runtime?.retryFiguresOnly)))) {
@@ -447,6 +444,8 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
   });
   const [includeToc, setIncludeToc] = useState(false);
   const figureCheck = useFigureCheck(payload,chapters,blocked || interrupted,(item,content)=>saveChange({action:'figure',id:item.id,content,expected:item.content || ''}));
+  const hasVisio = (items: typeof chapters): boolean => items.some(item =>
+    item.content?.includes('yibiao-asset://generated-images/visio-') || (item.children && hasVisio(item.children)));
   const requestExport = async () => {
     if (blocked || !chapters.length) return;
     const hasExpansion = (items: typeof chapters): boolean => items.some(item =>
@@ -636,7 +635,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       {selected.some(id=>sections.find(section=>section.id===id)?.synthetic) && <small>原稿开头没有标题，不能创建下级目录。</small>}
     </div>
     {settings.allocation==='manual' && <SectionTargets selected={targetIds} titles={titles} overviews={scope.overviews} options={sectionOptions} onChange={setSectionOptions} disabled={blocked}/>}
-    <ExpansionSettings options={settings} onChange={setSettings} disabled={blocked}
+    <ExpansionSettings chapters={chapters} options={settings} onChange={setSettings} disabled={blocked}
       rebuild={existingMode==='replace' ? {active:rebuilding,parents:rebuildGroups.parents.length,
         children:rebuildGroups.children.size,locked:interrupted,change:setRebuildSelected} : undefined}
       technicalDiagramAvailable={availability.technicalDiagram} imageModelAvailable={availability.imageModel} />
@@ -742,7 +741,9 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
         </li>)}</ol>
       </AppDialog>}
       <ExpansionKnowledgeDialog open={knowledgeOpen} onOpenChange={setKnowledgeOpen} selectedIds={state.referenceKnowledgeDocumentIds} onSave={async referenceKnowledgeDocumentIds=>{const saved=await window.yibiao?.technicalPlan.saveOutlineConfig({...payload,outlineMode:state.outlineMode,referenceKnowledgeDocumentIds});if(saved)setState(saved);showToast('参考资料已保存','success');}}/>
-      <BidWordExportDialog toc={{enabled:includeToc,change:setIncludeToc}} open={exportOpen} onOpenChange={setExportOpen} allowOriginal={locked} originalAvailable={locked} preferredMode={locked?'original-template':'basic'} disabled={blocked} onOriginal={() => exportPlanWord('original-template')} onConfirm={exportPlanWord} description="原方案格式保留原稿版式。选择模板、优化排版或基础格式时，正文、内嵌图片和表格会一起重新排版。"/>
+      <BidWordExportDialog toc={{enabled:includeToc,change:setIncludeToc}} open={exportOpen} onOpenChange={setExportOpen} allowOriginal={locked} originalAvailable={locked} preferredMode={locked?'original-template':'basic'} disabled={blocked} onOriginal={() => exportPlanWord('original-template')} onConfirm={exportPlanWord} description={exportOpen && locked && hasVisio(chapters)
+        ? '保留原稿版式时，新增的 Visio 图也可编辑。在已安装 Visio 的 Windows 桌面版 Word 中双击图形即可编辑。'
+        : '原方案格式保留原稿版式。选择模板、优化排版或基础格式时，正文、内嵌图片和表格会一起重新排版。'}/>
       {exportProgress && <ExpansionWordExportProgress progress={exportProgress} onClose={() => setExportProgress(undefined)} />}
 
       {stage==='document-analysis'?<section className="plan-expansion-import-panel" {...dropZone}>
@@ -856,7 +857,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
                   {sources.length > 0 && <button type="button" className="secondary-action" onClick={()=>setSourcesOpen(true)}>参考资料（{sources.length}）</button>}
                   <FigureTools key={activeId} {...payload} nodeId={activeId} content={expandedContent} sourceBlocks={hideSource ? undefined : sourceBlocks} chapterTitle={readingActive.title} defaults={settings} disabled={blocked || interrupted || previewLoading || mode==='source'} save={content=>saveChange({action:'figure',id:activeId,content,expected:expandedContent})}/>
                   <button type="button" className="secondary-action" disabled={!!previewBusy} title={previewBusy || undefined}
-                    onClick={() => { setRewriteModelId(''); setRewriteDirection(''); }}>{firstExpansion ? '扩写本节' : '重新扩写'}</button>
+                    onClick={() => { setRewriteDirection(''); }}>{firstExpansion ? '扩写本节' : '重新扩写'}</button>
                 </>}
               </>
               : <>
@@ -866,7 +867,6 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
                   {Object.values(review?.owners || {}).includes(activeId) && <option value="keep">保留目录并重写自动子节</option>}
                 </select>
                 <input type="number" aria-label="重写目标字数" placeholder={firstExpansion ? '新增字数（可选）' : '沿用原篇幅'} min={100} max={200000} value={rewriteWords} onChange={event=>setRewriteWords(event.target.value)}/>
-                {rewriteScope !== 'current' && <SingleChapterModel value={rewriteModelId} onChange={setRewriteModelId} disabled={blocked}/>}
                 <label>{firstExpansion ? '本节扩写方向' : '重新扩写方向'}
                   <textarea autoFocus required rows={3} maxLength={4000} disabled={blocked}
                     placeholder={rewriteScope==='current' && overviewSections.has(activeId) ? '用一段话概括本节目标和整体思路，细节留给下文。' : '例如：减少背景介绍，重点写实施步骤和验收方法。'}

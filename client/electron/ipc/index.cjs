@@ -201,6 +201,16 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
     }
     return registry;
   };
+  // 删除时不能将缺失或无效的目标回退到历史项目。
+  const requireDeletionTarget = (payload) => {
+    const workflowKind = payload.workflowKind || payload.workflow_kind;
+    const projectId = payload.projectId || payload.project_id;
+    if (workflowKind !== normalizeTechnicalPlanWorkflowKind(workflowKind) ||
+        !projectId || projectId !== normalizeProjectId(projectId)) {
+      throw new Error('请明确选择要操作的项目');
+    }
+    return { workflowKind, projectId };
+  };
   const getProjectFromPayload = (value) => {
     const workflowKind = pickTechnicalPlanWorkflowKind(value);
     const registry = ensureRegistry();
@@ -325,10 +335,9 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
       return this.listProjects(workflowKind);
     },
     deleteProject(payload = {}) {
-      const workflowKind = pickTechnicalPlanWorkflowKind(payload);
-      const projectId = normalizeProjectId(payload.projectId || payload.project_id);
+      const { workflowKind, projectId } = requireDeletionTarget(payload);
       const registry = ensureRegistry();
-      if (!registry.projects.some(project => project.workflowKind === workflowKind && project.id === projectId)) return this.listProjects(workflowKind);
+      if (!registry.projects.some(project => project.workflowKind === workflowKind && project.id === projectId)) throw new Error('项目不存在或已删除');
       const key = `${workflowKind}:${projectId}`;
       const next = require('../services/technicalProjectDeletion.cjs').deleteTechnicalProject({
         app, workflowKind, projectId, registry, store: pickStore({ workflowKind, projectId }),
@@ -518,7 +527,11 @@ function createTechnicalPlanStoreRouter({ app, aiService, fileService, technical
     },
     projectSnapshots(payload) {
       if (!payload?.projectId) throw new Error('请选择项目');
+      if (payload.action === 'delete' || payload.action === 'clear') requireDeletionTarget(payload);
       return pickStore(payload).projectSnapshots(payload);
+    },
+    visioIcons(request) {
+      return require('../services/visioIconLibrary.cjs').iconLibrary(app,dialog,request);
     },
     figureAction(payload) {
       return require('../services/bidFigure.cjs').figureAction({app,aiService,dialog,store:pickStore(payload)},payload);
@@ -655,6 +668,7 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'tasks:stop-content-generation',
     'tasks:start-rejection-items-extraction',
     'tasks:start-rejection-check',
+    'tasks:control-rejection-check',
     'tasks:start-duplicate-analysis',
     'tasks:stop-duplicate-analysis',
     'tasks:get-active',

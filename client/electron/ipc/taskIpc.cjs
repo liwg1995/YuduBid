@@ -71,6 +71,7 @@ function registerTaskIpc({ taskService }) {
     taskService.subscribe(event.sender);
     return taskService.startRejectionCheck(payload);
   });
+  ipcMain.handle('tasks:control-rejection-check', (_event, taskId, action) => taskService.controlRejectionCheck(taskId, action));
   ipcMain.handle('tasks:stop-duplicate-analysis', (_event, taskId) => taskService.stopDuplicateAnalysis(taskId));
   ipcMain.handle('tasks:start-duplicate-analysis', (event, payload) => {
     taskService.subscribe(event.sender);

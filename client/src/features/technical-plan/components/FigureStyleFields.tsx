@@ -26,13 +26,15 @@ type Props = {
   embedded?: boolean;
   legacy?: boolean;
   svg?: boolean;
+  vectorMode?: 'svg' | 'mixed' | 'visio';
   mixed?: boolean;
   onChange: (value: FigureStyle) => void;
   theme?: FigureTheme;
   onTheme?: (v: FigureTheme) => void;
 };
-export default function FigureStyleFields({ style = {}, onChange, theme, onTheme, embedded, legacy, svg = true, mixed }: Props) {
+export default function FigureStyleFields({ style = {}, onChange, theme, onTheme, embedded, legacy, svg = true, mixed, vectorMode }: Props) {
   const colorId = useId();
+  const withVisio = vectorMode === 'visio' || vectorMode === 'mixed';
   const color = theme === 'mono' ? figureThemeColors.mono : style.color || figureThemeColors[theme || 'software'];
   const field = (label: string, key: keyof FigureStyle, choices: Record<string, string>) => (
     <label className="svg-style-field">
@@ -54,7 +56,7 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
   );
   return (
     <div className="svg-style-fields">
-      {svg && <div role="group" className="svg-look-options" aria-label="风格">
+      {(svg || withVisio) && <div role="group" className="svg-look-options" aria-label="风格">
         {looks.map(([value, label, description]) => (
           <button
             type="button"
@@ -80,15 +82,21 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
       {field('字体', 'font', { yahei: '微软雅黑', song: '宋体', hei: '黑体', deng: '等线' })}
       {!legacy && field('目标字号', 'size', { 9: '9 磅', 10: '10 磅', 11: '11 磅', 12: '12 磅' })}
       {svg && !embedded &&
-        field('画布比例', 'aspect', { auto: '自动', wide: '16∶9', classic: '4∶3', portrait: '纵向 3∶4' })}
-      {svg && !embedded &&
+        field(withVisio ? 'SVG 比例' : '画布比例', 'aspect', { auto: '自动', wide: '16∶9', classic: '4∶3', portrait: '纵向 3∶4' })}
+      {withVisio && <label className="svg-style-field">图内标题
+        <select aria-label="图内标题" value={['inside','both'].includes(style.caption || '') ? 'show' : 'hide'}
+          onChange={e=>onChange({ ...style, caption:e.target.value === 'show' ? 'both' : 'outside' })}>
+          <option value="hide">隐藏</option><option value="show">显示</option>
+        </select>
+      </label>}
+      {svg && !embedded && !withVisio &&
         field('图题位置', 'caption', {
           outside: '图外',
           inside: '图内',
           word: '仅 Word 题注',
           both: '图内和图外',
         })}
-      {!embedded && field('Word 编号', 'numbering', { continuous: '全文连续', chapter: '按章节' })}
+      {!embedded && (svg || mixed) && field('Word 编号', 'numbering', { continuous: '全文连续', chapter: '按章节' })}
       <div className="svg-style-field svg-custom-color">
         <label htmlFor={colorId}>自定义主色</label>
         <div className="svg-color">
@@ -112,7 +120,7 @@ export default function FigureStyleFields({ style = {}, onChange, theme, onTheme
         </div>
       </div>
       <small className="svg-style-note">
-        {mixed
+        {withVisio ? '图内标题与 Word 题注分开设置，Visio 图宽适应正文。' : mixed
           ? (svg ? '风格、画布比例和图题位置仅用于 SVG。' : '保留原图内容和版式，Word 编号在导出时生成。')
           : embedded
           ? '保留原稿图片的尺寸和 Word 题注。'

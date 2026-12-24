@@ -1,8 +1,7 @@
+@import '../../../shared/ui/taskMeterColors.css';
+
 /* 正文生成和扩写共用统计配色，字号和字重由各自的布局决定。 */
 :is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
-  --meter-token: #6842b4;
-  --meter-time: #12658a;
-  --meter-eta: #955000;
   --meter-done: #077256;
   --meter-active: #245fc0;
   --meter-error: #ba3045;
@@ -10,9 +9,6 @@
   --meter-estimate: #745e00;
 }
 :root:is([data-ui-theme="dark"], [data-ui-appearance="modern"]) :is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
-  --meter-token: #c4afff;
-  --meter-time: #79d9ed;
-  --meter-eta: #ffca78;
   --meter-done: #6fe0b4;
   --meter-active: #91bcff;
   --meter-error: #ff98a6;

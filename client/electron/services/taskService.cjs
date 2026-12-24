@@ -9,6 +9,7 @@ const { runBidSectionExtractionTask } = require('./bidSectionExtractionTask.cjs'
 const { runContentGenerationTask, assertGenerationSettingsMatch } = require('./contentGenerationTask.cjs');
 const { runGlobalFactsTask } = require('./globalFactsTask.cjs');
 const { runOutlineGenerationTask, getOutlineGenerationBlockReason } = require('./outlineGenerationTask.cjs');
+const { reviewMismatch } = require('../../src/shared/utils/rejectionRelevance.mjs');
 const { runRejectionCheckTask, runRejectionItemsExtractionTask } = require('./rejectionCheckTask.cjs');
 const { runWithAiRequestActivity } = require('../utils/aiRequestActivity.cjs');
 
@@ -129,7 +130,7 @@ function isActiveTaskStatus(status) {
 
 function isLiveTask(task) {
   return isActiveTaskStatus(task.status)
-    || (['outline-generation', 'bid-analysis'].includes(task.type) && task.status === 'paused');
+    || (['outline-generation', 'bid-analysis', 'rejection-check-run'].includes(task.type) && task.status === 'paused');
 }
 
 function hasOwn(value, field) {
@@ -227,6 +228,20 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
   const activeTasks = new Map();
   const activeTaskControls = new Map();
   const activeTaskRuns = new Map();
+
+  // 在注册任务和清空旧结果之前拦截，插件入口也不能跳过。确认只对本次提交的文件组合生效。
+  function assertReviewPair(confirmation) {
+    const { tenderDocument, bidDocument } = rejectionCheckStore.loadRejectionCheck();
+    if (confirmation) {
+      if (confirmation.tender !== rejectionCheckStore.createDocumentSignature(tenderDocument) ||
+          confirmation.bid !== rejectionCheckStore.createDocumentSignature(bidDocument)) {
+        throw new Error('文件已变化，请重新核对招标文件和投标文件。');
+      }
+      return;
+    }
+    const reason = reviewMismatch(tenderDocument?.content, bidDocument?.content);
+    if (reason) throw new Error(`招标文件和投标文件可能不属于同一项目。${reason}请在废标项检查页面核对后再启动。`);
+  }
 
   function emit(task, snapshot) {
     const event = { task, ...snapshot };
@@ -497,7 +512,10 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
       const svgMode = row.svgMode;
       if (row.kind === 'svg' && (typeof svgMode !== 'string' || !(['auto','info','diagram'].includes(svgMode)
           || Object.hasOwn(require('./bidFigureLayouts.cjs').layouts, svgMode)))) throw Error('请选择有效的 SVG 图型。');
-      return { id:item.id, kind:row.kind, svgMode:row.kind === 'svg' ? svgMode : undefined };
+      const visioMode = row.kind==='visio' ? row.visioMode ?? 'auto' : undefined;
+      if (row.kind==='visio' && visioMode!=='auto' && !require('../../src/shared/utils/visioCatalog.mjs').visioType(visioMode))
+        throw Error('请选择有效的 Visio 图型。');
+      return { id:item.id, kind:row.kind, svgMode:row.kind === 'svg' ? svgMode : undefined, visioMode };
     });
     const input = { workflowKind:'technical-plan', projectId:getProjectId(payload), resume,
       checkReferences:payload.checkReferences, skipReferenceIds:payload.skipReferenceIds };
@@ -555,7 +573,7 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
     activeTasks.set(type, task);
     const taskField = getTaskField(type);
     let currentTask = task;
-    const canAbort = ['outline-generation', 'bid-analysis', 'duplicate-analysis', 'content-revision', 'industry-schedule'].includes(type)
+    const canAbort = ['rejection-check-run', 'outline-generation', 'bid-analysis', 'duplicate-analysis', 'content-revision', 'industry-schedule'].includes(type)
       || (type === 'content-generation' && taskWorkflowKind === 'existing-plan-expansion');
     let abortController = canAbort ? new AbortController() : null;
     let releaseOutlinePause = null;
@@ -669,7 +687,7 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
     activeTaskControls.set(type, taskControl);
 
     const updateTask = (partial, workspaceState, eventPatch) => {
-      const nextStatus = ['pausing', 'stopping'].includes(currentTask.status) && partial.status === 'running' && partial.pause_requested !== false
+      const nextStatus = (['pausing', 'stopping'].includes(currentTask.status) || (type === 'rejection-check-run' && currentTask.status === 'paused')) && partial.status === 'running' && partial.pause_requested !== false
         ? currentTask.status
         : partial.status || currentTask.status;
       currentTask = {
@@ -690,6 +708,11 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
           emit(currentTask, { duplicateCheck: { ...workspaceState, analysisTask: currentTask } });
           return currentTask;
         }
+        // 检查点已将任务和结果一起写入，直接发送该快照，避免再次读取整份标书。
+        if (type === 'rejection-check-run' && workspaceState.checkTask?.task_id === currentTask.task_id) {
+          emit(currentTask, eventPatch?.rejectionCheckPatch ? eventPatch : buildSnapshot(definition, workspaceState, currentTask));
+          return currentTask;
+        }
         const persistedState = taskField ? updateWorkspaceState(definition, { [taskField]: currentTask }, taskWorkflowKind, taskProjectId) : workspaceState;
         emit(currentTask, buildSnapshot(definition, persistedState, currentTask, eventPatch));
       }
@@ -703,6 +726,12 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
       const timestamp = Date.now();
       if (!force && timestamp - lastActivityPersistedAt < 15000) return;
       lastActivityPersistedAt = timestamp;
+      if (type === 'rejection-check-run' && rejectionCheckStore.saveReviewProgress) {
+        const patch = { checkTask: nextTask };
+        rejectionCheckStore.saveReviewProgress(patch);
+        emit(nextTask, { rejectionCheckPatch: patch });
+        return;
+      }
       const nextState = updateWorkspaceState(definition, { [taskField]: nextTask }, taskWorkflowKind, taskProjectId);
       emit(nextTask, buildSnapshot(definition, nextState, nextTask));
     };
@@ -718,7 +747,9 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
         ? { ...runtime, expansionTaskId: task.task_id }
         : { review: runtime?.review, draft: payload.draft || runtime?.draft } };
     }
-    const meter = definition.group === 'technical-plan' ? require('./taskMeter.cjs').createTaskMeter(payload?.resume ? previousState[taskField] : null) : null;
+    const meter = definition.group === 'technical-plan' || type === 'rejection-check-run'
+      ? require('./taskMeter.cjs').createTaskMeter(payload?.resume && type !== 'rejection-check-run' ? previousState[taskField] : null)
+      : null;
     if(meter) currentTask.stats={...currentTask.stats,meter:meter.snapshot()};
     const aiActivity = {
       bidTask: definition.group === 'technical-plan',
@@ -727,6 +758,7 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
         recordAiActivity({});
       } : undefined,
       onRequestStart() {
+        meter?.onRequestStart();
         recordAiActivity({ last_ai_request_at: now() }, !currentTask.last_ai_request_at);
       },
       onResponse() {
@@ -957,8 +989,11 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
       };
     }
 
-    if (!activeTasks.has('rejection-check-run') && state.checkTask?.status === 'running') {
-      const markResult = (result) => result?.status === 'running'
+    if (!activeTasks.has('rejection-check-run') && ['running', 'pausing', 'paused', 'stopping'].includes(state.checkTask?.status)) {
+      const stopped = state.checkTask.status === 'stopping';
+      const markResult = (result) => result?.status === 'running' && stopped
+        ? { ...result, status: 'stopped', progressMessage: '检查已停止，结果不完整。', updatedAt: now() }
+        : result?.status === 'running'
         ? { ...result, status: 'error', error: staleCheckMessage, progressMessage: staleCheckMessage, updatedAt: now() }
         : result;
       partial.rejectionCheckResult = markResult(state.rejectionCheckResult);
@@ -966,10 +1001,9 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
       partial.logicCheckResult = markResult(state.logicCheckResult);
       partial.checkTask = {
         ...state.checkTask,
-        status: 'error',
-        progress: 100,
-        error: staleCheckMessage,
-        logs: [staleCheckMessage],
+        status: stopped ? 'stopped' : 'error',
+        error: stopped ? undefined : staleCheckMessage,
+        logs: [stopped ? '检查已停止，结果不完整。' : staleCheckMessage],
         updated_at: now(),
       };
     }
@@ -1283,9 +1317,23 @@ function createTaskService({ app, aiService, exportService, technicalDiagramServ
       throw new Error('当前没有正在生成的正文任务。');
     },
     startRejectionItemsExtraction(payload) {
+      assertReviewPair(payload?.confirmedPair);
       return startManagedTask('rejection-items-extraction', payload, runRejectionItemsExtractionTask, payload?.workspaceState || {});
     },
+    controlRejectionCheck(taskId, action) {
+      const type = 'rejection-check-run';
+      const task = activeTasks.get(type);
+      const control = activeTaskControls.get(type);
+      if (!task || !taskId || task.task_id !== taskId || !control || !isLiveTask(task)) {
+        throw new Error('检查已结束或任务已变更，请查看当前进度。');
+      }
+      if (action === 'pause' && task.status === 'running') return control.requestPause();
+      if (action === 'resume' && task.status === 'paused') return control.resume();
+      if (action === 'stop') return control.requestStop();
+      throw new Error('当前检查状态不支持此操作。');
+    },
     startRejectionCheck(payload) {
+      if (!payload?.runOptions || payload.runOptions.rejectionCheck) assertReviewPair(payload?.confirmedPair);
       return startManagedTask('rejection-check-run', payload, runRejectionCheckTask, payload?.workspaceState || {});
     },
     startDuplicateAnalysis(payload) {

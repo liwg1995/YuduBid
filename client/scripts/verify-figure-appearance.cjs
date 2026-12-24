@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app } = require('electron');
+const { app, BrowserWindow, session, nativeImage } = require('electron');
 const Zip = require('adm-zip');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '统一配图-'));
@@ -93,7 +93,18 @@ async function verify() {
   const small = await renderer.previewMermaidForDocument(styleMermaid(dense,theme,style));
   assert.match(small.notices.join(''), /磅/);
   await checkSplitCaption(theme,style);
-  const preview = await action({action:'preview',url:chart.url});
+  // 模拟合成器在换色后仍交出上一帧，预览必须等到新画面稳定。
+  const partition = session.fromPartition('html-illustration-renderer');
+  const contents = BrowserWindow.getAllWindows().find(win=>win.webContents.session===partition).webContents;
+  const capture = contents.capturePage;
+  let frames = 0, preview;
+  contents.capturePage = async (...args) => ++frames === 1 ? nativeImage.createFromBuffer(oldPng) : capture.apply(contents,args);
+  try {
+    preview = await action({action:'preview',url:chart.url});
+  } finally {
+    contents.capturePage = capture;
+  }
+  assert(frames >= 3, '换色前的旧帧不能直接用于预览');
   const png = Buffer.from(preview.preview.split(',')[1],'base64');
   assert(await hasColor(png,[18,108,103]),'HTML 主色未更新');
   assert(await hasColor(png,[188,37,37]),'风险色丢失');

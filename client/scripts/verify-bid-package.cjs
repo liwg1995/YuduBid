@@ -112,8 +112,16 @@ async function checkPackagedDocuments() {
   pdf.endPage();
   const file = path.join(work, '目录验证.pdf');
   fs.writeFileSync(file, pdf.close());
-  const headings = await read('electron/services/outlineDocument.cjs').recognizeOutline(file);
-  assert.deepEqual(headings.map(entry => entry.title), ['System', 'Architecture']);
+  const { recognizeOutline } = read('electron/services/outlineDocument.cjs');
+  // Windows 须覆盖进程退出、取消以及同一文件再次打开，防止原生画布卸载时崩溃。
+  const controller = new AbortController();
+  const stopped = recognizeOutline(file, controller.signal);
+  controller.abort();
+  await assert.rejects(stopped, /已停止识别目录/);
+  for (let i = 0; i < 2; i++) {
+    const headings = await recognizeOutline(file);
+    assert.deepEqual(headings.map(entry => entry.title), ['System', 'Architecture']);
+  }
   const { getDocument } = await import(pathToFileURL(fromApp.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href);
   const task = getDocument({ data: new Uint8Array(fs.readFileSync(file)) });
   try {
@@ -176,11 +184,16 @@ app
         items: ['设计', '实施', '验收'].map((label) => ({ label, detail: '核对交付资料' })),
       };
       const outline = [];
-      const content = '核对交付资料';
+      const content = '项目交付按设计、实施、验收顺序进行，每个阶段都要核对交付资料。';
       for (const kind of ['info', 'diagram', 'iso', 'flow', 'network']) {
         const figure = await figures.draw({
           app,
-          aiService: { collectJsonResponse: async () => data },
+          aiService: { collectJsonResponse: async ({ logTitle, messages }) => {
+            if (logTitle === 'SVG 配图') return data;
+            assert.equal(logTitle, '配图正文复核');
+            assert(messages.at(-1).content.includes(content));
+            return { issues: [], refs: [] };
+          } },
           title: '方案',
           content,
           kind,

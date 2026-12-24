@@ -1,12 +1,14 @@
-const { buildTypoCheckMessages } = require('../../src/shared/prompts/rejectionTypoPrompts.cjs');
+const { buildTypoCheckMessages, buildLogicCheckMessages, buildLanguageCheckMessages } = require('../../src/shared/prompts/rejectionTypoPrompts.cjs');
 const { findTypoPosition, describeTypoPosition, groupTypoFindings } = require('../../src/shared/utils/typoGrouping.mjs');
+const { normalizeReviewOptions, reviewModes } = require('../../src/shared/utils/rejectionModes.mjs');
+const { separateFindings } = require('../../src/shared/utils/rejectionRisk.mjs');
 const { reviewRequirements } = require('./rejectionRequirementReview.cjs');
 const crypto = require('node:crypto');
 const { splitUserTextByContextLimit } = require('../utils/userTextSplitter.cjs');
 const { runInvalidBidAndRejectionItemsExtraction } = require('./bidAnalysisTask.cjs');
 const { isSelfRefutingLogicFinding } = require('./logicFindingPolicy.cjs');
 
-const checkRunStatus = ['idle', 'running', 'success', 'error'];
+const { createReviewRequester, hash, mapLimited } = require('./rejectionReviewPerformance.cjs');
 const typoExcerptRadius = 8;
 
 function now() {
@@ -49,34 +51,6 @@ function normalizeSeverity(value) {
   if (raw === 'high' || raw.includes('高')) return 'high';
   if (raw === 'low' || raw.includes('低')) return 'low';
   return 'medium';
-}
-
-function buildLogicCheckMessages(input) {
-  return [
-    { role: 'user', content: `【逻辑谬误检查输入 v1｜投标文件原文】
-以下是完整投标文件 Markdown 原文。后续只能基于这份投标文件内容进行逻辑一致性检查。
-
-${input.bidContent}` },
-    { role: 'user', content: `【逻辑谬误检查任务 v1】
-请检查投标文件中的逻辑谬误和前后不一致问题，并输出 JSON。
-
-检查范围：
-1. 句子本身存在逻辑漏洞、因果不成立、条件互相矛盾或结论无法由前文推出。
-2. 全文前后不一致，包括但不限于处理相同工作的人员名单、设备型号、工期、金额、数量、服务期限、项目名称、技术参数等应高度一致的内容前后不一致。
-
-输出要求：
-1. 只保留有明确文本依据的问题，避免泛泛而谈。
-2. 问题可能涉及多处原文，originalText 可摘录关键原文，locationHint 写明大概位置、章节、表格或上下文线索。
-3. title 必须简短明确，便于作为折叠列表标题。
-4. 计算、日期和数值比较必须先自行核算；核算正确的内容不得列为问题。
-5. 不把“可能”“通常”“若实际年份不同”等没有原文支持的猜测当作矛盾；不同口径的金额或优于要求的承诺也不能直接判为冲突。
-6. 每条原因只写已证实的两处事实及其差异，建议只写一项具体操作；不要写推理过程、假设分支或“撤销此项”。
-7. 如果没有明确逻辑谬误，返回 {"findings":[]}。
-
-JSON 格式：{"findings":[{"title":"不超过 28 个中文字符的简短标题","originalText":"关键原文摘录，可包含多处摘录","locationHint":"大概位置、章节、表格或上下文线索","fallacyReason":"谬误原因或前后不一致原因","suggestion":"修改建议"}]}
-
-仅输出 JSON，不要输出 Markdown、代码块或解释。` },
-  ];
 }
 
 function normalizeRejectionCheckFindings(parsed) {
@@ -333,85 +307,125 @@ async function runJson(aiService, request, onProgress, _label) {
 async function runRejectionItemCheck(aiService, input, onProgress, onCheckpoint, performance = {}) {
   const normalizers = { complianceMatrix: normalizeComplianceMatrix, qualificationChecks: normalizeQualificationChecks, scoringMatrix: normalizeScoringMatrix, factConsistencyChecks: normalizeFactConsistencyChecks };
   return reviewRequirements({ input, onProgress, onCheckpoint, ...performance,
-    ask: (content, label) => runJson(aiService, { messages: [{ role: 'user', content }], temperature: 0.1, schemaName: 'TenderRequirementReview', failureMessage: `${label}格式无效` }, onProgress, label),
+    ask: (content, label, options) => runJson(aiService, {
+      messages: [{ role: 'user', content }], temperature: 0.1, schemaName: 'TenderRequirementReview',
+      max_retries: label === '建立招标要求清单' ? 1 : 0, fail_on_truncated_output: true,
+      retry_empty_output: options?.retryEmptyOutput, split_on_invalid_json: options?.splitOnInvalidJson,
+      failureMessage: `${label}格式无效`,
+    }, onProgress, label),
     normalize: (key, payload) => normalizers[key](payload),
   });
 }
 
-async function runTypoCheck(aiService, input, onProgress) {
-  const segments = splitUserTextByContextLimit(input.bidContent);
-  if (segments.length > 1) {
-    const findings = [];
-    let offset = 0;
-    for (let index = 0; index < segments.length; index += 1) {
-      const segment = segments[index];
-      onProgress(`正在识别第 ${index + 1}/${segments.length} 段错别字。`);
-      const payload = await runJson(aiService, {
-        messages: buildTypoCheckMessages({ bidContent: `【投标文件分段 ${index + 1}/${segments.length}】\n${segment}` }),
-        temperature: 0.1,
-        schemaName: 'TypoCheckFindings',
-        progressLabel: `错别字检查（第 ${index + 1} 段）`,
-        failureMessage: '错别字检查结果格式无效，请重新检查',
-      }, onProgress, `错别字检查（第 ${index + 1} 段）`);
-      findings.push(...normalizeTypoCheckFindings(payload, input.bidContent, { segmentContent: segment, segmentOffset: offset, fileName: input.fileName }));
-      offset += segment.length;
-    }
-    const seen = new Set();
-    return findings.filter((item) => {
-      const key = JSON.stringify([item.wrongText, item.correctText, item.startOffset ?? item.id]);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
-
-  onProgress('正在识别错别字候选。');
-  const payload = await runJson(aiService, {
-    messages: buildTypoCheckMessages({ bidContent: input.bidContent }),
-    temperature: 0.1,
-    schemaName: 'TypoCheckFindings',
-    progressLabel: '错别字检查结果',
-    failureMessage: '错别字检查结果格式无效，请重新检查',
-  }, onProgress, '错别字检查');
-  onProgress('正在校验错别字原文位置。');
-  return normalizeTypoCheckFindings(payload, input.bidContent, { fileName: input.fileName });
+// 只在两个检查都启用且都未命中缓存时共享初筛。复核、进度、失败状态仍分开。
+function languagePlan(bidContent, combine, concurrency) {
+  const segments = splitUserTextByContextLimit(bidContent);
+  let cursor = 0;
+  const parts = segments.map((segment, index) => {
+    const offset = bidContent.indexOf(segment, cursor); // 分段器会跳过纯空白段
+    cursor = offset + segment.length;
+    const text = segments.length > 1 ? '【投标文件分段 ' + (index+1) + '/' + segments.length + '】\n' + segment : segment;
+    return { segment, offset, text, key:hash(text) };
+  });
+  return { parts, combine:combine && segments.length > 1, concurrency, failed:new Set() };
 }
 
-async function runLogicCheck(aiService, input, onProgress) {
-  const segments = splitUserTextByContextLimit(input.bidContent);
-  if (segments.length > 1) {
-    const findings = [];
-    for (let index = 0; index < segments.length; index += 1) {
-      onProgress(`正在检查第 ${index + 1}/${segments.length} 段逻辑一致性。`);
-      const payload = await runJson(aiService, {
-        messages: buildLogicCheckMessages({ bidContent: `【投标文件分段 ${index + 1}/${segments.length}】\n${segments[index]}` }),
-        temperature: 0.1,
-        schemaName: 'LogicCheckFindings',
-        progressLabel: `逻辑检查（第 ${index + 1} 段）`,
-        failureMessage: '逻辑检查结果格式无效，请重新检查',
-      }, onProgress, `逻辑检查（第 ${index + 1} 段）`);
-      const candidates = normalizeLogicCheckFindings(payload);
-      findings.push(...await reviewLogicCheckFindings(aiService, segments[index], candidates, onProgress));
-    }
-    const seen = new Set();
-    return findings.filter((item) => {
-      const key = `${item.title}\u0000${item.fallacyReason}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+async function jointScreen(aiService, part, onProgress) {
+  try {
+    return await runJson(aiService, {
+      messages:buildLanguageCheckMessages({ bidContent:part.text }),
+      temperature:0.1, schemaName:'BidLanguageFindings', progressLabel:'错别字与逻辑联合初查',
+      max_retries:0, fail_on_truncated_output:true, split_on_invalid_json:true,
+      failureMessage:'联合初查结果格式无效',
+    }, onProgress, '错别字与逻辑联合初查');
+  } catch (error) {
+    if (!['JSON_OUTPUT_TRUNCATED','JSON_STRUCTURE_INVALID'].includes(error.code)) throw error;
+    return null;
   }
-
-  onProgress('正在检查逻辑谬误。');
-  const payload = await runJson(aiService, {
-    messages: buildLogicCheckMessages({ bidContent: input.bidContent }),
-    temperature: 0.1,
-    schemaName: 'LogicCheckFindings',
-    progressLabel: '逻辑谬误检查结果',
-    failureMessage: '逻辑谬误检查结果格式无效，请重新检查',
-  }, onProgress, '逻辑谬误检查');
-  return reviewLogicCheckFindings(aiService, input.bidContent, normalizeLogicCheckFindings(payload), onProgress);
 }
+
+function validScreenRows(typo, rows) {
+  return Array.isArray(rows) && rows.every(row => {
+    const fields = typo ? ['wrongText','correctText','originalExcerpt'] : ['title','originalText','fallacyReason'];
+    return fields.every(key => typeof row?.[key] === 'string' && row[key].trim());
+  });
+}
+
+async function runLanguageCheck(kind, aiService, input, onProgress, save, cache, plan = languagePlan(input.bidContent, false, 1)) {
+  const typo = kind === 'typo';
+  const other = typo ? 'logic' : 'typo';
+  const label = typo ? '错别字检查' : '逻辑谬误检查';
+  const { parts } = plan;
+  const completed = new Map();
+  function findingsInOrder() {
+    const seen = new Set();
+    const findings = [];
+    for (const [, rows] of [...completed].sort(([a],[b]) => a-b)) {
+      for (const item of rows) {
+        const identity = typo ? JSON.stringify([item.wrongText, item.correctText, item.startOffset ?? item.id])
+          : JSON.stringify([item.title, item.fallacyReason]);
+        if (!seen.has(identity)) findings.push(item);
+        seen.add(identity);
+      }
+    }
+    return findings;
+  }
+  await mapLimited(parts, plan.concurrency, async (part, index) => {
+    const { segment, offset, key, text } = part;
+    const name = '第 ' + (index + 1) + '/' + parts.length + ' 段';
+    const normalize = candidates => typo
+      ? normalizeTypoCheckFindings(candidates, input.bidContent, { segmentContent:segment, segmentOffset:offset, fileName:input.fileName })
+      : normalizeLogicCheckFindings(candidates);
+    try {
+      const cached = cache?.get(kind, key);
+      let rows;
+      if (Array.isArray(cached)) {
+        onProgress('复用' + name + '已完成的' + label + '结果。');
+        // 缓存错字候选而非绝对坐标。上文、文件名变化后按本次原文重新定位。
+        rows = typo ? normalize(cached) : cached;
+      } else {
+        let candidates;
+        if (plan.combine && (part.screen || (!plan.failed.has(other) && !Array.isArray(cache?.get(other,key))))) {
+          onProgress(name + '正在联合检查错别字和逻辑。');
+          part.screen ??= jointScreen(aiService, part, onProgress);
+          const result = await part.screen;
+          const list = result?.[typo ? 'typos' : 'logic'];
+          if (validScreenRows(typo, list)) candidates = list;
+          else onProgress(name + '联合初查未完整返回' + label + '，单独补查。');
+        }
+        if (!candidates) {
+          onProgress('正在进行' + name + label + '。');
+          const payload = await runJson(aiService, {
+            messages:(typo ? buildTypoCheckMessages : buildLogicCheckMessages)({ bidContent:text }),
+            temperature:0.1, schemaName:typo ? 'TypoCheckFindings' : 'LogicCheckFindings',
+            progressLabel:label + '（' + name + '）', fail_on_truncated_output:true,
+            failureMessage:label + '结果格式无效，请重新检查',
+          }, onProgress, label);
+          const keys = typo ? ['findings','items','typos'] : ['findings','items','risks','issues'];
+          if (!Array.isArray(payload) && !keys.some(field => Array.isArray(payload?.[field]))) {
+            throw new Error(label + '结果格式无效，请重新检查');
+          }
+          candidates = getArrayPayload(payload, keys);
+        }
+        const initial = normalize(candidates);
+        rows = typo ? initial : await reviewLogicCheckFindings(aiService, segment, initial, onProgress);
+        if (initial.length === candidates.length) cache?.set(kind, key, typo ? candidates : rows);
+      }
+      completed.set(index, rows);
+      if (parts.length > 1) {
+        const progressMessage = label + '已完成 ' + completed.size + '/' + parts.length + ' 段。';
+        onProgress(progressMessage, { fraction:completed.size / parts.length });
+        save?.({ findings:findingsInOrder(), progressMessage });
+      }
+    } catch (error) {
+      plan.failed.add(kind);
+      throw error;
+    }
+  });
+  return findingsInOrder();
+}
+const runTypoCheck = (...args) => runLanguageCheck('typo', ...args);
+const runLogicCheck = (...args) => runLanguageCheck('logic', ...args);
 
 function updateExtractionState(workspaceStore, updateTask, taskPartial, extractionPartial) {
   const prev = workspaceStore.loadRejectionCheck() || {};
@@ -491,9 +505,10 @@ function createRunningResult(inputSignature, progressMessage) {
 
 function reconciliationKey(kind, item) {
   if (!item) return '';
+  if (kind === 'finding' && item.id?.startsWith('requirement_')) return item.id;
   if (kind === 'finding') return `${normalizeText(item.title)}\u0000${normalizeText(item.requirement)}`;
   if (kind === 'scoring') return `${normalizeText(item.scoringItem)}\u0000${normalizeText(item.scoringRule)}`;
-  if (kind === 'compliance') return `${item.kind}\u0000${normalizeText(item.requirement)}`;
+  if (kind === 'compliance') return `${item.kind}\u0000${normalizeText(item.requirement)}\u0000${item.requirementSource?.includes('★ 条款 ·') ? item.requirementSource : ''}`;
   if (kind === 'qualification') return normalizeText(item.requirement);
   if (kind === 'fact') return `${normalizeText(item.category)}\u0000${normalizeText(item.label)}`;
   return '';
@@ -524,16 +539,24 @@ function reconcileResolutions(previousResult, nextCollections) {
 
 function updateCheckWorkspace(workspaceStore, updateTask, taskPartial, partial) {
   const task = updateTask(taskPartial);
+  if (taskPartial.status === 'running' && !partial.checkOptions && workspaceStore.saveReviewProgress) {
+    const patch = { ...partial, checkTask: task };
+    workspaceStore.saveReviewProgress(patch);
+    updateTask(taskPartial, patch, { rejectionCheckPatch: patch });
+    return;
+  }
   const rejectionCheck = workspaceStore.updateRejectionCheck({ ...partial, checkTask: task });
   updateTask(taskPartial, rejectionCheck);
   return rejectionCheck;
 }
 
-async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, payload }) {
+async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, payload, taskControl }) {
   const state = workspaceStore.loadRejectionCheck ? workspaceStore.loadRejectionCheck() : {};
   const previousRejectionResult = state.rejectionCheckResult || {};
-  const options = state.checkOptions || {};
+  const options = normalizeReviewOptions(payload?.checkOptions || state.checkOptions);
   const runOptions = payload?.runOptions || options;
+  const mode = options.mode;
+  const modeLabel = reviewModes[mode].label;
   const bidDocument = state.bidDocument || null;
   if (typeof workspaceStore.readDocumentMarkdown !== 'function'
     || typeof workspaceStore.createDocumentSignature !== 'function'
@@ -545,7 +568,7 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
   const currentBidDocument = bidDocument ? { ...bidDocument, content: bidContent } : null;
   const invalidBidAndRejectionItems = String(state.invalidBidAndRejectionItems?.content || '');
   const customCheckItems = String(state.customCheckItems ?? '');
-  const rejectionInputSignature = String(workspaceStore.createRejectionCheckInputSignature(currentBidDocument, invalidBidAndRejectionItems, customCheckItems, tenderContent) || '');
+  const rejectionInputSignature = String(workspaceStore.createRejectionCheckInputSignature(currentBidDocument, invalidBidAndRejectionItems, customCheckItems, tenderContent, mode) || '');
   const bidSignature = String(workspaceStore.createDocumentSignature(currentBidDocument) || '');
   if (!bidContent.trim() || !bidSignature) throw new Error('缺少投标文件内容，无法开始检查');
 
@@ -559,39 +582,91 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
     throw new Error('请先完成无效与废标项解析');
   }
 
-  let completed = 0;
-  const logs = ['开始检查投标文件。'];
+  const recheckId = payload?.recheckId;
+  if (recheckId && (!runOptions.rejectionCheck || enabledTasks.length!==1 ||
+    previousRejectionResult.status!=='success' || previousRejectionResult.inputSignature!==rejectionInputSignature ||
+    !previousRejectionResult.complianceMatrix?.some(r=>r.kind==='mandatory' && r.id===recheckId && r.status!=='met'))) {
+    throw Error('检查范围或材料已变化，请重新检查全部条款。');
+  }
+  const logs = [`开始${modeLabel}。`];
   const diagnostics = [];
   const initialPartial = { checkOptions: options };
   if (runOptions.rejectionCheck) initialPartial.rejectionCheckResult = createRunningResult(rejectionInputSignature, '第一轮：正在分析检查范围。');
   if (runOptions.typoCheck) initialPartial.typoCheckResult = createRunningResult(bidSignature, '正在识别错别字候选。');
   if (runOptions.logicCheck) initialPartial.logicCheckResult = createRunningResult(bidSignature, '正在检查逻辑谬误。');
+  const workFractions = Object.fromEntries(enabledTasks.map(kind => [kind, 0]));
+  // 进度条展示平均进度，估时取最慢的并行分支。启动和收尾预留的百分比不参与测速。
+  let reviewWork;
+  function updateMeterWork() {
+    if (enabledTasks.length === 1 && reviewWork?.length && workFractions.rejection < 1) {
+      taskControl?.setMeterWork?.(reviewWork);
+      return;
+    }
+    taskControl?.setMeterWork?.([{
+      stage: 'rejection-check', total: 1, completed: Math.min(...Object.values(workFractions)),
+      concurrency: 1, fractional: true,
+    }]);
+  }
+  updateMeterWork();
   updateCheckWorkspace(workspaceStore, updateTask, { status: 'running', progress: 5, logs }, initialPartial);
 
-  const workFractions = Object.fromEntries(enabledTasks.map(kind => [kind, 0]));
-  let lastProgress = 5, lastProgressWrite = 0;
+  let lastProgress = 5, savedProgress = 5, lastProgressWrite = 0, pendingCount = 0;
+  const pendingResults = {};
+  let flushTimer;
+  function flushProgress() {
+    clearTimeout(flushTimer);
+    flushTimer = undefined;
+    if (!Object.keys(pendingResults).length) return;
+    savedProgress = lastProgress;
+    lastProgressWrite = Date.now();
+    pendingCount = 0;
+    updateCheckWorkspace(workspaceStore, updateTask, { status: 'running', progress: lastProgress, logs: [...logs] }, { ...pendingResults });
+    for (const key of Object.keys(pendingResults)) delete pendingResults[key];
+  }
   function updateOverall(label, partial, force = false) {
+    Object.assign(pendingResults, partial);
+    if (taskControl?.isStopRequested()) return;
     logs.push(label);
     if (logs.length > 120) logs.splice(1, logs.length - 120);
-    if (label.includes('引用校验诊断') || label.includes('招标依据校验') || label.includes('单项定稿诊断') || label.includes('自动切换') || label.includes('暂时避开') || label.includes('失败')) diagnostics.push(label);
+    if (label.includes('耗时诊断') || label.includes('应答归属诊断') || label.includes('引用校验诊断') || label.includes('招标依据校验') || label.includes('单项定稿诊断') || label.includes('自动切换') || label.includes('暂时避开') || label.includes('失败')) diagnostics.push(label);
+    updateMeterWork();
     const fraction = Object.values(workFractions).reduce((sum, value) => sum + value, 0) / enabledTasks.length;
-    const progress = lastProgress = Math.max(lastProgress, Math.min(95, Math.round(5 + fraction * 90)));
-    const diagnostic = /诊断|失败|自动切换|暂时避开/.test(label);
-    if (!force && !diagnostic && Date.now() - lastProgressWrite < 500) return;
-    lastProgressWrite = Date.now();
-    updateCheckWorkspace(workspaceStore, updateTask, { status: 'running', progress, logs: [...logs] }, partial);
+    lastProgress = Math.max(lastProgress, Math.min(95, Math.round(5 + fraction * 90)));
+    const delay = 750 - (Date.now() - lastProgressWrite);
+    if (force || lastProgress - savedProgress >= 20 || pendingCount >= 32 || delay <= 0) flushProgress();
+    else if (!flushTimer) {
+      // 同一批请求可能连续返回；下一批较慢时也要及时显示本批最后的用量和结果。
+      flushTimer = setTimeout(() => {
+        if (taskControl?.isStopRequested()) return;
+        try { flushProgress(); }
+        catch (error) { console.warn('[rejection-checkpoint]', error.code); }
+      }, delay);
+    }
   }
 
   async function runOne(kind, label, runner, resultKey, inputSignature) {
     let checkpoint;
     try {
       const runnerResult = await runner((message, detail) => {
+        if (kind === 'rejection' && detail?.work) reviewWork = detail.work;
         if (Number.isFinite(detail?.fraction)) workFractions[kind] = Math.max(workFractions[kind], Math.min(1, detail.fraction));
         updateOverall(`${label}：${message}`, { [resultKey]: { ...createRunningResult(inputSignature, message), ...checkpoint, progressMessage: message } });
       }, (saved) => {
+        const firstRow = saved.complianceMatrix?.some(row => row.kind === 'mandatory') && !checkpoint?.complianceMatrix?.some(row => row.kind === 'mandatory');
         checkpoint = saved;
-        updateOverall(saved.progressMessage, { [resultKey]: { ...createRunningResult(inputSignature, saved.progressMessage), ...saved } }, true);
+        pendingCount++;
+        updateOverall(saved.progressMessage, { [resultKey]: { ...createRunningResult(inputSignature, saved.progressMessage), ...saved } }, firstRow);
       });
+      taskControl?.signal?.throwIfAborted();
+      if (recheckId) {
+        const updated = runnerResult.complianceMatrix.find(r=>r.id===recheckId);
+        if (!updated) throw Error('未能确认复核条款，已保留原结果');
+        runnerResult.complianceMatrix = previousRejectionResult.complianceMatrix.map(r=>r.id===recheckId ? updated : r);
+        runnerResult.findings = [...(previousRejectionResult.findings || []).filter(r=>r.id!==recheckId),...runnerResult.findings];
+        runnerResult.reviewScope = previousRejectionResult.reviewScope;
+        for (const key of ['qualificationChecks','scoringMatrix','factConsistencyChecks'])
+          runnerResult[key] = previousRejectionResult[key] || [];
+      }
       const findings = Array.isArray(runnerResult) ? runnerResult : runnerResult.findings || [];
       const complianceMatrix = Array.isArray(runnerResult) ? undefined : runnerResult.complianceMatrix;
       const scoringMatrix = Array.isArray(runnerResult) ? undefined : runnerResult.scoringMatrix;
@@ -605,14 +680,14 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
         ['fact', factConsistencyChecks || []],
       ]) : undefined;
       const typoStats = resultKey === 'typoCheckResult' ? groupTypoFindings(findings) : undefined;
-      const issueCount = findings.length + (complianceMatrix || []).filter((item) => item.status !== 'met').length + (qualificationChecks || []).filter((item) => item.status !== 'met').length + (scoringMatrix || []).filter((item) => item.status !== 'covered').length + (factConsistencyChecks || []).filter((item) => item.status !== 'consistent').length;
-      completed += 1;
+      const standaloneCount = resultKey === 'rejectionCheckResult' ? separateFindings(runnerResult).standalone.length : findings.length;
+      const issueCount = standaloneCount + (complianceMatrix || []).filter((item) => item.status !== 'met').length + (qualificationChecks || []).filter((item) => item.status !== 'met').length + (scoringMatrix || []).filter((item) => item.status !== 'covered').length + (factConsistencyChecks || []).filter((item) => item.status !== 'consistent').length;
       workFractions[kind] = 1;
       updateOverall(`${label}完成。`, {
         [resultKey]: {
           status: 'success',
           findings,
-          ...(resultKey === 'rejectionCheckResult' ? { complianceMatrix: complianceMatrix || [], scoringMatrix: scoringMatrix || [], qualificationChecks: qualificationChecks || [], factConsistencyChecks: factConsistencyChecks || [], resolutions } : {}),
+          ...(resultKey === 'rejectionCheckResult' ? { reviewScope: runnerResult.reviewScope, complianceMatrix: complianceMatrix || [], scoringMatrix: scoringMatrix || [], qualificationChecks: qualificationChecks || [], factConsistencyChecks: factConsistencyChecks || [], resolutions } : {}),
           inputSignature,
           activeFindingId: findings[0]?.id,
           progressMessage: typoStats ? `${typoStats.groupCount} 类疑似问题，${typoStats.locatedCount} 处已定位，${typoStats.unlocatedCount} 条待确认定位` : issueCount ? `${label}发现 ${issueCount} 项异常或待核验` : `${label}在已核验范围内未发现异常`,
@@ -621,7 +696,12 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
       }, true);
       return { kind, status: 'success' };
     } catch (error) {
-      completed += 1;
+      if (recheckId) {
+        updateOverall('单项复核未完成，保留上次结果。',{[resultKey]:previousRejectionResult},true);
+        return {kind,status:taskControl?.isStopRequested()?'stopped':'error',error:error.message};
+      }
+      if (taskControl?.isStopRequested()) return { kind, status: 'stopped' };
+      flushProgress();
       workFractions[kind] = 1;
       const message = error.message || `${label}失败`;
       updateOverall(`${label}失败：${message}`, {
@@ -632,22 +712,42 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
   }
 
   const tasks = [];
+  const profile = aiService.reviewProfile?.() || { key: 'default', concurrency: 3 };
+  const cache = workspaceStore.createReviewCache?.(profile.key);
+  const requester = createReviewRequester(aiService, taskControl, profile.concurrency, flushProgress);
   if (runOptions.rejectionCheck) {
-    const profile = aiService.reviewProfile?.() || { key: 'default', concurrency: 3 };
-    const reviewPerformance = { concurrency: profile.concurrency, cache: workspaceStore.createReviewCache?.(profile.key) };
-    tasks.push(runOne('rejection', '废标项检查', (onProgress, onCheckpoint) => runRejectionItemCheck(aiService, { invalidBidAndRejectionItems, customCheckItems, tenderContent, bidContent }, onProgress, onCheckpoint, reviewPerformance), 'rejectionCheckResult', rejectionInputSignature));
+    const reviewPerformance = { concurrency: profile.concurrency, cache };
+    tasks.push(runOne('rejection', modeLabel, (onProgress, onCheckpoint) => runRejectionItemCheck(requester, { mode, recheckId, invalidBidAndRejectionItems, customCheckItems, tenderContent, bidContent }, onProgress, onCheckpoint, reviewPerformance), 'rejectionCheckResult', rejectionInputSignature));
   }
+  const language = (runOptions.typoCheck || runOptions.logicCheck)
+    ? languagePlan(bidContent, runOptions.typoCheck && runOptions.logicCheck, profile.concurrency) : undefined;
+  if (language?.combine) logs.push('语言检查诊断：共 ' + language.parts.length + ' 段，共享错别字与逻辑初查，逻辑候选独立复核。');
   if (runOptions.typoCheck) {
-    tasks.push(runOne('typo', '错别字检查', (onProgress) => runTypoCheck(aiService, { bidContent, fileName: currentBidDocument.fileName }, onProgress), 'typoCheckResult', bidSignature));
+    tasks.push(runOne('typo', '错别字检查', (onProgress, save) => runTypoCheck(requester, { bidContent, fileName: currentBidDocument.fileName }, onProgress, save, cache, language), 'typoCheckResult', bidSignature));
   }
   if (runOptions.logicCheck) {
-    tasks.push(runOne('logic', '逻辑谬误检查', (onProgress) => runLogicCheck(aiService, { bidContent }, onProgress), 'logicCheckResult', bidSignature));
+    tasks.push(runOne('logic', '逻辑谬误检查', (onProgress, save) => runLogicCheck(requester, { bidContent }, onProgress, save, cache, language), 'logicCheckResult', bidSignature));
   }
 
-  const results = await Promise.all(tasks);
+  const results = await Promise.all(tasks).finally(() => clearTimeout(flushTimer));
+  if (taskControl?.isStopRequested()) {
+    const current = workspaceStore.loadRejectionCheck();
+    const interrupted = {};
+    for (const key of ['rejectionCheckResult', 'typoCheckResult', 'logicCheckResult']) {
+      const latest = pendingResults[key] || current[key];
+      if (latest?.status === 'running') interrupted[key] = {
+        ...latest, status: 'stopped', updatedAt: now(), progressMessage: '检查已停止，仅保留已完成部分。',
+      };
+    }
+    updateCheckWorkspace(workspaceStore, updateTask, {
+      status: 'stopped', pause_requested: false, stop_requested: false, error: undefined,
+      logs: [...logs.slice(-30), '检查已停止，仅保留已完成部分。'],
+    }, { ...pendingResults, ...interrupted });
+    return;
+  }
   const failed = results.filter((item) => item.status === 'error');
   updateCheckWorkspace(workspaceStore, updateTask, {
-    status: failed.length ? 'error' : 'success',
+    status: failed.length ? 'error' : 'success', pause_requested: false,
     progress: 100,
     logs: [...diagnostics.slice(-30), ...failed.map((item) => `${item.kind}：${item.error}`), failed.length ? `检查完成，${failed.length} 个任务失败。` : '检查完成。'],
     error: failed.length ? `${failed.length} 个检查任务失败` : undefined,
@@ -657,5 +757,5 @@ async function runRejectionCheckTask({ aiService, workspaceStore, updateTask, pa
 module.exports = {
   runRejectionItemsExtractionTask,
   runRejectionCheckTask,
-  __test__: { normalizeLogicCheckFindings, reviewLogicCheckFindings, runLogicCheck, normalizeScoringMatrix, runRejectionItemCheck, normalizeTypoCheckFindings, runTypoCheck },
+  __test__: { languagePlan, normalizeLogicCheckFindings, reviewLogicCheckFindings, runLogicCheck, normalizeScoringMatrix, runRejectionItemCheck, normalizeTypoCheckFindings, runTypoCheck },
 };

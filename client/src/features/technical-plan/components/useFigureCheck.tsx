@@ -5,6 +5,7 @@ import { AppDialog, useToast } from '../../../shared/ui';
 import FigureTools from './FigureTools';
 
 interface Issue {
+  smallVisio?: boolean;
   nodeId: string;
   title: string;
   index: number;
@@ -19,6 +20,9 @@ export function useFigureCheck(
 ) {
   const { showToast } = useToast();
   const [issues, setIssues] = useState<Issue[]>([]);
+  const singleColumn = useRef(false);
+  const [allowSingle,setAllowSingle] = useState(false);
+  const [notice,setNotice] = useState('');
   const [error, setError] = useState('');
   const resolve = useRef<((allow: boolean) => void) | null>(null);
   useEffect(
@@ -33,16 +37,21 @@ export function useFigureCheck(
     resolve.current = null;
     setIssues([]);
     setError('');
+    setNotice('');
   }
-  const check = (ids?: string[]) => {
+  const check = (ids?: string[], printArea?: {width:number;height:number}, doubleColumn=false) => {
+    singleColumn.current = false;
+    setAllowSingle(doubleColumn);
+    setNotice('');
     if (resolve.current) return Promise.resolve(false);
     return new Promise<boolean>((done) => {
       resolve.current = done;
       window
-        .yibiao!.technicalPlan.figureAction({ ...scope, action: 'check', ids })
+        .yibiao!.technicalPlan.figureAction({ ...scope, action: 'check', ids, printArea })
         .then((result) => {
           if (resolve.current !== done) return;
-          if (result.issues?.length) setIssues(result.issues);
+          if (result.scoringNotice) setNotice(result.scoringNotice);
+          if (result.issues?.length || result.scoringNotice) setIssues(result.issues || []);
           else finish(true);
         })
         .catch(() => {
@@ -60,17 +69,21 @@ export function useFigureCheck(
   if (issues.length) collect(outline);
   const dialog = (
     <AppDialog
-      open={!!issues.length || !!error}
+      open={!!issues.length || !!error || !!notice}
       onOpenChange={(open) => {
         if (!open) finish(false);
       }}
-      title="导出前检查 · 配图"
-      description={error || `有 ${issues.length} 处配图需要核对。保存修改后，请重新发起导出。`}
+      title={notice ? '导出前检查 · 评分与配图' : '导出前检查 · 配图'}
+      description={error || [notice && '全篇评分待核对项（最多列出五项） · '+notice,
+        issues.length ? `有 ${issues.length} 处配图需要核对。保存修改后，请重新发起导出。` : '',
+        allowSingle && issues.some(i=>i.smallVisio) ? '可将本次文档全文改为单栏，已保存的模板保持不变。' : ''].filter(Boolean).join('。')}
       actions={
         <>
           <button className="secondary-action" onClick={() => finish(false)}>
             返回正文
           </button>
+          {allowSingle && issues.some(i=>i.smallVisio) &&
+            <button className="secondary-action" onClick={()=>{singleColumn.current=true;finish(true);}}>本次改用单栏</button>}
           <button className="primary-action" onClick={() => finish(true)}>
             继续导出
           </button>
@@ -82,7 +95,7 @@ export function useFigureCheck(
           const item = items.get(issue.nodeId);
           return (
             <div
-              key={issue.nodeId + '-' + issue.index}
+              key={issue.nodeId + '-' + issue.index + issue.reason}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -118,5 +131,5 @@ export function useFigureCheck(
       </div>
     </AppDialog>
   );
-  return { check, dialog };
+  return { check, dialog, singleColumn };
 }

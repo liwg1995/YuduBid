@@ -1,4 +1,5 @@
 // 使用独立工作区、固定模型结果和实际 Electron 栅格化，不访问外部服务。
+const { reviewed } = require('./figure-review-fixture.cjs');
 const { app } = require('electron');
 const path = require('node:path'),
   os = require('node:os'),
@@ -134,6 +135,28 @@ async function checkOriginalEdits(dir) {
     dialog.showSaveDialog = prev;
   }
   check(reformatted);
+  const { figure: visio } = await action({
+    expected: item.content, format: 'vsdx', action: 'render',
+    visioDraft: { type: 'flow', title: '技术路线图',
+      rows: ['资料准备', '资料分析', '成果交付'].map(name => ({ items: [name] })) },
+    visioStyle: { type: 'flow', size: 9 },
+  });
+  const swapped = replaceFigure(item.content, replacements[0], visio);
+  const [slot] = originalFigures(swapped).replacements;
+  assert.equal(slot.originalKey, second.imageKey);
+  assert.equal(slot.url, visio.url);
+  assert.throws(() => replaceFigure('', undefined, visio, false, 'bad'), /原稿图片位置/);
+  item.content = swapped;
+  const zip = new (require('adm-zip'))(
+    await lib('planExpansionRichExport').buildRichPreservedDocx(file, state.outlineData),
+  );
+  const document = zip.readAsText('word/document.xml');
+  assert.equal((document.match(/<w:drawing>/g) || []).length, 1);
+  assert.equal((document.match(/<o:OLEObject\b/g) || []).length, 1);
+  assert.equal(zip.getEntries().filter(row => row.entryName.endsWith('.vsdx')).length, 1);
+  assert(document.includes('保留中间段落'));
+  item.content = replaceFigure(swapped, slot, figure);
+  assert.equal(originalFigures(item.content).replacements[0].url, figure.url);
   assert(fs.readFileSync(file).equals(doc), '源文件不变');
   const duplicate = path.join(dir, 'figure-' + randomUUID());
   fs.writeFileSync(duplicate + '.svg', xml, 'utf8');
@@ -169,6 +192,7 @@ async function main() {
   const aiService = {
     chat: async () => source,
     collectJsonResponse: async (req) => {
+      if (req.logTitle === '配图正文复核') return reviewed(data);
       if (req.logTitle === 'SVG 配图') {
         calls.push(req.messages);
         return data;
