@@ -41,16 +41,16 @@
 <table width="100%">
   <thead>
     <tr>
-      <th width="33.33%" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 安装版" src="https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge" /></a></th>
-      <th width="33.33%" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 便携版" src="https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge" /></a></th>
-      <th width="33.33%" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="macOS 安装版" src="https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&amp;logo=apple" /></a></th>
+      <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 安装版" src="https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge" /></a></th>
+      <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 便携版" src="https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge" /></a></th>
+      <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="macOS 安装版" src="https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&amp;logo=apple" /></a></th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td width="33.33%" align="center" valign="top"><strong>Windows x64 安装版</strong><br>双击 <code>.exe</code> 文件<br>按提示选择安装目录</td>
-      <td width="33.33%" align="center" valign="top"><strong>Windows x64 便携版</strong><br>完整解压后运行<br><code>禹都AI解决方案助手.exe</code></td>
-      <td width="33.33%" align="center" valign="top"><strong>macOS 安装版</strong><br>Apple 芯片选 <code>arm64</code><br>Intel 芯片选 <code>x64</code></td>
+      <td width="500" align="center" valign="top"><strong>Windows x64 安装版</strong><br>双击 <code>.exe</code> 文件<br>按提示选择安装目录</td>
+      <td width="500" align="center" valign="top"><strong>Windows x64 便携版</strong><br>完整解压后运行<br><code>禹都AI解决方案助手.exe</code></td>
+      <td width="500" align="center" valign="top"><strong>macOS 安装版</strong><br>Apple 芯片选 <code>arm64</code><br>Intel 芯片选 <code>x64</code></td>
     </tr>
   </tbody>
 </table>
