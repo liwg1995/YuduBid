@@ -119,7 +119,7 @@ Open the [Word sample](./docs/samples/smart-park.docx) to see both diagrams on o
     <td width="500" align="center" valign="middle"><a href="./docs/samples/flow.svg"><img width="100%" alt="From meters and sensors to the operations dashboard" src="./docs/samples/flow.svg" /></a></td>
   </tr>
   <tr>
-    <td width="500" align="center"><a href="./docs/samples/smart-park.docx?raw=1">Download DOCX</a></td>
+    <td width="500" align="center"><a href="./docs/samples/smart-park.docx?raw=1">Download Word Document</a></td>
     <td width="500" align="center"><a href="./docs/samples/architecture.svg?raw=1">SVG</a> · <a href="./docs/samples/architecture.vsdx?raw=1">Visio</a></td>
     <td width="500" align="center"><a href="./docs/samples/flow.svg?raw=1">SVG</a> · <a href="./docs/samples/flow.vsdx?raw=1">Visio</a></td>
   </tr>
