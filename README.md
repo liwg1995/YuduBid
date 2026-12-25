@@ -43,14 +43,33 @@ sudo xattr -rd com.apple.quarantine /Applications/禹都AI解决方案助手.app
 
 > 其中，/Applications/禹都AI解决方案助手.app，是这个app的位置，一般我都放到`/Applications`里面了，根据实际进行调整即可
 
-- `Windows`用户通过浏览器下载的`exe`包可能会显示不安全等等之类的提醒，那是因为没有对它进行签名，所以才会提醒，保留即可，不用在意（`Windows`的签名也老贵了，买不起买不起）
+- Windows 用户请查看对应版本的 [Code signing policy](#code-signing-policy) 和发布说明。可在安装包的「属性 → 数字签名」中检查签名及证书。若发布说明标明已签名，但文件缺少签名或验证失败，请停止安装并通过 [Issues](https://github.com/liwg1995/YuduBid/issues) 反馈。
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+YuduBid（禹都AI解决方案助手）已完成 Windows x64 安装包的测试签名。正式证书尚未启用，测试证书签名的文件仅用于验证构建流程，不作为正式版本分发。
+
+**正式签名范围**仅限 GitHub Actions 从本仓库发布标签构建的 Windows x64 NSIS 安装包。独立下载的 ZIP 和 macOS 软件包不在此范围内。安装包签名不代表其中每个文件都已单独签名。项目不会使用本证书单独签署第三方二进制文件。
+
+| 职责 | 负责人 | 工作内容 |
+| --- | --- | --- |
+| Authors / Committers | [@liwg1995](https://github.com/liwg1995) | 维护源代码、构建脚本和发布标签 |
+| Reviewers | [@liwg1995](https://github.com/liwg1995) | 审核外部贡献者的变更后再合并 |
+| Approvers | [@liwg1995](https://github.com/liwg1995) | 逐次核对发布标签、提交、构建来源和安装包信息，手动批准正式签名请求 |
+
+正式签名前，SignPath 须按[安装包配置](.github/signpath/windows-release.xml)核对产品名、公司名、文件名和版本号。CI 账号只提交请求。正式签名启用后，发布前还须验证 Authenticode 签名，并对签名后的文件计算 SHA-256。
+
+### Privacy policy / 隐私政策
+
+客户端在本机保存配置和工作区，不向项目维护者上报使用统计、API 密钥或业务文档。启动和手动检查更新时，客户端会按更新源设置向 [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) 或 [GitCode](https://docs.gitcode.com/docs/help/home/protocol/privacy-policy/) 查询公开版本信息，自动模式可能访问两者。更新服务可接收 IP 地址等网络请求信息。
+
+使用在线模型、文档解析、联网检索等功能时，客户端会将完成任务所需的提示词、文件、查询内容或认证信息发送给相应服务商。请在使用前查阅所选服务商的隐私政策，确认有权提交相关材料。使用本地模型时，请同时检查模型服务自身的联网设置。
 
 ## 💡 如何更新
-`Windows`、`Mac`版支持【设置】-【关于】-【检测版本】进行更新，更新方式获取`github`中最新版本的包并下载
 
-以另一种方式支持`APP`内自动更新，但不是原生支持，下载完毕后，仍然需要覆盖安装，原因是，需要开发者进行`app`签名，为啥不给它签名呢，因为确实很贵...
-
-功能能用就行了，要是有免费的我就签了！
+在 Windows 或 macOS 客户端中打开「设置 → 关于 → 检测版本」，按提示下载安装包并覆盖安装。
 
 ## 🎬 如何使用？
 

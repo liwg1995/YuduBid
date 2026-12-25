@@ -314,6 +314,9 @@ jobs:
             echo
             echo "**Full Changelog**: $COMPARE_URL"
           } > release_notes.md
+      - name: Link code signing policy
+        run: |
+          printf '\n\n[Code signing policy](https://github.com/liwg1995/YuduBid/blob/main/README.md#code-signing-policy)\n' >> release_notes.md
       - name: Verify staged assets and publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
