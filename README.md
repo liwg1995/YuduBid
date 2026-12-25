@@ -36,11 +36,27 @@
 
 ## 下载与安装
 
-下方三个入口均指向[最新发布页](https://github.com/liwg1995/YuduBid/releases/latest)。请在 **Assets** 中按系统选择文件。
+在[最新发布页](https://github.com/liwg1995/YuduBid/releases/latest)的 **Assets** 中选择适合你系统的文件。
 
-| [![Windows 安装版](https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge)](https://github.com/liwg1995/YuduBid/releases/latest) | [![Windows 便携版](https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge)](https://github.com/liwg1995/YuduBid/releases/latest) | [![macOS 安装版](https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&logo=apple)](https://github.com/liwg1995/YuduBid/releases/latest) |
-| :--- | :--- | :--- |
-| **Windows x64 安装版**<br>双击 `.exe`，按提示选择安装目录。 | **Windows x64 便携版**<br>完整解压后运行 `禹都AI解决方案助手.exe`，保留同目录下的其他文件。 | **Apple 芯片选 `arm64`，Intel 选 `x64`**<br>打开 DMG，将应用拖入「应用程序」。含说明的版本见同架构的 `manual-package.zip`。 |
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="33.33%" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 安装版" src="https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge" /></a></th>
+      <th width="33.33%" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 便携版" src="https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge" /></a></th>
+      <th width="33.33%" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="macOS 安装版" src="https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&amp;logo=apple" /></a></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="33.33%" align="center" valign="top"><strong>Windows x64 安装版</strong><br>双击 <code>.exe</code> 文件<br>按提示选择安装目录</td>
+      <td width="33.33%" align="center" valign="top"><strong>Windows x64 便携版</strong><br>完整解压后运行<br><code>禹都AI解决方案助手.exe</code></td>
+      <td width="33.33%" align="center" valign="top"><strong>macOS 安装版</strong><br>Apple 芯片选 <code>arm64</code><br>Intel 芯片选 <code>x64</code></td>
+    </tr>
+  </tbody>
+</table>
+
+- **Windows 便携版**请保留解压目录中的其他文件。
+- **macOS** 打开 DMG 后，将应用拖入「应用程序」。如需随包说明，可下载同架构的 `manual-package.zip`。
 
 <details>
 <summary><strong>macOS 首次打开遇到提示？展开查看操作步骤和终端命令</strong></summary>
