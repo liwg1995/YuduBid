@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
     <td width="500" align="center" valign="middle"><a href="./docs/samples/flow.svg"><img width="100%" alt="从电表和传感器到运营驾驶舱" src="./docs/samples/flow.svg" /></a></td>
   </tr>
   <tr>
-    <td width="500" align="center"><a href="./docs/samples/smart-park.docx?raw=1">下载 DOCX</a></td>
+    <td width="500" align="center"><a href="./docs/samples/smart-park.docx?raw=1">下载 Word 文档</a></td>
     <td width="500" align="center"><a href="./docs/samples/architecture.svg?raw=1">SVG</a> · <a href="./docs/samples/architecture.vsdx?raw=1">Visio</a></td>
     <td width="500" align="center"><a href="./docs/samples/flow.svg?raw=1">SVG</a> · <a href="./docs/samples/flow.vsdx?raw=1">Visio</a></td>
   </tr>
