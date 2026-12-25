@@ -238,6 +238,7 @@
         "to": "mermaid/mermaid.min.js"
       }
     ],
+    "afterSign": "./scripts/normalize-windows-product-version.cjs",
     "win": {
       "files": [
         "assets/icon.ico",
@@ -374,6 +375,7 @@
     "react-dom": "^19.1.1",
     "react-markdown": "^10.1.0",
     "rehype-raw": "^7.0.0",
+    "resedit": "1.7.2",
     "rimraf": "file:vendor/temp-cleanup",
     "typescript": "^5.9.2",
     "vite": "^7.3.8",

@@ -42,7 +42,7 @@ jobs:
           $app = Get-Item -LiteralPath "release/win-unpacked/$env:APP_EXE"
           $info = $app.VersionInfo
           $info | Format-List ProductName, CompanyName, ProductVersion, FileVersion
-          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $info.ProductVersion -ne "$version.0" -or $info.FileVersion -ne $version) {
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $info.ProductVersion -ne $version -or $info.FileVersion -ne $version) {
             throw "主程序版本与签名配置不匹配：$version"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -155,7 +155,12 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $file).Hash
           Write-Host "ZIP 主程序 SHA256 $hash"
           if ($hash -ne $env:APP_HASH) { throw 'ZIP 内的主程序发生变化' }
-          (Get-Item -LiteralPath "release/$env:BASE.exe").VersionInfo | Format-List ProductName, CompanyName, ProductVersion, FileVersion
+          $app = (Get-Item -LiteralPath $file).VersionInfo
+          $installer = (Get-Item -LiteralPath "release/$env:BASE.exe").VersionInfo
+          $installer | Format-List ProductName, CompanyName, ProductVersion, FileVersion
+          if ($installer.ProductVersion -ne $app.ProductVersion -or $installer.FileVersion -ne $app.FileVersion) {
+            throw "安装包与 ZIP 主程序版本不一致：$($installer.ProductVersion) / $($app.ProductVersion)"
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: installer
         with:

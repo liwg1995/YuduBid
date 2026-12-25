@@ -7,7 +7,7 @@
     <pe-file path="禹都AI解决方案助手.exe"
              product-name="禹都AI解决方案助手"
              company-name="禹都一只猫"
-             product-version="${version}.0"
+             product-version="${version}"
              file-version="${version}">
       <authenticode-sign />
     </pe-file>
