@@ -5,7 +5,7 @@
 
 <h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
 
-<p align="center">免费开源的桌面 AI 工作台，支持 Windows 和 macOS。项目资料与草稿保存在本机，模型由你选择。</p>
+<p align="center">从零散资料到图文报告，从需求草稿到软件原型，都能在这个开源 AI 工作台里完成。</p>
 
 <p align="center">
   <img alt="Electron 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Felectron%27%5D.version&amp;label=Electron&amp;color=47848F&amp;logo=electron&amp;logoColor=white" />
@@ -32,7 +32,7 @@
   <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
 </p>
 
-[![从招标文件到图文并茂的标书，禹都 AI 工作台首页](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
+[![写方案，做研究，写代码，管项目。禹都 AI 工作台提供九个工作空间，支持自选模型和本地存储。](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
 
 ## 下载与安装
 
