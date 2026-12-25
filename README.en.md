@@ -35,7 +35,7 @@
   <a href="https://github.com/liwg1995/YuduBid/issues">Issues</a>
 </p>
 
-[![Write proposals, conduct research, develop software and manage projects in nine workspaces with local storage and your choice of models.](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
+[![Write proposals, conduct research, develop software and manage projects in nine workspaces with local storage and your choice of models.](./docs/images/yudubid-banner-en.png)](./docs/images/modern-ui-home.png)
 
 ## Installation
 

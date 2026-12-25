@@ -81,6 +81,9 @@ def render(source, previous, english):
             lines.append(line)
             continue
         target = memory[line] if line in memory else translate_line(line)
+        # Keep the localized artwork even when the Chinese alt text changes.
+        target = target.replace("](./docs/images/yudubid-banner.png)",
+                                "](./docs/images/yudubid-banner-en.png)")
         if re.match(r"^#{1,6} ", line):
             anchors[slug(line.split(" ", 1)[1])] = slug(target.split(" ", 1)[1])
         if line not in memory and ('href="#' in line or '](#' in line):
@@ -110,7 +113,10 @@ if __name__ == "__main__":
         assert render(previous, previous, english) == english
         moved = render('## 新功能\n[下载文件](#新功能)\n', previous, english)
         assert moved.endswith('](#' + slug(moved.splitlines()[0][3:]) + ')\n')
-        print("Translation and code preservation test passed")
+        banner = "[![新功能](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)"
+        assert render(banner, previous, english).endswith(
+            "](./docs/images/yudubid-banner-en.png)](./docs/images/modern-ui-home.png)\n")
+        print("Translation, banner and code preservation tests passed")
     output = render(source, previous, english)
     if output != english:
         EN.write_text(output, encoding="utf-8")
