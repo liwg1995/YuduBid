@@ -1,0 +1,97 @@
+name: SignPath Windows 安装包测试签名
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'liwg1995/YuduBid' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: npm run build:blind-helper -- win-x64
+      - run: npm run smoke:electron-native
+      - run: npm run build
+      - run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: 按 SignPath XML 准备唯一的安装包
+        run: |
+          $files = @(Get-ChildItem release -File -Filter 'YuDuBid-*-win-x64.exe')
+          if ($files.Count -ne 1) { throw "预期 1 个 x64 安装包，找到 $($files.Count) 个" }
+          $files[0].VersionInfo | Format-List ProductName, CompanyName, FileDescription, FileVersion, OriginalFilename
+          Copy-Item -LiteralPath $files[0].FullName -Destination YuduBid-test-installer.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: unsigned-installer-${{ github.run_attempt }}
+          path: client/YuduBid-test-installer.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: 提交 SignPath 测试签名并下载结果
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: 5c44b7eb-206f-4765-b7e8-6d1cf960114a
+          project-slug: YuduBid
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: windows-test
+          github-artifact-id: ${{ needs.build.outputs.artifact_id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed
+
+      - name: 检查安装包的 Authenticode 签名和测试证书
+        shell: pwsh
+        run: |
+          $file = 'signed/YuduBid-test-installer.exe'
+          $sig = Get-AuthenticodeSignature -LiteralPath $file
+          $sig | Format-List Status, StatusMessage, SignatureType
+          $sig.SignerCertificate | Format-List Subject, Issuer, Thumbprint, NotAfter
+          if ($sig.SignatureType -ne 'Authenticode' -or
+              $sig.SignerCertificate.Subject -ne "CN=Test certificate for 'YuduBid [OSS]'") {
+            throw '未找到预期的 YuduBid 测试签名'
+          }
+          # 测试证书未受系统信任时，Windows 可能返回 CERT_E_UNTRUSTEDROOT。
+          if ($sig.Status -ne 'Valid') {
+            if ($sig.Status -notin 'NotTrusted', 'UnknownError' -or
+                $sig.StatusMessage -notmatch 'root certificate which is not trusted') {
+              throw $sig.StatusMessage
+            }
+            Write-Warning 'Windows 不信任测试根证书。此安装包仅用于联调。'
+          }
+          Get-FileHash -LiteralPath $file -Algorithm SHA256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-signed-installer-${{ github.run_attempt }}
+          path: signed/YuduBid-test-installer.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
