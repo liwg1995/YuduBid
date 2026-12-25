@@ -1,8 +1,11 @@
+<a id="top"></a>
 <p align="center">
-  <img src="./client/assets/icon_256.png" alt="禹都AI解决方案助手图标" width="96" />
+  <img src="./client/assets/icon_256.png" alt="禹都AI解决方案助手图标" width="76" />
 </p>
 
 <h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
+
+<p align="center">免费开源的桌面 AI 工作台，支持 Windows 和 macOS。项目资料与草稿保存在本机，模型由你选择。</p>
 
 <p align="center">
   <img alt="Electron 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Felectron%27%5D.version&amp;label=Electron&amp;color=47848F&amp;logo=electron&amp;logoColor=white" />
@@ -21,23 +24,26 @@
   <a href="https://github.com/liwg1995/YuduBid/releases"><img alt="GitHub Releases 累计下载量" src="https://img.shields.io/github/downloads/liwg1995/YuduBid/total?label=Downloads&amp;logo=github&amp;color=16A34A" /></a>
 </p>
 
-YuduBid 是一款免费的 Windows 和 macOS 桌面应用。导入招标文件后，你可以提取评分要点、编写技术方案、检查废标风险，再按自己的模板导出 Word。项目资料和草稿保存在本机，文本模型、生图模型和文档解析服务可分别配置。
+<p align="center">
+  <a href="#下载与安装"><strong>下载客户端</strong></a>　·　
+  <a href="#90-秒演示">观看演示</a>　·　
+  <a href="https://bid.olei.me/">官方网站</a>　·　
+  <a href="./guide/USE-CONFIG.md">配置指南</a>　·　
+  <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
+</p>
 
-**[下载客户端](https://github.com/liwg1995/YuduBid/releases/latest)** · [官方网站](https://bid.olei.me/) · [使用前的设置](./guide/USE-CONFIG.md) · [新建技术方案](./guide/USE-Bid.md) · [反馈问题](https://github.com/liwg1995/YuduBid/issues)
+[![从招标文件到图文并茂的标书，禹都 AI 工作台首页](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
 
-## 下载与使用
+## 下载与安装
 
-| 系统 | 选择文件 | 使用方式 |
-| --- | --- | --- |
-| Windows x64 | `.exe` 安装版 | 双击安装，按提示选择安装目录 |
-| Windows x64 | `.zip` 便携版 | 完整解压，运行 `禹都AI解决方案助手.exe`，保留同目录下的其他文件 |
-| macOS | Apple 芯片选 `arm64`，Intel 选 `x64` | 打开 DMG，将应用拖入「应用程序」。如需随包说明，可下载同架构的 `manual-package.zip` |
+下方三个入口均指向[最新发布页](https://github.com/liwg1995/YuduBid/releases/latest)。请在 **Assets** 中按系统选择文件。
 
-请从 [GitHub Releases](https://github.com/liwg1995/YuduBid/releases) 下载。若发布说明标明 Windows 文件已签名，请在「属性 → 数字签名」中核对证书。签名缺失或验证失败时请停止安装并反馈。详见 [Code signing policy](#code-signing-policy)。
+| [![Windows 安装版](https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge)](https://github.com/liwg1995/YuduBid/releases/latest) | [![Windows 便携版](https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge)](https://github.com/liwg1995/YuduBid/releases/latest) | [![macOS 安装版](https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&logo=apple)](https://github.com/liwg1995/YuduBid/releases/latest) |
+| :--- | :--- | :--- |
+| **Windows x64 安装版**<br>双击 `.exe`，按提示选择安装目录。 | **Windows x64 便携版**<br>完整解压后运行 `禹都AI解决方案助手.exe`，保留同目录下的其他文件。 | **Apple 芯片选 `arm64`，Intel 选 `x64`**<br>打开 DMG，将应用拖入「应用程序」。含说明的版本见同架构的 `manual-package.zip`。 |
 
-**首次使用**可跟着网页版教程[配置模型和解析服务](https://bid.olei.me/guide/use-config.html)，再[生成第一份技术方案](https://bid.olei.me/guide/use-bid.html)。更新请打开「设置 → 关于 → 检测版本」。
-
-### macOS 首次打开
+<details>
+<summary><strong>macOS 首次打开遇到提示？展开查看操作步骤和终端命令</strong></summary>
 
 当前 macOS 版尚未签名和公证。如果可以正常打开，请跳过以下步骤。若系统提示无法验证开发者，可先按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中允许打开。
 
@@ -58,33 +64,35 @@ YuduBid 是一款免费的 Windows 和 macOS 桌面应用。导入招标文件�
 
 4. 命令执行成功后，回到「应用程序」双击打开。若提示 `No such file`，请检查应用名称和安装路径。
 
+</details>
+
+若发布说明标明 Windows 文件已签名，请在「属性 → 数字签名」中核对证书。签名缺失或验证失败时请停止安装并[反馈问题](https://github.com/liwg1995/YuduBid/issues)。详见 [Code signing policy](#code-signing-policy)。
+
+**首次使用**　[配置模型和解析服务](https://bid.olei.me/guide/use-config.html) → [新建技术方案](./guide/USE-Bid.md) → [跟着教程导出 Word](https://bid.olei.me/guide/use-bid.html)
+
+更新应用请打开「设置 → 关于 → 检测版本」。
+
 ## 90 秒演示
 
-以智慧园区投标为例，演示如何提取评分重点、生成目录、编辑 SVG 架构图、核对工期并导出 Word。
+以智慧园区投标为例，看看如何找出占 15 分的总体架构要求、绘制架构图，并在导出前发现两处工期写法不一致。
 
 https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
 
 [下载 4K 原片（MP4，约 92 MiB）](https://raw.githubusercontent.com/liwg1995/YuduBid/main/docs/videos/yudubid-4k.mp4)
 
-| 工作空间首页 | 技术方案目录 | 版本更新 |
-| --- | --- | --- |
-| ![工作空间首页](./docs/images/modern-ui-home.png) | ![技术方案目录生成](./docs/images/modern-ui-outline.png) | ![版本更新界面](./docs/images/modern-ui-update.png) |
+| ① 提取评分要点 | ② 编辑 SVG 架构图 | ③ 核对工期冲突 |
+| :---: | :---: | :---: |
+| ![总体架构占 15 分](./docs/images/demo-score.jpg) | ![智慧园区四层架构](./docs/images/demo-diagram.jpg) | ![对照 90 天和 120 天两处工期](./docs/images/demo-review.jpg) |
+
+可直接编辑 SVG 图中的节点，也可导出 Visio（VSDX）文件。技术方案、方案扩写和可研报告支持自定义 Word 模板，统一封面、标题编号、页眉页脚和图表题注。
 
 ## 九个工作空间
 
-| 工作空间 | 可以做什么 |
-| --- | --- |
-| 技术标书 | 解析招标文件，复用知识库，生成或扩写方案，查重并检查废标项 |
-| 售前工作台 | 梳理客户需求，准备调研问题、方案架构、汇报提纲和可研报告 |
-| 公文写作 | 按模板起草通知、请示和报告，检查格式并润色已有草稿 |
-| 论文导师 | 基于研究材料规划选题、整理综述、绘制技术路线图、准备答辩 |
-| 课题申报 | 匹配申报要求，分栏撰写申报书，检查材料和表单 |
-| 项目管理 | 跟踪需求、排期、风险和回款，汇总阶段成果与复盘报告 |
-| 软件工厂 | 新建项目或接续已有源码，拆分开发任务、预览界面、复核交付成果 |
-| 软件著作 | 从源码和说明文档整理软著申请表、源码材料和操作手册 |
-| 国家专利 | 提炼技术创新点，辅助查新、撰写和修订专利交底书 |
-
-技术方案、已有方案扩写和可研报告支持自定义 Word 模板，可统一封面、标题编号、页眉页脚和图表题注。生成、检查和导出任务在后台运行，切换页面不会中断。
+| 方案与开发 | 写作与研究 | 项目与知识产权 |
+| :--- | :--- | :--- |
+| **技术标书**<br>提取评分点，编写方案，检查废标风险 | **公文写作**<br>按模板起草通知、请示和报告，检查格式 | **项目管理**<br>跟踪需求、排期、风险和回款 |
+| **售前工作台**<br>梳理需求，准备调研提纲和可研报告 | **论文导师**<br>整理综述，绘制技术路线图，准备答辩 | **软件著作**<br>从源码和文档整理软著申请材料 |
+| **软件工厂**<br>拆分开发任务，预览界面，复核交付成果 | **课题申报**<br>核对申报要求，分栏撰写并检查材料 | **国家专利**<br>提炼创新点，辅助查新和撰写交底书 |
 
 ## Code signing policy
 
@@ -108,6 +116,9 @@ Windows x64 [主程序](./.github/signpath/windows-app.xml) 和 [NSIS 安装包]
 
 ## 开发与贡献
 
+<details>
+<summary><strong>本地运行、构建与打包</strong></summary>
+
 ```bash
 cd client
 npm ci
@@ -117,8 +128,25 @@ npm run dev
 
 本地打包使用 `npm run dist:win` 或 `npm run dist:mac`。环境要求和验证步骤见[开发说明](./client/开发说明.md)，提交改动前请阅读[贡献指南](./CONTRIBUTING.md)。
 
+</details>
+
+<details>
+<summary><strong>GitHub Star 趋势</strong></summary>
+
+[![YuduBid Star History](https://api.star-history.com/svg?repos=liwg1995/YuduBid&type=Date)](https://star-history.com/#liwg1995/YuduBid&Date)
+
+</details>
+
 ## 许可、来源与品牌
 
 YuduBid 基于 [FB208/OpenBidKit_Yibiao](https://github.com/FB208/OpenBidKit_Yibiao) 二次开发，感谢原作者和贡献者。项目采用 [GNU AGPL v3.0](./LICENSE)，允许在遵守许可条款的前提下使用、修改、分发和商用。版权归各自权利人所有，详见[来源与版权声明](./NOTICE.md)和[第三方软件声明](./THIRD_PARTY_NOTICES.md)。
 
 “禹都一只猫®”为注册商标（第 42 类，注册号 67576810）。代码许可不包含商标授权。未经书面授权，向第三方提供修改版时应显著标明 **第三方修改版 · 非官方版本**，如实说明来源。展示位置与授权例外见[品牌与商标使用政策](./TRADEMARKS.md#第三方修改版本的界面标识要求)。
+
+---
+
+<p align="center">
+  <a href="#下载与安装">下载客户端</a>　·　
+  <a href="https://github.com/liwg1995/YuduBid/releases">更新记录</a>　·　
+  <a href="#top">回到顶部 ↑</a>
+</p>
