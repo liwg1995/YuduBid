@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="224" height="38" viewBox="0 0 224 38">
+  <rect x=".5" y=".5" width="223" height="37" rx="18.5" fill="#eff5ff" stroke="#afc6e8"/>
+  <rect x="113" y="4" width="107" height="30" rx="15" fill="#165aca"/>
+  <g font-family="Arial, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="bold" text-anchor="middle">
+    <text x="57.5" y="24" fill="#17468c">简体中文</text>
+    <text x="166.5" y="24" fill="#fff">English</text>
+  </g>
+</svg>

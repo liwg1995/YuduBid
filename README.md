@@ -5,6 +5,8 @@
 
 <h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
 
+<p align="center"><a href="./README.en.md"><img src="./docs/images/lang-zh.svg" width="224" alt="切换到 English" /></a></p>
+
 <p align="center">从零散资料到图文报告，从需求草稿到软件原型，都能在这个开源 AI 工作台里完成。</p>
 
 <p align="center">
@@ -30,8 +32,7 @@
   <a href="#成果样例">成果样例</a>　·　
   <a href="https://bid.olei.me/">官方网站</a>　·　
   <a href="./guide/USE-CONFIG.md">配置指南</a>　·　
-  <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>　·　
-  <a href="./README.en.md">English</a>
+  <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
 </p>
 
 [![写方案，做研究，写代码，管项目。禹都 AI 工作台提供九个工作空间，支持自选模型和本地存储。](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
