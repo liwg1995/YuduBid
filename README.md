@@ -2,7 +2,19 @@
   <img src="./client/assets/icon_256.png" alt="禹都AI解决方案助手图标" width="96" />
 </p>
 
-# 禹都AI解决方案助手 · YuduBid
+<h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
+
+<p align="center">
+  <img alt="Electron 44.13.2" src="https://img.shields.io/badge/Electron-44.13.2-47848F?logo=electron&amp;logoColor=white" />
+  <img alt="React 19.2.5" src="https://img.shields.io/badge/React-19.2.5-61DAFB?logo=react&amp;logoColor=61DAFB" />
+  <img alt="TypeScript 5.9.3" src="https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&amp;logoColor=white" />
+  <img alt="Vite 7.3.8" src="https://img.shields.io/badge/Vite-7.3.8-8B5CF6?logo=vite&amp;logoColor=white" />
+  <img alt="Mermaid 12.4.1" src="https://img.shields.io/badge/Mermaid-12.4.1-E84685?logo=mermaid&amp;logoColor=white" />
+  <br />
+  <a href="./LICENSE"><img alt="License AGPL v3.0" src="https://img.shields.io/badge/License-AGPL%20v3.0-65A30D" /></a>
+  <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 与 macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0284C7" /></a>
+  <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="最新正式版本" src="https://img.shields.io/github/v/release/liwg1995/YuduBid?label=Version&amp;color=F97316&amp;logo=github" /></a>
+</p>
 
 YuduBid 是一款免费的 Windows 和 macOS 桌面应用。导入招标文件后，你可以提取评分要点、编写技术方案、检查废标风险，再按自己的模板导出 Word。项目资料和草稿保存在本机，文本模型、生图模型和文档解析服务可分别配置。
 
@@ -14,11 +26,32 @@ YuduBid 是一款免费的 Windows 和 macOS 桌面应用。导入招标文件�
 | --- | --- | --- |
 | Windows x64 | `.exe` 安装版 | 双击安装，按提示选择安装目录 |
 | Windows x64 | `.zip` 便携版 | 完整解压，运行 `禹都AI解决方案助手.exe`，保留同目录下的其他文件 |
-| macOS | Apple 芯片选 `arm64`，Intel 选 `x64` | 打开 DMG，将应用拖入「应用程序」。当前版本尚未签名和公证。需要安装说明时请选择同架构的 `manual-package.zip` |
+| macOS | Apple 芯片选 `arm64`，Intel 选 `x64` | 打开 DMG，将应用拖入「应用程序」。如需随包说明，可下载同架构的 `manual-package.zip` |
 
 请从 [GitHub Releases](https://github.com/liwg1995/YuduBid/releases) 下载。若发布说明标明 Windows 文件已签名，请在「属性 → 数字签名」中核对证书。签名缺失或验证失败时请停止安装并反馈。详见 [Code signing policy](#code-signing-policy)。
 
 **首次使用**可跟着网页版教程[配置模型和解析服务](https://bid.olei.me/guide/use-config.html)，再[生成第一份技术方案](https://bid.olei.me/guide/use-bid.html)。更新请打开「设置 → 关于 → 检测版本」。
+
+### macOS 首次打开
+
+当前 macOS 版尚未签名和公证。如果可以正常打开，请跳过以下步骤。若系统提示无法验证开发者，可先按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中允许打开。
+
+如需使用终端，请先确认应用来自本项目的官方发布页，并已移入「应用程序」。以下命令会移除该应用的下载隔离标记。**若系统提示检测到恶意软件，请停止安装。**
+
+1. 按 `⌘ + 空格`，输入「终端」，按回车打开。
+2. 复制以下整行命令，粘贴到终端并按回车。
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/禹都AI解决方案助手.app"
+   ```
+
+3. 若提示 `Permission denied`（权限不足），再运行下方命令。输入 Mac 管理员密码时，终端不会显示字符，输完按回车即可。
+
+   ```bash
+   sudo xattr -rd com.apple.quarantine "/Applications/禹都AI解决方案助手.app"
+   ```
+
+4. 命令执行成功后，回到「应用程序」双击打开。若提示 `No such file`，请检查应用名称和安装路径。
 
 ## 90 秒演示
 
