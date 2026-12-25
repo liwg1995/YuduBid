@@ -1,4 +1,4 @@
-name: SignPath Windows 安装包测试签名
+name: SignPath Windows 安装包和 ZIP 测试签名
 
 on:
   workflow_dispatch:
@@ -6,12 +6,17 @@ on:
 permissions:
   contents: read
 
+env:
+  APP_EXE: 禹都AI解决方案助手.exe
+
 jobs:
   build:
     if: github.repository == 'liwg1995/YuduBid' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.metadata.outputs.version }}
+      app_id: ${{ steps.app.outputs.artifact-id }}
+      files_id: ${{ steps.files.outputs.artifact-id }}
     defaults:
       run:
         working-directory: client
@@ -29,69 +34,183 @@ jobs:
       - run: npm run build:blind-helper -- win-x64
       - run: npm run smoke:electron-native
       - run: npm run build
-      - run: npx electron-builder --win nsis --x64 --publish never
-
-      - name: 按 SignPath XML 准备唯一的安装包
+      - run: npx electron-builder --win --dir --x64 --publish never
+      - name: 核对主程序版本并单独提取待签文件
+        id: metadata
         run: |
-          $files = @(Get-ChildItem release -File -Filter 'YuDuBid-*-win-x64.exe')
-          if ($files.Count -ne 1) { throw "预期 1 个 x64 安装包，找到 $($files.Count) 个" }
-          $files[0].VersionInfo | Format-List ProductName, CompanyName, FileDescription, FileVersion, OriginalFilename
-          Copy-Item -LiteralPath $files[0].FullName -Destination YuduBid-test-installer.exe
-
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $app = Get-Item -LiteralPath "release/win-unpacked/$env:APP_EXE"
+          $info = $app.VersionInfo
+          $info | Format-List ProductName, CompanyName, ProductVersion, FileVersion
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $info.ProductVersion -ne "$version.0" -or $info.FileVersion -ne $version) {
+            throw "主程序版本与签名配置不匹配：$version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Move-Item -LiteralPath $app.FullName -Destination .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        id: upload
+        id: app
         with:
-          name: unsigned-installer-${{ github.run_attempt }}
-          path: client/YuduBid-test-installer.exe
+          name: unsigned-app-${{ github.run_attempt }}
+          path: client/${{ env.APP_EXE }}
           if-no-files-found: error
-          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: files
+        with:
+          name: app-resources-${{ github.run_attempt }}
+          path: client/release/win-unpacked/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 1
 
-  sign:
+  sign-app:
     needs: build
     runs-on: windows-latest
     permissions:
       actions: read
       contents: read
+    outputs:
+      signed_id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
     steps:
-      - name: 提交 SignPath 测试签名并下载结果
+      - name: 测试签署主程序
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: 5c44b7eb-206f-4765-b7e8-6d1cf960114a
           project-slug: YuduBid
           signing-policy-slug: test-signing
-          artifact-configuration-slug: windows-test
-          github-artifact-id: ${{ needs.build.outputs.artifact_id }}
+          artifact-configuration-slug: windows-app
+          github-artifact-id: ${{ needs.build.outputs.app_id }}
+          parameters: |
+            version: "${{ needs.build.outputs.version }}"
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 1800
           output-artifact-directory: signed
-
-      - name: 检查安装包的 Authenticode 签名和测试证书
+      - &verify
+        name: 核对 Authenticode 签名和 YuduBid 测试证书指纹
+        id: verify
         shell: pwsh
         run: |
-          $file = 'signed/YuduBid-test-installer.exe'
+          $files = @(Get-ChildItem signed -File -Filter '*.exe')
+          if ($files.Count -ne 1) { throw '应当只有一个已签名文件' }
+          $file = $files[0].FullName
           $sig = Get-AuthenticodeSignature -LiteralPath $file
           $sig | Format-List Status, StatusMessage, SignatureType
-          $sig.SignerCertificate | Format-List Subject, Issuer, Thumbprint, NotAfter
+          $sig.SignerCertificate | Format-List Subject, Thumbprint, NotAfter
           if ($sig.SignatureType -ne 'Authenticode' -or
-              $sig.SignerCertificate.Subject -ne "CN=Test certificate for 'YuduBid [OSS]'") {
+              $sig.SignerCertificate.Thumbprint -ne 'C4BC4FC94C650A4B05EB18ABCFE41262677A31C0') {
             throw '未找到预期的 YuduBid 测试签名'
           }
-          # 测试证书未受系统信任时，Windows 可能返回 CERT_E_UNTRUSTEDROOT。
           if ($sig.Status -ne 'Valid') {
             if ($sig.Status -notin 'NotTrusted', 'UnknownError' -or
                 $sig.StatusMessage -notmatch 'root certificate which is not trusted') {
               throw $sig.StatusMessage
             }
-            Write-Warning 'Windows 不信任测试根证书。此安装包仅用于联调。'
+            Write-Warning '仅测试证书允许根证书不受信任'
           }
-          Get-FileHash -LiteralPath $file -Algorithm SHA256
+          $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+          Write-Host "$file SHA256 $hash"
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: signed-app-${{ github.run_attempt }}
+          path: signed/${{ env.APP_EXE }}
+          if-no-files-found: error
+          retention-days: 1
 
+  package:
+    needs: [build, sign-app]
+    runs-on: windows-latest
+    outputs:
+      installer_id: ${{ steps.installer.outputs.artifact-id }}
+    env:
+      BASE: YuDuBid-${{ needs.build.outputs.version }}-win-x64
+      APP_HASH: ${{ needs.sign-app.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: client
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.files_id }},${{ needs.sign-app.outputs.signed_id }}
+          merge-multiple: true
+          path: client/signed-app
+      - name: 从同一份已签主程序构建 NSIS 和 ZIP
+        working-directory: client
+        run: |
+          if ((Get-FileHash -LiteralPath "signed-app/$env:APP_EXE").Hash -ne $env:APP_HASH) { throw '主程序哈希不匹配' }
+          npx electron-builder --win nsis zip --x64 --prepackaged signed-app --publish never
+      - name: 解压 ZIP 并比对主程序
+        working-directory: client
+        run: |
+          Expand-Archive -LiteralPath "release/$env:BASE.zip" -DestinationPath portable
+          $file = "portable/$env:APP_EXE"
+          $hash = (Get-FileHash -LiteralPath $file).Hash
+          Write-Host "ZIP 主程序 SHA256 $hash"
+          if ($hash -ne $env:APP_HASH) { throw 'ZIP 内的主程序发生变化' }
+          (Get-Item -LiteralPath "release/$env:BASE.exe").VersionInfo | Format-List ProductName, CompanyName, ProductVersion, FileVersion
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: installer
+        with:
+          name: unsigned-installer-${{ github.run_attempt }}
+          path: client/release/${{ env.BASE }}.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-signed-portable-${{ github.run_attempt }}
+          path: client/release/${{ env.BASE }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  sign-installer:
+    needs: [build, sign-app, package]
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    env:
+      INSTALLER: YuDuBid-${{ needs.build.outputs.version }}-win-x64.exe
+    steps:
+      - name: 使用安装包元数据限制进行测试签名
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: 5c44b7eb-206f-4765-b7e8-6d1cf960114a
+          project-slug: YuduBid
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: windows-release
+          github-artifact-id: ${{ needs.package.outputs.installer_id }}
+          parameters: |
+            version: "${{ needs.build.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: signed
+      - *verify
+      - name: 静默安装并比对安装后的主程序
+        timeout-minutes: 5
+        env:
+          APP_HASH: ${{ needs.sign-app.outputs.sha256 }}
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'YuduBidTest'
+          $process = Start-Process -FilePath "signed/$env:INSTALLER" -ArgumentList '/S', "/D=$target" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "安装失败，退出码 $($process.ExitCode)" }
+          $hash = (Get-FileHash -LiteralPath "$target/$env:APP_EXE").Hash
+          Write-Host "安装后主程序 SHA256 $hash"
+          if ($hash -ne $env:APP_HASH) { throw '安装后的主程序发生变化' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-signed-installer-${{ github.run_attempt }}
-          path: signed/YuduBid-test-installer.exe
+          path: signed/${{ env.INSTALLER }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
