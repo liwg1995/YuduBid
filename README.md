@@ -27,9 +27,11 @@
 <p align="center">
   <a href="#下载与安装"><strong>下载客户端</strong></a>　·　
   <a href="#90-秒演示">观看演示</a>　·　
+  <a href="#成果样例">成果样例</a>　·　
   <a href="https://bid.olei.me/">官方网站</a>　·　
   <a href="./guide/USE-CONFIG.md">配置指南</a>　·　
-  <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
+  <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>　·　
+  <a href="./README.en.md">English</a>
 </p>
 
 [![写方案，做研究，写代码，管项目。禹都 AI 工作台提供九个工作空间，支持自选模型和本地存储。](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
@@ -84,9 +86,9 @@
 
 若发布说明标明 Windows 文件已签名，请在「属性 → 数字签名」中核对证书。签名缺失或验证失败时请停止安装并[反馈问题](https://github.com/liwg1995/YuduBid/issues)。详见 [Code signing policy](#code-signing-policy)。
 
-**首次使用**　[配置模型和解析服务](https://bid.olei.me/guide/use-config.html) → [新建技术方案](./guide/USE-Bid.md) → [跟着教程导出 Word](https://bid.olei.me/guide/use-bid.html)
+**第一次使用**　在「设置」中[配置文本模型](./guide/USE-CONFIG.md)，测试连接并保存。回到首页选择工作空间。想跟着演示做一遍，可以从[新建技术方案](./guide/USE-Bid.md)开始。
 
-更新应用请打开「设置 → 关于 → 检测版本」。
+[查看图文教程](https://bid.olei.me/guide/use-bid.html) · 检查更新请打开「设置 → 关于 → 检测版本」。
 
 ## 90 秒演示
 
@@ -100,15 +102,54 @@ https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
 | :---: | :---: | :---: |
 | ![总体架构占 15 分](./docs/images/demo-score.jpg) | ![智慧园区四层架构](./docs/images/demo-diagram.jpg) | ![对照 90 天和 120 天两处工期](./docs/images/demo-review.jpg) |
 
-可直接编辑 SVG 图中的节点，也可导出 Visio（VSDX）文件。技术方案、方案扩写和可研报告支持自定义 Word 模板，统一封面、标题编号、页眉页脚和图表题注。
+## 成果样例
+
+打开 [Word 样例](./docs/samples/smart-park.docx)，可以看到两张图在同一页中的排版。要改图，请选择对应的 SVG 或 Visio 文件。
+
+<table>
+  <tr>
+    <th width="500" align="center">Word 文档</th>
+    <th width="500" align="center">四层架构图</th>
+    <th width="500" align="center">数据流转图</th>
+  </tr>
+  <tr>
+    <td width="500" align="center" valign="middle"><a href="./docs/samples/word-preview.png"><img height="160" alt="智慧园区方案单页预览" src="./docs/samples/word-preview.png" /></a></td>
+    <td width="500" align="center" valign="middle"><a href="./docs/samples/architecture.svg"><img width="100%" alt="感知、接入、数据和应用四层架构" src="./docs/samples/architecture.svg" /></a></td>
+    <td width="500" align="center" valign="middle"><a href="./docs/samples/flow.svg"><img width="100%" alt="从电表和传感器到运营驾驶舱" src="./docs/samples/flow.svg" /></a></td>
+  </tr>
+  <tr>
+    <td width="500" align="center"><a href="./docs/samples/smart-park.docx?raw=1">下载 DOCX</a></td>
+    <td width="500" align="center"><a href="./docs/samples/architecture.svg?raw=1">SVG</a> · <a href="./docs/samples/architecture.vsdx?raw=1">Visio</a></td>
+    <td width="500" align="center"><a href="./docs/samples/flow.svg?raw=1">SVG</a> · <a href="./docs/samples/flow.vsdx?raw=1">Visio</a></td>
+  </tr>
+</table>
+
+技术方案、方案扩写和可研报告支持自定义 Word 模板，可统一封面、标题编号、页眉页脚和图表题注。
 
 ## 九个工作空间
 
-| 方案与开发 | 写作与研究 | 项目与知识产权 |
-| :--- | :--- | :--- |
-| **技术标书**<br>提取评分点，编写方案，检查废标风险 | **公文写作**<br>按模板起草通知、请示和报告，检查格式 | **项目管理**<br>跟踪需求、排期、风险和回款 |
-| **售前工作台**<br>梳理需求，准备调研提纲和可研报告 | **论文导师**<br>整理综述，绘制技术路线图，准备答辩 | **软件著作**<br>从源码和文档整理软著申请材料 |
-| **软件工厂**<br>拆分开发任务，预览界面，复核交付成果 | **课题申报**<br>核对申报要求，分栏撰写并检查材料 | **国家专利**<br>提炼创新点，辅助查新和撰写交底书 |
+<table>
+  <tr>
+    <th width="500" valign="top">方案与开发</th>
+    <th width="500" valign="top">写作与研究</th>
+    <th width="500" valign="top">项目与知识产权</th>
+  </tr>
+  <tr>
+    <td width="500" valign="top"><strong>技术标书</strong><br>提取评分点，编写方案，检查废标风险</td>
+    <td width="500" valign="top"><strong>公文写作</strong><br>按模板起草通知、请示和报告，检查格式</td>
+    <td width="500" valign="top"><strong>项目管理</strong><br>跟踪需求、排期、风险和回款</td>
+  </tr>
+  <tr>
+    <td width="500" valign="top"><strong>售前工作台</strong><br>梳理需求，准备调研提纲和可研报告</td>
+    <td width="500" valign="top"><strong>论文导师</strong><br>整理综述，绘制技术路线图，准备答辩</td>
+    <td width="500" valign="top"><strong>软件著作</strong><br>从源码和文档整理软著申请材料</td>
+  </tr>
+  <tr>
+    <td width="500" valign="top"><strong>软件工厂</strong><br>拆分开发任务，预览界面，复核交付成果</td>
+    <td width="500" valign="top"><strong>课题申报</strong><br>核对申报要求，分栏撰写并检查材料</td>
+    <td width="500" valign="top"><strong>国家专利</strong><br>提炼创新点，辅助查新和撰写交底书</td>
+  </tr>
+</table>
 
 ## Code signing policy
 
