@@ -10,10 +10,15 @@
   <img alt="TypeScript 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Ftypescript%27%5D.version&amp;label=TypeScript&amp;color=3178C6&amp;logo=typescript&amp;logoColor=white" />
   <img alt="Vite 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Fvite%27%5D.version&amp;label=Vite&amp;color=8B5CF6&amp;logo=vite&amp;logoColor=white" />
   <img alt="Mermaid 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Fmermaid%27%5D.version&amp;label=Mermaid&amp;color=E84685&amp;logo=mermaid&amp;logoColor=white" />
+  <a href="./guide/USE-CONFIG.md"><img alt="AI 多模型接入" src="https://img.shields.io/badge/AI-Multi--model-0D9488" /></a>
+  <img alt="SVG 矢量图编辑" src="https://img.shields.io/badge/SVG-Editable-EA8500?logo=svg&amp;logoColor=white" />
+  <img alt="Visio 绘图与 VSDX 导出" src="https://img.shields.io/badge/Visio-VSDX-3955A3" />
   <br />
   <a href="./LICENSE"><img alt="License AGPL v3.0" src="https://img.shields.io/badge/License-AGPL%20v3.0-65A30D" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 与 macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0284C7" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="最新正式版本" src="https://img.shields.io/github/v/release/liwg1995/YuduBid?label=Version&amp;color=F97316&amp;logo=github" /></a>
+  <a href="https://github.com/liwg1995/YuduBid/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/liwg1995/YuduBid?style=flat&amp;label=Stars&amp;logo=github&amp;color=EAB308" /></a>
+  <a href="https://github.com/liwg1995/YuduBid/releases"><img alt="GitHub Releases 累计下载量" src="https://img.shields.io/github/downloads/liwg1995/YuduBid/total?label=Downloads&amp;logo=github&amp;color=16A34A" /></a>
 </p>
 
 YuduBid 是一款免费的 Windows 和 macOS 桌面应用。导入招标文件后，你可以提取评分要点、编写技术方案、检查废标风险，再按自己的模板导出 Word。项目资料和草稿保存在本机，文本模型、生图模型和文档解析服务可分别配置。
