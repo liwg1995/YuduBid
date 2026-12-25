@@ -1,0 +1,54 @@
+name: Sync English README
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - .github/scripts/sync-readme.py
+      - .github/workflows/sync-readme.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-english-readme
+  cancel-in-progress: false
+
+jobs:
+  translate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          sparse-checkout: .github/scripts
+
+      - name: Prepare local Chinese to English translation
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m venv readme-env
+          readme-env/bin/pip install --disable-pip-version-check ctranslate2==4.6.0 sentencepiece==0.2.1
+          curl --fail --silent --show-error --location --retry 3 https://argos-net.com/v1/translate-zh_en-1_9.argosmodel -o translation.zip
+          echo "62e7af5a3a48b530e47b7b3e5c78c2de79073ecd815750d2bf3ab35b4a67da2d  translation.zip" | sha256sum -c -
+          unzip -q translation.zip
+
+      - name: Translate changed lines and verify Markdown
+        run: |
+          "$RUNNER_TEMP/readme-env/bin/python" .github/scripts/sync-readme.py "$RUNNER_TEMP/translate-zh_en-1_9" --test
+          git diff --check -- README.en.md
+
+      - name: Publish only the English README
+        run: |
+          if git diff --quiet -- README.en.md; then
+            echo "English README is up to date"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "docs: sync English README" -- README.en.md
+          git push origin HEAD:main
