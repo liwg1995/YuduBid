@@ -5,11 +5,11 @@
 <h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
 
 <p align="center">
-  <img alt="Electron 44.13.2" src="https://img.shields.io/badge/Electron-44.13.2-47848F?logo=electron&amp;logoColor=white" />
-  <img alt="React 19.2.5" src="https://img.shields.io/badge/React-19.2.5-61DAFB?logo=react&amp;logoColor=61DAFB" />
-  <img alt="TypeScript 5.9.3" src="https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&amp;logoColor=white" />
-  <img alt="Vite 7.3.8" src="https://img.shields.io/badge/Vite-7.3.8-8B5CF6?logo=vite&amp;logoColor=white" />
-  <img alt="Mermaid 12.4.1" src="https://img.shields.io/badge/Mermaid-12.4.1-E84685?logo=mermaid&amp;logoColor=white" />
+  <img alt="Electron 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Felectron%27%5D.version&amp;label=Electron&amp;color=47848F&amp;logo=electron&amp;logoColor=white" />
+  <img alt="React 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Freact%27%5D.version&amp;label=React&amp;color=61DAFB&amp;logo=react&amp;logoColor=61DAFB" />
+  <img alt="TypeScript 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Ftypescript%27%5D.version&amp;label=TypeScript&amp;color=3178C6&amp;logo=typescript&amp;logoColor=white" />
+  <img alt="Vite 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Fvite%27%5D.version&amp;label=Vite&amp;color=8B5CF6&amp;logo=vite&amp;logoColor=white" />
+  <img alt="Mermaid 版本" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fliwg1995%2FYuduBid%2Fmain%2Fclient%2Fpackage-lock.json&amp;query=%24.packages%5B%27node_modules%2Fmermaid%27%5D.version&amp;label=Mermaid&amp;color=E84685&amp;logo=mermaid&amp;logoColor=white" />
   <br />
   <a href="./LICENSE"><img alt="License AGPL v3.0" src="https://img.shields.io/badge/License-AGPL%20v3.0-65A30D" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 与 macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0284C7" /></a>
