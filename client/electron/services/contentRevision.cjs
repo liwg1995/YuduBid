@@ -1,5 +1,5 @@
 const { createHash, randomUUID } = require('node:crypto');
-const { contentChapters } = require('../../src/shared/utils/planChapters.mjs');
+const { contentChapters, isBookProtected } = require('../../src/shared/utils/planChapters.mjs');
 const { revisionMessages } = require('../../src/shared/prompts/contentRevision.cjs');
 
 const stale = '目录、标段或正文已变化，请重新生成修改预览。';
@@ -133,7 +133,7 @@ async function reviewDraft(store, request, state) {
   const report = await currentReport(store, projectId, request.fingerprint);
   const issues = [...new Set(indices)].map(index => {
     const issue = report.issues[index];
-    if (!issue || issue.category === 'figures' || issue.level === 'pending') throw Error('所选问题不支持文字重写。');
+    if (!issue || issue.category === 'figures' || issue.category === 'forms' || issue.level === 'pending') throw Error('所选问题不支持文字重写。');
     if (issue.evidence) throw Error('资质、业绩和产品参数需要核对原件，不能由模型补写证明。');
     const local = issue.places.filter(place => place.id === nodeId);
     if (!local.length) throw Error('所选问题不属于当前章节。');
@@ -164,7 +164,7 @@ function prepare(state, request, draft) {
     return draft;
   }
   const { nodeIds, mode, instruction, find, replace } = request;
-  const ids = new Set(contentChapters(state.outlineData?.outline).filter(c => c.content?.trim()).map(c => c.id));
+  const ids = new Set(contentChapters(state.outlineData?.outline).filter(c => c.content?.trim() && !isBookProtected(c)).map(c => c.id));
   if (!Array.isArray(nodeIds) || !nodeIds.length || nodeIds.some(id => !ids.has(id))) throw Error('请选择有正文的章节。');
   if (mode === 'ai') {
     if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 2000) throw Error('请输入 2000 字以内的调整要求。');
@@ -217,7 +217,7 @@ async function runRevision({ aiService, workspaceStore, payload, previousState, 
   const writingOnly = draft.review?.issues.every(issue => issue.writing && issue.writing.kind !== 'duplicate');
   const ids = new Set(draft.nodeIds);
   for (const chapter of contentChapters(previousState.outlineData.outline)) {
-    if (!ids.has(chapter.id)) continue;
+    if (!ids.has(chapter.id) || isBookProtected(chapter)) continue;
     if (taskControl.signal.aborted) throw Error('已停止调整。');
     const parsed = textParts(parser, chapter).parts;
     for (const part of writingOnly ? writingParts(chapter, parsed, draft) : parsed) parts.push(part);
@@ -240,6 +240,7 @@ async function runRevision({ aiService, workspaceStore, payload, previousState, 
       const response = await aiService.collectJsonResponse({
         messages: revisionMessages(draft.instruction, passages, priorChanges,
           draft.review && { nodeId: draft.review.nodeId, issues: draft.review.issues }),
+        interactive: !!draft.review && ids.size === 1 && groups.length === 1,
         temperature: 0.1, logTitle: draft.review ? '章节质量重写' : '全文 AI 调整',
         progressLabel: '调整建议', signal: taskControl.signal, fail_on_truncated_output: true, max_retries: 0,
         repair_syntax_only: true,
@@ -334,7 +335,7 @@ async function revisionAction(store, request, controls) {
       if (!grouped.has(edit.nodeId)) grouped.set(edit.nodeId, []);
       grouped.get(edit.nodeId).push(edit);
     }
-    rows = contentChapters(state.outlineData.outline).filter(c => grouped.has(c.id)).map(c => ({
+    rows = contentChapters(state.outlineData.outline).filter(c => grouped.has(c.id) && !isBookProtected(c)).map(c => ({
       id: c.id, chapterKey: c.chapterKey, content: patchChapter(parser, c, grouped.get(c.id)),
     }));
     if (rows.length !== grouped.size) throw Error(stale);

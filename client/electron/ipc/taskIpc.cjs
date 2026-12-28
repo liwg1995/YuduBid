@@ -45,6 +45,11 @@ function registerTaskIpc({ taskService }) {
     taskService.subscribe(event.sender);
     return taskService.startGlobalFactsGeneration(payload);
   });
+  ipcMain.handle('tasks:review-changed-content', (event, payload) => {
+    taskService.subscribe(event.sender);
+    return taskService.reviewChangedContent(payload);
+  });
+  ipcMain.handle('tasks:original-plan-materials', (_event, payload) => taskService.originalPlanMaterials(payload));
   ipcMain.handle('tasks:preview-plan-expansion', (_event, payload) => taskService.previewPlanExpansion(payload));
   ipcMain.handle('tasks:suggest-expansion-direction', (_event, payload) => taskService.suggestExpansionDirection(payload));
   ipcMain.handle('tasks:start-content-generation', (event, payload) => {

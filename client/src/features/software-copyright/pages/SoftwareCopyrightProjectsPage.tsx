@@ -331,7 +331,7 @@ function SoftwareCopyrightProjectsPage({ onEnterProject }: SoftwareCopyrightProj
             <div className="software-copyright-project-editor-fields">
               <label>
                 <span>项目名称</span>
-                <input disabled={Boolean(busyId)} value={projectName} onChange={(event) => setProjectName(event.target.value)} maxLength={80} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void submitEditor(); } }} placeholder="例如：禹都助手 V1.0 软著申报" autoFocus />
+                <input disabled={Boolean(busyId)} value={projectName} onChange={(event) => setProjectName(event.target.value)} maxLength={80} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void submitEditor(); } }} placeholder="例如：文档管理系统 V1.0 软著申报" autoFocus />
               </label>
               {editor?.mode === 'create' && (
                 <>

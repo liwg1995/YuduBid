@@ -1,13 +1,35 @@
 .business-bid-page {
-  display: flex;
-  flex-direction: column;
-  height: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
   min-height: 0;
-  overflow: visible;
 }
 
+.business-bid-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--yb-border);
+}
+.business-bid-toolbar [role="tablist"] { display: flex; gap: 24px; }
+.business-bid-toolbar [role="tab"] {
+  padding: 14px 2px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--yb-text-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.business-bid-toolbar [role="tab"][aria-selected="true"] { border-color: var(--yb-primary); color: var(--yb-text); }
+.business-bid-toolbar [role="tab"]:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
+
 .business-bid-panel {
-  padding: clamp(12px, 3vw, 20px);
+  min-width: 0;
+  padding: 16px;
   border: 1px solid var(--yb-border);
   border-radius: var(--yb-radius-control);
   background: var(--yb-surface);
@@ -43,6 +65,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-top: 10px;
 }
 
 .business-bid-credentials select {
@@ -106,12 +129,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 12px 16px;
-  background: var(--yb-surface);
+  padding: 12px 0;
 }
 
 .business-bid-heading {
-  border-bottom: 1px solid var(--yb-border);
+  padding-top: 0;
+  gap: 12px;
 }
 
 .business-bid-footer {
@@ -124,25 +147,24 @@
   overflow-wrap: anywhere;
 }
 
-.business-bid-heading h2,
+.business-bid-heading h3,
 .business-bid-panel h3 {
   margin: 0 0 4px;
+  font-size: 15px;
 }
 
 .business-bid-heading p,
 .business-bid-footer p {
   margin: 0;
   color: var(--yb-text-soft);
+  font-size: 13px;
 }
 
 .business-bid-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: visible;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 12px;
-  padding: 12px 16px;
 }
 
 .business-bid-help {
@@ -186,6 +208,8 @@ label.business-bid-form-option,
   color: var(--yb-text-soft);
 }
 
+.business-bid-form-selection h3 { overflow-wrap: anywhere; }
+
 .business-bid-form-selection > p {
   color: var(--yb-text-soft);
 }
@@ -199,5 +223,47 @@ label.business-bid-form-option,
   font: inherit; line-height: 1.6;
 }
 
-.business-bid-session-content { border: 0; padding: 0; margin: 0; min-width: 0; }
-.business-bid-session-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; color: var(--yb-text-soft); }
+.business-bid-session-content { border: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; height: 100%; }
+.business-bid-session-content > .bid-tools-scroll { height: 100%; }
+.business-bid-session-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; color: var(--yb-text-soft); font-size: 12px; overflow-wrap: anywhere; }
+
+.business-field-review,
+.business-total-review > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.business-field-review span,
+.business-bid-field small {
+  color: var(--yb-text-soft);
+  overflow-wrap: anywhere;
+}
+
+.business-total-review {
+  padding: 10px 12px;
+  margin-top: 12px;
+  border-inline-start: 3px solid var(--yb-primary);
+  background: var(--yb-control-bg);
+}
+
+.business-total-review button {
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--yb-primary);
+  font: inherit;
+  padding: 4px 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.business-bid-field input:focus-visible {
+  outline: 2px solid var(--yb-primary);
+  outline-offset: 1px;
+}

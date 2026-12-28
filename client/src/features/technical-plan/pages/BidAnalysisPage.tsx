@@ -27,7 +27,7 @@ const modeOptions: Array<{ id: BidAnalysisMode; title: string; desc: string; bad
   {
     id: 'key',
     title: '只解析关键项',
-    desc: '项目概述、技术评分、项目信息、甲方信息、交货和服务要求。',
+    desc: '按本次成册范围提取必需信息。',
     badge: '默认',
   },
   {
@@ -38,10 +38,9 @@ const modeOptions: Array<{ id: BidAnalysisMode; title: string; desc: string; bad
   },
 ];
 
-const taskGroups = [
-  { title: '关键项', ids: ['projectOverview', 'techRequirements', 'projectInfo', 'partAInfo', 'deliveryAndServiceRequirements'] },
+const optionalGroups = [
   { title: '投标流程', ids: ['keyInfo', 'marginInfo', 'openBid'] },
-  { title: '评审要求', ids: ['qualificationReview', 'complianceCheck', 'evaluationBid', 'businessScoring', 'businessVolumeRequirements'] },
+  { title: '评审要求', ids: ['qualificationReview', 'complianceCheck', 'evaluationBid', 'techRequirements', 'businessScoring', 'responseFileRequirements', 'businessVolumeRequirements'] },
   { title: '主体与合同', ids: ['agentInfo', 'discardedBids', 'signingProcess', 'terminationCondition'] },
 ];
 
@@ -164,7 +163,7 @@ function JsonResultTable({ content }: { content: string }) {
 function BidAnalysisPage({
   projectId,
   workflowKind,
-  generationScope = 'technical',
+  generationScope: configuredScope = 'technical',
   hasTenderFile,
   keepText,
   mode,
@@ -178,7 +177,7 @@ function BidAnalysisPage({
 }: BidAnalysisPageProps) {
   const expansion = workflowKind === 'existing-plan-expansion';
   const pageTitle = expansion ? '技术要求解析' : '招标文件解析';
-  const visibleModes = expansion ? modeOptions.filter(option => option.id === 'key') : modeOptions;
+  const generationScope = expansion ? 'technical' : configuredScope;
   const [running, setRunning] = useState(false);
   const { confirm } = useAppDialog();
   const review = !expansion && task?.status !== 'stopped' ? task?.stats?.bidReview : undefined;
@@ -189,6 +188,13 @@ function BidAnalysisPage({
   const { showToast } = useToast();
   const selectedTasks = useMemo(() => getBidAnalysisTasks(mode, generationScope), [mode, generationScope]);
   const requiredTasks = useMemo(() => getBidAnalysisTasks('key', generationScope), [generationScope]);
+  const requiredLabels = requiredTasks.map(item => item.label).join('、');
+  const visibleModes = modeOptions.map(option => option.id === 'key' ? { ...option, desc: requiredLabels } : option);
+  const requiredIds = requiredTasks.map(item => item.id);
+  const taskGroups = [
+    { title: '关键项', ids: requiredIds },
+    ...optionalGroups.map(group => ({...group, ids: group.ids.filter(id => !requiredIds.includes(id))})),
+  ];
   const visibleSelectedTaskId = selectedTasks.some((task) => task.id === selectedTaskId)
     ? selectedTaskId
     : selectedTasks[0]?.id || 'projectOverview';
@@ -196,9 +202,10 @@ function BidAnalysisPage({
   const activeTaskState = activeTask ? tasks[activeTask.id] : undefined;
   const activeTaskStatus = activeTaskState?.status || 'idle';
   const activeTaskContent = activeTaskState?.content || '';
-  const successTaskCount = selectedTasks.filter((item) => tasks[item.id]?.status === 'success').length;
+  const succeeded = (item: {id:string}) => tasks[item.id]?.status === 'success' && Boolean(tasks[item.id]?.content?.trim());
+  const successTaskCount = selectedTasks.filter(succeeded).length;
   const failedTaskCount = selectedTasks.filter((task) => tasks[task.id]?.status === 'error').length;
-  const allSelectedTasksSucceeded = selectedTasks.length > 0 && selectedTasks.every((task) => tasks[task.id]?.status === 'success');
+  const allSelectedTasksSucceeded = selectedTasks.length > 0 && successTaskCount === selectedTasks.length;
   const doneCount = selectedTasks.filter((task) => {
     const status = tasks[task.id]?.status;
     return status === 'success' || status === 'error';
@@ -207,9 +214,10 @@ function BidAnalysisPage({
   const taskActive = status === 'running' || status === 'pausing' || status === 'paused' || status === 'stopping';
   const taskRunning = running || taskActive;
   const [controlPending, setControlPending] = useState(false);
-  const requiredDone = expansion
-    ? !taskRunning && canContinuePlanExpansionAnalysis(tasks, status)
-    : requiredTasks.every((task) => tasks[task.id]?.status === 'success' && tasks[task.id]?.content);
+  const pending = requiredTasks.filter(item => !succeeded(item));
+  const requiredDone = expansion ? !taskRunning && canContinuePlanExpansionAnalysis(tasks, status) : !pending.length;
+  const requiredHint = requiredDone ? '关键项已解析完成，可以进入下一步。'
+    : pending.length ? '请先完成' + pending.map(item => item.label).join('、') + '的解析。' : '请等待当前任务结束。';
 
   const syncProgressForMode = (nextMode: BidAnalysisMode) => {
     const nextTasks = getBidAnalysisTasks(nextMode, generationScope);
@@ -327,7 +335,7 @@ function BidAnalysisPage({
       detail={`${doneCount}/${selectedTasks.length}${status === 'paused' ? ' · 已暂停' : ''}`}
       percent={progress} status={status === 'paused' ? 'normal' : taskRunning ? 'active' : failedTaskCount > 0 ? 'exception' : 'normal'}
       showInterruptedProgress={expansion} />}
-    {!expansion && <p>{review ? '当前显示新解析，应用前原稿保持不变。' : requiredDone ? '解析已完成，可以进入下一步。' : '项目概述、技术评分、项目信息、甲方信息和交货服务要求均成功后可继续。'}</p>}
+    {!expansion && <p>{review ? '当前显示新解析，应用前原稿保持不变。' : requiredHint}</p>}
   </section>;
 
   if (getStoredUiAppearance() === 'modern') {
@@ -393,7 +401,7 @@ function BidAnalysisPage({
                 <div className="content-generation-progress-track" aria-label={`解析进度 ${progress}%`}>
                   <span style={{ width: `${progress}%` }} />
                 </div>
-                <p>{requiredDone ? '关键项已解析完成，可以进入下一步。' : '等待项目概述、技术评分、项目信息、甲方信息和交货服务要求解析成功。'}</p>
+                <p>{review ? '当前显示新解析，应用前原稿保持不变。' : requiredHint}</p>
               </div>
             )}
           </div>

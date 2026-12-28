@@ -24,9 +24,10 @@ module.exports = {
   runWithAiRequestActivity,
   isBidTask: () => activityStorage.getStore()?.bidTask === true,
   bindAiRequestActivity,
+  notifyAiQueueWait: ms => notifyActivity('onQueueWait', ms),
   notifyAiRequestStart: () => notifyActivity('onRequestStart'),
   wantsUsage: () => typeof activityStorage.getStore()?.onUsage === 'function',
-  notifyAiUsage: usage => notifyActivity('onUsage', usage),
+  notifyAiUsage: (usage, firstTextMs) => notifyActivity('onUsage', usage, firstTextMs),
   notifyAiResponse: () => notifyActivity('onResponse'),
   notifyAiRetry: (error, attempt, maxAttempts) => notifyActivity('onRetry', error, attempt, maxAttempts),
 };

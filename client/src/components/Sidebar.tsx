@@ -4,7 +4,8 @@ import { getAppMenuGroups } from '../app/menuConfig';
 import type { FeatureModuleId, FeatureModuleSettings } from '../shared/types';
 import type { SectionId } from '../shared/types/navigation';
 import { shouldReduceMotion } from '../shared/motionPreference';
-import logoUrl from '../../assets/icon_256.png';
+import { PRODUCT_NAME } from '../shared/productName';
+import AppIcon from '../shared/ui/AppIcon';
 
 interface SidebarProps {
   activeSection: SectionId;
@@ -181,11 +182,10 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
 
       <div className="brand-block">
         <div className="brand-mark" aria-hidden="true">
-          <img src={logoUrl} alt="" />
+          <AppIcon />
         </div>
         <div className="brand-copy">
-          <span>禹都</span>
-          <strong>AI解决方案助手</strong>
+          <strong>{PRODUCT_NAME}</strong>
         </div>
       </div>
 

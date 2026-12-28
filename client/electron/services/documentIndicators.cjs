@@ -1,4 +1,4 @@
-const { scoringRules } = require('../../src/shared/utils/scoringRules.mjs');
+const { scoringRules, scoringPoints } = require('../../src/shared/utils/scoringRules.mjs');
 const { bidScope } = require('./bidScopeWorkflow.cjs');
 const { chapterIndicatorText } = require('../../src/shared/prompts/documentOutline.cjs');
 
@@ -129,13 +129,21 @@ function batchIndicators({ scores, clauses }, chapters) {
   return selected;
 }
 
+// 自动目录的大类编号由模型给出，细项使用独立命名空间，只引用当前工作区的原文。
+function technicalPoints(plan, tender = '', technicalOnly = false) {
+  const rules = scoringRules(plan.techRequirements || plan.bidAnalysisTasks?.techRequirements?.content);
+  if (technicalOnly || !rules.length) return documentIndicators(plan, tender).clauses;
+  return scoringPoints(rules);
+}
+
 // 只增强发给模型的章节副本。重读后校验索引与标题，避免把变动后的条文串到旧章节。
 function chapterWithIndicators(plan, workspaceStore, chapters) {
   const ids = chapters.map(({ item }) => item.source_requirement_id || '');
-  if (!ids.some(value => /(?:^|,)[RT]\d+/.test(value))) return item => item;
+  if (!ids.some(value => /(?:^|,)[RTS]\d+/.test(value))) return item => item;
   const tender = ids.some(value => /(?:^|,)T\d+/.test(value)) ? workspaceStore.readTenderMarkdownForGeneration?.() : '';
   const { scores, clauses } = documentIndicators(plan, tender);
-  const byId = new Map([...scores, ...clauses].map(rule => [rule.id, rule]));
+  const points = ids.some(value => /(?:^|,)S\d+/.test(value)) ? technicalPoints(plan, tender) : [];
+  const byId = new Map([...scores, ...clauses, ...points].map(rule => [rule.id, rule]));
   return item => {
     if (!item.source_requirement_id) return item;
     const linked = item.source_requirement_id.split(',').map(id => byId.get(id));
@@ -144,4 +152,4 @@ function chapterWithIndicators(plan, workspaceStore, chapters) {
   };
 }
 
-module.exports = { documentIndicators, batchIndicators, chapterWithIndicators };
+module.exports = { technicalPoints, documentIndicators, batchIndicators, chapterWithIndicators };

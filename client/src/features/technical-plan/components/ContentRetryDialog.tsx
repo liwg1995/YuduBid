@@ -61,8 +61,8 @@ export default function ContentRetryDialog({ rows, defaultMode, busy, onCancel, 
     id, kind, updatedAt, visioMode:kind==='visio' ? visioLayouts[id] : undefined, svgMode:kind === 'svg' ? layouts[id] : undefined,
   })));
   const info = mode === 'full' ? fullGenerationWarning : mode === 'figure'
-    ? '只为勾选的小节补图，保留原有文字。跳过全文审计、字数调整和版式补写。'
-    : '只重写勾选的小节，成功后才替换原文。跳过配图、全文审计、字数调整和版式补写。';
+    ? '只为勾选的小节补图，保留原有文字。跳过全文审计、字数调整和版式补写。补图后请复核分页。'
+    : '只重写勾选的小节，成功后才替换原文。跳过配图、全文审计、字数调整和版式补写。重写后请复核全文一致性、篇幅和分页。';
 
   return <AppDialog open title="处理失败小节" cardClassName="content-retry-dialog"
     description={info} preventClose={busy}

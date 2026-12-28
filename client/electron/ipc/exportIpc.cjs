@@ -27,7 +27,8 @@ function registerExportIpc({ exportService, getResponseStore, getCredentialLibra
   ipcMain.handle('export:business-draft-word', (_event, payload) => businessTemplates.saveDraftWord(payload, buildDocxBuffer));
   ipcMain.handle('export:preview-word', (_event, payload) => exportService.previewWord(payload));
   ipcMain.handle('export:show-file', async (_event, filePath) => exportService.showExportFile(filePath));
-  ipcMain.handle('export:check-word-layout', async (_event, filePath) => checkWordLayout(filePath));
+  ipcMain.handle('export:review-bid-document', (_event,payload)=>require('../services/bidOutput.cjs').review(getResponseStore(payload.projectId),payload));
+  ipcMain.handle('export:check-word-layout', async (_event, filePath, chapters) => checkWordLayout(filePath,chapters));
   ipcMain.handle('export:word', async (event, payload = {}) => {
     const requestId = payload.requestId || payload.request_id;
     const sendProgress = (progress) => {
@@ -39,10 +40,13 @@ function registerExportIpc({ exportService, getResponseStore, getCredentialLibra
       if (payload.businessProjectKey && !businessBuffer) throw new Error('请回到生成设置，先准备当前项目的商务部分');
       const scoringCoverageReport = Array.isArray(payload.scoringResponse) && payload.scoringResponse.length
         ? getScoringCoverage?.({ workflowKind: payload.workflowKind, projectId: payload.projectId, exportOutline: payload.outline }) : undefined;
-      return await exportService.exportWord({ ...payload, scoringCoverageReport }, sendProgress, businessBuffer || undefined);
+      const bidOutput=payload.workflowKind==='technical-plan' && payload.projectId && payload.outline?.length
+        ? require('../services/bidOutput.cjs').bindOutput(getResponseStore(payload.projectId),payload) : undefined;
+      return await exportService.exportWord({ ...payload, scoringCoverageReport }, sendProgress, businessBuffer || undefined,{bidOutput});
     } catch (error) {
       sendProgress({
         phase: 'error',
+        issues: error.issues,
         progress: 100,
         message: error.message || '导出 Word 失败',
       });

@@ -150,22 +150,12 @@ jobs:
           VERSION="${TAG_NAME#[vV]}"
           npm version "$VERSION" --no-git-tag-version --allow-same-version
 
-      - name: Generate macOS icon
+      - name: Verify bundled application icons
+        run: npm run verify:asset-packaging
+
+      - name: Verify macOS installer layout
         if: runner.os == 'macOS'
-        run: |
-          rm -rf assets/icon.iconset
-          mkdir -p assets/icon.iconset
-          sips -z 16 16 assets/icon_256.png --out assets/icon.iconset/icon_16x16.png
-          sips -z 32 32 assets/icon_256.png --out assets/icon.iconset/icon_16x16@2x.png
-          sips -z 32 32 assets/icon_256.png --out assets/icon.iconset/icon_32x32.png
-          sips -z 64 64 assets/icon_256.png --out assets/icon.iconset/icon_32x32@2x.png
-          sips -z 128 128 assets/icon_256.png --out assets/icon.iconset/icon_128x128.png
-          sips -z 256 256 assets/icon_256.png --out assets/icon.iconset/icon_128x128@2x.png
-          sips -z 256 256 assets/icon_256.png --out assets/icon.iconset/icon_256x256.png
-          sips -z 512 512 assets/icon_256.png --out assets/icon.iconset/icon_256x256@2x.png
-          sips -z 512 512 assets/icon_256.png --out assets/icon.iconset/icon_512x512.png
-          sips -z 1024 1024 assets/icon_256.png --out assets/icon.iconset/icon_512x512@2x.png
-          iconutil -c icns assets/icon.iconset -o assets/icon.icns
+        run: npm run verify:dmg
 
       - name: Build renderer
         run: npm run build
@@ -218,22 +208,23 @@ jobs:
             mkdir -p "$package_dir"
             cp "$dmg" "$package_dir/"
             cat > "$package_dir/macOS使用说明.txt" <<EOF
-          macOS 使用说明
+          ${PRODUCT_NAME} · macOS 安装说明
 
-          如果双击 App 提示“已损坏，无法打开”或“无法验证开发者”，这是因为本软件未进行 Apple 官方签名和公证，并不代表文件真的损坏。
+          1. 双击打开同一文件夹中的 DMG 文件。
+          2. 将「${PRODUCT_NAME}」拖入「应用程序」文件夹。拷贝完成后，应用不会自动启动。
+          3. 需要使用时，在「应用程序」中双击「${PRODUCT_NAME}」。
 
-          使用步骤：
+          首次打开时的安全提示
 
-          1. 双击 dmg 文件。
-          2. 将“${PRODUCT_NAME}.app”拖到“应用程序”文件夹。
-          3. 打开“终端”App。
-          4. 执行下面命令：
+          当前 macOS 版尚未使用 Developer ID 签名，也未经过 Apple 公证。
 
-          xattr -dr com.apple.quarantine "/Applications/${PRODUCT_NAME}.app"
+          若系统提示无法验证开发者，请确认安装包来自本项目发布页，并核对同版本的 SHA-256 校验值。
+          只有在信任来源、确认文件完整后，才前往「系统设置」→「隐私与安全性」，找到「${PRODUCT_NAME}」，点按「仍要打开」并确认。
 
-          5. 再从“应用程序”中打开“${PRODUCT_NAME}”。
+          若系统提示应用已损坏、将损坏电脑或检测到恶意软件，请停止安装，不要强行打开。核验下载来源和文件完整性，再向项目维护者反馈。
 
-          如果仍无法打开，请右键点击 App，选择“打开”，再确认打开。
+          项目发布页 https://github.com/liwg1995/YuduBid/releases
+          Apple 官方说明 https://support.apple.com/zh-cn/102445
           EOF
             (cd release && ditto -c -k --sequesterRsrc --keepParent "$(basename "$package_dir")" "${base}-manual-package.zip")
             rm -rf "$package_dir"

@@ -14,6 +14,7 @@ interface BidWordExportDialogProps {
   disabled?: boolean;
   onConfirm: (mode: Exclude<BidWordExportMode, 'original-template'>, template?: BidExportTemplateRecord) => Promise<void>;
   onOriginal?: () => Promise<void>;
+  previousExport?: ReactNode;
   extraOptions?: ReactNode;
   toc?: { enabled: boolean; change: (value:boolean)=>void };
   title?: string;
@@ -21,7 +22,7 @@ interface BidWordExportDialogProps {
   kicker?: string;
 }
 
-function BidWordExportDialog({ open, onOpenChange, allowOriginal = false, originalAvailable = false, preferredMode, preferredTemplateId, disabled = false, onConfirm, onOriginal, extraOptions, toc, title = '选择导出排版', description = '本次选择只影响当前导出的招投标文档，不影响其他业务模块。', kicker = '招投标 Word 导出' }: BidWordExportDialogProps) {
+function BidWordExportDialog({ open, onOpenChange, allowOriginal = false, originalAvailable = false, preferredMode, preferredTemplateId, disabled = false, onConfirm, onOriginal, previousExport, extraOptions, toc, title = '选择导出排版', description = '本次选择只影响当前导出的招投标文档，不影响其他业务模块。', kicker = '招投标 Word 导出' }: BidWordExportDialogProps) {
   const { showToast } = useToast();
   const [mode, setMode] = useState<BidWordExportMode>('word-optimization');
   const [wordOptimizationEnabled, setWordOptimizationEnabled] = useState(false);
@@ -121,6 +122,7 @@ function BidWordExportDialog({ open, onOpenChange, allowOriginal = false, origin
             <Dialog.Description>{description}</Dialog.Description>
           </div>
           <div className="bid-export-choice-body">
+          {previousExport}
           {loading && <p className="bid-export-load-status" role="status">正在读取排版方式和模板…</p>}
           {loadError && <div className="bid-export-load-error" role="alert"><p>{loadError}</p><button type="button" className="secondary-action" onClick={() => setRevision((value) => value + 1)}>重新读取配置</button></div>}
           {loaded && <fieldset className="bid-export-choice-list" aria-label="导出方式" disabled={unavailable}>

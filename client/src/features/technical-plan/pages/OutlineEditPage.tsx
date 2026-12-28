@@ -1,3 +1,4 @@
+import { bookModeLabels, isBookProtected } from '../../../shared/utils/planChapters.mjs';
 import { ResetIcon, ChevronDownIcon, UploadIcon } from '@radix-ui/react-icons';
 import { knowledgeFolders } from '../services/knowledgeFolders';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
@@ -17,7 +18,7 @@ import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import './modernOutline.css';
 import { OutlineSortDialog } from '../components/OutlineSortDialog';
 import { outlineCounts, renumberOutlineItems } from '../services/outlineOrdering';
-import { OutlineQuestionDialog } from '../components/OutlineQuestionDialog';
+import { OutlineQuestionDialog, OutlineReport } from '../components/OutlineQuestionDialog';
 
 interface OutlineEditPageProps {
   startPlanTask: import('../services/generationLaunch').LaunchGeneration;
@@ -165,6 +166,7 @@ function OutlineEditPage({
   const [progressCollapsed, setProgressCollapsed] = useState(true);
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
   const [draftOutlineMode, setDraftOutlineMode] = useState<OutlineMode>(generationScope === 'technical' ? outlineMode : 'response-file');
+  const canPlanOutline = Boolean(projectOverview.trim() && (generationScope === 'business' ? responseFileRequirements.trim() : techRequirements.trim()));
   const noTechnicalScoreMode = generationScope === 'technical' && isMissingTechnicalScoreItems(techRequirements);
   const responseFileAvailable = hasResponseFileOutline(responseFileRequirements);
   const initialOutlineMode = generationScope === 'technical' ? outlineMode : 'response-file';
@@ -190,6 +192,11 @@ function OutlineEditPage({
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const selectedItem = outlineData && selectedItemId ? findOutlineItem(outlineData.outline, selectedItemId) : null;
+  const bookDetails = selectedItem?.book && <div className="bid-book-evidence">
+    <small>{bookModeLabels[selectedItem.book.mode]} · {selectedItem.book.citation || (selectedItem.book.basis==='手动新增' ? '手动新增' : '拟定条目，需核对原件')}</small>
+    {selectedItem.book.citation && <p>{selectedItem.book.quote}</p>}
+  </div>;
+  const instructionLabel = isBookProtected(selectedItem) ? '处理说明' : '正文生成提示词';
   const editingOriginal = outlineData && editingItemId ? findOutlineItem(outlineData.outline, editingItemId) : null;
   const outlineDirty = Boolean(editingOriginal && (editTitle !== editingOriginal.title || editDescription !== editingOriginal.description));
   useEffect(() => { onDraftDirtyChange?.(outlineDirty); }, [outlineDirty, onDraftDirtyChange]);
@@ -292,7 +299,7 @@ function OutlineEditPage({
   };
 
   const openGenerationDialog = () => {
-    if (!projectOverview || !techRequirements) {
+    if (!canPlanOutline) {
       showToast('请先完成招标文件解析', 'info');
       return;
     }
@@ -304,7 +311,7 @@ function OutlineEditPage({
   };
 
   useEffect(() => {
-    if (!openGenerationConfigRequestId || generating || !projectOverview || !techRequirements) return;
+    if (!openGenerationConfigRequestId || generating || !canPlanOutline) return;
     openGenerationDialog();
   }, [openGenerationConfigRequestId]);
 
@@ -344,13 +351,13 @@ function OutlineEditPage({
 
   const documentButton = <button type="button" className="outline-document-button secondary-action"
     title="从 DOCX、PDF、Markdown 或 TXT 识别标题，按项目指标生成提示词"
-    disabled={mutationBlocked || !projectOverview || !techRequirements} onClick={()=>void importOutline()}>
+    disabled={mutationBlocked || !canPlanOutline} onClick={()=>void importOutline()}>
     <UploadIcon aria-hidden="true"/>{choosingDocument?'选择文档中…':'从文档识别'}
   </button>;
 
   const generateOutline = async () => {
     if (!await confirmDiscardOutline()) return;
-    if (!projectOverview || !techRequirements) {
+    if (!canPlanOutline) {
       showToast('请先完成招标文件解析', 'info');
       return;
     }
@@ -359,7 +366,7 @@ function OutlineEditPage({
       return;
     }
 
-    if (outlineData && !await confirm({title:'重新生成目录？',description:'新目录生成成功后将替换旧目录，清空原有事实和正文。可从项目列表的“项目快照”恢复。',confirmLabel:'生成新目录',danger:true})) return;
+    if (generationScope === 'technical' && outlineData && !await confirm({title:'重新生成目录？',description:'新目录生成成功后将替换旧目录，清空原有事实和正文。可从项目列表的“项目快照”恢复。',confirmLabel:'生成新目录',danger:true})) return;
     try {
       const startedNow = Date.now();
       setStartingOutline(true);
@@ -635,6 +642,7 @@ function OutlineEditPage({
     </small>
   );
   const treeTools = <div className="outline-tree-tools">
+    {outlineData && <OutlineReport report={task?.stats?.outlineReport} />}
     {undo && <button type="button" className="outline-undo" disabled={mutationBlocked} onClick={restoreDeleted}>
       <ResetIcon aria-hidden="true" />撤销删除
     </button>}
@@ -824,7 +832,7 @@ function OutlineEditPage({
                   disabled={mutationBlocked}
                 >
                   <strong>按响应文件目录</strong>
-                  <span>{generationScope === 'technical' ? '按技术文件组成和编制要求生成目录。' : generationScope === 'business' ? '按招标文件的商务部分组成、规定表单和附件要求生成目录。' : '按招标文件规定的完整文件组成和顺序生成目录。'}</span>
+                  <span>{generationScope === 'technical' ? '按技术文件组成和编制要求生成目录。' : generationScope === 'business' ? '按商务部分和规定表单生成目录，核对后应用。' : '按招标格式核对整册，确认后应用，表单留给人工填写。'}</span>
                 </button>
               </div>
               {generationBlockReason && (
@@ -848,7 +856,7 @@ function OutlineEditPage({
               <button type="button" className="secondary-action" onClick={saveOutlineConfig} disabled={mutationBlocked}>
                 保存配置
               </button>
-              <button type="button" className="primary-action" onClick={generateOutline} disabled={mutationBlocked || !projectOverview || !techRequirements || Boolean(generationBlockReason)}>
+              <button type="button" className="primary-action" onClick={generateOutline} disabled={mutationBlocked || !canPlanOutline || Boolean(generationBlockReason)}>
                 开始生成
               </button>
             </div>
@@ -887,7 +895,7 @@ function OutlineEditPage({
 
   if (getStoredUiAppearance() === 'modern') {
     return <EnterpriseUiProvider><div className="modern-outline-page">
-      <header className="modern-outline-header"><div><h2>目录结构</h2><p>当前参考知识库：{referenceKnowledgeDocumentIds.length ? `已选 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择文档'}。</p></div>{documentButton}<button type="button" title="自动生成完整目录" onClick={openGenerationDialog} disabled={mutationBlocked || !projectOverview || !techRequirements}>{generating ? 'AI 正在生成目录' : outlineData ? '重新生成目录' : '自动生成目录'}</button></header>
+      <header className="modern-outline-header"><div><h2>目录结构</h2><p>当前参考知识库：{referenceKnowledgeDocumentIds.length ? `已选 ${referenceKnowledgeDocumentIds.length} 个文档` : '未选择文档'}。</p></div>{documentButton}<button type="button" title="自动生成完整目录" onClick={openGenerationDialog} disabled={mutationBlocked || !canPlanOutline}>{generating ? 'AI 正在生成目录' : outlineData ? '重新生成目录' : '自动生成目录'}</button></header>
       <section className="modern-outline-progress">
         <div>
           <span className={`modern-outline-status is-${taskFailed ? 'error' : generating ? 'running' : outlineData ? 'success' : 'idle'}`}>{statusText}</span>
@@ -919,7 +927,7 @@ function OutlineEditPage({
       <div className="modern-outline-workspace"><section className="modern-outline-tree"><header>
         <div><h3>目录结构</h3>{summary}</div>{treeTools}
       </header><div className="outline-structure-search"><input type="search" aria-label="搜索目录标题和描述" placeholder="搜索标题、编号或提示词" value={outlineSearch} onChange={(event) => setOutlineSearch(event.target.value)} /></div><div className="modern-outline-tree-body">{outlineData?.outline?.length ? modernTree.length ? <Tree blockNode virtual={false} treeData={modernTree} selectedKeys={selectedItemId ? [selectedItemId] : []} expandedKeys={outlineSearch.trim() ? searchExpanded : [...expandedItems]} autoExpandParent={false} onExpand={(keys) => { if (!outlineSearch.trim()) setExpandedItems(new Set(keys.map(String))); }} onSelect={(keys) => { if (keys.length) void selectOutlineItem(String(keys[0])); }} /> : <div className="modern-outline-empty"><strong>没有匹配的目录项</strong><button className="secondary-action" type="button" onClick={() => setOutlineSearch('')}>清除搜索</button></div> : generating ? <ActivityWaiting title="正在生成目录" description={statusMessage || "正在组织技术方案章节，生成后将在这里显示目录结构。"} progress={progress} /> : <div className="modern-outline-empty"><strong>尚未生成目录</strong><p>可从已有文档识别目录，或根据招标要求自动生成完整目录。</p></div>}</div></section>
-        <aside className="modern-outline-detail"><header><h3>目录项详情</h3>{selectionLabel}</header>{selectedItem ? <div className="modern-outline-detail-body"><p className="outline-change-notice">修改目录会清空旧正文和生成缓存。</p>{generating && <p className="modern-outline-lock">目录生成中，暂不可编辑，以免覆盖后台结果。</p>}{editingItemId === selectedItem.id ? <><label>标题<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} disabled={mutationBlocked} /></label><label>正文生成提示词<textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)} disabled={mutationBlocked} /></label><div><button type="button" className="is-primary" onClick={saveEditing} disabled={mutationBlocked}>保存</button><button type="button" disabled={savingOutline} onClick={cancelOutlineEdit}>取消编辑</button></div></> : <><h4>{selectedItem.title}</h4><p><strong>正文生成提示词</strong><br/>{selectedItem.description || '未填写'}</p>{selectedItem.source_requirement_title && <small>关联指标：{selectedItem.source_requirement_title}</small>}<div><button type="button" className="is-primary" onClick={() => startEditing(selectedItem)} disabled={mutationBlocked}>编辑</button><button type="button" onClick={() => addChildItem(selectedItem.id)} disabled={mutationBlocked}>添加子目录</button><button type="button" className="is-danger" onClick={() => removeItem(selectedItem.id)} disabled={mutationBlocked}>删除</button></div></>}</div> : <div className="modern-outline-empty"><strong>选择目录项</strong><p>选择左侧章节后，可以查看和编辑标题与正文生成提示词。</p></div>}</aside>
+        <aside className="modern-outline-detail"><header><h3>目录项详情</h3>{selectionLabel}</header>{selectedItem ? <div className="modern-outline-detail-body"><p className="outline-change-notice">修改目录会清空旧正文和生成缓存。</p>{generating && <p className="modern-outline-lock">目录生成中，暂不可编辑，以免覆盖后台结果。</p>}{bookDetails}{editingItemId === selectedItem.id ? <><label>标题<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} disabled={mutationBlocked} /></label><label>{instructionLabel}<textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)} disabled={mutationBlocked} /></label><div><button type="button" className="is-primary" onClick={saveEditing} disabled={mutationBlocked}>保存</button><button type="button" disabled={savingOutline} onClick={cancelOutlineEdit}>取消编辑</button></div></> : <><h4>{selectedItem.title}</h4><p><strong>{instructionLabel}</strong><br/>{selectedItem.description || '未填写'}</p>{selectedItem.source_requirement_title && <small>关联指标：{selectedItem.source_requirement_title}</small>}<div><button type="button" className="is-primary" onClick={() => startEditing(selectedItem)} disabled={mutationBlocked}>编辑</button><button type="button" onClick={() => addChildItem(selectedItem.id)} disabled={mutationBlocked}>添加子目录</button><button type="button" className="is-danger" onClick={() => removeItem(selectedItem.id)} disabled={mutationBlocked}>删除</button></div></>}</div> : <div className="modern-outline-empty"><strong>选择目录项</strong><p>选择左侧章节后，可以查看和编辑标题与正文生成提示词。</p></div>}</aside>
       </div>
       {mutationLocked && <p role="status">项目任务尚未结束，请先结束任务再修改目录。</p>}
       {generationDialog}
@@ -942,7 +950,7 @@ function OutlineEditPage({
             type="button"
             className="outline-config-action"
             onClick={openGenerationDialog}
-            disabled={mutationBlocked || !projectOverview || !techRequirements}
+            disabled={mutationBlocked || !canPlanOutline}
             aria-label="打开目录生成配置"
             title="目录生成配置"
           >
@@ -951,7 +959,7 @@ function OutlineEditPage({
               <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.05.05a2 2 0 0 1-2.83 2.83l-.05-.05a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 0 1-4 0v-.08a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.87.34l-.05.05a2 2 0 0 1-2.83-2.83l.05-.05A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 0 1 0-4h.08A1.7 1.7 0 0 0 4.6 8.93a1.7 1.7 0 0 0-.34-1.87l-.05-.05a2 2 0 0 1 2.83-2.83l.05.05a1.7 1.7 0 0 0 1.87.34A1.7 1.7 0 0 0 10 3.01V3a2 2 0 0 1 4 0v.08a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.05-.05a2 2 0 0 1 2.83 2.83l-.05.05a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.56 1.04H21a2 2 0 0 1 0 4h-.08A1.7 1.7 0 0 0 19.4 15Z" />
             </svg>
           </button>
-          <button type="button" className="primary-action" onClick={openGenerationDialog} disabled={mutationBlocked || !projectOverview || !techRequirements}>
+          <button type="button" className="primary-action" onClick={openGenerationDialog} disabled={mutationBlocked || !canPlanOutline}>
             {generating ? 'AI 正在生成目录' : outlineData ? '重新生成目录' : '自动生成目录'}
           </button>
         </div>
@@ -1029,14 +1037,14 @@ function OutlineEditPage({
                   目录生成任务正在运行，当前目录暂不可编辑，避免覆盖后台生成结果。
                 </div>
               )}
-              {editingItemId === selectedItem.id ? (
+              {bookDetails}{editingItemId === selectedItem.id ? (
                 <>
                   <label>
                     <span>标题</span>
                     <input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} disabled={mutationBlocked} />
                   </label>
                   <label>
-                    <span>正文生成提示词</span>
+                    <span>{instructionLabel}</span>
                     <textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)} disabled={mutationBlocked} />
                   </label>
                   <div className="outline-detail-actions">
@@ -1047,7 +1055,7 @@ function OutlineEditPage({
               ) : (
                 <>
                   <h3>{selectedItem.title}</h3>
-                  <p><strong>正文生成提示词</strong><br/>{selectedItem.description || '未填写'}</p>
+                  <p><strong>{instructionLabel}</strong><br/>{selectedItem.description || '未填写'}</p>
                   {selectedItem.source_requirement_title && <small>关联指标：{selectedItem.source_requirement_title}</small>}
                   <div className="outline-detail-actions">
                     <button type="button" className="primary-action" onClick={() => startEditing(selectedItem)} disabled={mutationBlocked}>编辑</button>

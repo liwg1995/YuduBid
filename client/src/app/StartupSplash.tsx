@@ -1,4 +1,5 @@
-import logoUrl from '../../assets/icon_256.png';
+import { PRODUCT_NAME } from '../shared/productName';
+import AppIcon from '../shared/ui/AppIcon';
 
 interface StartupSplashProps {
   progress: number;
@@ -21,9 +22,8 @@ function StartupSplash({ progress, message }: StartupSplashProps) {
       </div>
       <div className="startup-card">
         <div className="startup-brand">
-          <img className="startup-modern-logo" src={logoUrl} alt="" />
-          <span>禹都</span>
-          <strong>AI解决方案助手</strong>
+          <AppIcon className="startup-logo" />
+          <strong>{PRODUCT_NAME}</strong>
         </div>
         <div className="startup-copy">
           <span className="startup-modern-kicker">启象 · 智能工作空间</span>

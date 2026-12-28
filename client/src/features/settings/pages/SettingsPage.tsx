@@ -9,11 +9,13 @@ import SettingsDisclosure from '../components/SettingsDisclosure';
 import StorageSpaceDialog from '../components/StorageSpaceDialog';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
-import appIcon from '../../../../assets/icon_256.png';
+import { PRODUCT_NAME } from '../../../shared/productName';
+import AppIcon from '../../../shared/ui/AppIcon';
 import brandProducerLogo from '../../../assets/brand-producer-logo.svg';
 import { configurableFeatureModules } from '../../../app/menuConfig';
 import { FloatingToolbar, InputWithAction, MarkdownRenderer, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
+import { usageAmount } from '../../../shared/utils/usageAmount';
 import type { AiConfig, ClientConfig, FeatureModuleId, FeatureModuleSettings, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelStatus, LatestReleaseInfo, SkillSettings, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateProgressEvent, UpdateSource, UsageStatsSummary, UsageTrendRange } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
@@ -2027,7 +2029,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   <span className={`appearance-preview is-${appearance}`} aria-hidden="true">
                     {appearance === 'classic' ? (
                       <>
-                        <span className="appearance-classic-nav"><b>禹都助手</b><em>工作台</em><em className="is-active">技术方案</em><em>知识库</em><em>设置</em></span>
+                        <span className="appearance-classic-nav"><AppIcon variant="shouju" /><em>工作台</em><em className="is-active">技术方案</em><em>知识库</em><em>设置</em></span>
                         <span className="appearance-classic-workspace">
                           <span className="appearance-classic-toolbar">技术方案 <span>项目管理　文档处理</span></span>
                           <span className="appearance-classic-title">项目工作区</span>
@@ -2037,8 +2039,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                       </>
                     ) : (
                       <>
-                        <span className="appearance-modern-rail"><b>禹</b><i>⌂</i><i className="is-active">▤</i><i>▦</i><i>⚙</i></span>
-                        <span className="appearance-modern-nav"><b>AI 解决方案助手</b><small>招投标</small><i className="is-active">方案生成　›</i><i>知识库　›</i></span>
+                        <span className="appearance-modern-rail"><AppIcon variant="qixiang" /><i>⌂</i><i className="is-active">▤</i><i>▦</i><i>⚙</i></span>
+                        <span className="appearance-modern-nav"><b>{PRODUCT_NAME}</b><small>招投标</small><i className="is-active">方案生成　›</i><i>知识库　›</i></span>
                         <span className="appearance-modern-workspace">
                           <span className="appearance-modern-breadcrumb">工作空间　›　招投标　›　技术方案</span>
                           <span className="appearance-modern-hero"><small>PROJECT WORKSPACE</small><b>项目工作区</b><i>继续处理文件、目录和正文</i></span>
@@ -2733,7 +2735,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               </div>
               <UsageTrendChart trend={usageStats?.trend || []} range={usageRange} />
               <div className="usage-thinking-note">Thinking Token：{(usageStats?.totals.reasoning_tokens || 0).toLocaleString()}（仅服务商返回该字段时统计）</div>
-              <div className="usage-thinking-note">缓存命中 Token：{(usageStats?.totals.cached_tokens || 0).toLocaleString()}（包含在输入 Token 中，仅服务商返回该字段时统计）</div>
+              <div className="usage-thinking-note">缓存命中 Token {usageAmount(usageStats?.totals.cached_tokens, usageStats?.totals.cache_reported_requests, usageStats?.totals.requests)}（仅计服务商返回值，部分缺失时显示已知下限）</div>
             </div>
             <div className="usage-model-column">
               {uiAppearance === 'modern' && <div className="usage-model-heading"><strong>模型用量</strong><span>{usageStats?.by_model?.length || 0} 个模型</span></div>}
@@ -2753,12 +2755,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
             <span />
             <strong>关于</strong>
           </div>
-          {uiAppearance === 'modern' && (
-            <div className="modern-about-brand">
-              <img src={appIcon} alt="" />
-              <h2>禹都 AI 解决方案助手</h2>
-            </div>
-          )}
+          <div className="about-app-brand">
+            <AppIcon />
+            <h2>{PRODUCT_NAME}</h2>
+          </div>
           <div className="about-update-source">
             <label htmlFor="about-update-source">更新渠道</label>
             <select

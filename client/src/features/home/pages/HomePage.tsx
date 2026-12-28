@@ -1,4 +1,5 @@
 import { getSectionModuleId } from '../../../app/menuConfig';
+import { PRODUCT_NAME } from '../../../shared/productName';
 import type { FeatureModuleId, FeatureModuleSettings } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 
@@ -103,7 +104,7 @@ function HomePage({ featureModuleSettings, onRevealModule }: HomePageProps) {
       <section className="home-hero-card">
         <div>
           <span className="section-kicker">首页</span>
-          <h2>禹都 AI 解决方案助手</h2>
+          <h2>{PRODUCT_NAME}</h2>
           <p>一个面向招投标、公文写作、论文辅导、软著材料和专利交底的本地 AI 工作台，把资料解析、生成、检查、修订、沉淀和导出收拢到同一套桌面流程里。</p>
           <ol className="home-hero-steps" aria-label="工作流程">
             {heroSteps.map((label, index) => (
@@ -171,7 +172,7 @@ function HomePage({ featureModuleSettings, onRevealModule }: HomePageProps) {
 
       <section className="home-promo-banner" aria-labelledby="home-promo-title">
         <div>
-          <span>禹都 AI 解决方案助手</span>
+          <span>{PRODUCT_NAME}</span>
           <h3 id="home-promo-title">从一份资料，到一份可交付的成果</h3>
         </div>
         <span className="home-promo-icon" aria-hidden="true"><HomeIcon name="spark" /></span>

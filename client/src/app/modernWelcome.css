@@ -24,8 +24,7 @@
 .modern-welcome-layout { position: relative; z-index: 1; display: grid; width: min(1120px, calc(100% - 96px)); grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); align-items: center; gap: clamp(42px, 7vw, 110px); padding: 70px 0; }
 .modern-welcome-copy { min-width: 0; animation: modern-welcome-reveal .65s cubic-bezier(.2,.72,.2,1) both; }
 .modern-welcome-brand { display: flex; align-items: center; gap: 11px; margin-bottom: clamp(58px, 9vh, 104px); color: #dce3f8; font-size: 13px; font-weight: 750; letter-spacing: .08em; }
-.modern-welcome-brand img { width: 39px; height: 39px; border-radius: 10px; object-fit: contain; }
-.modern-welcome-brand b { margin-left: 7px; color: #9daac4; font-size: 12px; font-weight: 550; letter-spacing: 0; }
+.modern-welcome-brand img { width: 39px; height: 39px; object-fit: contain; }
 .modern-welcome-kicker { display: inline-flex; align-items: center; gap: 9px; color: #a9ded1; font-size: 12px; font-weight: 700; letter-spacing: .12em; }
 .modern-welcome-kicker::before { width: 7px; height: 7px; border-radius: 50%; background: #65d5b9; box-shadow: 0 0 0 5px #65d5b91b; content: ''; }
 .modern-welcome-copy h1 { margin: 22px 0 18px; font-size: clamp(42px, 4.6vw, 72px); font-weight: 750; line-height: 1.18; letter-spacing: -.05em; }

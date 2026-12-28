@@ -149,7 +149,7 @@ function compareEntries(previous, next, removal) {
 function impactStamp(plan, before, after) {
   return hash([before?.id, after?.id, plan.resetStamp, plan.workflowKind, plan.selectedBidSectionId, plan.outlineData,
     plan.bidAnalysisTasks, plan.globalFacts, plan.globalFactsTask, plan.contentGenerationRuntime,
-    plan.contentGenerationTask, plan.revisionTask, plan.scheduleTask]);
+    plan.contentGenerationTask, plan.revisionTask, plan.consistencyTask, plan.scheduleTask]);
 }
 
 function originalText(plan, item) {

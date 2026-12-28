@@ -1,4 +1,25 @@
+export type BookMode = 'write' | 'form' | 'respond' | 'manual' | 'group';
+export interface BidBookQuestion {
+  scope: 'complete' | 'business';
+  sourceKey?: string;
+  basis: string;
+  priceRule?: string;
+  requirements?: string;
+  rows: {
+    id: string; title: string; mode: BookMode; locked?: BookMode; excluded?: string;
+    description: string; purpose: string; citation?: string; quote: string; source_requirement_title?:string;
+  }[];
+}
+
 export interface OutlineItem {
+  book?: {
+    mode: BookMode; basis: string; originalTitle: string; citation?: string; quote?: string;
+    /** 仅由主进程保存在首章，用于核对整册确认时未保留的原表。 */
+    formSelection?: {
+      sourceKey: string;
+      omitted: { title: string; citation: string; quote?: string; mode: 'form' | 'respond' }[];
+    };
+  };
   id: string;
   chapterKey?: string;
   title: string;

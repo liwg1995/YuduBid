@@ -17,3 +17,8 @@
 .outline-sort-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .outline-sort-row > button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--yb-border-soft); border-radius: 6px; background: var(--yb-surface); color: var(--yb-text); cursor: pointer; }
 .outline-sort-row > button:disabled { opacity: .4; cursor: default; }
+.outline-question-items { grid-auto-rows: max-content; overflow-wrap: anywhere; }
+.outline-root-choice { display: flex; gap: 8px; flex-wrap: wrap; }
+.outline-root-choice label:first-child { flex: 1; min-width: min(260px, 100%); }
+.outline-root-choice input[type="number"] { width: 72px; padding: 6px; border: 1px solid var(--yb-border-soft); color: var(--yb-text); background: var(--yb-surface); border-radius: 6px; }
+.outline-report-item { border-bottom: 1px solid var(--yb-border-soft); padding: 8px 0; }

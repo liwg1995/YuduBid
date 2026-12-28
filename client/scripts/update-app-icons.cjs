@@ -1,101 +1,132 @@
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 
-const sourcePath = path.resolve(process.argv[2] || '');
+// node scripts/update-app-icons.cjs <含 Window版、MacOS版 两个子目录的图标目录>
+const names = ['main', 'qixiang', 'shouju', 'shouju-classic', 'shouju-aurora', 'shouju-dark'];
 const assetsDir = path.resolve(__dirname, '../assets');
-const pngSizes = [16, 24, 32, 48, 64, 128, 256];
 
-if (!sourcePath || !fs.existsSync(sourcePath)) {
-  throw new Error('请提供存在的 PNG 图标源文件路径');
+function pngFrame(data, offset, length, size) {
+  const frame = data.subarray(offset, offset + length);
+  if (frame.length !== length || frame.toString('hex', 0, 8) !== '89504e470d0a1a0a'
+    || frame.readUInt32BE(16) !== size || frame.readUInt32BE(20) !== size) {
+    throw new Error(`图标中缺少有效的 ${size}×${size} PNG 图层`);
+  }
+  return frame;
 }
 
-function roundedSquarePath(context, size, radius) {
-  context.beginPath();
-  context.moveTo(radius, 0);
-  context.lineTo(size - radius, 0);
-  context.quadraticCurveTo(size, 0, size, radius);
-  context.lineTo(size, size - radius);
-  context.quadraticCurveTo(size, size, size - radius, size);
-  context.lineTo(radius, size);
-  context.quadraticCurveTo(0, size, 0, size - radius);
-  context.lineTo(0, radius);
-  context.quadraticCurveTo(0, 0, radius, 0);
-  context.closePath();
-}
-
-function renderRoundedIcon(image, size) {
-  const canvas = createCanvas(size, size);
-  const context = canvas.getContext('2d');
-  const sourceSize = Math.min(image.width, image.height);
-  const sourceX = (image.width - sourceSize) / 2;
-  const sourceY = (image.height - sourceSize) / 2;
-  context.save();
-  roundedSquarePath(context, size, Math.round(size * 0.19));
-  context.clip();
-  context.drawImage(image, sourceX, sourceY, sourceSize, sourceSize, 0, 0, size, size);
-  context.restore();
-  return canvas.toBuffer('image/png');
-}
-
-function createIco(images) {
-  const headerSize = 6 + images.length * 16;
-  const header = Buffer.alloc(headerSize);
-  header.writeUInt16LE(0, 0);
-  header.writeUInt16LE(1, 2);
-  header.writeUInt16LE(images.length, 4);
-  let offset = headerSize;
-  images.forEach(({ size, buffer }, index) => {
-    const entry = 6 + index * 16;
-    header.writeUInt8(size >= 256 ? 0 : size, entry);
-    header.writeUInt8(size >= 256 ? 0 : size, entry + 1);
-    header.writeUInt8(0, entry + 2);
-    header.writeUInt8(0, entry + 3);
-    header.writeUInt16LE(1, entry + 4);
-    header.writeUInt16LE(32, entry + 6);
-    header.writeUInt32LE(buffer.length, entry + 8);
-    header.writeUInt32LE(offset, entry + 12);
-    offset += buffer.length;
-  });
-  return Buffer.concat([header, ...images.map(({ buffer }) => buffer)]);
-}
-
-async function main() {
-  const image = await loadImage(sourcePath);
-  const rendered = pngSizes.map((size) => ({ size, buffer: renderRoundedIcon(image, size) }));
-  rendered.forEach(({ size, buffer }) => fs.writeFileSync(path.join(assetsDir, `icon_${size}.png`), buffer));
-
-  const ico = createIco(rendered);
-  fs.writeFileSync(path.join(assetsDir, 'icon.ico'), ico);
-  fs.writeFileSync(path.join(assetsDir, 'yibiao_256.ico'), ico);
-
-  if (process.platform === 'darwin') {
-    const iconsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yudubid-iconset-'));
-    const namedSizes = [16, 32, 128, 256, 512];
-    try {
-      for (const size of namedSizes) {
-        fs.writeFileSync(path.join(iconsetDir, `icon_${size}x${size}.png`), renderRoundedIcon(image, size));
-        fs.writeFileSync(path.join(iconsetDir, `icon_${size}x${size}@2x.png`), renderRoundedIcon(image, size * 2));
-      }
-      const iconsetPath = `${iconsetDir}.iconset`;
-      fs.renameSync(iconsetDir, iconsetPath);
-      const result = spawnSync('/usr/bin/iconutil', ['-c', 'icns', iconsetPath, '-o', path.join(assetsDir, 'icon.icns')], {
-        encoding: 'utf-8',
-      });
-      if (result.status !== 0) throw new Error(result.stderr || 'iconutil 生成失败');
-      fs.rmSync(iconsetPath, { recursive: true, force: true });
-    } catch (error) {
-      if (fs.existsSync(iconsetDir)) fs.rmSync(iconsetDir, { recursive: true, force: true });
-      throw error;
+function icoPng(data, size) {
+  if (data.readUInt32LE(0) !== 0x00010000) throw new Error('无效的 ICO 文件');
+  for (let i = 0; i < data.readUInt16LE(4); i++) {
+    const entry = 6 + 16 * i;
+    if ((data[entry] || 256) === size) {
+      return pngFrame(data, data.readUInt32LE(entry + 12), data.readUInt32LE(entry + 8), size);
     }
   }
-
-  console.log(`已从 ${sourcePath} 更新应用图标，PNG 四角已透明圆角化。`);
+  throw new Error(`ICO 缺少 ${size}×${size} 图层`);
 }
 
-main().catch((error) => {
-  console.error(error);
+const macSizes = { ic07: 128, ic08: 256, ic09: 512, ic10: 1024, ic11: 32, ic12: 64, ic13: 256, ic14: 512 };
+function icnsPng(data, type = 'ic08') {
+  if (data.toString('ascii', 0, 4) !== 'icns' || data.readUInt32BE(4) !== data.length) throw new Error('无效的 ICNS 文件');
+  for (let offset = 8; offset + 8 <= data.length;) {
+    const length = data.readUInt32BE(offset + 4);
+    if (length < 8 || offset + length > data.length) throw new Error('ICNS 图层长度异常');
+    if (data.toString('ascii', offset, offset + 4) === type) return pngFrame(data, offset + 8, length - 8, macSizes[type]);
+    offset += length;
+  }
+  throw new Error(`ICNS 缺少 ${type} 图层`);
+}
+
+// 以半透明边界度量图案，忽略外发光，避免主题间因原始留白不同产生跳动。
+function visibleBounds(image) {
+  const { width, height } = image;
+  const ctx = createCanvas(width, height).getContext('2d');
+  ctx.drawImage(image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] < 128) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  if (left >= right || top >= bottom) throw new Error('图标没有可见图案');
+  return { width: right - left, height: bottom - top, centerX: (left + right) / 2, centerY: (top + bottom) / 2 };
+}
+
+// 这套图标略扁且圆角较大。最长边取 840，使 94 px 的 Dock 图标主体高约 76 px。
+async function macFrames(icns, main) {
+  const source = await loadImage(icnsPng(icns, 'ic10'));
+  const box = visibleBounds(source);
+  const scale = 840 / Math.max(box.width, box.height);
+  const frames = new Map();
+  let canvas = createCanvas(1024, 1024);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 512 - box.centerX * scale, 512 - box.centerY * scale,
+    source.width * scale, source.height * scale);
+  // 逐级减半，避免直接大比例缩小造成弧线和半透明边缘的锯齿。
+  if (main) frames.set(1024, canvas.toBuffer('image/png'));
+  for (const size of [512, 256, 128, 64, 32]) {
+    const next = createCanvas(size, size);
+    const target = next.getContext('2d');
+    target.imageSmoothingQuality = 'medium';
+    target.drawImage(canvas, 0, 0, size, size);
+    canvas = next;
+    if (main || size === 256) frames.set(size, canvas.toBuffer('image/png'));
+    if (!main && size === 256) break;
+  }
+  return frames;
+}
+
+function buildIcns(frames) {
+  function chunk(type, body) {
+    const header = Buffer.alloc(8);
+    header.write(type, 0, 4, 'ascii');
+    header.writeUInt32BE(8 + body.length, 4);
+    return Buffer.concat([header, body]);
+  }
+  const layers = Object.entries(macSizes).map(([type, size]) => chunk(type, frames.get(size)));
+  const index = chunk('TOC ', Buffer.concat(layers.map(layer => layer.subarray(0, 8))));
+  return chunk('icns', Buffer.concat([index, ...layers]));
+}
+
+async function importIcons(root) {
+  if (!root) throw new Error('请提供图标目录，内含 Window版 和 MacOS版');
+  const files = new Map();
+  // 界面使用原始图层。仅系统图标留出 Dock 边距，全部校验完成后再写入。
+  for (const [index, name] of names.entries()) {
+    const stem = `YuduBid-${String(index + 1).padStart(2, '0')}-${name}`;
+    const ico = fs.readFileSync(path.join(root, 'Window版', `${stem}.ico`));
+    const icns = fs.readFileSync(path.join(root, 'MacOS版', `${stem}.icns`));
+    files.set(`icons/mac/${name}.png`, icnsPng(icns));
+    const frames = await macFrames(icns, name === 'main');
+    files.set(`dock/${name}.png`, frames.get(256));
+    if (name === 'main') {
+      files.set('icon.ico', ico);
+      files.set('yibiao_256.ico', ico);
+      files.set('icon.icns', buildIcns(frames));
+      for (const size of [16, 24, 32, 48, 64, 128, 256]) files.set(`icon_${size}.png`, icoPng(ico, size));
+      files.set('../../docs/images/yudubid-icon.png', icoPng(ico, 256));
+    } else {
+      files.set(`icons/win/${name}.ico`, ico);
+      files.set(`icons/win/${name}.png`, icoPng(ico, 128));
+    }
+  }
+  for (const [file, data] of files) {
+    const target = path.resolve(assetsDir, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+  }
+  console.log(`已导入 Windows 和 macOS 各 ${names.length} 款图标。`);
+}
+
+if (require.main === module) importIcons(process.argv[2]).catch(error => {
+  console.error(error.message);
   process.exitCode = 1;
 });
+module.exports = { names, icoPng, icnsPng, macSizes, visibleBounds };

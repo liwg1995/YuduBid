@@ -24,16 +24,19 @@ function qualityBlocks(report) {
     }),
   ];
   if (!report.issues.length) blocks.push(formParagraph('当前检查范围内未发现待办。'));
-  const sections = [...report.sections, { title: '资料出处索引', count: report.traced?.length }];
+  if (report.formRecords) blocks.push(formParagraph('整册表单按已确认目录、当前标段与本项目已准备的商务部分核查。未准备合并的草稿不计入，签字、印章和实际提交范围需对照原件确认。'));
+  const sections = [...report.sections,
+    { title: '已定位和本册无需提交的表单', count: report.formRecords?.length, records:report.formRecords },
+    { title: '资料出处索引', count: report.traced?.length, records:report.traced }];
   for (const section of sections) {
     if (!section.count) continue;
     blocks.push(new Paragraph({
       heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 260, after: 120 },
       children: [new TextRun({ text: section.title + '（' + section.count + '）', bold: true, size: 26, color: '19365A' })],
     }));
-    const rows = section.category ? report.issues.filter(item => item.category === section.category) : report.traced;
+    const rows = section.category ? report.issues.filter(item => item.category === section.category) : section.records;
     for (const issue of rows) {
-      blocks.push(formParagraph('【' + levels[issue.level] + '】' + issue.title, true, false, colors[issue.level]),
+      blocks.push(formParagraph('【' + (issue.category==='forms' && issue.level==='traced' ? '核对记录' : levels[issue.level]) + '】' + issue.title, true, false, colors[issue.level]),
         formParagraph(issue.detail));
       if (issue.writing) blocks.push(formParagraph('修改建议  ' + issue.writing.suggestion, false, false, '435D7B'));
       if (issue.source) blocks.push(formParagraph('核查依据  ' + issue.source, false, false, '435D7B'));
@@ -43,6 +46,7 @@ function qualityBlocks(report) {
       }
       for (const place of issue.places) {
         blocks.push(formParagraph('正文' + (place.value ? ' · ' + place.value : '') + '  ' + place.id + ' ' + place.title +
+          (place.position ? ' · ' + place.position : '') +
           (place.quote ? '　“' + place.quote + '”' : '')));
       }
     }

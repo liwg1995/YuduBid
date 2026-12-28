@@ -1,4 +1,8 @@
-const { bidScope, scopeInstruction, readGenerationOriginalPlan, normalizeSectionPurpose } = require('./bidScopeWorkflow.cjs');
+const { technicalPoints } = require('./documentIndicators.cjs');
+const { originalOutlineContext } = require('./originalOutlineContext.cjs');
+const { planRoots, confirmPlan, branchInstructions, bindChildren, planReport, reviewItems } = require('./outlinePlanning.cjs');
+const { randomUUID } = require('node:crypto');
+const { bidScope, readGenerationOriginalPlan, normalizeSectionPurpose } = require('./bidScopeWorkflow.cjs');
 const { getBidAnalysisTasks } = require('./bidAnalysisTask.cjs');
 const { wordBudgetGuidance } = require('./generationWordBudget.cjs');
 
@@ -46,7 +50,7 @@ function collectKnowledgeAdditionParents(items) {
 
 function getMissingRequiredBidAnalysisLabels(storedPlan) {
   const bidAnalysisTasks = storedPlan?.bidAnalysisTasks || {};
-  return getBidAnalysisTasks('key')
+  return getBidAnalysisTasks('key', bidScope(storedPlan.contentGenerationOptions))
     .filter((task) => {
       const state = bidAnalysisTasks[task.id];
       return state?.status !== 'success' || !String(state.content || '').trim();
@@ -429,6 +433,9 @@ function normalizeOutlineItem(item, path = 'outline[]', allowedKnowledgeIds) {
   if (raw.source_requirement_title !== undefined && raw.source_requirement_title !== null) {
     normalized.source_requirement_title = String(raw.source_requirement_title);
   }
+  if (Array.isArray(raw.indicatorIds)) {
+    normalized.source_requirement_id = raw.indicatorIds.filter(id => typeof id === 'string').join(',');
+  }
   if (raw.content !== undefined && raw.content !== null) {
     normalized.content = String(raw.content);
   }
@@ -467,10 +474,12 @@ function normalizeReviewResponse(payload) {
   if (typeof passed !== 'boolean') {
     throw new Error('passed 必须是布尔值');
   }
-  const suggestions = raw.suggestions === undefined || raw.suggestions === null
-    ? []
-    : requireArray(raw.suggestions, 'suggestions').map((item) => String(item));
-  return { passed, suggestions };
+  const issues = requireArray(raw.suggestions ?? [], 'suggestions').map(item => {
+    if (typeof item === 'string') return { text: item };
+    const text = [item?.reason, item?.suggestion].filter(Boolean).join('，');
+    return { id: String(item?.root_id || ''), text };
+  }).filter(issue => issue.text);
+  return { passed, suggestions: issues.map(issue => issue.text), issues };
 }
 
 function normalizeRequirementGroupsResponse(payload) {
@@ -674,7 +683,15 @@ function validateTopLevelOutline(payload) {
   if (!(payload.outline || []).length) throw new Error('一级目录不能为空');
 }
 
+function checkSiblings(items) {
+  const titles = items.map(item => normalizeTitleKey(item.title));
+  if (new Set(titles).size !== titles.length) throw new Error('同一层级下章节标题重复，请合并重复内容');
+  for (const item of items) if (item.children?.length) checkSiblings(item.children);
+}
+
 function validateChildrenOutline(payload) {
+  checkSiblings(payload.children || []);
+  if (outlineDepth(payload.children || []) > 2) throw new Error('请只生成二级和三级目录');
   if (!(payload.children || []).length) throw new Error('二级目录不能为空');
   if (outlineDepth(payload.children) < 2) throw new Error('当前一级目录缺少三级目录');
 }
@@ -813,35 +830,83 @@ async function generateTopLevel(aiService, payload, suggestions, log) {
   });
 }
 
-async function generateChildren(aiService, payload, parentItem, suggestions, log, progress) {
+async function generateBranch(aiService, payload, parentItem, group, suggestions, log, progress) {
+  const guidance = branchInstructions(payload, parentItem, group);
+  const messages = (group ? generateAlignedChildrenMessages : generateChildrenMessages)({ ...payload, parentItem, group, suggestions });
+  const reference = payload.originalBranchContext(parentItem);
+  if (reference) messages.push({ role: 'user', content: reference.trim() });
   const response = await collectJson(aiService, {
-    messages: generateChildrenMessages({ ...payload, parentItem, suggestions }).concat(payload.originalPlanContext ? [{ role: 'user', content: payload.originalPlanContext.trim() }] : []),
+    messages: messages.concat(guidance.messages),
     temperature: 0.7,
-    normalizer: (value) => normalizeChildrenResponse(value, new Set(), parentItem.id),
+    normalizer: value => normalizeChildrenResponse(value, new Set(), parentItem.id),
     validator: validateChildrenOutline,
-    progressCallback: (message) => log(message, progress),
-    progressLabel: `章节 ${parentItem.title || '未命名章节'} 子目录`,
+    progressCallback: message => log(message, progress),
+    progressLabel: `章节 ${parentItem.title} 子目录`,
     failureMessage: '模型返回的目录数据格式无效',
   });
-  return response;
+  const { children } = normalizeChildrenResponse(response, new Set(), parentItem.id);
+  validateChildrenOutline({ children });
+  bindChildren(children, guidance.points, payload, parentItem.id);
+  return { ...parentItem, children };
+}
+
+// 只在本轮内保留成功分支。等待在途调用全部结束后再提问或提交，避免旧结果覆盖新一轮。
+async function generateBranches(aiService, payload, roots, groups, suggestions, log, range, selectedIds) {
+  const bySource = new Map(groups.map(group => [group.requirement_id, group]));
+  const assembled = [...roots];
+  const queue = roots.map((root, index) => ({ root, index })).filter(({root}) => !selectedIds || selectedIds.includes(root.id));
+  if (!queue.length) throw new Error('请至少选择一个要修订的章节');
+  const limit = Math.max(1, Math.min(3, Math.floor(aiService.reviewProfile?.().concurrency || 3), payload.branchLimit || 3));
+  const total = queue.length;
+  let done = 0;
+  while (queue.length) {
+    const failed = [];
+    async function worker() {
+      while (queue.length && !aiService.isStopped?.()) {
+        await payload.checkpoint?.();
+        if (!queue.length || failed.length) return;
+        const job = queue.shift();
+        const { root, index } = job;
+        const progress = range.start + Math.round((range.end - range.start) * done / total);
+        log(`正在${selectedIds ? '修订' : '细化'}「${root.title}」的二三级目录，已完成 ${done}/${total}。`, progress);
+        try {
+          const group = bySource.get(root.source_requirement_id);
+          const notes = suggestions?.filter(note => !note.id || note.id === root.id);
+          assembled[index] = await generateBranch(aiService, payload, root, group,
+            (notes?.length ? notes : suggestions)?.map(note => note.text || note), log, progress);
+          done++;
+        } catch (error) {
+          failed.push({ job, error });
+        }
+      }
+    }
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(queue.length, limit) }, worker));
+    const rejected = workers.find(worker => worker.status === 'rejected');
+    if (rejected) throw rejected.reason;
+    await payload.checkpoint?.();
+    if (aiService.isStopped?.()) throw new Error('目录生成已停止');
+    if (!failed.length) break;
+    if (!payload.ask) throw failed[0].error;
+    const names = failed.map(({job}) => job.root.title).join('、');
+    const message = `「${names}」细化失败。${failed[0].error.message}。已完成的 ${done} 章会保留，继续将重试失败章并处理剩余章节。`;
+    const answer = await payload.ask({ id: 'retry-' + randomUUID(), message, retryBranches: true });
+    if (answer.action !== 'continue') throw new Error('目录生成已停止');
+    queue.unshift(...failed.map(({job}) => job));
+  }
+  const outline = normalizeOutlineResponse({ outline: assembled }, new Set());
+  validateCompleteOutline(outline);
+  checkSiblings(outline.outline);
+  if (groups.length) validateAlignedTopLevelMapping(outline.outline, roots.map(root => bySource.get(root.source_requirement_id)));
+  log('已按确认顺序合并目录。', range.end);
+  return outline;
 }
 
 async function generateFallback(aiService, payload, suggestions, log, progressRange = { start: 30, end: 75 }, topProgress = 25) {
   log('正在分步生成目录，先生成一级目录。', topProgress);
-  let top = payload.approvedRoots ? { outline: payload.approvedRoots } : await generateTopLevel(aiService, payload, suggestions, log);
-  if (payload.confirmRoots) top = { outline: await payload.confirmRoots(top.outline) };
-  const assembled = [];
-  for (const [index, item] of top.outline.entries()) {
-    const progress = progressRange.start + Math.round((index / Math.max(top.outline.length, 1)) * (progressRange.end - progressRange.start));
-    log(`正在生成第 ${index + 1}/${top.outline.length} 个一级目录的二三级目录：${item.title || '未命名章节'}。`, progress);
-    const childrenResponse = await generateChildren(aiService, payload, item, suggestions, log, progress);
-    const children = childrenResponse.children || [];
-    assembled.push({ id: item.id, title: item.title, description: item.description, ...(children.length ? { children } : {}) });
-  }
-  log('分步目录生成完成，正在整理目录编号。', progressRange.end);
-  const outline = normalizeOutlineResponse({ outline: renumber(assembled) }, new Set());
-  validateCompleteOutline(outline);
-  return outline;
+  const top = await generateTopLevel(aiService, payload, suggestions, log);
+  const roots = top.outline.map(({ id, title, description }) => ({ id, title, description }));
+  const approved = payload.confirmRoots ? await payload.confirmRoots(roots) : roots;
+  return generateBranches(aiService, payload, approved, [], suggestions, log, progressRange);
 }
 
 async function generateByMode(aiService, payload, mode, suggestions, log, progressOptions = {}) {
@@ -860,9 +925,17 @@ async function generateByMode(aiService, payload, mode, suggestions, log, progre
   }
 }
 
+function reviewGuidance(payload, outline) {
+  const { points } = planReport(payload, outline.outline, { selectedOnly: true });
+  const missing = points.filter(point => !point.chapters.length);
+  const prompt = '审核已确认的一级目录。若有问题，每条 suggestions 返回 {"root_id":"对应一级目录的当前 id","reason":"遗漏依据或问题","suggestion":"具体改法"}。无法定位则 root_id 留空，不能恢复未选章节。';
+  return { role: 'user', content: prompt + (missing.length ? '\n以下细项尚未关联，请核对是否遗漏：\n' +
+    missing.map(point => point.id + ' ' + point.title).join('\n').slice(0, 12000) : '') };
+}
+
 async function reviewOutline(aiService, payload, outline, log, progressLabel, progress = 82) {
   return collectJson(aiService, {
-    messages: reviewOutlineMessages({ ...payload, outline }),
+    messages: reviewOutlineMessages({ ...payload, outline }).concat(reviewGuidance(payload, outline)),
     temperature: 0.3,
     normalizer: normalizeReviewResponse,
     progressCallback: (message) => log(message, progress),
@@ -875,7 +948,7 @@ async function reviewAlignedOutline(aiService, payload, groups, outline, log, pr
   const selectedIds = new Set((outline.outline || []).map(item => String(item.source_requirement_id || '').trim()));
   const selectedGroups = groups.filter(group => selectedIds.has(String(group.requirement_id || '').trim()));
   return collectJson(aiService, {
-    messages: reviewAlignedOutlineMessages({ ...payload, groups: selectedGroups, outline }),
+    messages: reviewAlignedOutlineMessages({ ...payload, groups: selectedGroups, outline }).concat(reviewGuidance(payload, outline)),
     temperature: 0.3,
     normalizer: normalizeReviewResponse,
     progressCallback: (message) => log(message, progress),
@@ -893,9 +966,9 @@ async function freeWorkflow(aiService, payload, log) {
     if (firstReview.passed) return first;
     const suggestions = firstReview.suggestions || [];
     log('目录审核发现改进建议：' + suggestions.join('；'), 83);
-    const revise = await payload.confirmReview(suggestions);
+    const revise = await payload.confirmReview(firstReview, first);
     if (!revise) return first;
-    const second = await generateFallback(aiService, payload, suggestions, log, { start: 85, end: 95 }, 84);
+    const second = await generateBranches(aiService, payload, first.outline, [], firstReview.issues, log, { start: 85, end: 95 }, revise);
     const review = await reviewOutline(aiService, payload, second, log, '最终审核', 97);
     log(review.passed ? '最终审核通过。' : '最终审核建议：' + (review.suggestions || []).join('；'), 98);
     return second;
@@ -946,37 +1019,12 @@ async function extractRequirementGroups(aiService, requirements, suggestions, lo
   return response.groups || [];
 }
 
-async function generateAlignedChildrenForGroup(aiService, payload, parentItem, group, suggestions, log, progress) {
-  const response = await collectJson(aiService, {
-    messages: generateAlignedChildrenMessages({ ...payload, parentItem, group, suggestions }).concat(payload.originalPlanContext ? [{ role: 'user', content: payload.originalPlanContext.trim() }] : []),
-    temperature: 0.7,
-    normalizer: (value) => normalizeChildrenResponse(value, new Set(), parentItem.id),
-    validator: validateChildrenOutline,
-    progressCallback: (message) => log(message, progress),
-    progressLabel: `章节 ${parentItem.title || '未命名章节'} 子目录`,
-    failureMessage: '模型返回的目录数据格式无效',
-  });
-  return response;
-}
-
-async function buildAligned(aiService, payload, groups, suggestions, log, progressRange = { start: 30, end: 75 }) {
+async function buildAligned(aiService, payload, groups, suggestions, log, range) {
   let top = buildTopLevelOutlineFromGroups(groups);
-  if (payload.confirmRoots) top = await payload.confirmRoots(top);
-  const selectedGroups = groups.filter((group, index) => top.some(item => item.title === buildTopLevelOutlineFromGroups(groups)[index]?.title));
-  validateAlignedTopLevelMapping(top, selectedGroups);
-  const assembled = [];
-  for (const [index, item] of top.entries()) {
-    const progress = progressRange.start + Math.round((index / Math.max(top.length, 1)) * (progressRange.end - progressRange.start));
-    log(`正在生成第 ${index + 1}/${top.length} 个${payload.mode === 'response-file' ? '技术文件目录大类' : '评分大类'}的二三级目录：${item.title || '未命名章节'}。`, progress);
-    const childrenResponse = await generateAlignedChildrenForGroup(aiService, payload, item, groups.find((group, i) => buildTopLevelOutlineFromGroups(groups)[i]?.title === item.title) || groups[index], suggestions, log, progress);
-    const children = childrenResponse.children || [];
-    assembled.push({ ...item, ...(children.length ? { children } : {}) });
-  }
-  log(`${payload.mode === 'response-file' ? '响应文件目录' : '评分项对齐目录'}生成完成，正在整理目录编号。`, progressRange.end);
-  const outline = normalizeOutlineResponse({ outline: renumber(assembled) }, new Set());
-  validateCompleteOutline(outline);
-  validateAlignedTopLevelMapping(outline.outline || [], selectedGroups);
-  return outline;
+  if (payload.confirmRoots) top = await payload.confirmRoots(top, groups);
+  const selected = new Set(top.map(root => root.source_requirement_id));
+  validateAlignedTopLevelMapping(top, groups.filter(group => selected.has(group.requirement_id)));
+  return generateBranches(aiService, payload, top, groups, suggestions, log, range);
 }
 
 async function alignedWorkflow(aiService, payload, log) {
@@ -994,13 +1042,20 @@ async function alignedWorkflow(aiService, payload, log) {
   }
 
   const suggestions = firstReview.suggestions?.length ? firstReview.suggestions : [`请保持一级目录与${sourceLabel}标题完全一致，并补全各大类下遗漏的细项。`];
-  log(`目录审核未通过，正在根据修改建议重新提取${sourceLabel}并重新生成目录。`, 88);
-  if (payload.confirmReview && !await payload.confirmReview(suggestions)) return first;
+  log('目录审核建议：' + suggestions.join('；'), 83);
+  if (payload.confirmReview) {
+    const ids = await payload.confirmReview(firstReview, first);
+    if (!ids) return first;
+    const revised = await generateBranches(aiService, payload, first.outline, groups, firstReview.issues?.length ? firstReview.issues : suggestions, log, { start: 85, end: 95 }, ids);
+    const review = await reviewAlignedOutline(aiService, payload, groups, revised, log, '最终审核', 97);
+    log(review.passed ? '最终审核通过。' : '最终审核建议：' + review.suggestions.join('；'), 98);
+    return revised;
+  }
   let revisedGroups = groups;
   let second;
   try {
     log(`正在根据审核建议重新提取${sourceLabel}。`, 90);
-    if (!payload.confirmRoots) revisedGroups = await extractRequirementGroups(aiService, payload.requirements, suggestions, log, payload.mode);
+    revisedGroups = await extractRequirementGroups(aiService, payload.requirements, suggestions, log, payload.mode);
     second = await buildAligned(aiService, payload, revisedGroups, suggestions, log, { start: 91, end: 96 });
   } catch (error) {
     if (aiService.isStopped?.()) throw error;
@@ -1068,24 +1123,6 @@ async function enhanceOutlineWithKnowledgeAdditions(aiService, payload, outline,
   return enhanced;
 }
 
-async function generateScopedOutline(aiService, scope, storedPlan, workspaceStore, taskControl, log, originalPlanContext) {
-  const requirements = storedPlan.responseFileRequirements || storedPlan.bidAnalysisTasks?.responseFileRequirements?.content;
-  if (!requirements?.trim()) throw new Error('请先重新运行招标文件解析，提取当前范围的响应文件要求');
-  log('按所选成册范围生成响应文件目录。', 20);
-  const result = await collectJson(aiService, {
-    messages: [{ role: 'system', content: `${scopeInstruction(scope)}\n生成完整三级目录，只返回 JSON：{"outline":[{"id":"1","title":"章节名","description":"本章响应内容和应填资料","children":[{"id":"1.1","title":"子章节","description":"内容要求","children":[{"id":"1.1.1","title":"具体表单或内容","description":"填写或编制说明"}]}]}]}。尊重招标原表名称；每个一级章节都有具体子章节，避免重复和混入不属于本册的内容。${scope === 'complete' ? '\n为每级节点填写 section_purpose，只能取 technical（技术方案正文，包括施工组织设计、部署实施等）、business（商务、资信、业绩和投标表单）、pricing（报价）、general（封面、目录和混合容器）。按招标文件中实际用途分类，不能只看标题；技术节点的正文可参考原技术方案，商务和报价节点禁止沿用原方案。' : ''}` },
-      { role: 'user', content: `项目概述：${storedPlan.projectOverview || '未提供'}\n本次响应文件要求：\n${requirements}${originalPlanContext}` }],
-    temperature: 0.2, signal: taskControl?.signal,
-    normalizer: (value) => normalizeOutlineResponse(value, new Set()), validator: validateCompleteOutline,
-    progressLabel: '响应文件目录', failureMessage: '响应文件目录结构无效，请重试',
-  });
-  await taskControl?.checkpoint?.();
-  const plan = workspaceStore.updateTechnicalPlan({ outlineMode: 'response-file', outlineData: { ...result, project_overview: storedPlan.projectOverview || '' },
-    generationSettingsSnapshot: { minimumWords: Number(storedPlan.contentGenerationOptions?.minimumWords || 0), maximumWords: Number(storedPlan.contentGenerationOptions?.maximumWords || 0), sectionWords: Number(storedPlan.contentGenerationOptions?.sectionWords || 0), bidGenerationScope: scope },
-    globalFactsTask: undefined, globalFacts: [], contentGenerationTask: undefined, contentGenerationSections: {}, contentGenerationPlans: {}, contentGenerationRuntime: undefined });
-  return plan;
-}
-
 async function runOutlineGenerationTask({ documentPath, aiService, workspaceStore, knowledgeBaseService, updateTask, payload, taskControl }) {
   const requestJson = aiService.collectJsonResponse || aiService.requestJson;
   const controlledAiService = {
@@ -1101,6 +1138,7 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
   let logs = ['开始生成目录。'];
   let currentProgress = 5;
   function log(message, progress = currentProgress) {
+    if (taskControl?.isStopRequested?.()) return;
     currentProgress = Math.max(currentProgress, Math.min(progress, 99));
     logs = [...logs, message];
     const technicalPlan = workspaceStore.updateTechnicalPlan({ outlineGenerationTask: updateTask({ status: 'running', progress: currentProgress, logs }) });
@@ -1117,7 +1155,7 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
     if (missing.length) throw Error('请先完成关键招标文件解析项：'+missing.join('、'));
     const options = storedPlan.contentGenerationOptions || {};
     const outline = await require('./documentOutlineTask.cjs').generateDocumentOutline({
-      file:documentPath, plan:storedPlan, aiService:controlledAiService, taskControl, log,
+      file:documentPath, plan:storedPlan, store:workspaceStore, aiService:controlledAiService, taskControl, log,
       tender:scope === 'business' ? '' : workspaceStore.readTenderMarkdownForGeneration?.(),
       knowledge:()=>renderKnowledgeItemsForPrompt(loadOutlineKnowledgeItems(knowledgeBaseService,usableIds,log)),
     });
@@ -1134,15 +1172,21 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
     return;
   }
   const originalPlan = readGenerationOriginalPlan(storedPlan, workspaceStore);
-  const originalPlanHeadings = originalPlan.split(/\r?\n/).filter((line) => /^\s*#{1,6}\s+\S/.test(line)).join('\n');
-  const originalPlanContext = originalPlan ? '\n\n原技术方案（仅供技术章节组织参考，保留相关内容并补齐缺项。招标规定目录、表单和评分项优先。不要把原方案内容当作招标要求或纳入商务、资信、报价章节）：\n'
-    + (originalPlanHeadings || originalPlan).slice(0, 12000) : '';
+  const original = originalOutlineContext(originalPlan, log);
   if (scope !== 'technical') {
-    const basis = storedPlan.tenderFile?.writing && scope === 'complete' ? '\n' + workspaceStore.readTenderMarkdownForGeneration() : '';
-    const plan = await generateScopedOutline(controlledAiService, scope, storedPlan, workspaceStore, taskControl, log, originalPlanContext + basis);
-    const done = updateTask({ status: 'success', progress: 100, logs: ['响应文件目录生成完成。'] });
-    const saved = workspaceStore.updateTechnicalPlan({ outlineGenerationTask: done });
-    updateTask(done, saved || plan);
+    const outline = await require('./bidBookOutline.cjs').generateBook({
+      aiService:controlledAiService, scope, plan:storedPlan, store:workspaceStore, taskControl, log, original:original.overview,
+    });
+    const options = storedPlan.contentGenerationOptions || {};
+    const done = updateTask({status:'success',progress:100,logs:[...logs,'已应用核对后的整册目录。']});
+    const saved = workspaceStore.updateTechnicalPlan({
+      outlineMode:'response-file', outlineData:{outline,project_name:storedPlan.projectName,project_overview:storedPlan.projectOverview || ''},
+      generationSettingsSnapshot:{minimumWords:Number(options.minimumWords || 0),maximumWords:Number(options.maximumWords || 0),
+        sectionWords:Number(options.sectionWords || 0),bidGenerationScope:scope},
+      globalFactsTask:undefined,globalFacts:[],contentGenerationTask:undefined,contentGenerationSections:{},
+      contentGenerationPlans:{},contentGenerationRuntime:undefined,outlineGenerationTask:done,
+    });
+    updateTask(done,saved);
     return;
   }
   const overview = storedPlan.projectOverview || '';
@@ -1174,30 +1218,45 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
     reference_knowledge_document_ids: referenceKnowledgeDocumentIds,
   };
   taskPayload.noTechnicalScoreMode = technicalScoreMissing;
+  const tender = storedPlan.tenderFile?.writing || technicalScoreMissing
+    ? String(workspaceStore.readTenderMarkdownForGeneration?.() || '') : '';
   if (storedPlan.tenderFile?.writing) {
-    taskPayload.requirements += '\n\n' + workspaceStore.readTenderMarkdownForGeneration();
+    taskPayload.requirements += '\n\n' + tender;
   } else if (payload.mode === 'free' && technicalScoreMissing) {
-    const tenderContent = String(workspaceStore.readTenderMarkdownForGeneration?.() || '').trim();
+    const tenderContent = tender.trim();
     if (tenderContent) taskPayload.requirements += '\n\n招标文件中的技术要求（只使用明确要求，不得编造评分项）：\n' + tenderContent;
   }
   if (!storedPlan.tenderFile?.writing && payload.mode === 'response-file' && responseFileAvailable) taskPayload.requirements = responseFileRequirements;
-  taskPayload.originalPlanContext = originalPlanContext;
+  taskPayload.originalPlanContext = original.overview;
+  taskPayload.originalBranchContext = original.branch;
+  taskPayload.points = technicalPoints(storedPlan, tender, technicalScoreMissing);
+  taskPayload.branchLimit = Math.floor(Number(storedPlan.contentGenerationOptions?.contentConcurrency));
+  taskPayload.checkpoint = taskControl?.checkpoint?.bind(taskControl);
   if (taskControl?.ask) {
-    let confirmedRoots = null;
-    taskPayload.confirmRoots = async (items) => {
-      if (confirmedRoots) return confirmedRoots;
+    taskPayload.ask = taskControl.ask.bind(taskControl);
+    taskPayload.confirmRoots = async (roots, groups = []) => {
+      const { items, owners } = planRoots(roots, groups, taskPayload.points);
+      const { minimumWords, maximumWords, sectionWords } = taskPayload;
       log('一级目录已生成，等待确认；确认后继续生成二三级目录。', 25);
-      const answer = await taskControl.ask({ id: `roots-${Date.now()}`, message: '选择需要保留的技术章节，确认后继续生成二三级目录。', editable: payload.mode === 'free', items });
+      const answer = await taskControl.ask({
+        id: 'roots-' + randomUUID(), message: '选择需要保留的技术章节，确认后继续生成二三级目录。',
+        editable: payload.mode === 'free', items, budget: { minimumWords, maximumWords, sectionWords },
+      });
       if (answer.instructions?.trim()) taskPayload.requirements += '\n用户补充要求：' + answer.instructions.trim();
-      confirmedRoots = answer.items;
-      taskPayload.approvedRoots = confirmedRoots;
-      return confirmedRoots;
+      return confirmPlan(taskPayload, items, owners, answer);
     };
-    taskPayload.confirmReview = async (suggestions) => {
-      const answer = await taskControl.ask({ id: `review-${Date.now()}`, message: '目录审核发现以下问题：' + suggestions.join('；') + '。选择重新细化时将保留已确认的一级目录。', allowRevise: true });
+    taskPayload.confirmReview = async (review, first) => {
+      const revisionItems = reviewItems(first.outline, review);
+      const answer = await taskControl.ask({
+        id: 'review-' + randomUUID(), message: review.suggestions.join('；') || '审核未通过，请选择需要重新细化的章节。',
+        allowRevise: true, revisionItems,
+      });
       if (answer.action === 'stop') throw new Error('用户选择结束任务。');
+      if (answer.action !== 'revise') return;
       if (answer.instructions?.trim()) taskPayload.requirements += '\n用户补充要求：' + answer.instructions.trim();
-      return answer.action === 'revise';
+      const ids = answer.selectedIds || revisionItems.filter(item => item.recommended).map(item => item.id);
+      log(`将更新 ${ids.length} 章，保留 ${revisionItems.length - ids.length} 章。`, 84);
+      return ids;
     };
     if (technicalScoreMissing) {
       log('未提取到明确的技术评分项，等待确认生成依据。', 6);
@@ -1212,6 +1271,14 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
   const knowledgeItems = loadOutlineKnowledgeItems(knowledgeBaseService, usableIds, log);
   outline = await enhanceOutlineWithKnowledgeAdditions(controlledAiService, taskPayload, outline, knowledgeItems, log);
   await taskControl?.checkpoint?.();
+  validateCompleteOutline(outline);
+  checkSiblings(outline.outline);
+  const outlineReport = planReport(taskPayload, outline.outline);
+  const missing = outlineReport.points.filter(point => !point.chapters.length);
+  if (outlineReport.points.length) logs.push(`共 ${outlineReport.points.length} 条细项，${missing.length} 条尚未关联末级章节。请在目录中核对，正文证据另行检查。`);
+  for (const {title, target, actual} of outlineReport.chapters) {
+    if (target && Math.abs(target - actual) >= Math.max(2, target * 0.3)) logs.push(`「${title}」建议约 ${target} 节，实际 ${actual} 节。请结合材料核对篇幅。`);
+  }
   technicalPlan = workspaceStore.updateTechnicalPlan({
     outlineMode: payload.mode,
     referenceKnowledgeDocumentIds,
@@ -1227,9 +1294,9 @@ async function runOutlineGenerationTask({ documentPath, aiService, workspaceStor
     contentGenerationSections: {},
     contentGenerationPlans: {},
     contentGenerationRuntime: undefined,
-    outlineGenerationTask: updateTask({ status: 'success', progress: 100, logs: [...logs, '目录生成完成。'] }),
+    outlineGenerationTask: updateTask({ status: 'success', progress: 100, stats: { outlineReport }, logs: [...logs, '目录生成完成。'] }),
   });
-  updateTask({ status: 'success', progress: 100, logs: [...logs, '目录生成完成。'] }, technicalPlan);
+  updateTask({ status: 'success', progress: 100, stats: { outlineReport }, logs: [...logs, '目录生成完成。'] }, technicalPlan);
 }
 
 module.exports = {

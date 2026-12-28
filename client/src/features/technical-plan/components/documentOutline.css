@@ -50,3 +50,12 @@
   .document-outline-panels { grid-template-columns: 1fr; grid-template-rows: repeat(2,minmax(180px,1fr)); gap: 10px; min-height: 370px; }
   .document-outline-panels .document-outline-browser { padding: 8px; gap: 6px; }
 }
+
+.bid-book-dialog .document-outline-list button span small { display: block; margin-top: 2px; }
+.bid-book-dialog .document-outline-editor select {
+  font: inherit; padding: 9px; background: var(--yb-control-bg); color: var(--yb-text);
+  border: 1px solid var(--yb-control-border); border-radius: 6px;
+}
+.bid-book-evidence { padding: 12px; border-radius: 8px; background: var(--yb-control-bg); }
+.bid-book-evidence small { display: block; color: var(--yb-primary); margin-bottom: 4px; }
+.bid-book-evidence p { white-space: pre-wrap; }

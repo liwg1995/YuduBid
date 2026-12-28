@@ -10,6 +10,7 @@ const path = require('node:path');
 const { shouldIncludePrerelease } = require('../services/releaseMetadataService.cjs');
 const { fetchLatestReleaseInfo, fetchReleaseHistory } = require('../services/releaseCatalogService.cjs');
 const { BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { setAppIcon } = require('../services/appIconService.cjs');
 const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerAgentIpc } = require('./agentIpc.cjs');
 const { registerBidOpportunityIpc } = require('./bidOpportunityIpc.cjs');
@@ -817,6 +818,10 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   });
 
   ipcMain.handle('app:get-version', () => app.getVersion());
+  ipcMain.handle('app:set-icon', (event, name) => {
+    if (event.senderFrame !== event.sender.mainFrame) return false;
+    return setAppIcon(BrowserWindow.fromWebContents(event.sender), name);
+  });
 
   ipcMain.handle('app:open-external', async (_event, url) => {
     const externalUrl = normalizeExternalUrl(url);

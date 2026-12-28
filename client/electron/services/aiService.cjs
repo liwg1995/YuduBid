@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { nativeImage } = require('electron');
-const { normalizeChatMessages } = require('../utils/normalizeChatMessages.cjs');
+const { normalizeChatMessages, textInputTokenLimit } = require('../utils/normalizeChatMessages.cjs');
 const { getAiLogsDir, getGeneratedImagesDir } = require('../utils/paths.cjs');
 const {
   isRetryableHttpStatus,
@@ -29,7 +29,7 @@ const {
   fetchRemoteWithTimeout,
   readResponseBuffer,
 } = require('../utils/secureHttp.cjs');
-const { bindAiRequestActivity, isBidTask, wantsUsage, notifyAiUsage, notifyAiRequestStart, notifyAiResponse, notifyAiRetry } = require('../utils/aiRequestActivity.cjs');
+const { bindAiRequestActivity, isBidTask, wantsUsage, notifyAiUsage, notifyAiQueueWait, notifyAiRequestStart, notifyAiResponse, notifyAiRetry } = require('../utils/aiRequestActivity.cjs');
 
 const AI_REQUEST_TIMEOUT_MS = 300000;
 const GENERATED_IMAGE_MAX_BYTES = 32 * 1024 * 1024;
@@ -78,28 +78,52 @@ const SENSENOVA_OUTPUT_LIMITS = {
   'glm-5.2': 131072,
   'kimi-k3': 131072,
 };
-const textRequestQueue = { active: 0, pending: [] };
+const textRequestQueue = { active: 0, pending: [], interactiveCount: 0, lastPriority: false };
 
-function runWithTextRequestSlot(limit, signal, runner) {
+function takeTextRequest(index) {
+  const [entry] = textRequestQueue.pending.splice(index, 1);
+  if (entry.interactive) textRequestQueue.interactiveCount -= 1;
+  return entry;
+}
+
+function runWithTextRequestSlot(limit, signal, runner, interactive) {
   const maxActive = Math.max(1, Math.min(100, Number(limit) || 10));
   return new Promise((resolve, reject) => {
-    const entry = { maxActive, signal, runner: bindAiRequestActivity(bindRoutingBudget(runner)), resolve, reject };
+    const queuedAt = performance.now();
+    const start = bindAiRequestActivity(bindRoutingBudget(() => {
+      if (signal?.aborted) throw new Error('AI 请求已取消');
+      notifyAiQueueWait(Math.round(performance.now() - queuedAt));
+      return runner();
+    }));
+    const entry = { maxActive, signal, runner: start, resolve, reject, interactive };
     const abort = () => {
       const index = textRequestQueue.pending.indexOf(entry);
-      if (index >= 0) textRequestQueue.pending.splice(index, 1);
+      if (index >= 0) {
+        takeTextRequest(index);
+        pumpTextRequestQueue();
+      }
       reject(new Error('AI 请求已取消'));
     };
     entry.abort = abort;
     if (signal?.aborted) return abort();
     signal?.addEventListener('abort', abort, { once: true });
     textRequestQueue.pending.push(entry);
+    if (interactive) textRequestQueue.interactiveCount += 1;
     pumpTextRequestQueue();
   });
 }
 
 function pumpTextRequestQueue() {
+  if (!textRequestQueue.active && !textRequestQueue.pending.length) textRequestQueue.lastPriority = false;
   while (textRequestQueue.pending.length && textRequestQueue.active < textRequestQueue.pending[0].maxActive) {
-    const entry = textRequestQueue.pending.shift();
+    // 单次人工建议可以提前一次。下一空位留给已排队的批任务，各自仍按入队顺序执行。
+    const { pending, active, lastPriority, interactiveCount } = textRequestQueue;
+    // 纯批量队列直接取首项。两类同时等待时，只检查另一类的首项，避免同类越序。
+    const mixed = interactiveCount > 0 && interactiveCount < pending.length;
+    const next = mixed && pending[0].interactive === lastPriority
+      ? pending.findIndex(job => job.interactive !== lastPriority) : 0;
+    const entry = takeTextRequest(active < pending[next].maxActive ? next : 0);
+    textRequestQueue.lastPriority = entry.interactive;
     entry.signal?.removeEventListener('abort', entry.abort);
     if (entry.signal?.aborted) {
       entry.reject(new Error('AI 请求已取消'));
@@ -281,8 +305,7 @@ function checkTextContextLimit(messages, profile, request) {
     ? message.content.length
     : Array.isArray(message.content) ? message.content.reduce((length, part) => length + String(part?.text || '').length, 0) : 0), 0);
   const estimatedTokens = Math.ceil(characters / 2) + (hasImageContent(messages) ? 1024 : 0);
-  const reservedOutput = Math.min(Number(profile.output_token_limit) || 1024, Math.floor(limit / 2));
-  if (estimatedTokens + reservedOutput > limit) {
+  if (estimatedTokens > textInputTokenLimit(limit, profile.output_token_limit)) {
     throw new Error(`本次输入约 ${estimatedTokens} Token，连同预留输出已超过上下文上限 ${limit}。请缩减资料或分批处理；内容未被自动截断。`);
   }
 }
@@ -377,13 +400,18 @@ async function downloadImage(url, signal) {
   };
 }
 
-function saveGeneratedImage(app, image) {
+async function saveGeneratedImage(app, image) {
   const imagesDir = getGeneratedImagesDir(app);
-  fs.mkdirSync(imagesDir, { recursive: true });
   const extension = imageExtensionFromBuffer(image.buffer);
+  await fs.promises.mkdir(imagesDir, { recursive: true });
   const fileName = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}.${extension}`;
   const filePath = path.join(imagesDir, fileName);
-  fs.writeFileSync(filePath, image.buffer);
+  try {
+    await fs.promises.writeFile(filePath, image.buffer, { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') await fs.promises.unlink(filePath).catch(() => {});
+    throw error;
+  }
   return {
     asset_url: `yibiao-asset://generated-images/${encodeURIComponent(fileName)}`,
     file_path: filePath,
@@ -763,6 +791,7 @@ async function collectJsonResponseWithConfig(app, config, request, usageStatsSto
     let responseMeta = null;
     const content = await chatWithConfig(app, config, {
       messages: request.messages,
+      interactive: request.interactive,
       temperature,
       response_format: responseFormat,
       output_token_limit: request.output_token_limit,
@@ -944,7 +973,7 @@ async function readChatResponse(response, onChunk, onDelta) {
   }
   if (pending) consume(pending);
   if (!parsedChunks) throw Error('流式响应没有可解析的数据，请改用普通请求重试');
-  return { data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, reasoningChars:reasoning.length, finishReason };
+  return { streamed:true, data: { choices: [{ message: { content }, finish_reason: finishReason }], usage }, content, reasoningChars:reasoning.length, finishReason };
 }
 
 async function fetchChatCompletion(app, config, body, options = {}) {
@@ -1029,6 +1058,9 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
     const result = await runWithTextRequestSlot(profile.concurrency_limit, request.signal, () => runWithAiRetry(async () => {
       const timeout = createOperationTimeout(timeoutMs, request.signal, firstResponseMs);
       notifyAiRequestStart();
+      // 各并发请求独立计时。排队、响应头、SSE 心跳和思考内容都不算首段正文。
+      const started = bidStream && request.measureFirstText ? performance.now() : undefined;
+      let firstTextMs;
       try {
         let response = await timeout.run(fetchChatCompletion(app, config, requestBody, { signal: timeout.signal,protocol }));
         if(!firstResponseMs)timeout.touch();
@@ -1065,6 +1097,9 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         // SSE 心跳、角色与用量事件不能无限延长等待。两个协议的回调均返回累计正文和思考内容。
         let received = 0;
         const onDelta = delta => {
+          if (started !== undefined && firstTextMs === undefined && typeof delta.content === 'string' && delta.content.trim()) {
+            firstTextMs = Math.round(performance.now() - started);
+          }
           const size = (delta.content?.length || 0) + (delta.reasoning?.length || 0);
           if (size > received) activity();
           received = size;
@@ -1072,7 +1107,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         };
         const read = protocol === 'responses' ? responsesApi.readResponse : readChatResponse;
         const parsed = await timeout.run(read(response, bidStream ? undefined : activity, bidStream ? onDelta : request.streamCallback));
-        notifyAiUsage(parsed.data?.usage);
+        notifyAiUsage(parsed.data?.usage, parsed.streamed ? firstTextMs : undefined);
         if (typeof parsed.content !== 'string' || !parsed.content.trim()) {
           console.warn('[ai-empty-output]', JSON.stringify({model:config.model_name,provider:config.text_model_provider,finishReason:parsed.finishReason||'unknown',reasoningChars:parsed.reasoningChars||0}));
           const emptyError = new Error('模型服务返回空正文，自动重试仍未取得有效内容，请稍后重试本次操作。');
@@ -1100,7 +1135,7 @@ async function chatWithConfig(app, config, request, usageStatsStore) {
         const reason = error?.code === 'AI_EMPTY_OUTPUT' ? '模型返回空正文' : '请求暂时失败';
         return emitProgress(request.progressCallback, `${logTitle}：${reason}，正在重试第 ${attempt + 1}/${maxAttempts} 次请求。`);
       },
-    }));
+    }), request.interactive === true);
     responseData = result.data;
     const content = result.content;
     request.responseMetaCallback?.({ finishReason: result.finishReason || '', outputChars: content.length, usage:responseData?.usage, model:config.model_name, provider:config.text_model_provider });
@@ -1365,7 +1400,7 @@ async function generateOpenAICompatibleImage(app, config, request, provider) {
       throw new Error(`${meta.label}生图未返回图片数据`);
     }
 
-    const saved = saveGeneratedImage(app, image);
+    const saved = await saveGeneratedImage(app, image);
     writeAiLog(app, config, {
       request_id: requestId,
       log_title: logTitle,
@@ -1439,7 +1474,7 @@ async function generateGoogleImage(app, config, request) {
       throw new Error('Google AI Studio 生图未返回图片数据');
     }
 
-    const saved = saveGeneratedImage(app, {
+    const saved = await saveGeneratedImage(app, {
       buffer: Buffer.from(inlineData.data, 'base64'),
       mime_type: inlineData.mimeType || inlineData.mime_type || 'image/png',
     });
@@ -1524,7 +1559,7 @@ async function generateOllamaImage(app, config, request) {
   const imageConfig = config.image_model || {};
   if (!imageConfig.model_name) throw new Error('请先填写 Ollama 生图模型名称');
   const image = await runOllamaImageCommand(imageConfig.model_name, normalizeImagePrompt(request), request.signal);
-  const saved = saveGeneratedImage(app, image);
+  const saved = await saveGeneratedImage(app, image);
   return { success: true, title: request.title || '', ...saved };
 }
 
@@ -1609,7 +1644,7 @@ async function generateComfyUiImage(app, config, request) {
   const imageResponse = await fetch(`${baseUrl}/view?${params}`, { signal: timedSignal(30000) });
   if (!imageResponse.ok) throw new Error(`读取 ComfyUI 图片失败（HTTP ${imageResponse.status}）`);
   const contentType = imageResponse.headers.get('content-type') || 'image/png';
-  const saved = saveGeneratedImage(app, { buffer: Buffer.from(await imageResponse.arrayBuffer()), mime_type: contentType.split(';')[0] });
+  const saved = await saveGeneratedImage(app, { buffer: Buffer.from(await imageResponse.arrayBuffer()), mime_type: contentType.split(';')[0] });
   return { success: true, title: request.title || '', ...saved };
 }
 

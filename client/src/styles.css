@@ -39,8 +39,6 @@
   --yb-action-gradient: linear-gradient(135deg, #2174fd 0%, #4d5be8 100%);
   --yb-action-hover-gradient: linear-gradient(135deg, #4098fc 0%, #5b54d3 100%);
   --yb-action-shadow: 0 18px 38px rgba(33, 116, 253, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.2) inset;
-  --yb-logo-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.96), rgba(232, 244, 255, 0.78));
-  --yb-logo-border: rgba(217, 229, 248, 0.95);
   --yb-logo-shadow: 0 14px 30px rgba(33, 116, 253, 0.14);
   --yb-theme-switcher-bg: rgba(255, 255, 255, 0.78);
   --yb-theme-switcher-border: rgba(220, 223, 230, 0.88);
@@ -782,8 +780,6 @@ input:is([type="date"], [type="datetime-local"], [type="month"], [type="time"]):
   --yb-action-gradient: linear-gradient(135deg, #8d5cf6 0%, #b86af8 52%, #40d9c6 100%);
   --yb-action-hover-gradient: linear-gradient(135deg, #7f4ff0 0%, #a95cf4 50%, #31cdbc 100%);
   --yb-action-shadow: 0 20px 42px rgba(141, 92, 246, 0.28), 0 10px 30px rgba(81, 220, 200, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.28) inset;
-  --yb-logo-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.88), rgba(231, 255, 250, 0.78));
-  --yb-logo-border: rgba(206, 244, 237, 0.95);
   --yb-logo-shadow: 0 16px 34px rgba(141, 92, 246, 0.18), 0 8px 22px rgba(81, 220, 200, 0.14);
   --yb-theme-switcher-bg: rgba(255, 255, 255, 0.66);
   --yb-theme-switcher-border: rgba(232, 228, 240, 0.9);
@@ -827,8 +823,6 @@ input:is([type="date"], [type="datetime-local"], [type="month"], [type="time"]):
   --yb-action-gradient: linear-gradient(135deg, #6f9cff 0%, #8d7cff 54%, #37d8c5 100%);
   --yb-action-hover-gradient: linear-gradient(135deg, #85adff 0%, #9c8dff 52%, #4de3d3 100%);
   --yb-action-shadow: 0 20px 44px rgba(0, 0, 0, 0.42), 0 12px 34px rgba(77, 227, 211, 0.16), 0 0 0 1px rgba(219, 238, 255, 0.22) inset;
-  --yb-logo-bg: linear-gradient(145deg, rgba(30, 42, 66, 0.98), rgba(13, 24, 42, 0.96));
-  --yb-logo-border: rgba(97, 122, 168, 0.82);
   --yb-logo-shadow: 0 16px 38px rgba(0, 0, 0, 0.38), 0 8px 24px rgba(77, 227, 211, 0.1);
   --yb-theme-switcher-bg: rgba(15, 23, 37, 0.86);
   --yb-theme-switcher-border: rgba(71, 88, 122, 0.88);
@@ -1054,14 +1048,16 @@ button {
 
 .startup-brand {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 50px auto;
+  align-items: center;
+  gap: 12px;
 }
 
-.startup-brand span {
-  color: var(--yb-text-muted);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.2em;
+.startup-logo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 
 .startup-brand strong {
@@ -1119,7 +1115,7 @@ button {
   transition: width 140ms ease;
 }
 
-.startup-modern-logo, .startup-modern-kicker, .startup-modern-visual { display: none; }
+.startup-modern-kicker, .startup-modern-visual { display: none; }
 
 :root[data-ui-appearance="modern"][data-ui-theme] .startup-splash { background: radial-gradient(circle at 74% 28%, #38366d73, transparent 33%), radial-gradient(circle at 18% 78%, #16576a55, transparent 38%), linear-gradient(135deg, #0a1020, #111b2d 62%, #0b1726); }
 :root[data-ui-appearance="modern"][data-ui-theme] .startup-splash::before { inset: 6% 10%; border: 1px solid #61709820; border-radius: 50%; background: none; box-shadow: 0 0 0 90px #7182ba09, 0 0 0 180px #7182ba06; animation: none; }
@@ -1127,9 +1123,7 @@ button {
 :root[data-ui-appearance="modern"] .startup-particle-field { display: none; }
 :root[data-ui-appearance="modern"][data-ui-theme] .startup-card { position: relative; grid-template-columns: minmax(0, 1fr) 235px; width: min(760px, calc(100vw - 48px)); gap: 18px 26px; border: 1px solid #69659e; border-radius: 17px; padding: 27px 30px 26px; background: linear-gradient(125deg, #1b2942f5, #19243af2); box-shadow: 0 30px 95px #020713b0, 0 0 0 1px #c0b4ff18 inset, 0 0 75px #6456af28; backdrop-filter: blur(22px); }
 :root[data-ui-appearance="modern"] .startup-card::before { content: none; }
-:root[data-ui-appearance="modern"] .startup-brand { display: grid; grid-column: 1 / -1; grid-template-columns: 38px auto; gap: 1px 10px; align-items: center; }
-:root[data-ui-appearance="modern"] .startup-modern-logo { display: block; width: 38px; height: 38px; grid-row: 1 / 3; border-radius: 9px; object-fit: contain; }
-:root[data-ui-appearance="modern"] .startup-brand span { color: #a9a0e4; font-size: 10px; letter-spacing: .13em; }
+:root[data-ui-appearance="modern"] .startup-brand { grid-column: 1 / -1; grid-template-columns: 38px auto; gap: 10px; }
 :root[data-ui-appearance="modern"] .startup-brand strong { color: #f3f1ff; font-size: 15px; }
 :root[data-ui-appearance="modern"] .startup-copy { align-self: center; }
 :root[data-ui-appearance="modern"] .startup-modern-kicker { display: block; margin-bottom: 10px; color: #b1a7ef; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
@@ -1727,11 +1721,7 @@ button {
   height: 50px;
   flex: 0 0 50px;
   place-items: center;
-  overflow: hidden;
-  padding: 3px;
-  background: var(--yb-logo-bg);
-  border: 1px solid var(--yb-logo-border);
-  border-radius: 18px;
+  border-radius: 26%;
   box-shadow: var(--yb-logo-shadow);
   transition: border-radius 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
@@ -1741,21 +1731,11 @@ button {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  border-radius: 14px;
 }
 
 .brand-copy {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: 4px;
   white-space: nowrap;
-}
-
-.brand-copy span {
-  color: var(--yb-text-muted);
-  font-size: 12px;
-  letter-spacing: 0.18em;
 }
 
 .brand-copy strong {
@@ -1778,7 +1758,6 @@ button {
   width: 48px;
   height: 48px;
   flex-basis: 48px;
-  border-radius: 17px;
 }
 
 .collapse-button {
@@ -2049,16 +2028,11 @@ button {
   width: 36px;
   height: 36px;
   flex-basis: 36px;
-  padding: 2px;
-  border-radius: 12px;
 }
 
-.sidebar.is-compact .brand-mark img {
-  border-radius: 10px;
-}
-
-.sidebar.is-compact .brand-copy {
-  gap: 1px;
+.sidebar.is-compact .brand-copy strong {
+  font-size: 13px;
+  letter-spacing: 0;
 }
 
 .sidebar.is-compact .collapse-button {
@@ -2098,7 +2072,7 @@ button {
   display: none;
 }
 
-.sidebar.is-compact :is(.nav-group-trigger span, .nav-copy strong, .settings-copy strong, .brand-copy strong) {
+.sidebar.is-compact :is(.nav-group-trigger span, .nav-copy strong, .settings-copy strong) {
   font-size: 14px;
 }
 
@@ -10408,7 +10382,6 @@ button {
 :root:where([data-ui-theme="aurora"], [data-ui-theme="dark"]) .app-shell :where(
   .nav-copy small,
   .settings-copy small,
-  .brand-copy span,
   .settings-row-copy span,
   .empty-copy,
   .muted,

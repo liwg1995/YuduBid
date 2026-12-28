@@ -29,7 +29,7 @@
 .modern-shell :is(.modern-workflow-command, .modern-docked-action) { font: inherit; }
 .modern-shell :where(button, input, select, textarea) { transition: background-color .16s ease, border-color .16s ease, color .16s ease; }
 .modern-rail { z-index: 2; display: flex; flex: 0 0 74px; flex-direction: column; align-items: center; gap: 13px; padding: 46px 5px 10px; background: #0a101b; border-right: 1px solid #1b2637; }
-.modern-rail-brand { display: grid; width: 46px; height: 46px; flex: 0 0 46px; place-items: center; overflow: hidden; border-radius: 12px; background: #182238; }
+.modern-rail-brand { display: grid; width: 46px; height: 46px; flex: 0 0 46px; place-items: center; }
 .modern-rail-brand img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .modern-rail-items { display: flex; width: 100%; min-height: 0; flex: 1; flex-direction: column; align-items: center; gap: 5px; overflow-y: auto; overflow-x: hidden; }
 .modern-rail button { display: flex; width: 62px; min-height: 52px; height: 52px; flex: 0 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; border-radius: 9px; color: #8999b7; background: transparent; cursor: pointer; transition: color .18s ease, background-color .18s ease; }
@@ -43,7 +43,6 @@
 .modern-navigation.is-hidden { width: 0; flex-basis: 0; overflow: hidden; border-right: 0; padding: 0; opacity: 0; pointer-events: none; }
 .modern-navigation-backdrop { display: none; }
 .modern-navigation-brand { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 24px; }
-.modern-navigation-brand span { color: #9f9bff; font-size: 10px; font-weight: 800; letter-spacing: .24em; }
 .modern-navigation-brand strong { font-size: 15px; letter-spacing: -.03em; white-space: nowrap; }
 .modern-navigation-brand small, .modern-navigation-bottom small { color: #77869d; font-size: 11px; }
 .modern-navigation-label { padding: 0 9px 13px; color: #8e9bb3; font-size: 11px; }

@@ -10,6 +10,7 @@ const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 const { listBusinessForms, extractBusinessForms, listMarkdownBusinessForms, extractMarkdownBusinessForms } = require('./businessFormExtraction.cjs');
 
 const profileAliases = require('./businessTemplateFields.json');
+const {priceScope,priceRole,decimal} = require('../../src/shared/utils/bidQuote.mjs');
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const XML = 'http://www.w3.org/XML/1998/namespace';
@@ -54,7 +55,8 @@ const profileFields = new Map(Object.entries(profileAliases)
 
 const recognizedLabels = new Set([
   ...profileFields.keys(), '项目名称', '招标项目名称', '招标编号', '项目编号',
-  '标段名称', '标段编号', '投标报价', '投标总价', '报价有效期', '投标有效期', '交货期', '工期',
+  '报价总额', '报价合计', '投标总价（小写）', '投标总价（大写）', '投标报价（大写）', '投标报价（小写）',
+  '最高限价', '最高投标限价', '包号', '标段名称', '标段编号', '投标报价', '投标总价', '报价有效期', '投标有效期', '交货期', '工期',
 ]);
 
 function directWordChildren(element, localName) {
@@ -152,19 +154,207 @@ function readFieldValue(values, name) {
   return value;
 }
 
+function wordText(node) {
+  return Array.from(node.getElementsByTagNameNS(WORD, 't')).map(part=>part.textContent).join('').trim();
+}
+
+function scopeParts(text) {
+  const parts = priceScope(text).split(' / ');
+  return { lot: parts.find(part => part.includes('标段')), pack: parts.find(part => part.includes('包')) };
+}
+
+function columnScope(value, kind) {
+  const number = value?.trim();
+  if (!number) return;
+  const explicit = scopeParts(number)[kind];
+  if (explicit) return explicit;
+  if (/^[A-Za-z\d零〇一二三四五六七八九十百_-]{1,24}$/.test(number))
+    return (kind === 'lot' ? '标段' : '包号') + number;
+}
+
+// 仅识别列含义唯一、没有合并或嵌套的明细表。已印好的数字供复算使用，不建立可写字段。
+function quoteColumns(doc) {
+  const rows = new Map();
+  const sections = [];
+  const labels = ['数量', '单价', '合价'];
+  for (const table of Array.from(doc.getElementsByTagNameNS(WORD, 'tbl'))) {
+    let header;
+    for (const row of directWordChildren(table, 'tr')) {
+      const cells = describeTableRow(row);
+      if (cells.some(({cell, start, end, horizontal, vertical}, i) => horizontal || vertical || start !== i ||
+          end !== i + 1 || directWordChildren(cell, 'p').length !== 1 || cell.getElementsByTagNameNS(WORD, 'tbl').length)) {
+        header = undefined;
+        continue;
+      }
+      const text = cells.map(({cell}) => wordText(cell));
+      const titles = text.map(value => value.replace(/\s|（元）|\(元\)/g, ''));
+      const column = pattern => {
+        const matches = titles.flatMap((value, i) => pattern.test(value) ? [i] : []);
+        return matches.length > 1 ? -2 : matches[0] ?? -1;
+      };
+      const indices = [/^(数量|工程量)$/, /^(含税)?单价$/, /^(合价|金额|小计|总价)$/].map(column);
+      const lot = column(/^标段(?:编号|号)?$/);
+      const pack = column(/^(?:合同包|采购包|标包|包件|包)(?:编号|号)?$/);
+      const detail = indices.every(i => i >= 0);
+      if (detail || ((lot >= 0 || pack >= 0) && titles.some(t => priceRole(t) === 'totals'))) {
+        header = lot === -2 || pack === -2 ? undefined : {
+          indices: detail ? indices : null, count: cells.length, lot, pack, serial: /^(序号|编号)$/.test(titles[0]),
+          entries: [],
+        };
+        if (header?.indices) sections.push(header.entries);
+        continue;
+      }
+      if (!header || cells.length !== header.count || titles.some(t => /^(?:总计|合计|小计|备注)[：:]?$/.test(t))) continue;
+      const scope = { lot: columnScope(text[header.lot], 'lot'), pack: columnScope(text[header.pack], 'pack') };
+      // 未能识别标段或包号的行不自动补空格，也不借用其他行的标识。
+      const uncertain = (header.lot >= 0 && !scope.lot) || (header.pack >= 0 && !scope.pack);
+      const fields = !header.indices || uncertain ? [] : header.indices.map((index, i) => {
+        const {cell} = cells[index];
+        const name = labels[i];
+        const paragraph = blankFieldParagraph(cell);
+        if (paragraph) return {name, paragraph};
+        if (decimal(text[index]) != null) return {name, paragraph:directWordChildren(cell, 'p')[0], fixed:text[index]};
+        if (/^\{\{[^{}]+\}\}$/.test(text[index]) && priceRole(text[index].slice(2, -2)) === priceRole(name))
+          return {placeholder:true};
+      });
+      const spare = !!header.indices && text.every((v, i) => /^[\s_＿]*$/.test(v) || (!i && header.serial && /^\d+$/.test(v)));
+      const data = { scope, uncertain, spare, fields: fields.every(Boolean) ? fields : [] };
+      if (data.fields.length) header.entries.push(data);
+      rows.set(row, data);
+    }
+  }
+  // 全空模板至少保留首行待填，避免空白报价表被误判为已填完。
+  for (const entries of sections) if (entries.length && entries.every(entry => entry.spare)) entries[0].spare = false;
+  return rows;
+}
+
+function qualifiedFields(doc, emptyCells, fixed, locations, entryName) {
+  // 表前的标段与包号可沿用，表格行内的范围只在该行生效，不污染下一行或表后投标函。
+  const scopeByParagraph = new Map(), rowByParagraph = new Map();
+  const part = entryName.match(/(header|footer)(\d+)/);
+  const prefix = part ? (part[1] === 'header' ? '页眉' : '页脚') + part[2] + ' · ' : '';
+  const tables = new Map(Array.from(doc.getElementsByTagNameNS(WORD, 'tbl'), (table, i) => [table, { number: i + 1, row: 0 }]));
+  let lot = '', pack = '', line = 0, paragraph = 0, title = '';
+  // 只提取有明确人民币单位和总价标签的完整数值，保留原件的只读状态。
+  function printedTotal(text, scope) {
+    if (part || !scope || !/(?:元|[￥¥]|人民币)/.test(text)) return;
+    const match = /^((?:(?:含税|不含税|未税))?(?:投标总价|投标报价|报价总额|报价总价)(?:[（(](?:含税|不含税|未税)[）)])?)(?:[（(](?:人民币)?元[）)])?\s*[：:]\s*(.+)$/.exec(text);
+    if (!match || decimal(match[2]) == null) return;
+    const key = [scope.lot, scope.pack, scope.source, match[1]].filter(Boolean).join(' / ');
+    fixed[key] = match[2];
+  }
+  for (const p of Array.from(doc.getElementsByTagNameNS(WORD, 'p'))) {
+    let parent = p.parentNode;
+    while (parent && parent.localName !== 'tc') parent = parent.parentNode;
+    const raw = wordText(p);
+    const text = raw.replace(/\{\{.*?\}\}/g, '').trim();
+    const scope = text.length <= 80 && !/[。；]/.test(text) ? scopeParts(text) : {};
+    if (!parent) {
+      paragraph++;
+      if (/^(?:[一二三四五六七八九十\d]+[、.．])?\s*(投标函|开标一览表|投标报价表|报价一览表)$/.test(text)) title = text;
+      else if (/^第[一二三四五六七八九十\d]+[章节]/.test(text)) title = '';
+      if (scope.lot && lot !== scope.lot) { lot = scope.lot; pack = ''; }
+      if (scope.pack) pack = scope.pack;
+      if (!scope.lot && !scope.pack && /^第[一二三四五六七八九十\d]+[章节]/.test(text)) { lot = ''; pack = ''; }
+    }
+    const source = prefix + (title ? title + ' · ' : '') + '第 ' + paragraph + ' 段';
+    const scopeInfo = { lot, pack, source };
+    if (raw.includes('{{') && raw.indexOf('{{') === raw.lastIndexOf('{{')) {
+      if (/签字|签名|盖章|签章|签署/.test(text) && !/日期|时间/.test(text)) scopeInfo.signature = true;
+      if (/选填|可不填|如有|非必填/.test(text)) scopeInfo.optional = true;
+    }
+    scopeByParagraph.set(p, scopeInfo);
+    if (!parent && !raw.includes('{{')) printedTotal(text, scopeInfo);
+  }
+  function qualify(name, node) {
+    const role = priceRole(name);
+    let p = node;
+    while (p && p.localName !== 'p') p = p.parentNode;
+    const scope = scopeByParagraph.get(p);
+    const explicit = priceScope(name);
+    const row = ['quantity','unitPrice','amount'].includes(role) || name === '总价' ? rowByParagraph.get(p) : '';
+    const key = !role ? name : explicit ? (scope?.lot && !explicit.includes('标段') ? scope.lot + ' / ' + name : name)
+      : [scope?.lot, scope?.pack, row, name].filter(Boolean).join(' / ');
+    if (scope && locations) {
+      const entries = locations[key] ||= [];
+      if (entries.at(-1)?.source !== scope.source) {
+        const { source, spare, optional, signature } = scope;
+        entries.push({ source, spare, optional, signature });
+      }
+    }
+    return key;
+  }
+  const columns = quoteColumns(doc);
+  let rowNumber = 0;
+  for (const row of Array.from(doc.getElementsByTagNameNS(WORD, 'tr'))) {
+    rowNumber++;
+    const cells = directWordChildren(row, 'tc');
+    const labels = cells.map(wordText).join(' ');
+    const data = columns.get(row);
+    let owner = row.parentNode;
+    while (owner && !tables.has(owner)) owner = owner.parentNode;
+    const table = tables.get(owner);
+    const source = table && prefix + '表 ' + table.number + ' · 第 ' + (++table.row) + ' 行';
+    const detail = data?.fields.length || (/\{\{\s*(?:数量|工程量)\s*\}\}/.test(labels) && /\{\{\s*单价\s*\}\}/.test(labels));
+    if (detail) line++;
+    const local = data?.scope || scopeParts(labels.replace(/\{\{.*?\}\}/g, ''));
+    for (const cell of cells) for (const p of directWordChildren(cell, 'p')) {
+      if (detail) rowByParagraph.set(p, '分项' + line);
+      const scope = scopeByParagraph.get(p);
+      if (source) scope.source = source;
+      if (data?.spare) scope.spare = true;
+      if (data?.uncertain) {
+        scope.lot = '待核对第' + rowNumber + '行';
+        scope.pack = '';
+        continue;
+      }
+      if (local.lot && scope.lot !== local.lot) { scope.lot = local.lot; scope.pack = ''; }
+      if (local.pack) scope.pack = local.pack;
+    }
+    if (!data?.uncertain && cells.length === 2 && !labels.includes('{{')) {
+      const label = normalizeLabel(wordText(cells[0]));
+      const scope = scopeByParagraph.get(directWordChildren(cells[1], 'p')[0]);
+      printedTotal(label + '：' + wordText(cells[1]), scope);
+    }
+    for (const field of data?.fields || []) {
+      if (field.placeholder) continue;
+      if (field.fixed != null) fixed[qualify(field.name, field.paragraph)] = field.fixed;
+      else emptyCells.push(field);
+    }
+  }
+  return qualify;
+}
+
+function quoteDrafts(input=[]) {
+  if (!Array.isArray(input) || input.length>100) throw Error('请检查复算分组。');
+  const ids=new Set();
+  return input.map(group=>{
+    if (!group || typeof group.key!=='string' || !group.key.trim() || group.key.length>160 || ids.has(group.key)
+      || !['line','total'].includes(group.round) || ![0,1,2,3,4].includes(group.digits) || typeof group.truncate!=='boolean'
+      || !Array.isArray(group.lines) || group.lines.length>1000) throw Error('报价复算设置无效。');
+    ids.add(group.key);
+    const data=(obj,keys)=>Object.fromEntries(keys.map(name=>[name,readFieldValue(obj,name)]));
+    return {key:group.key,round:group.round,digits:group.digits,truncate:group.truncate,...data(group,['limit','total','upper']),
+      lines:group.lines.map(row=>data(row,['label','quantity','unitPrice','amount']))};
+  });
+}
+
 function fillTemplate(buffer, values = {}) {
   const zip = new AdmZip(buffer);
   const fields = new Set();
+  const fixed = {};
+  const locations = Object.create(null);
   for (const { entry, doc, groups } of templateParagraphs(zip)) {
     let changed = false;
     const emptyCells = blankTableFields(doc);
+    const qualify=qualifiedFields(doc, emptyCells, fixed, locations, entry.entryName);
     for (const nodes of groups) {
       const text = nodes.map((node) => node.textContent).join('');
       const matches = [...text.matchAll(/\{\{\s*([^{}\r\n]{1,80}?)\s*\}\}/g)]
         .filter((match) => !attachmentMarkerKey(match[1]));
-      for (const match of matches) fields.add(match[1].trim());
+      for (const match of matches) fields.add(qualify(match[1].trim(),nodes[0]));
       for (const match of matches.reverse()) {
-        const key = match[1].trim();
+        const key = qualify(match[1].trim(),nodes[0]);
         const value = readFieldValue(values, key);
         if (!value) continue;
         let offset = 0;
@@ -182,7 +372,8 @@ function fillTemplate(buffer, values = {}) {
         changed = true;
       }
     }
-    for (const { name, paragraph } of emptyCells) {
+    for (const { name:label, paragraph } of emptyCells) {
+      const name=qualify(label,paragraph);
       fields.add(name);
       const value = readFieldValue(values, name);
       if (!value) continue;
@@ -196,7 +387,7 @@ function fillTemplate(buffer, values = {}) {
     }
     if (changed) zip.updateFile(entry.entryName, Buffer.from(new XMLSerializer().serializeToString(doc), 'utf8'));
   }
-  return { fields: [...fields].filter(Boolean), toBuffer: () => zip.toBuffer() };
+  return { fields: [...fields].filter(Boolean), fixed, locations, toBuffer: () => zip.toBuffer() };
 }
 
 function createBusinessTemplateService(dialog, getCredentialLibraryService, app, getTenderSource, getTenderParsedSource, buildWord) {
@@ -249,14 +440,14 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
   const templates = new WeakMap();
   const tenderSources = new WeakMap();
   function installTemplate(sender, file, buffer, name) {
-    const { fields } = fillTemplate(buffer);
+    const { fields, fixed, locations } = fillTemplate(buffer);
     const profileBindings = Object.fromEntries(fields.flatMap((field) => {
       const key = profileFields.get(normalizeLabel(field));
       return key ? [[field, key]] : [];
     }));
     const attachmentSlots = describeAttachmentSlots(buffer);
     templates.set(sender, { file, buffer, name });
-    return { name: neutralWordText(name), fields, profileBindings, attachmentSlots };
+    return { name: neutralWordText(name), fields, fixed, locations, profileBindings, attachmentSlots };
   }
   const sessionContexts = new WeakMap();
   const sessionQueues = new Map();
@@ -305,7 +496,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
         formSource = { name: neutralWordText(source.name), sourceKind: source.markdown !== undefined ? 'reconstructed' : 'original-word',
           candidates: candidates.map(({ id, title, tableCount, preview }) => ({ id, title: neutralWordText(title), tableCount, preview: neutralWordText(preview) })) };
       }
-      return { template, formSource, values: data.values, companyId: data.companyId, attachmentIds: data.attachmentIds, selectedForms: data.selectedForms, preserveNumbers: data.preserveNumbers !== false, formDraft: data.formDraft };
+      return { template, formSource, quotes:quoteDrafts(data.quotes), values: data.values, companyId: data.companyId, attachmentIds: data.attachmentIds, selectedForms: data.selectedForms, preserveNumbers: data.preserveNumbers !== false, formDraft: data.formDraft };
     },
     saveSession(sender, key, payload) {
       const context = sessionContexts.get(sender);
@@ -325,7 +516,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       const zip = new AdmZip();
       if (template) zip.addFile('template.docx', template.buffer);
       if (source?.buffer) zip.addFile('source.docx', source.buffer);
-      const data = { version: context.version, values, attachmentIds, companyId: String(payload.companyId || ''),
+      const data = { version: context.version, quotes:quoteDrafts(payload.quotes), values, attachmentIds, companyId: String(payload.companyId || ''),
         selectedForms: payload.selectedForms, preserveNumbers: payload.preserveNumbers !== false, formDraft: payload.formDraft ?? null,
         template: template ? { file: template.file, name: template.name } : null,
         source: source ? { file: source.file, name: source.name, markdown: source.markdown } : null };
@@ -398,7 +589,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       const file = filePaths[0];
       const buffer = await fs.readFile(file);
       const candidates = listBusinessForms(buffer);
-      const name = projectFile ? '当前项目招标文件.docx' : path.basename(file);
+      const name = projectFile ? '当前项目主文件.docx' : path.basename(file);
       tenderSources.set(sender, { file, buffer, name });
       return { name: neutralWordText(name), sourceKind: 'original-word', candidates: candidates.map(({ id, title, tableCount, preview }) => ({
         id, title: neutralWordText(title), tableCount, preview: neutralWordText(preview),

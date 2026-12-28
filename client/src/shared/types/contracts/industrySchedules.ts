@@ -14,6 +14,7 @@ export interface ScheduleCitation {
 
 export interface ScheduleForm {
   id: string;
+  type?: string;
   title: string;
   group: string;
   source: string;
@@ -43,6 +44,7 @@ export type ScheduleRequest = { projectId: string } & (
 );
 
 export interface ScheduleResult {
+  claims?: Array<{ type: 'labor' | 'land'; value: string; unit: string; source: string; text: string }>;
   task?: BackgroundTaskState;
   signature?: string;
   warning?: string;

@@ -104,6 +104,106 @@ async function verifyGenerationTiming(root) {
   }
 }
 
+// 实际任务队列和本机 HTTP 服务。普通响应及心跳不能冒充首个正文分块。
+async function verifyWritingUsage(root) {
+  const { createTaskService } = require('../electron/services/taskService.cjs');
+  const { createUsageStatsStore, reportedCachedTokens } = require('../electron/services/usageStatsStore.cjs');
+  const { BIDDER_FACT_GROUP_ID } = require('../electron/services/bidScopeWorkflow.cjs');
+  const { setTimeout: delay } = require('node:timers/promises');
+  const app = { getPath:()=>root };
+  const usageStatsStore = createUsageStatsStore(app);
+  const received = [];
+  const server = http.createServer(async (req,res)=>{
+    let raw='';
+    for await (const chunk of req) raw+=chunk;
+    const body=JSON.parse(raw);
+    const responses=req.url.endsWith('/responses');
+    const messages=body.input || body.messages;
+    const text=messages.map(row=>row.content).join('\n');
+    received.push({text,model:body.model});
+    const planning=text.includes('请为以下章节返回正文编排 JSON');
+    const audit=text.includes('待审计正文分组');
+    const answer=audit ? '{"conflicts":[]}' : planning ? '{"facts":{"titles":["投标企业","工期"]},"knowledge":{"item_ids":[]}}' : '根据现有项目安排执行。';
+    if (!body.stream) {
+      res.setHeader('content-type','application/json');
+      res.end(JSON.stringify({choices:[{message:{content:answer}}],usage:{total_tokens:21}}));
+      return;
+    }
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    const send=row=>res.write('data: '+JSON.stringify(row)+'\n\n');
+    res.write(': heartbeat\n\n');
+    send(responses ? {type:'response.reasoning_summary_text.delta',delta:'分析'} :
+      {choices:[{delta:{reasoning_content:'分析'}}]});
+    await delay(35);
+    if (responses) {
+      send({type:'response.output_text.delta',delta:answer});
+      send({type:'response.completed',response:{status:'completed',output:[],
+        usage:{input_tokens:60,output_tokens:8,...(!planning && {input_tokens_details:{cached_tokens:0}})}}});
+    } else {
+      send({choices:[{delta:{content:answer}}]});
+      send({choices:[],usage:{prompt_tokens:70,completion_tokens:9,prompt_tokens_details:{cached_tokens:planning?25:45}}});
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  try {
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    for (const mode of ['chat','responses','normal']) {
+      const start=received.length;
+      const config = {
+        text_model_provider:'custom', base_url:'http://127.0.0.1:'+server.address().port+'/v1',
+        api_key:'fixture', model_name:'本地测试', text_model_profiles:{custom:{
+          api_protocol:mode==='responses'?'responses':'chat', request_mode:mode==='normal'?'normal':'stream',
+        }},
+      };
+      const configStore={ load:()=>config };
+      const aiService=createAiService({app,configStore,usageStatsStore});
+      const generationOptions={imageQuantity:0,useSvgImages:false,enableConsistencyAudit:mode==='normal',
+        bidGenerationScope:'complete',bidderCompanyId:'firm',contentConcurrency:2};
+      const state={workflowKind:'technical-plan',contentGenerationOptions:generationOptions,
+        outlineData:{outline:[{id:'1',title:'施工组织'},{id:'2',title:'交付服务'}]},
+        globalFacts:[{id:BIDDER_FACT_GROUP_ID,title:'投标企业',content:'投标人名录编号 Q-99'},
+          {id:'period',title:'工期',content:'总工期为30天。'}],
+        globalFactsTask:{status:'success'}};
+      const store={loadTechnicalPlan:()=>state,updateTechnicalPlan:patch=>Object.assign(state,patch)};
+      const service=createTaskService({app,aiService,technicalPlanStore:store,configStore});
+      service.startContentGeneration({workflowKind:'technical-plan',projectId:'default',generationOptions});
+      config.model_name='任务启动后选中的其他模型';
+      for (let i=0;i<500 && service.peekActiveTasks().length;i++) await delay(10);
+      assert.equal(state.contentGenerationTask.status,'success',state.contentGenerationTask.error);
+      const calls=received.slice(start);
+      assert.equal(calls.length,mode==='normal'?5:4,'两节编排与写作各两次，普通模式另有一次审计，无额外预热');
+      for (const {text,model} of calls) {
+        assert.equal(model,'本地测试');
+        assert.equal(text.split('投标人名录编号 Q-99').length,2,'企业资料仅随公共消息提供一次');
+        if (text.includes('待审计正文分组')) {
+          assert(text.indexOf('Q-99') < text.indexOf('## 投标企业'));
+          assert(text.indexOf('## 投标企业') < text.indexOf('允许返回的目录编号'));
+        } else assert(text.indexOf('Q-99') < text.indexOf('章节ID:'));
+      }
+      const meter=state.contentGenerationTask.stats.meter;
+      assert.equal(meter.requests,calls.length);
+      assert.equal(meter.queueSamples, calls.length);
+      assert(meter.queueMs >= 0);
+      if (mode==='normal') assert.equal(state.consistencyTask.status,'success');
+      assert.equal(meter.elapsedMs>0,true);
+      assert.deepEqual([meter.input,meter.inputReported,meter.cached,meter.cacheReported],
+        mode==='chat' ? [280,4,140,4] : mode==='responses' ? [240,4,0,2] : [0,0,0,0]);
+      assert.equal(meter.firstTextSamples,mode==='normal' ? 0 : 2);
+      if (mode!=='normal') assert(meter.firstTextMs>=60,'不能用连接、心跳或思考代替可见正文');
+      const saved=createTaskMeter({stats:{meter}}).snapshot();
+      for (const key of ['input','cached','cacheReported','firstTextSamples','firstTextMs','queueMs','queueSamples']) assert.equal(saved[key],meter[key]);
+    }
+    const totals=usageStatsStore.getSummary().totals;
+    assert.deepEqual([totals.requests,totals.cached_tokens,totals.cache_reported_requests],[13,140,6]);
+    assert.equal(reportedCachedTokens({prompt_tokens_details:{cached_tokens:-7}}),undefined);
+    const partial=createTaskMeter();
+    partial.onUsage({prompt_cache_hit_tokens:9,prompt_cache_miss_tokens:7,completion_tokens:3});
+    assert.deepEqual([partial.snapshot().input,partial.snapshot().cached,partial.snapshot().tokens],[16,9,19]);
+    console.log('通过 Chat、Responses 和普通请求的正文首段计时、部分缓存用量、零命中、缺失值、模型固定及企业资料隔离');
+  } finally { server.closeAllConnections(); server.close(); }
+}
+
 async function test() {
   verifyPhaseTiming();
   let clock = 0;
@@ -181,6 +281,7 @@ async function test() {
     assert.equal(resumed.snapshot(100, 'success').elapsedMs, 15000);
     assert.equal(resumed.snapshot().tokens, 52);
     await verifyGenerationTiming(root);
+    await verifyWritingUsage(root);
     console.log('通过：本地模拟请求用量、缺失值、暂停、恢复及预计剩余时间');
   } finally {
     server.close();

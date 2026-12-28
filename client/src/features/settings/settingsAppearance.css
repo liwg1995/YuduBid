@@ -15,7 +15,7 @@
 .appearance-preview :is(i, em, small) { font-style: normal; }
 .appearance-preview.is-classic { color: #31435e; }
 .appearance-classic-nav { display: flex; width: 22%; flex: 0 0 22%; flex-direction: column; gap: 8px; padding: 15px 9px; background: #e6ebf3; }
-.appearance-classic-nav b { margin-bottom: 10px; font-size: 10px; white-space: nowrap; }
+.appearance-preview img { width: 23px; height: 23px; flex: 0 0 23px; object-fit: contain; }
 .appearance-classic-nav em { border-radius: 4px; padding: 6px; color: #718098; font-size: 9px; white-space: nowrap; }
 .appearance-classic-nav em.is-active { color: #374ed1; background: #cbd5f5; font-weight: 700; }
 .appearance-classic-workspace { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 10px; padding: 0 12px 12px; }
@@ -31,10 +31,9 @@
 .appearance-classic-panel i:last-child { width: 65%; }
 .appearance-preview.is-modern { border-color: #455472; color: #eff1ff; background: #0d1524; }
 .appearance-modern-rail { display: flex; width: 10%; flex: 0 0 10%; flex-direction: column; align-items: center; gap: 9px; padding: 10px 3px; background: #090f1a; }
-.appearance-modern-rail b { display: grid; width: 23px; height: 23px; place-items: center; border-radius: 6px; color: #cec7ff; background: #313159; font-size: 11px; }
 .appearance-modern-rail i { display: grid; width: 23px; height: 23px; place-items: center; border-radius: 5px; color: #7f8da9; font-size: 14px; }
 .appearance-modern-rail i.is-active { color: #cec7ff; background: #353359; }
-.appearance-modern-nav { display: flex; width: 25%; flex: 0 0 25%; flex-direction: column; gap: 5px; border-right: 1px solid #273447; padding: 12px 8px; background: #111c2a; }
+.appearance-modern-nav { display: flex; flex: 0 0 25%; flex-direction: column; gap: 5px; border-right: 1px solid #273447; padding: 12px 8px; background: #111c2a; }
 .appearance-modern-nav b { margin-bottom: 9px; font-size: 9px; white-space: nowrap; }
 .appearance-modern-nav small { margin-bottom: 3px; color: #7e8ca5; font-size: 8px; }
 .appearance-modern-nav i { overflow: hidden; border-radius: 4px; padding: 6px 4px; color: #92a2ba; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
@@ -237,10 +236,14 @@
 
 /* 关于：独立品牌横幅、版本状态和简洁的隐私条目。 */
 .modern-shell .settings-page .about-section { overflow: hidden; }
-.modern-shell .settings-page .modern-about-brand {
+.about-app-brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin: 0 36px 16px;
+}
+
+.modern-shell .settings-page .about-app-brand {
   margin: 12px 18px 8px;
   padding: 8px 12px;
   border: 1px solid var(--yb-control-border);
@@ -248,14 +251,13 @@
   background: var(--yb-control-bg);
 }
 
-.modern-about-brand img {
+.about-app-brand img {
   width: 32px;
   height: 32px;
   flex: 0 0 auto;
-  border-radius: 8px;
 }
 
-.modern-about-brand h2 {
+.about-app-brand h2 {
   margin: 0;
   color: var(--yb-text);
   font-size: 15px;

@@ -1,4 +1,4 @@
-const { Paragraph, TextRun, Table, TableRow, WidthType, AlignmentType } = require('docx');
+const { Paragraph, BookmarkStart, BookmarkEnd, TextRun, Table, TableRow, WidthType, AlignmentType } = require('docx');
 const { formCell, formParagraph } = require('./tenderResponseWord.cjs');
 
 function scheduleBlocks(schedules, withBody) {
@@ -20,8 +20,10 @@ function scheduleBlocks(schedules, withBody) {
       ...form.rows.map((values, i) => makeRow(form.body[i], values)),
       ...form.footer.map(row => makeRow(row)),
     ];
+    const title = new TextRun({ text: form.title, bold: true, size: 30, font: '黑体' });
+    const head = withBody && !index ? [new BookmarkStart('YdSupplement',99999), title, new BookmarkEnd(99999)] : [title];
     return [
-      new Paragraph({ children: [new TextRun({ text: form.title, bold: true, size: 30, font: '黑体' })],
+      new Paragraph({ children: head,
         alignment: AlignmentType.CENTER, pageBreakBefore: withBody || index > 0, spacing: { after: 180 }, keepNext: true }),
       new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: weights.map(w => Math.round(8800 * w / total)) }),
       ...form.notes.map(text => formParagraph(text)),

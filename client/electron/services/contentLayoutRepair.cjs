@@ -1,6 +1,6 @@
 const path = require('node:path');
 
-async function readWordLayout(file) {
+async function readWordLayout(file, options) {
   const { BrowserWindow } = require('electron');
   const window = new BrowserWindow({ show: false, webPreferences: {
     preload: path.join(__dirname, 'wordLayoutPreload.cjs'), sandbox: false,
@@ -10,7 +10,7 @@ async function readWordLayout(file) {
   try {
     await window.loadURL('data:text/html;charset=utf-8,<html><body></body></html>');
     return await Promise.race([
-      window.webContents.executeJavaScript(`window.wordLayout.read(${JSON.stringify(file)})`),
+      window.webContents.executeJavaScript(`window.wordLayout.read(${JSON.stringify(file)},${JSON.stringify(options)})`),
       new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Word 格式自检超时，请检查文档大小')), 120000); }),
     ]);
   } finally {
@@ -39,12 +39,20 @@ function inspectWordLayout(layout) {
     const readable = paragraphs.map(paragraphText).join('').trim();
     const bottom = Math.max(0, ...blocks.map((block) => (block.box?.y || 0) + (block.box?.height || 0)));
     const height = page.contentBox?.height || 0;
-    const nextParagraph = layoutParagraphs(pages[index + 1]?.fragments)[0];
-    const nextStartsWithImage = Boolean(nextParagraph?.lines?.some((line) => line.drawings?.length))
-      && (nextParagraph?.box?.height || 0) > height - bottom;
+    const end = blocks.at(-1);
+    const nextParagraph = pages[index + 1]?.fragments?.[0];
+    const manualBreak = block => block?.props?.some(prop => ['pageBreakBefore', 'sectPr'].includes(prop.localName))
+      || block?.lines?.some(line => line.pageBreak || line.columnBreak || line.spans?.some(span => span.breakType === 'page' || span.breakType === 'column'));
+    // 表内段落和分栏末尾无法可靠推断下一张图的位置，只保留页码提示。
+    const precedingText = end?.kind === 'paragraph' ? paragraphText(end).trim().slice(-160) : '';
+    const nextStartsWithImage = precedingText.length >= 12 && nextParagraph?.kind === 'paragraph'
+      && !manualBreak(end) && !manualBreak(nextParagraph)
+      && (!page.contentBox?.width || end.box?.width >= page.contentBox.width * 0.8)
+      && Boolean(nextParagraph.lines?.some(line => line.drawings?.length))
+      && (nextParagraph.box?.height || 0) > height - bottom;
     if (readable.length > 120 && height > 0 && height - bottom > Math.max(100, height * 0.3)
       && !nextParagraph?.props?.some((prop) => prop.localName === 'pageBreakBefore')) {
-      issues.push({ page: index + 1, code: 'bottom-space', repairable: nextStartsWithImage,
+      issues.push({ page: index + 1, code: 'bottom-space', repairable: nextStartsWithImage, precedingText,
         message: nextStartsWithImage ? '图片被挤到下一页，当前页有较大留白。' : '正文止于页面上半部，请核对分页留白。' });
     }
   });
@@ -60,25 +68,31 @@ function selectLayoutRepairTargets(audit, contexts) {
   const pages = Array.isArray(audit?.pageTexts) ? audit.pageTexts : [];
   const sections = (contexts || []).filter((context) => context?.item?.title && context?.content);
   if (!pages.length || !sections.length) return [];
-  const sectionByPage = [];
-  let current = -1;
-  pages.forEach((page, index) => {
-    const text = normalizeLayoutText(page);
-    while (current + 1 < sections.length && text.includes(normalizeLayoutText(sections[current + 1].item.title))) current += 1;
-    sectionByPage[index + 1] = current >= 0 ? sections[current] : null;
-  });
+  const issues = (audit.issues || []).filter(issue => issue.code === 'bottom-space' && issue.repairable === true);
+  if (!issues.length) return [];
+  const anchors = [];
+  for (const context of sections) {
+    const parts = context.content.split(/\r?\n(?:[ \t]*\r?\n)+/).map(s => s.trim());
+    for (let index = 1; index < parts.length; index++) {
+      if (!/^(?:!\[.*?\]\(|<img\b|```mermaid\b)/i.test(parts[index])) continue;
+      const paragraph = parts[index - 1];
+      if (!paragraph || /^(?:[#|>]|```|~~~|<|!\[)|\|.*\|/m.test(paragraph)) continue;
+      anchors.push({ context, paragraph, normalized: normalizeLayoutText(paragraph.replace(/\*\*/g, '')) });
+    }
+  }
   const seen = new Set();
-  return (audit.issues || []).filter((issue) => issue.code === 'bottom-space' && issue.repairable === true)
-    .map((issue) => sectionByPage[issue.page] ? {
-      ...sectionByPage[issue.page],
-      layoutPage: issue.page,
-      precedingText: String(pages[issue.page - 1] || '').slice(-160),
-    } : null)
-    .filter((context) => {
-      if (!context || seen.has(context.item.id)) return false;
-      seen.add(context.item.id);
-      return true;
-    });
+  const targets = [];
+  for (const issue of issues) {
+    const tail = normalizeLayoutText(issue.precedingText || pages[issue.page - 1]).slice(-80);
+    if (tail.length < 12) continue;
+    const matches = anchors.filter(anchor => anchor.normalized.endsWith(tail));
+    if (matches.length !== 1) continue;
+    const { context, paragraph } = matches[0];
+    if (seen.has(context.item.id)) continue;
+    seen.add(context.item.id);
+    targets.push({ ...context, layoutPage:issue.page, precedingText:paragraph.slice(-160), layoutAnchor:paragraph });
+  }
+  return targets;
 }
 
 module.exports = { readWordLayout, inspectWordLayout, selectLayoutRepairTargets };

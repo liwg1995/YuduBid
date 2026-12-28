@@ -11,7 +11,7 @@ function documentAnswer(question,answer) {
   if (answer.action !== (review ? 'apply' : 'generate')) throw Error('请确认当前目录处理步骤。');
   const chosen = new Set(answer.selectedIds);
   const edits = new Map(answer.items?.map(item=>[item.id,item]));
-  const rows = [];
+  const rows = [], origins = [];
   for (const row of question.items) {
     if (!review && !chosen.has(row.id)) continue;
     const parent = row.id.split('.').slice(0,-1).join('.');
@@ -24,10 +24,13 @@ function documentAnswer(question,answer) {
       if (!description || description.length > 4000) throw Error(`请为 ${row.id} 填写 1–4000 字的生成提示词。`);
       const {indicatorIds,...item} = row;
       rows.push({...item,description});
-    } else rows.push({title,level:row.id.split('.').length});
+    } else {
+      rows.push({title,level:row.id.split('.').length});
+      origins.push({id:row.id,title:row.title});
+    }
   }
   if (!rows.length) throw Error('请至少保留一个目录项。');
-  return {items:review ? rows : outlineRows(rows), instructions:String(answer.instructions || '').trim().slice(0,4000)};
+  return {items:review ? rows : outlineRows(rows), origins, instructions:String(answer.instructions || '').trim().slice(0,4000)};
 }
 
 function directionsForBatch(raw,chapters,indicators,scope) {
@@ -64,7 +67,7 @@ function buildTree(rows) {
   return roots;
 }
 
-async function generateDocumentOutline({file,plan,aiService,taskControl,log,knowledge,tender}) {
+async function generateDocumentOutline({file,plan,aiService,taskControl,log,knowledge,tender,store}) {
   const scope = bidScope(plan.contentGenerationOptions);
   log('正在本地识别文档标题和层级。',5);
   let notice = '';
@@ -81,8 +84,12 @@ async function generateDocumentOutline({file,plan,aiService,taskControl,log,know
   console.debug('[outline:indicators]', { scope, scores: scores.length, clauses: clauses.length });
   log(`已识别 ${items.length} 个目录项，等待确认。`,12);
   const selection = await taskControl.ask({id:'document-'+Date.now(),documentStage:'preview',items,
-    message:`${name} · 共 ${items.length} 项。${notice}${summary ? "将结合当前标段的 " + summary : "未识别到结构化指标，将依据项目概述与响应要求"}，由 AI 为每节生成写作提示词。仅提交所选目录和项目依据，不提交导入文档的正文。`});
+    message:`${name} · 共 ${items.length} 项。${notice}${summary ? "将结合当前标段的 " + summary : "未识别到结构化指标，将依据项目概述与响应要求"}。${scope==='technical'?'由 AI 为每节生成写作提示词。':'下一步核对整册目录，仅技术撰写项生成提示词。'}仅提交所选目录和项目依据，不提交导入文档的正文。`});
   await taskControl.checkpoint();
+  const book = scope !== 'technical' && require('./bidBookOutline.cjs').prepareDocumentBook(plan,store,scope,name,
+    buildTree(selection.items.map(({id,title},index)=>({
+      id,title,children:[],originalTitle:selection.origins[index].title,citation:name+' · 目录 '+selection.origins[index].id,
+    }))));
   const context = {
     scope:scope==='technical' ? '仅编制技术方案，排除商务、资格与报价内容。' : scopeInstruction(scope),
     project:plan.projectOverview || '', requirements,
@@ -97,7 +104,7 @@ async function generateDocumentOutline({file,plan,aiService,taskControl,log,know
     if (!children.has(parent)) children.set(parent,[]);
     children.get(parent).push(title);
   }
-  const chapters = selection.items.map(({id,title})=>{
+  const chapters = selection.items.filter(item=>!book || book.writable(item.id)).map(({id,title})=>{
     const parts = id.split('.');
     return {id,title,parents:parts.slice(1).map((_,i)=>names.get(parts.slice(0,i+1).join('.'))),
       hasChildren:children.has(id), children:children.get(id) || [], overview:children.has(id) || isOverviewTitle(title)};
@@ -122,6 +129,10 @@ async function generateDocumentOutline({file,plan,aiService,taskControl,log,know
         log(retry);
       }
     }
+  }
+  if (book) {
+    log('等待确认导入目录和表单处理方式。',95);
+    return book.confirm(taskControl,rows);
   }
   const matched = new Set(rows.flatMap(item=>item.source_requirement_id?.split(',') || []));
   const missing = scores.filter(row=>!matched.has(row.id)).map(rule=>rule.title);

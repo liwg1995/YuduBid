@@ -1,3 +1,4 @@
+import OriginalMaterials from '../components/OriginalMaterials';
 import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -12,6 +13,7 @@ import './modernGlobalFacts.css';
 interface GlobalFactsPageProps {
   startPlanTask?: import('../services/generationLaunch').LaunchGeneration;
   projectId?: string;
+  hasOriginalPlan?: boolean;
   workflowKind: TechnicalPlanWorkflowKind;
   outlineData: OutlineData | null;
   globalFacts: GlobalFactGroupState[];
@@ -49,7 +51,7 @@ function getProgress(task: BackgroundTaskState | undefined, hasFacts: boolean) {
   return hasFacts ? 100 : 0;
 }
 
-function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, globalFacts, task, missingFactPolicy, policyStale, generatedCount = 0, keepText, onGlobalFactsSaved, onDraftDirtyChange }: GlobalFactsPageProps) {
+function GlobalFactsPage({ hasOriginalPlan, startPlanTask, projectId, workflowKind, outlineData, globalFacts, task, missingFactPolicy, policyStale, generatedCount = 0, keepText, onGlobalFactsSaved, onDraftDirtyChange }: GlobalFactsPageProps) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const expansion = workflowKind === 'existing-plan-expansion';
@@ -212,9 +214,11 @@ function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, 
     showToast('全局事实内容已复制', 'success');
   };
 
+  const materials = hasOriginalPlan && !expansion && <OriginalMaterials key={projectId}
+    projectId={projectId || 'default'} disabled={running || !hasOutline || saving} />;
   if (getStoredUiAppearance() === 'modern') {
     return <div className={`modern-facts-page is-${viewMode}`}>
-      <header className="modern-facts-overview"><div><h2>{expansion ? '事实大纲' : '全局事实'}</h2><p>{sourceHint}</p></div><div className="modern-facts-overview-stats"><span><strong>{globalFacts.length}</strong> 个大项</span><span><strong>{totalChars}</strong> 字</span><button type="button" onClick={() => startGeneration()} disabled={running || !hasOutline}>{running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}</button></div></header>
+      <header className="modern-facts-overview"><div><h2>{expansion ? '事实大纲' : '全局事实'}</h2><p>{sourceHint}</p></div><div className="modern-facts-overview-stats"><span><strong>{globalFacts.length}</strong> 个大项</span><span><strong>{totalChars}</strong> 字</span>{materials}<button type="button" onClick={() => startGeneration()} disabled={running || !hasOutline}>{running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}</button></div></header>
       {(pendingGroups.length > 0 || (!expansion && policyStale)) && <div className="modern-facts-notices" role="status">{pendingGroups.length > 0 && <p>有 {pendingGroups.length} 个大项包含【待填写】：{pendingGroups.map((group) => group.title).join('、')}。请补齐并保存。</p>}{!expansion && policyStale && <p>事实缺失处理方式已变更，请重新解析全局事实后继续。</p>}</div>}
       <div className="modern-facts-layout">
         <aside className="modern-facts-index" aria-label="全局事实大项列表"><header><div><h3>事实大项</h3></div><small>{statusLabels[statusKey]}</small></header>{(running || taskFailed || !globalFacts.length) && <><button type="button" className="modern-facts-progress" onClick={() => setProgressCollapsed((value) => !value)} aria-expanded={!progressCollapsed}><span>任务状态</span><strong>{statusLabels[statusKey]}</strong><small>{progressCollapsed ? '展开' : '收起'}</small></button>{!progressCollapsed && <div className="modern-facts-progress-detail"><TaskProgressSummary label="全局事实解析" percent={progress} status={taskFailed ? 'exception' : running ? 'active' : 'normal'} /><p>{taskFailed ? task?.stats?.lastFactFailure || task?.error || latestLog || '设定失败，请重新解析。' : latestLog || (expansion ? idleHint : '首次进入本步骤时会自动开始解析。')}</p></div>}</>}
@@ -242,6 +246,7 @@ function GlobalFactsPage({ startPlanTask, projectId, workflowKind, outlineData, 
         <div className="global-facts-stats">
           <span><strong>{globalFacts.length}</strong> 个大项</span>
           <span><strong>{totalChars}</strong> 字</span>
+          {materials}
         </div>
         <button type="button" className="primary-action" onClick={() => startGeneration()} disabled={running || !hasOutline}>
           {running ? '生成中...' : globalFacts.length ? '重新解析' : '开始解析'}

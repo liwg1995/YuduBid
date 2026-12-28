@@ -1,3 +1,4 @@
+import type { LayoutSummary } from './contracts/bidOutput';
 import type { FactoryTaskDraft, FactoryTaskDraftData } from './factory';
 import type { FactoryDraftRecord, FactoryDraftTarget, FactorySaveDraft } from './factory';
 import type {
@@ -47,6 +48,7 @@ export interface TaskEvent<TState = unknown, TRejectionCheckState = unknown, TDu
 }
 
 export interface WordExportProgressEvent {
+  issues?: import('./contracts/bidOutput').BidOutputIssue[];
   requestId?: string;
   phase: 'running' | 'success' | 'error' | 'canceled';
   progress: number;
@@ -55,6 +57,9 @@ export interface WordExportProgressEvent {
 }
 
 export interface WordExportResult {
+  layoutAudit?: WordLayoutAuditResult;
+  layoutError?: string;
+  previousAudit?: LayoutSummary;
   success: boolean;
   canceled?: boolean;
   path?: string;
@@ -63,16 +68,15 @@ export interface WordExportResult {
   warnings?: string[];
 }
 
-export interface WordLayoutAuditResult {
-  renderer: '内置分页预检' | '内置结构检查';
-  pageCount: number | null;
-  checkedPages: number;
+export interface WordLayoutAuditResult extends LayoutSummary {
+  ranges?: Array<import('./contracts/bidOutput').ChapterPointer & {first:number; last:number}>;
   truncated: boolean;
   note?: string;
   issues: Array<{ page: number | null; severity: 'warning' | 'review'; code: string; message: string }>;
 }
 
 export type UpdateSource = 'auto' | 'github' | 'gitcode';
+export type AppIconName = 'main' | 'qixiang' | 'shouju' | 'shouju-classic' | 'shouju-aurora' | 'shouju-dark';
 
 export interface LatestReleaseInfo {
   version: string;
@@ -121,7 +125,7 @@ export type UsageTrendRange = '1h' | '6h' | '1d' | '7d' | '14d';
 export interface UsageStatsSummary {
   version: number;
   updated_at?: string | null;
-  totals: { requests: number; prompt_tokens: number; completion_tokens: number; reasoning_tokens: number; cached_tokens: number; total_tokens: number };
+  totals: { requests: number; prompt_tokens: number; completion_tokens: number; reasoning_tokens: number; cached_tokens: number; cache_reported_requests?: number; total_tokens: number };
   daily: Array<{ date: string; requests: number; prompt_tokens: number; completion_tokens: number; reasoning_tokens: number; total_tokens: number }>;
   trend: Array<{ date: string; requests: number; prompt_tokens: number; completion_tokens: number; reasoning_tokens: number; total_tokens: number }>;
   by_model: Array<{ provider: string; model: string; requests: number; total_tokens: number }>;
@@ -530,6 +534,7 @@ export interface YuDuBidBridge {
   appName: string;
   platform: string;
   getVersion: () => Promise<string>;
+  setAppIcon: (name: AppIconName) => Promise<boolean>;
   getLatestVersion: (source?: UpdateSource) => Promise<LatestReleaseInfo>;
   getReleaseHistory: (source: Exclude<UpdateSource, 'auto'>) => Promise<Array<Pick<LatestReleaseInfo, 'version' | 'name' | 'body' | 'published_at'>>>;
   openLogDirectory: () => Promise<{ success: boolean; message?: string }>;
@@ -1006,10 +1011,15 @@ export interface YuDuBidBridge {
     startBlindCheckPresetExtraction: (payload: { source: string; filePath?: string }) => Promise<Blind.BlindCheckTaskState>;
     startOutlineGeneration: (payload: unknown) => Promise<unknown>;
     pauseOutlineGeneration: (payload: unknown) => Promise<unknown>;
-    answerOutlineQuestion: (payload: { taskId: string; questionId: string; answer: { items?: { id: string; title: string; description?: string }[]; selectedIds?: string[]; action?: string; instructions?: string } }) => Promise<unknown>;
+    answerOutlineQuestion: (payload: { taskId: string; questionId: string; answer: { bookDecisions?: {id:string; mode:import('./outline').BookMode; description?:string}[]; items?: { id: string; title: string; description?: string }[]; selectedIds?: string[]; leafTargets?: Record<string,number>; action?: string; instructions?: string } }) => Promise<unknown>;
     resumeOutlineGeneration: (payload: unknown) => Promise<unknown>;
     stopOutlineGeneration: (payload: unknown) => Promise<unknown>;
     startGlobalFactsGeneration: (payload: unknown) => Promise<unknown>;
+    reviewChangedContent: <T extends {projectId:string; workflowKind:'technical-plan'} & (
+      {action:'preview'} | {action:'start'; stamp:string} | {action:'stop'; taskId:string}
+    )>(payload:T) => Promise<T extends {action:'preview'} ? {count:number; groups:number; eligible:number; reused:number; oversized:number; stamp:string} : unknown>;
+    originalPlanMaterials: <T extends import('./contracts/originalMaterials').MaterialRequest>(payload: T) =>
+      Promise<import('./contracts/originalMaterials').MaterialResponse<T>>;
     previewPlanExpansion: (payload: unknown) => Promise<import('./contracts/technicalPlan').ExpansionConfirmation | import('./contracts/technicalPlan').UnavailableReferences>;
     suggestExpansionDirection: (payload: {row:import('./contracts/technicalPlan').ExpansionPlanRow; requirement:string}) => Promise<string>;
     retryContentGeneration: (payload: unknown) => Promise<unknown>;
@@ -1053,17 +1063,18 @@ export interface YuDuBidBridge {
       rows?: Array<{title:string; label:string; source:string; notes:string[]; evidence:Array<{id:string; title:string; quote:string}>}>;
     }>;
     resetBusinessSession: (key: string) => Promise<unknown>;
-    loadBusinessSession: (key: string) => Promise<{ template: Awaited<ReturnType<YuDuBidBridge['export']['selectBusinessTemplate']>>; formSource: Awaited<ReturnType<YuDuBidBridge['export']['inspectTenderForms']>>; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null } | null>;
-    saveBusinessSession: (key: string, payload: { values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null; formSourceActive: boolean }) => Promise<boolean>;
+    loadBusinessSession: (key: string) => Promise<{ quotes?:import('../utils/bidQuote.mjs').QuoteDraft[]; template: Awaited<ReturnType<YuDuBidBridge['export']['selectBusinessTemplate']>>; formSource: Awaited<ReturnType<YuDuBidBridge['export']['inspectTenderForms']>>; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null } | null>;
+    saveBusinessSession: (key: string, payload: { quotes?:import('../utils/bidQuote.mjs').QuoteDraft[]; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null; formSourceActive: boolean }) => Promise<boolean>;
     inspectTenderForms: (projectKey?: string) => Promise<{ name: string; sourceKind?: 'original-word' | 'reconstructed'; candidates: Array<{ id: string; title: string; tableCount: number; preview: string }> } | null>;
     readTenderFormDraft: (ids: string[]) => Promise<string>;
-    useTenderForms: (ids: string[], editedMarkdown?: string, preserveNumbers?: boolean) => Promise<{ name: string; fields: string[]; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
-    selectBusinessTemplate: () => Promise<{ name: string; fields: string[]; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
+    useTenderForms: (ids: string[], editedMarkdown?: string, preserveNumbers?: boolean) => Promise<{ name: string; fields: string[]; fixed?: Record<string,string>; locations?: import('../utils/bidQuote.mjs').FieldLocations; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
+    selectBusinessTemplate: () => Promise<{ name: string; fields: string[]; fixed?: Record<string,string>; locations?: import('../utils/bidQuote.mjs').FieldLocations; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
     fillBusinessTemplate: (values: Record<string, string>, attachments?: BusinessCredentialSelection, prepareKey?: string) => Promise<string | null>;
     previewWord: (payload: { project_name?: string; documentProfile?: 'feasibility-report'; outline: OutlineItem[] }) => Promise<string>;
     exportWord: (payload: unknown) => Promise<WordExportResult>;
     showExportFile: (filePath: string) => Promise<{ success: boolean; path: string }>;
-    checkWordLayout: (filePath: string) => Promise<WordLayoutAuditResult>;
+    reviewBidDocument: import('./contracts/bidOutput').ReviewBidDocument;
+    checkWordLayout: (filePath: string, chapters?:import('./contracts/bidOutput').ChapterPointer[]) => Promise<WordLayoutAuditResult>;
     onWordExportProgress: (callback: (event: WordExportProgressEvent) => void) => () => void;
   };
 }

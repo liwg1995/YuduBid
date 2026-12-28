@@ -21,16 +21,19 @@ type Props = {
 };
 const levels = { important: '优先处理', review: '人工复核', pending: '检查待补', traced: '找到出处' };
 const bodyKinds = { incomplete: '正文未完成', duplicate: '重复段落', near: '近义重复', vague: '空泛承诺', boilerplate: '模板化套话' };
+const formKinds = { missing:'缺表', unfilled:'待填写或合并', conditional:'适用条件', manual:'人工核对', present:'已定位', exempt:'本册无需提交' };
+const issueLevel = (row: QualityIssue) => row.category === 'forms' && row.level === 'traced' ? '核对记录' : levels[row.level];
 const factKinds = { missing: '缺少佐证', conflict: '资料不一致', found: '找到出处', certificate: '企业资质', project: '项目业绩', product: '产品参数', other: '其他待办' };
 function inGroup(row: QualityIssue, key: string) {
   if (!key) return true;
+  if (row.category === 'forms') return row.formKind === key;
   if (row.category === 'body') return (row.writing?.kind ?? 'incomplete') === key;
   return row.evidence ? row.evidence.status === key || row.evidence.kind === key : key === 'other';
 }
 const errorText = (error: unknown) => error instanceof Error ? error.message : '报告处理失败，请重试。';
 
 function matches(issue: QualityIssue, query: string) {
-  return !query || [issue.title, issue.detail, issue.source, issue.writing?.suggestion, levels[issue.level],
+  return !query || [issue.title, issue.detail, issue.source, issue.writing?.suggestion, issueLevel(issue),
     ...(issue.references || []).flatMap(ref => [ref.title, ref.quote, ref.value]),
     ...issue.places.flatMap(place => [place.id, place.title, place.quote, place.value])].some(value => value?.toLowerCase().includes(query));
 }
@@ -49,11 +52,12 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
   const [selected, setSelected] = useState<QualityIssue>();
   const request = useRef(0);
   const loading = !report && !error;
-  const kinds = category === 'body' ? bodyKinds : category === 'facts' ? factKinds : undefined;
+  const kinds = category === 'body' ? bodyKinds : category === 'facts' ? factKinds : category === 'forms' ? formKinds : undefined;
   const rows = useMemo(() => {
     const items = report?.issues || [];
     if (!category) return items;
     const filtered = items.filter(row => row.category === category);
+    if (category === 'forms') return filtered.concat(report?.formRecords || []);
     return category === 'facts' ? filtered.concat(report?.traced || []) : filtered;
   }, [report, category]);
   const issues = useMemo(() => {
@@ -140,7 +144,7 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
           disabled={locked} onBusy={setSaving} initialIssue={selected || category || filter.trim() ? issue : undefined}
           onBack={() => setByChapter(false)} onPreview={() => { close(); onPreview(); }}
           onJump={place => { close(); onJump(place); }} /> : <>
-          <div className="quality-sections" aria-label="按核查范围筛选">
+          <div className="quality-sections" data-forms={report.formRecords ? 'true' : undefined} aria-label="按核查范围筛选">
             {report.sections.map(item => <button key={item.category} type="button" aria-pressed={category === item.category}
               onClick={() => { setCategory(category === item.category ? undefined : item.category); setKind(''); setSelected(undefined); setFilter(''); }}>
               <span>{item.title}<b title={item.count + ' 项待办'}>{item.count}</b></span>
@@ -150,12 +154,12 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
           <div className="quality-workspace">
             <div className="quality-sidebar">
               <div className="quality-filter">
-                {kinds ? <div className="quality-kind"><select aria-label={category === 'facts' ? '筛选事实与资信' : '筛选正文问题'} value={kind} onChange={event => {
+                {kinds ? <div className="quality-kind"><select aria-label={category === 'facts' ? '筛选事实与资信' : category === 'forms' ? '筛选整册表单' : '筛选正文问题'} value={kind} onChange={event => {
                   const value = event.target.value;
                   if (value === 'all') return resetFilters();
                   setKind(value); setSelected(undefined); setFilter('');
                 }}>
-                  <option value="">{category === 'facts' ? '全部记录' : '全部正文'} {rows.length}</option>
+                  <option value="">{category === 'body' ? '全部正文' : '全部记录'} {rows.length}</option>
                   {Object.entries(kinds).map(([key, label]) => {
                     const count = rows.filter(row => inGroup(row, key)).length;
                     return <option key={key} value={key} disabled={!count}>{label} {count}</option>;
@@ -170,9 +174,10 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
               <div className="quality-items" key={JSON.stringify([category, kind, filter])} aria-label="核查待办">
                 {issues.map((row, index) => <button type="button" key={index}
                   aria-pressed={row === issue} onClick={() => setSelected(row)}>
-                  <span><b data-level={row.level}>{levels[row.level]}</b>
+                  <span><b data-level={row.level}>{issueLevel(row)}</b>
                     {report.sections.find(item => item.category === row.category)?.title}</span>
                   <strong>{row.title}</strong>
+                  {row.category === 'forms' && !row.places.length && <small title={row.source}>{row.source}</small>}
                   {row.places.length > 0 && <small>{row.places[0].id} {row.places[0].title}</small>}
                 </button>)}
                 {!issue && <div className="quality-blank">{filter ? '没有匹配的待办' : '当前范围内暂无待办'}</div>}
@@ -180,11 +185,11 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
             </div>
             <section className="quality-detail" key={[category, kind, filter, issues.indexOf(issue)].join('-')} aria-label="核查详情">
               {issue ? <>
-                <span><b data-level={issue.level}>{levels[issue.level]}</b>{section?.title}</span>
+                <span><b data-level={issue.level}>{issueLevel(issue)}</b>{section?.title}</span>
                 <h3>{issue.title}</h3>
                 <p>{issue.detail}</p>
                 {issue.writing && <WritingAdvice writing={issue.writing} />}
-                {issue.source && <><h4>{review ? '招标原文' : '核查依据'}</h4><blockquote>{issue.source}</blockquote></>}
+                {issue.source && <><h4>{review ? '招标原文' : issue.category === 'forms' ? '表单来源' : '核查依据'}</h4><blockquote>{issue.source}</blockquote></>}
                 {issue.references?.map((ref, index) => <div className="quality-reference" key={index}>
                   <small>{referenceLabels[ref.kind]} · {ref.title}</small>
                   {ref.value && <b className="quality-value">{ref.value}</b>}
@@ -194,7 +199,8 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
                   <div className={issue.category === 'consistency' || (issue.writing && issue.places.length > 1) ? 'quality-comparison' : undefined}>
                     {issue.places.map((place, index) => <button key={index} className="quality-place" type="button" disabled={locked}
                       onClick={() => { close(); onJump(place); }}>
-                      <strong>{place.id} {place.title}<span>查看原文 <ArrowRightIcon aria-hidden="true" /></span></strong>
+                      <strong>{place.id} {place.title}<span>{issue.category === 'forms' && !place.quote ? '打开章节' : '查看原文'} <ArrowRightIcon aria-hidden="true" /></span></strong>
+                      {place.position && <small>原文{place.position}</small>}
                       {place.value && <b className="quality-value">{place.value}</b>}
                       {place.quote && <p>{place.value ? place.quote.replace(/\*\*([^*]+)\*\*/g, '$1') : place.quote}</p>}
                     </button>)}
@@ -214,7 +220,8 @@ export default function BidQuality({ projectId, disabled, hasScoring, onReview, 
                 : <button type="button" className="secondary-action" disabled={locked} onClick={() => { close(); onReview(review); }}>
                   {review === 'scoring' ? '打开评分应答清单' : '打开招标要求偏离检查'}
                 </button>)}
-              {section?.category === 'consistency' && <small>本地比对项目名称、关键岗位、期限、架构和性能指标。差异需人工复核，生成审计记录只覆盖当次核查范围。</small>}
+              {section?.category === 'forms' && <small>按已保存章节和已准备的商务部分核对。仅选择或填写模板不计入本册。实际合并范围、签章和原件请人工核实，核查不会修改正文或表单。</small>}
+              {section?.category === 'consistency' && <small>本地比对项目名称、关键岗位、期限、架构和性能指标。差异需人工核对。在「正文工具」中选择「AI 复核变更章节」可更新审计记录。</small>}
               {section?.category === 'facts' && <small>资质和业绩仅核对本项目所选的企业资料。产品参数还会核对所选知识库原文。找到出处的记录不计入待办。</small>}
             </section>
           </div>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppDialogProvider, DocumentParseNoticeProvider, ToastProvider } from '../../shared/ui';
+import { AppIconProvider } from '../../shared/ui/AppIcon';
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -7,11 +8,13 @@ interface AppProvidersProps {
 
 function AppProviders({ children }: AppProvidersProps) {
   return (
-    <ToastProvider>
-      <AppDialogProvider>
-        <DocumentParseNoticeProvider>{children}</DocumentParseNoticeProvider>
-      </AppDialogProvider>
-    </ToastProvider>
+    <AppIconProvider>
+      <ToastProvider>
+        <AppDialogProvider>
+          <DocumentParseNoticeProvider>{children}</DocumentParseNoticeProvider>
+        </AppDialogProvider>
+      </ToastProvider>
+    </AppIconProvider>
   );
 }
 

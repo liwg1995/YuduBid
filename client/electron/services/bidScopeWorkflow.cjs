@@ -10,8 +10,8 @@ function scopeInstruction(scope) {
 }
 function readGenerationOriginalPlan(plan, workspaceStore) {
   if (bidScope(plan.contentGenerationOptions) === 'business' || !plan.originalPlanFile) return '';
-  const markdown = String(workspaceStore.readOriginalPlanMarkdown?.() || '').trim();
-  if (!markdown) throw new Error('原方案正文不可用，请回到生成设置重新上传或移除');
+  const markdown = String(workspaceStore.readOriginalPlanMarkdown?.() || '');
+  if (!markdown.trim()) throw new Error('原方案正文不可用，请回到生成设置重新上传或移除');
   return markdown;
 }
 
@@ -88,18 +88,19 @@ function readBidderFacts(options, credentialLibraryService) {
   };
 }
 
-function scopedAi(service, scope, bidderFacts) {
+function scopedAi(service, scope, bidderFacts, { bidderFirst = false } = {}) {
   if (scope === 'technical') return service;
   const wrapped = Object.create(service);
+  const instruction = { role: 'system', content: scopeInstruction(scope) };
+  const bidder = bidderFacts ? { role: 'user', content: `本项目选定的投标企业资料如下。仅在相关字段使用这些值，企业资料与招标人资料须分别引用。\n${bidderFacts.content}` } : null;
+  const prefix = bidder && bidderFirst ? [instruction, bidder] : [instruction];
+  const suffix = bidder && !bidderFirst ? [bidder] : [];
+  wrapped.scopeCharacters = instruction.content.length + (bidder?.content.length || 0);
   for (const method of ['chat', 'requestJson', 'collectJsonResponse']) {
     if (typeof service[method] !== 'function') continue;
     wrapped[method] = (request) => service[method]({
       ...request,
-      messages: [
-        { role: 'system', content: scopeInstruction(scope) },
-        ...(request.messages || []),
-        ...(bidderFacts ? [{ role: 'user', content: `本项目选定的投标企业资料如下。仅在相关字段使用这些值，企业资料与招标人资料须分别引用。\n${bidderFacts.content}` }] : []),
-      ],
+      messages: [...prefix, ...(request.messages || []), ...suffix],
     });
   }
   return wrapped;

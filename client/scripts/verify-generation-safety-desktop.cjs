@@ -84,7 +84,8 @@ function seed(dir, workspace) {
     store.updateTechnicalPlan({
       step: 'content-edit', outlineData: { outline }, referenceKnowledgeDocumentIds: ['lost',doc.id],
       contentGenerationTask: { task_id: 'interrupted', type: 'content-generation', progress: 75, status: 'error', logs: [],
-        stats: { meter: { reported: true, tokens: 753715, elapsedMs: 3540000 } } },
+        stats: { meter: { reported: 3, requests:3, tokens:753715, elapsedMs:3540000, input:501000, inputReported:3,
+          output:252715, outputReported:3, cached:8192, cacheReported:2, firstTextMs:2500, firstTextSamples:2, queueMs:900, queueSamples:3 } } },
     });
   }
   if (process.argv[4] === '--content-retry') {
@@ -99,6 +100,22 @@ function seed(dir, workspace) {
         {status:'error',error:id === '2' ? '正文生成中断' : 'SVG 配图失败：拓扑连接缺少正文依据'}])),
     });
   }
+  if (process.argv[4] === '--changed-content') {
+    store.updateTechnicalPlan({
+      step:'content-edit', contentGenerationTask:undefined, contentGenerationRuntime:undefined,
+      referenceKnowledgeDocumentIds:[], contentGenerationSections:{},
+      globalFacts:[{id:'f',title:'地点',content:'上海'}],
+      outlineData:{outline:[
+        {id:'1',title:'施工安排',content:'项目总工期为30天。'},
+        {id:'2',title:'验收安排',content:'项目总工期为45天。'},
+      ]},
+    });
+  }
+  if (process.argv[4] === '--outline-planning') require('./verify-outline-planning-desktop.cjs').seed(store);
+  if (process.argv[4] === '--bid-book') require('./verify-bid-book-desktop.cjs').seed(store);
+  if (process.argv[4] === '--bid-finishing') require('./verify-bid-finishing-desktop.cjs').seed(store);
+  if (process.argv[4] === '--schedule-totals') require('./verify-schedule-totals-desktop.cjs').seed(store);
+  if (process.argv[4] === '--form-integrity') require('./verify-form-integrity-desktop.cjs').seed(store);
   database.close();
 }
 
@@ -138,6 +155,43 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
       return ok;
     })()`), true, selector + ' 滚动区被挤压或遮挡');
   };
+  if (process.argv[2] === '--changed-content') {
+    const preview = `window.yibiao.tasks.reviewChangedContent({...${scope},action:'preview'}).then(p=>p.count)`;
+    const state = `window.yibiao.technicalPlan.loadState(${scope})`;
+    const showPreview = async () => {
+      await click('.plan-tools-trigger');
+      await click('.plan-tools-menu strong','AI 复核变更章节');
+      await until('!!document.querySelector(".app-action-dialog-card")');
+    };
+    for (const mode of ['classic','modern']) {
+      const first = mode === 'classic';
+      if (!first) await evaluate(`window.yibiao.technicalPlan.saveChapterContent({...${scope},nodeId:'2',content:'项目总工期为50天。'})`);
+      await open(mode,'content-edit','.plan-tools-trigger');
+      await showPreview();
+      const detail = await evaluate('document.querySelector(".app-action-dialog-card").innerText');
+      assert(detail.includes('沿用 ' + (first ? 0 : 1) + ' 节') && detail.includes('将 ' + (first ? 2 : 1) + ' 节正文'),detail);
+      await click('.app-action-dialog-card button','取消');
+      assert.equal(await evaluate(preview),first ? 2 : 1);
+      await showPreview();
+      await click('.app-action-dialog-card button','开始复核');
+      await until(`${state}.then(p=>p.consistencyTask?.status==='success')`);
+      assert.equal(await evaluate(preview),0);
+      assert.equal(await evaluate(`${state}.then(p=>p.outlineData.outline[1].content)`),first ? '项目总工期为45天。' : '项目总工期为50天。');
+      await click('.plan-tools-trigger');
+      await click('.plan-tools-menu strong','综合质量报告');
+      await click('.quality-sections button:nth-child(5)');
+      await until('document.querySelector(".quality-dialog")?.innerText.includes("工期存在不同表述")');
+      const report = await evaluate('document.querySelector(".quality-dialog").innerText');
+      assert(report.includes('审计通过 2/2 节') && report.includes(first ? '45天' : '50天') && report.includes('30天'),report);
+      console.log(mode + ' 复核预览、取消、只读复核和跨章对照通过');
+    }
+    return;
+  }
+  if (process.argv[2] === '--outline-planning') return require('./verify-outline-planning-desktop.cjs').verify({open,click,evaluate,until,send,scope});
+  if (process.argv[2] === '--bid-book') return require('./verify-bid-book-desktop.cjs').verify({open,click,evaluate,until,send,scope});
+  if (process.argv[2] === '--bid-finishing') return require('./verify-bid-finishing-desktop.cjs').verify({open,click,evaluate,until,send,scope});
+  if (process.argv[2] === '--schedule-totals') return require('./verify-schedule-totals-desktop.cjs').verify({open,click,evaluate,until,send,scope});
+  if (process.argv[2] === '--form-integrity') return require('./verify-form-integrity-desktop.cjs').verify({open,click,evaluate,until,send,scope});
   if (process.argv[2] === '--chapters') {
     const doubleClick = async selector => {
       const point = await evaluate(`(() => {
@@ -331,6 +385,13 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
         if (submit) {
           await until(read + '.then(s=>s.contentGenerationTask?.stats?.content?.retry_completed===1 && s.contentGenerationTask.status==="error")');
           const changed = await evaluate(read + '.then(s=>s.outlineData.outline.filter(i=>i.content.includes("yibiao-illustration:svg")).map(i=>i.id))');
+          if (changed.length !== 1 || changed[0] !== '3') {
+            console.error('单节配图重试未按预期写入', await evaluate(read + `.then(s=>({
+              error:s.contentGenerationSections?.['3']?.error,
+              stats:s.contentGenerationTask?.stats?.content,
+              logs:s.contentGenerationTask?.logs?.slice(-6)
+            }))`));
+          }
           assert.deepEqual(changed,['3']);
         } else assert.equal(await evaluate(read + '.then(s=>s.contentGenerationTask.task_id)'),'mixed');
         console.log('通过 失败重试弹窗',mode,theme,width,submit ? '单节配图写入' : '取消未写入');
@@ -491,6 +552,9 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
         const parent = getComputedStyle(el.parentElement);
         return { color:value.color, colorOnly:value.fontSize === parent.fontSize && value.fontWeight === parent.fontWeight };
       })`);
+      const usage = await evaluate('document.querySelector(".bid-task-meter").title');
+      assert(usage.includes('输入 501,000') && usage.includes('缓存命中 ≥ 8,192') && usage.includes('平均首段等待 1.25 秒'),usage);
+      assert(usage.includes('平均本地排队 0.30 秒'),usage);
       assert(metrics.every(item => item?.colorOnly), mode+' 正文统计应保留原字号和字重 '+JSON.stringify(metrics));
       assert.equal(new Set(metrics.map(item => item.color)).size, metrics.length, mode+' 正文统计各项应分色显示');
       await scroll(modern ? '.modern-content-editor-body' : '.content-generation-output');
@@ -555,8 +619,10 @@ async function run() {
     stdio: 'inherit',
   });
   assert.equal(fixture.status, 0);
-  const sample = path.join(root, '扩写技术要求.md');
-  fs.writeFileSync(sample, '技术要求包含三个月交付。', 'utf8');
+  const finishing = process.argv[2]==='--bid-finishing';
+  const sample = path.join(root, finishing ? '报价明细.docx' : '扩写技术要求.md');
+  if (finishing) fs.writeFileSync(sample,await require('./verify-bid-finishing-desktop.cjs').template());
+  else fs.writeFileSync(sample, '技术要求包含三个月交付。', 'utf8');
   const reviewRequirements = process.argv[2]==='--tender-requirements';
   if (reviewRequirements) fs.writeFileSync(sample, '# 第一标段\n交付期限：30日\n# 第二标段\n交付期限：60日', 'utf8');
   const filesTest = process.argv[2] === '--tender-files';
@@ -587,6 +653,10 @@ async function run() {
         if (name==='electron'&&!configured) {
           configured=true;
           value.app.commandLine.appendSwitch('remote-debugging-port','${port}');
+          if (${process.argv[2] === '--bid-finishing'}) {
+            let saveCount = 0;
+            value.dialog.showSaveDialog = async () => ({canceled:false,filePath:require('node:path').join(${JSON.stringify(root)},'核对正文'+(++saveCount)+'.docx')});
+          }
           if (${process.argv[2] === '--bid-storage'}) value.shell.trashItem = async file => {
             const path = require('node:path');
             if (path.dirname(file) !== ${JSON.stringify(root)}) throw Error('非隔离目录');
@@ -637,10 +707,21 @@ async function run() {
           withTextConfig(){return {chat:this.chat,collectJsonResponse:this.collectJsonResponse};},
           chat:async req=>req.logTitle.startsWith('招标解析')?'新解析内容':'新售后正文。',
           collectJsonResponse:async req=>{
+            if(${process.argv[2] === '--changed-content'} && req.logTitle.startsWith('一致性审计-')) {
+              await new Promise(resolve=>setTimeout(resolve,400));
+              return req.normalizer({conflicts:[]});
+            }
+            if(${process.argv[2] === '--outline-planning'}) return require(${JSON.stringify(require.resolve('./verify-outline-planning-desktop.cjs'))}).respond(req);
+            if(${process.argv[2] === '--bid-book'}) return require(${JSON.stringify(require.resolve('./verify-bid-book-desktop.cjs'))}).respond(req);
             if(${process.argv[2] === '--convert'} && req.logTitle==='Visio 配图') {
               const prompt=JSON.stringify(req.messages);
               if (!prompt.includes('感知层') || prompt.includes('未选中的保密段落')) throw Error('绘图依据不符');
               return ${JSON.stringify(require('../src/shared/utils/visioCatalog.mjs').visioExample('architecture'))};
+            }
+            if(${['--convert','--content-retry'].includes(process.argv[2])} && req.logTitle==='配图正文复核') {
+              const review = req.normalizer({issues:[]});
+              req.validator(review);
+              return review;
             }
             if(${['--convert','--content-retry'].includes(process.argv[2])} && req.logTitle==='SVG 配图') return {
               title:'阶段成果',items:['设计','开发','验收'].map(label => ({label,detail:'核对成果'})),
@@ -724,14 +805,30 @@ async function run() {
     const send = (method, params = {}) =>
       new Promise((resolve, reject) => {
         const id = ++seq;
+        // 睡眠恢复后调试连接可能已断开，不能让未完成的断言以退出码 0 结束。
+        const cleanup = () => {
+          clearTimeout(timer);
+          socket.removeEventListener('message', listener);
+          socket.removeEventListener('close', closed);
+        };
+        const closed = () => {
+          cleanup();
+          reject(Error('测试窗口连接中断，未完成 ' + method));
+        };
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(Error('等待测试窗口响应超时 ' + method));
+        }, 45000);
         const listener = (event) => {
           const v = JSON.parse(event.data);
           if (v.id !== id) return;
-          socket.removeEventListener('message', listener);
+          cleanup();
           if (v.error || v.result?.exceptionDetails) reject(Error(JSON.stringify(v)));
           else resolve(v.result);
         };
+        if (socket.readyState !== WebSocket.OPEN) return closed();
         socket.addEventListener('message', listener);
+        socket.addEventListener('close', closed);
         socket.send(JSON.stringify({ id, method, params }));
       });
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -742,7 +839,7 @@ async function run() {
     if (process.argv[2] === '--bid-ui') return await require('./verify-bid-ui.cjs')({ send, evaluate, until, origin, delay });
     if (process.argv[2] === '--bid-storage') return await require('./verify-bid-storage-desktop.cjs').verify({send,evaluate,until,origin,delay,root});
     if (process.argv[2] === '--compact-menu') return await require('./verify-compact-menu.cjs')({send,evaluate,until,origin,delay});
-    if (['--workspace','--overview','--convert','--content-retry','--chapters'].includes(process.argv[2])) return await verifyWorkspace({ send, evaluate, until, origin });
+    if (['--workspace','--overview','--convert','--content-retry','--chapters','--bid-finishing','--bid-book','--form-integrity','--schedule-totals','--outline-planning','--changed-content'].includes(process.argv[2])) return await verifyWorkspace({ send, evaluate, until, origin });
     await evaluate(`(async()=>{
       const dep=name=>import(performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname.endsWith('/deps/'+name)).name);
       const {default:React}=await dep('react.js');

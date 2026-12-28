@@ -27,6 +27,7 @@ export function replaceFigure(
   originalKey?: string,
 ): string;
 export function figureSource(text: string): string;
+export function reviewProse(text?: string): string;
 export function originalFigures(content: string): { content: string; replacements: FigureBlock[] };
 type Block = import('../types/contracts/technicalPlan').PlanExpansionPreviewBlock;
 export function mapOriginalImages(blocks: Block[], replacements: FigureBlock[]): Block[];

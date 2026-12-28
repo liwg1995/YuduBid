@@ -1,5 +1,6 @@
-export type QualityCategory = 'scoring' | 'deviation' | 'body' | 'facts' | 'consistency' | 'figures';
+export type QualityCategory = 'scoring' | 'deviation' | 'body' | 'facts' | 'consistency' | 'figures' | 'forms';
 export interface QualityPlace {
+  position?: string;
   id: string;
   title: string;
   quote: string;
@@ -28,6 +29,7 @@ export interface QualityIssue {
     kind: 'duplicate' | 'near' | 'vague' | 'boilerplate';
     suggestion: string;
   };
+  formKind?: 'missing' | 'unfilled' | 'manual' | 'conditional' | 'present' | 'exempt';
   action?: 'global-facts' | 'settings';
 }
 export interface BidQualityReport {
@@ -46,4 +48,5 @@ export interface BidQualityReport {
   }[];
   issues: QualityIssue[];
   traced?: QualityIssue[];
+  formRecords?: QualityIssue[];
 }

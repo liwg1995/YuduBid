@@ -1,5 +1,6 @@
 import { knowledgeFolders } from '../services/knowledgeFolders';
 import BidderMaterialPicker from '../components/BidderMaterialPicker';
+import type { BidDocumentTool } from '../components/BidDocumentTools';
 import FigureSettings from '../components/FigureSettings';
 import DeferredDetails from '../../../shared/ui/DeferredDetails';
 import type { CredentialCompany } from '../../../shared/types/contracts/credentialLibrary';
@@ -61,6 +62,8 @@ interface GenerationSettingsPageProps {
   stale: boolean;
   generationRunning?: boolean;
   onOpenDocuments: () => void;
+  onOpenReview?: (tool: BidDocumentTool) => void;
+  blindStatus?: {confirmed:boolean;count:number};
   onOpenExportTemplates?: () => void;
   onSave: (options: ContentGenerationOptions, referenceKnowledgeDocumentIds: string[]) => Promise<boolean>;
   onDraftDirtyChange?: (dirty: boolean) => void;
@@ -76,7 +79,7 @@ const defaults: ContentGenerationOptions = {
   missingFactPolicy: 'infer',
 };
 
-export default function GenerationSettingsPage({ chapters, openKnowledge, options, initialTemplateId, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
+export default function GenerationSettingsPage({ chapters, openKnowledge, options, initialTemplateId, projectName, onBackToProjects, originalPlanFile, originalPlanMarkdown, originalPlanBusy, onChangeOriginalPlan, selectedBidSectionTitle, referenceKnowledgeDocumentIds, stale, generationRunning = false, blindStatus, onOpenReview, onOpenDocuments, onOpenExportTemplates, onSave, onDraftDirtyChange, onNavigationChange, onRegisterAutoSave }: GenerationSettingsPageProps) {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<SettingsTab>(openKnowledge ? 'knowledge' : 'content');
   const pageRef = useRef<HTMLDivElement>(null);
@@ -360,6 +363,15 @@ export default function GenerationSettingsPage({ chapters, openKnowledge, option
           companyName={bidderCompanies.find(company => company.companyId === draft.bidderCompanyId)?.companyName || ''}
           selected={draft.bidderMaterials || []} disabled={generationRunning || busy}
           onChange={items => setDraft(current => ({ ...current, bidderMaterials: items }))} />
+      )}
+      {onOpenReview && (
+        <div className="bid-blind-hint">
+          <span>{blindStatus?.confirmed ? '已核对暗标要求' : blindStatus?.count ? `找到 ${blindStatus.count} 条署名或用色要求` : '按需核对'}</span>
+          <div>
+            <button type="button" disabled={busy} onClick={() => void openRelatedStep(() => onOpenReview('blind'))}>核对暗标要求</button>
+            <button type="button" disabled={busy} onClick={() => void openRelatedStep(() => onOpenReview('business'))}>报价与商务模板</button>
+          </div>
+        </div>
       )}
     </>
   );

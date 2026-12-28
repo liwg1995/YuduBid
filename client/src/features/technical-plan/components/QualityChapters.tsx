@@ -1,3 +1,4 @@
+import { isBookProtected } from '../../../shared/utils/planChapters.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon, MagnifyingGlassIcon, MagicWandIcon } from '@radix-ui/react-icons';
 import type { OutlineItem } from '../../../shared/types';
@@ -24,9 +25,10 @@ const categories = {
   facts: '事实与资信',
   consistency: '一致性',
   figures: '配图',
+  forms: '整册表单',
 };
 export const referenceLabels = { tender: '招标依据', fact: '全局事实', knowledge: '知识库原文', material: '项目资信快照' };
-const editable = (issue: QualityIssue) => !issue.evidence && issue.level !== 'pending' && issue.category !== 'figures';
+const editable = (issue: QualityIssue) => !issue.evidence && issue.level !== 'pending' && issue.category !== 'figures' && issue.category !== 'forms';
 const quoteText = (text: string) => text.replace(/\*\*([^*]+)\*\*/g, '$1');
 
 export function WritingAdvice({ writing }: { writing: NonNullable<QualityIssue['writing']> }) {
@@ -118,7 +120,7 @@ export default function QualityChapters({
   );
   const current =
     groups.find((g) => g.chapter.id === focus) ||
-    groups.find((g) => g.chapter.content?.trim() && g.indices.some((i) => editable(report.issues[i]))) ||
+    groups.find((g) => !isBookProtected(g.chapter) && g.chapter.content?.trim() && g.indices.some((i) => editable(report.issues[i]))) ||
     groups[0];
   const chapter = current?.chapter;
   const shown = !!current && visible.includes(current);
@@ -127,7 +129,7 @@ export default function QualityChapters({
     list.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
   }, [chapter?.id, needle]);
   const hasText = !!chapter?.content?.trim();
-  const canRewrite = shown && hasText && current.indices.some((i) => editable(report.issues[i]));
+  const canRewrite = shown && !isBookProtected(chapter) && hasText && current.indices.some((i) => editable(report.issues[i]));
   const picked = current?.indices.filter((i) => selected.includes(i) && editable(report.issues[i])) || [];
   const title = chapter && chapter.id + ' ' + chapter.title;
 
@@ -254,7 +256,7 @@ export default function QualityChapters({
                       </button>
                     </div>
                     <label>
-                      {hasText && editable(item) && (
+                      {canRewrite && editable(item) && (
                         <input
                           type="checkbox"
                           checked={checked}
@@ -285,7 +287,7 @@ export default function QualityChapters({
               </label>
             ) : (
               <div className="chapter-direction">
-                {!hasText
+                {isBookProtected(chapter) ? '请打开章节，按已确认的处理方式核对原件并手工填写。' : !hasText
                   ? '本节暂无可改写的正文，请打开章节生成或编辑。'
                   : '本节问题需人工处理，请打开对应原文核对。'}
               </div>

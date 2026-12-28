@@ -1,5 +1,9 @@
-import { useEffect, useState, useRef } from 'react';
+import BidQuoteReview from './BidQuoteReview';
+import { quoteGroups, reviewBusinessFields, totalDifferences, type FieldLocations, type QuoteDraft } from '../../../shared/utils/bidQuote.mjs';
+import type { BidDocumentReview } from '../../../shared/types/contracts/bidOutput';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useAppDialog } from '../../../shared/ui';
+import { handleTabListKeyDown } from '../../../shared/utils/keyboardTabs';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import './businessTemplateFields.css';
 import type { BusinessAttachmentSlots, BusinessCredentialSelection, CredentialCompany, CredentialLibraryProfile, CredentialLibrarySnapshot } from '../../../shared/types/contracts/credentialLibrary';
@@ -7,6 +11,8 @@ import type { BusinessAttachmentSlots, BusinessCredentialSelection, CredentialCo
 interface BusinessTemplate {
   name: string;
   fields: string[];
+  fixed?: Record<string,string>;
+  locations?: FieldLocations;
   profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>;
   attachmentSlots: BusinessAttachmentSlots;
 }
@@ -16,11 +22,13 @@ const emptyAttachments: AttachmentIds = { employeeIds: [], projectIds: [], certi
 const slotLabels = { append: '追加到文末', positioned: '填入模板所有对应位置', invalid: '标记须单独占一段' };
 const displayName = (value: string) => value.replace(/易标|yibiao/gi, '投标工具');
 
-export default function BusinessTemplateFields({ prepareKey, preparedRevision, projectKey, onDirtyChange, onRegisterSave }: { onDirtyChange?: (dirty: boolean) => void; onRegisterSave?: (save: (() => Promise<boolean>) | null) => void; prepareKey?: string; preparedRevision?: number; projectKey?: string }) {
+export default function BusinessTemplateFields({ review, prepareKey, preparedRevision, projectKey, onDirtyChange, onRegisterSave }: { review?: BidDocumentReview; onDirtyChange?: (dirty: boolean) => void; onRegisterSave?: (save: (() => Promise<boolean>) | null) => void; prepareKey?: string; preparedRevision?: number; projectKey?: string }) {
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
+  const [tab, setTab] = useState<'quote' | 'template'>(review ? 'quote' : 'template');
   const [sessionReload, setSessionReload] = useState(0);
   const [template, setTemplate] = useState<BusinessTemplate | null>(null);
+  const [quotes, setQuotes] = useState<QuoteDraft[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [companies, setCompanies] = useState<CredentialCompany[] | null>(null);
   const [companyId, setCompanyId] = useState('');
@@ -38,7 +46,8 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
   const [revision, setRevision] = useState(0);
   const savedSignature = useRef('');
   const sessionPromise = useRef<Promise<boolean> | null>(null);
-  const signature = JSON.stringify([template, values, companyId, attachmentIds, formSource, selectedForms, preserveNumbers, formDraft, revision]);
+  // 模板元数据只在更换时变化，revision 已区分同名文件。避免每次击键序列化整份原表位置。
+  const signature = JSON.stringify([template?.name, values, companyId, attachmentIds, formSource, selectedForms, preserveNumbers, formDraft, quotes, revision]);
   const sessionDirty = sessionReady && !!projectKey && signature !== savedSignature.current;
   useEffect(() => { onDirtyChange?.(sessionDirty || sessionSaving); }, [sessionDirty, sessionSaving, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
@@ -56,9 +65,10 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
       const nextSelected = saved?.selectedForms ?? [];
       setPreserveNumbers(saved?.preserveNumbers ?? true);
       const nextDraft = saved?.formDraft ?? null;
+      setQuotes(saved?.quotes ?? []);
       setTemplate(nextTemplate); setValues(nextValues); setCompanyId(nextCompany); setAttachmentIds(nextAttachments);
       setFormSource(nextSource); setSelectedForms(nextSelected); setFormDraft(nextDraft); setRevision(0);
-      savedSignature.current = JSON.stringify([nextTemplate, nextValues, nextCompany, nextAttachments, nextSource, nextSelected, saved?.preserveNumbers ?? true, nextDraft, 0]);
+      savedSignature.current = JSON.stringify([nextTemplate?.name, nextValues, nextCompany, nextAttachments, nextSource, nextSelected, saved?.preserveNumbers ?? true, nextDraft, saved?.quotes ?? [], 0]);
       if (nextCompany && window.yibiao?.credentialLibrary) {
         try {
           const [records, snapshot] = await Promise.all([window.yibiao.credentialLibrary.listCompanies(), window.yibiao.credentialLibrary.load(nextCompany)]);
@@ -70,14 +80,15 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
     return () => { active = false; };
   }, [projectKey, sessionReload]);
   async function saveSession() {
+    if (busy) return false;
     if (!projectKey || signature === savedSignature.current) return true;
-    if (!sessionReady) return false;
+    if (!sessionReady) return true;
     if (sessionPromise.current) { if (!await sessionPromise.current) return false; return saveSession(); }
     setSessionSaving(true);
     const pending = (async () => {
       try {
         if (!window.yibiao?.export) throw new Error('商务工作草稿保存服务不可用');
-        await window.yibiao.export.saveBusinessSession(projectKey, { values, companyId, attachmentIds, selectedForms, preserveNumbers, formDraft, formSourceActive: !!formSource });
+        await window.yibiao.export.saveBusinessSession(projectKey, { quotes, values, companyId, attachmentIds, selectedForms, preserveNumbers, formDraft, formSourceActive: !!formSource });
         savedSignature.current = signature; setSessionError(''); setPrepared(false);
         return true;
       } catch (error) { setSessionError(error instanceof Error ? error.message : '保存失败'); return false; }
@@ -107,9 +118,49 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
     const status = template?.attachmentSlots[key];
     return attachmentIds[key].length > 0 && status === 'invalid';
   });
-  const remaining = template?.fields.filter((field) => !values[field]?.trim()).length ?? 0;
+  const fieldGrid = useRef<HTMLDivElement>(null);
+  const activeField = useRef(-1);
+  const checks = useMemo(() => reviewBusinessFields(template?.fields || [], values, template?.locations), [template, values]);
+  const groups = useMemo(() => quoteGroups([...checks.quoteFields, ...Object.keys(template?.fixed || {})],
+    { ...values, ...template?.fixed }), [checks, template, values]);
+  const differences = useMemo(() => groups.flatMap(group => totalDifferences(group.totals)), [groups]);
+  const pending = new Set(checks.pending);
+  const signatures = new Set(checks.signatures);
+  const unused = new Set(checks.unused);
+  const optional = new Set(checks.optional);
+  const exempt = new Set(checks.exempt);
+  const remaining = pending.size;
+
+  function statusText(field: string) {
+    if (signatures.has(field)) return pending.has(field) ? '待填并签署' : '待签署';
+    if (pending.has(field)) return '待填';
+    if (exempt.has(field)) return '不适用';
+    if (unused.has(field)) return '备用';
+    return optional.has(field) ? '选填' : '已填';
+  }
+
+  function locate(field: string) {
+    const index = template?.fields.indexOf(field);
+    if (index == null || index < 0) return;
+    const input = fieldGrid.current?.querySelector<HTMLInputElement>(`[data-field-index="${index}"]`);
+    input?.focus({ preventScroll: true });
+    input?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+
+  function nextField(targets: Set<string>) {
+    const next = template?.fields.find((name, i) => i > activeField.current && targets.has(name)) || targets.values().next().value;
+    if (next) locate(next);
+  }
+
+  function totalSource(field: string) {
+    const text = displayName(field) + ' · ' + (template?.fixed?.[field] || values[field]);
+    if (template?.fixed && Object.hasOwn(template.fixed, field)) return <span>{text}（原件）</span>;
+    const source = template?.locations?.[field]?.[0]?.source;
+    return <button type="button" onClick={() => locate(field)} disabled={busy}>{text}{source && ' · ' + source}</button>;
+  }
 
   function applyTemplate(selected: BusinessTemplate) {
+    activeField.current = -1;
     setRevision((value) => value + 1);
     setTemplate(selected);
     setCompanies(null);
@@ -151,7 +202,13 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
     } finally { setBusy(false); }
   }
 
+  async function confirmReplacement() {
+    if (!template || (!Object.values(values).some(Boolean) && !companyId)) return true;
+    return confirm({title:'更换商务模板',description:'更换后将清空当前模板的填写值和附件选择。手工核对分组会保留，请重新核对适用范围。',confirmLabel:'继续更换'});
+  }
+
   async function useForms() {
+    if (!await confirmReplacement()) return;
     setBusy(true);
     try {
       const selected = await window.yibiao?.export.useTenderForms(selectedForms, formDraft ?? undefined, preserveNumbers);
@@ -167,6 +224,7 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
   }
 
   async function selectTemplate() {
+    if (!await confirmReplacement()) return;
     setBusy(true);
     try {
       const exporter = window.yibiao?.export;
@@ -264,149 +322,195 @@ export default function BusinessTemplateFields({ prepareKey, preparedRevision, p
 
   return (
     <div className="business-bid-page">
-      {projectKey && <div className="business-bid-session-status" role="status">
-        <span>{sessionError || (!sessionReady ? '正在恢复商务工作草稿…' : sessionSaving ? '正在保存商务工作草稿…' : sessionDirty ? '商务修改待保存' : '商务工作草稿已保存到当前项目')}</span>
-        {(sessionDirty || sessionError) && sessionReady && <button type="button" className="secondary-action" disabled={sessionSaving} onClick={() => void saveSession()}>立即保存</button>}
-        {sessionError && <button type="button" className="secondary-action" onClick={() => { void (async () => {
-          if (sessionDirty && !await confirm({ title: '重新读取已保存草稿', description: '本次未保存修改将被已保存版本替换。可以先点立即保存，再重新读取。', confirmLabel: '放弃本次修改并读取' })) return;
-          setSessionReload((value) => value + 1);
-        })(); }}>重新读取</button>}
-        {sessionError && !sessionReady && <button type="button" className="secondary-action" onClick={() => { void (async () => {
-          if (!projectKey || !await confirm({ title: '重建商务工作草稿', description: '将清除当前项目保存的模板、字段和附件选择。招标文件、商务正文草稿及资信库资料会保留。', confirmLabel: '清除并重建' })) return;
-          try { await window.yibiao?.export.resetBusinessSession(projectKey); setSessionReload((value) => value + 1); }
-          catch (error) { showToast(error instanceof Error ? error.message : '重建失败', 'error'); }
-        })(); }}>清除损坏草稿并重建</button>}
-      </div>}
-      <fieldset className="business-bid-session-content" disabled={!sessionReady}>
-
-      <header className="business-bid-heading">
-        <div>
-          <h2>商务标模板</h2>
-          <p>{template ? template.name : '导入 Word 模板，填写字段并添加资信附件。'}</p>
-          {prepared && <p>当前项目已有商务部分，完整投标文件导出时会自动合并。</p>}
-        </div>
-        <div className="business-bid-template-actions">
-        {projectKey && <button type="button" className="secondary-action" disabled={busy} onClick={() => void inspectForms(true)}>从当前项目提取原表</button>}
-        <button type="button" className="secondary-action" disabled={busy} onClick={() => void inspectForms()}>选择其他招标 Word</button>
-        <button type="button" className={template ? 'secondary-action' : 'primary-action'} disabled={busy} onClick={selectTemplate}>
-          {template ? '更换模板' : '选择 Word 模板'}
-        </button>
-        </div>
-      </header>
-      <div className="business-bid-scroll">
-        {formSource && (
-          <section className="business-bid-panel business-bid-form-selection">
-            <h3>选择表单章节 · {formSource.name}</h3>
-            {formSource.sourceKind === 'reconstructed' && <p role="status">当前使用项目已解析的文本与表格重建 Word 整理稿。PDF 原页面、合并单元格、签章与扫描图片可能无法还原，请对照原文件补齐。独立表格也可能属于技术或报价内容，请核对用途后再选择。</p>}
-            <p>根据章节标题识别候选范围。请核对预览；选择上级章节会包含下属表单，重叠范围只提取一次。签章、手写及未识别字段需在 Word 中补充。</p>
-            {!formSource.candidates.length && <p>未识别到可提取的表单章节，可改用单独的 Word 模板。</p>}
-            {formSource.sourceKind === 'original-word' && <label className="business-bid-form-option">
-              <input type="checkbox" checked={preserveNumbers} disabled={busy} onChange={event => setPreserveNumbers(event.target.checked)} />
-              保留原表标题和编号，跳选章节时沿用原序号
-            </label>}
-            {formSource.candidates.map((form) => (
-              <div className="business-bid-form-option" key={form.id}>
-                <label>
-                  <input type="checkbox" disabled={busy} checked={selectedForms.includes(form.id)} onChange={() => { setFormDraft(null); setSelectedForms((current) => current.includes(form.id) ? current.filter((id) => id !== form.id) : [...current, form.id]); }} />
-                  <span>{form.title} · {form.tableCount} 个表格</span>
-                </label>
-                <details><summary>预览章节文字</summary><pre>{form.preview || '本章节没有可预览文字'}</pre></details>
-              </div>
-            ))}
-            <div className="business-bid-template-actions">
-              {formSource.sourceKind === 'reconstructed' && <button type="button" className="secondary-action" disabled={busy || !selectedForms.length} onClick={readFormDraft}>核对与修订整理稿</button>}
-              <button type="button" className="primary-action" disabled={busy || !selectedForms.length || formDraft === ''} onClick={useForms}>{formSource.sourceKind === 'reconstructed' ? '生成所选表单整理稿' : '提取所选章节作为模板'}</button>
-              <button type="button" className="secondary-action" disabled={busy} onClick={() => setFormSource(null)}>取消</button>
-            </div>
-            {formDraft !== null && <label className="business-bid-draft-editor">整理稿内容（Markdown）
-              <span>可修正解析遗漏和表格；切换所选章节或重新读取整理稿会重置修订。生成模板后继续填写企业字段。</span>
-              <textarea value={formDraft} maxLength={300000} disabled={busy} onChange={(event) => setFormDraft(event.target.value)} />
-            </label>}
-          </section>
-        )}
-        {template && (
-          <section className="business-bid-panel">
-            <h3>填写字段</h3>
-            <div className="business-bid-credentials">
-              <button type="button" className="secondary-action" disabled={busy} onClick={loadCompanies}>
-                {companies ? '刷新资信库企业' : '从资信库选择企业'}
-              </button>
-              {!!companies?.length && (
-                <>
-                  <select aria-label="资信库企业" value={companyId} disabled={busy}
-                    onChange={(event) => {
-                      setCompanyId(event.target.value);
-                      setCredentials(null);
-                      setAttachmentIds(emptyAttachments);
-                    }}>
-                    <option value="">请选择企业</option>
-                    {companies.map((company) => <option key={company.companyId} value={company.companyId}>{displayName(company.companyName)}</option>)}
-                  </select>
-                  {Object.keys(template.profileBindings).length > 0 && <button type="button" className="secondary-action" disabled={busy || !companyId} onClick={fillFromCredentials}>填入空白字段</button>}
-                  <button type="button" className="secondary-action" disabled={busy || !companyId} onClick={loadAttachments}>选择资信附件</button>
-                </>
-              )}
-            </div>
-            {!template.fields.length && <p>未识别到可填写字段。可直接添加资信附件，也可以在 Word 中添加字段标记后重新导入。</p>}
-            <div className="business-bid-fields">
-              {template.fields.map((field) => (
-                <label className="business-bid-field" key={field}>
-                  <strong>{displayName(field)}</strong>
-                  <input type="text" maxLength={5000} value={values[field] ?? ''} disabled={busy}
-                    onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} />
-                </label>
-              ))}
-            </div>
-          </section>
-        )}
-        {template && credentials && (
-          <section className="business-bid-panel">
-              <fieldset className="business-bid-attachments" disabled={busy}>
-                <legend>资信附件</legend>
-                <p>模板有附件位置标记时，选中的同类资料填入所有对应位置。没有标记的资料追加到文末。人员资料只导出姓名、岗位、职称、专业和学历等投标信息。</p>
-                {([
-                  ['certificateIds', '企业证书', credentials.certificates.map((item) => [item.certificateId, item.name])],
-                  ['employeeIds', '人员资料', credentials.employees.map((item) => [item.employeeId, item.name])],
-                  ['projectIds', '项目业绩', credentials.projects.map((item) => [item.projectId, item.projectName])],
-                  ['imageIds', '证明图片', credentials.images.map((item) => [item.imageId, item.customName || item.originalName, item.assetUrl])],
-                ] as const).map(([key, title, items]) => (
-                  <details key={key} open={items.length > 0}>
-                    <summary>{title}（已选 {attachmentIds[key].length} / {items.length}） · {slotLabels[template.attachmentSlots[key] ?? 'append']}</summary>
-                    {items.length ? items.map(([id, label, imageUrl]) => (
-                      <label key={id}>
-                        <input type="checkbox" checked={attachmentIds[key].includes(id)} onChange={() => toggleAttachment(key, id)} />
-                        <span>{displayName(label || '未命名资料')}
-                          {imageUrl && attachmentIds.imageIds.includes(id) && (
-                            <img className="business-bid-attachment-preview" src={imageUrl} alt="所选证明材料预览" loading="lazy" />
-                          )}
-                        </span>
-                      </label>
-                    )) : <p>暂无资料</p>}
-                  </details>
-                ))}
-              </fieldset>
-          </section>
-        )}
-        <details className="business-bid-help">
-          <summary>模板填写与附件标记说明</summary>
-          <p>空白格可自动识别，也可以在 Word 中使用 <code>{'{{字段名}}'}</code> 指定填写位置。</p>
-          <p>同类附件可设置多个位置标记，每个位置填入相同的所选资料；标记须在正文或表格单元格中单独占一段。</p>
-          <ul>
-            {['企业证书', '人员资料', '项目业绩', '证明图片'].map((name) => (
-              <li key={name}><code>{`{{附件:${name}}}`}</code></li>
-            ))}
-          </ul>
-        </details>
+      <div className="business-bid-toolbar">
+        {review && <div role="tablist" aria-label="商务核对" onKeyDown={handleTabListKeyDown}>
+          {(['quote', 'template'] as const).map(key => (
+            <button key={key} type="button" role="tab" id={`business-tab-${key}`}
+              aria-controls={`business-panel-${key}`} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1}
+              onClick={() => setTab(key)}>{key === 'quote' ? '报价复算' : '商务模板'}</button>
+          ))}
+        </div>}
+        {projectKey && <div className="business-bid-session-status" role="status">
+          <span>{sessionError || (!sessionReady ? '正在读取草稿…' : sessionSaving ? '正在保存…' : sessionDirty ? '修改待保存' : '已保存到当前项目')}</span>
+          {(sessionDirty || sessionError) && sessionReady && <button type="button" className="secondary-action" disabled={sessionSaving} onClick={() => void saveSession()}>立即保存</button>}
+          {sessionError && <button type="button" className="secondary-action" onClick={() => { void (async () => {
+            if (sessionDirty && !await confirm({ title: '重新读取已保存草稿', description: '本次未保存修改将被已保存版本替换。可以先点立即保存，再重新读取。', confirmLabel: '放弃本次修改并读取' })) return;
+            setSessionReload((value) => value + 1);
+          })(); }}>重新读取</button>}
+          {sessionError && !sessionReady && <button type="button" className="secondary-action" onClick={() => { void (async () => {
+            if (!projectKey || !await confirm({ title: '重建商务工作草稿', description: '将清除当前项目保存的模板、字段和附件选择。招标文件、商务正文草稿及资信库资料会保留。', confirmLabel: '清除并重建' })) return;
+            try { await window.yibiao?.export.resetBusinessSession(projectKey); setSessionReload((value) => value + 1); }
+            catch (error) { showToast(error instanceof Error ? error.message : '重建失败', 'error'); }
+          })(); }}>清除损坏草稿并重建</button>}
+        </div>}
       </div>
-      {template && (
-        <footer className="business-bid-footer">
-          <div aria-live="polite">
-            <p>{remaining} 项字段待填写 · 已选 {Object.values(attachmentIds).reduce((total, ids) => total + ids.length, 0)} 项附件</p>
-            {selectedSlotHasError && <p role="alert">请修正附件标记并重新导入模板，或取消勾选对应附件。</p>}
+      <fieldset className="business-bid-session-content" disabled={!sessionReady}>
+        {review && <div className="bid-tools-scroll" role="tabpanel" id="business-panel-quote"
+          aria-labelledby="business-tab-quote" hidden={tab !== 'quote'}>
+          {sessionReady && <BidQuoteReview review={review} groups={groups} drafts={quotes} onChange={setQuotes} />}
+        </div>}
+        <div className="bid-tools-scroll" role={review ? 'tabpanel' : undefined} id="business-panel-template"
+          aria-labelledby={review ? 'business-tab-template' : undefined} hidden={tab !== 'template'}>
+          <header className="business-bid-heading">
+            <div>
+              <h3>{template ? template.name : '选择模板来源'}</h3>
+              {!template && <p>从招标文件提取表单，或导入已有的 Word 模板。</p>}
+              {prepared && <p>当前项目已有商务部分，完整投标文件导出时会自动合并。</p>}
+            </div>
+            <div className="business-bid-template-actions">
+              {projectKey && <button type="button" className="secondary-action" disabled={busy} onClick={() => void inspectForms(true)}>从项目主文件提取表单</button>}
+              <button type="button" className="secondary-action" disabled={busy} onClick={() => void inspectForms()}>选择其他招标 Word</button>
+              <button type="button" className={template ? 'secondary-action' : 'primary-action'} disabled={busy} onClick={selectTemplate}>
+                {template ? '更换模板' : '选择 Word 模板'}
+              </button>
+            </div>
+          </header>
+          <div className="business-bid-scroll">
+            {formSource && (
+              <section className="business-bid-panel business-bid-form-selection">
+                <h3>{formSource.sourceKind === 'reconstructed' ? '表单整理稿' : 'Word 原表'} · {formSource.name}</h3>
+                {formSource.sourceKind === 'reconstructed' && <p role="status">仅按项目主文件在当前投标范围内的解析文本和表格重建，未合并其他附件。原页面、合并单元格、签章和扫描图片可能缺失，请对照原件核实。</p>}
+                <p>根据章节标题识别候选范围。请核对预览；选择上级章节会包含下属表单，重叠范围只提取一次。签章、手写及未识别字段需在 Word 中补充。</p>
+                {!formSource.candidates.length && <p>未识别到可提取的表单。扫描件可改用带文字层的文件，附表可单独选择 Word 原件。</p>}
+                {formSource.sourceKind === 'original-word' && <label className="business-bid-form-option">
+                  <input type="checkbox" checked={preserveNumbers} disabled={busy} onChange={event => setPreserveNumbers(event.target.checked)} />
+                  保留原表标题和编号。候选来自整份 Word，请核对标段和所属分册。
+                </label>}
+                {formSource.candidates.map((form) => (
+                  <div className="business-bid-form-option" key={form.id}>
+                    <label>
+                      <input type="checkbox" disabled={busy} checked={selectedForms.includes(form.id)} onChange={() => { setFormDraft(null); setSelectedForms((current) => current.includes(form.id) ? current.filter((id) => id !== form.id) : [...current, form.id]); }} />
+                      <span>{form.title} · {form.tableCount} 个表格</span>
+                    </label>
+                    <details><summary>预览章节文字</summary><pre>{form.preview || '本章节没有可预览文字'}</pre></details>
+                  </div>
+                ))}
+                <div className="business-bid-template-actions">
+                  {formSource.sourceKind === 'reconstructed' && <button type="button" className="secondary-action" disabled={busy || !selectedForms.length} onClick={readFormDraft}>核对与修订整理稿</button>}
+                  <button type="button" className="primary-action" disabled={busy || !selectedForms.length || formDraft === ''} onClick={useForms}>{formSource.sourceKind === 'reconstructed' ? '生成所选表单整理稿' : '提取所选章节作为模板'}</button>
+                  <button type="button" className="secondary-action" disabled={busy} onClick={() => setFormSource(null)}>取消</button>
+                </div>
+                {formDraft !== null && <label className="business-bid-draft-editor">整理稿内容（Markdown）
+                  <span>可修正解析遗漏和表格；切换所选章节或重新读取整理稿会重置修订。生成模板后继续填写企业字段。</span>
+                  <textarea value={formDraft} maxLength={300000} disabled={busy} onChange={(event) => setFormDraft(event.target.value)} />
+                </label>}
+              </section>
+            )}
+            {template && (
+              <section className="business-bid-panel">
+                <h3>填写字段</h3>
+                <div className="business-bid-credentials">
+                  <button type="button" className="secondary-action" disabled={busy} onClick={loadCompanies}>
+                    {companies ? '刷新资信库企业' : '从资信库选择企业'}
+                  </button>
+                  {!!companies?.length && (
+                    <>
+                      <select aria-label="资信库企业" value={companyId} disabled={busy}
+                        onChange={(event) => {
+                          setCompanyId(event.target.value);
+                          setCredentials(null);
+                          setAttachmentIds(emptyAttachments);
+                        }}>
+                        <option value="">请选择企业</option>
+                        {companies.map((company) => <option key={company.companyId} value={company.companyId}>{displayName(company.companyName)}</option>)}
+                      </select>
+                      {Object.keys(template.profileBindings).length > 0 && <button type="button" className="secondary-action" disabled={busy || !companyId} onClick={fillFromCredentials}>填入空白字段</button>}
+                      <button type="button" className="secondary-action" disabled={busy || !companyId} onClick={loadAttachments}>选择资信附件</button>
+                    </>
+                  )}
+                </div>
+                {!template.fields.length && <p>未识别到可填写字段。可直接添加资信附件，也可以在 Word 中添加字段标记后重新导入。</p>}
+                {!!differences.length && <div className="business-total-review">
+                  <strong>申报总价不一致 · 请核对金额和计价口径</strong>
+                  {differences.map(({ first, other, delta }) => <div key={other}>
+                    {totalSource(first)}<span>与</span>{totalSource(other)}<strong>相差 {delta} 元</strong>
+                  </div>)}
+                </div>}
+                {!!template.fields.length && <div className="business-field-review">
+                  <button type="button" className="secondary-action" disabled={busy || !remaining}
+                    onClick={() => nextField(pending)}>下一待填（{remaining}）</button>
+                  {!!signatures.size && <button type="button" className="secondary-action" disabled={busy}
+                    onClick={() => nextField(signatures)}>核对签署（{signatures.size}）</button>}
+                  {!!checks.exempt.length && <span>不适用 {checks.exempt.length} 项</span>}
+                  {!!optional.size && <span>选填 {optional.size} 项</span>}
+                  {!!unused.size && <span>空白备用 {unused.size} 项</span>}
+                  <span>{remaining ? '在输入框按回车跳至下一待填。' : ''}{signatures.size ? '文字不代替签署。' : ''}</span>
+                </div>}
+                <div className="business-bid-fields" ref={fieldGrid}>
+                  {template.fields.map((field, index) => (
+                    <label className="business-bid-field" key={field}>
+                      <strong>{displayName(field)}</strong>
+                      <small>
+                        {statusText(field)}
+                        {template.locations?.[field]?.length ? ' · ' + template.locations[field][0].source : ''}
+                        {(template.locations?.[field]?.length ?? 0) > 1 && ` 等 ${template.locations![field].length} 处`}
+                      </small>
+                      <input type="text" maxLength={5000} value={values[field] ?? ''} disabled={busy} data-field-index={index}
+                        onFocus={() => { activeField.current = index; }}
+                        onKeyDown={event => {
+                          if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || !remaining) return;
+                          event.preventDefault();
+                          nextField(pending);
+                        }}
+                        onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} />
+                    </label>
+                  ))}
+                </div>
+              </section>
+            )}
+            {template && credentials && (
+              <section className="business-bid-panel">
+                  <fieldset className="business-bid-attachments" disabled={busy}>
+                    <legend>资信附件</legend>
+                    <p>模板有附件位置标记时，选中的同类资料填入所有对应位置。没有标记的资料追加到文末。人员资料只导出姓名、岗位、职称、专业和学历等投标信息。</p>
+                    {([
+                      ['certificateIds', '企业证书', credentials.certificates.map((item) => [item.certificateId, item.name])],
+                      ['employeeIds', '人员资料', credentials.employees.map((item) => [item.employeeId, item.name])],
+                      ['projectIds', '项目业绩', credentials.projects.map((item) => [item.projectId, item.projectName])],
+                      ['imageIds', '证明图片', credentials.images.map((item) => [item.imageId, item.customName || item.originalName, item.assetUrl])],
+                    ] as const).map(([key, title, items]) => (
+                      <details key={key} open={items.length > 0}>
+                        <summary>{title}（已选 {attachmentIds[key].length} / {items.length}） · {slotLabels[template.attachmentSlots[key] ?? 'append']}</summary>
+                        {items.length ? items.map(([id, label, imageUrl]) => (
+                          <label key={id}>
+                            <input type="checkbox" checked={attachmentIds[key].includes(id)} onChange={() => toggleAttachment(key, id)} />
+                            <span>{displayName(label || '未命名资料')}
+                              {imageUrl && attachmentIds.imageIds.includes(id) && (
+                                <img className="business-bid-attachment-preview" src={imageUrl} alt="所选证明材料预览" loading="lazy" />
+                              )}
+                            </span>
+                          </label>
+                        )) : <p>暂无资料</p>}
+                      </details>
+                    ))}
+                  </fieldset>
+              </section>
+            )}
+            <details className="business-bid-help">
+              <summary>模板填写与附件标记说明</summary>
+              <p>报价表请在各表前标明标段和包号，每个分项行使用 {'{{数量}}、{{单价}}、{{合价}}'}，总额使用“投标总价”“大写”“最高限价”等字段。</p>
+              <p>空白格可自动识别，也可以在 Word 中使用 <code>{'{{字段名}}'}</code> 指定填写位置。</p>
+              <p>同类附件可设置多个位置标记，每个位置填入相同的所选资料；标记须在正文或表格单元格中单独占一段。</p>
+              <ul>
+                {['企业证书', '人员资料', '项目业绩', '证明图片'].map((name) => (
+                  <li key={name}><code>{`{{附件:${name}}}`}</code></li>
+                ))}
+              </ul>
+            </details>
           </div>
-          <button type="button" className="primary-action" disabled={busy || selectedSlotHasError} onClick={exportTemplate}>{prepareKey ? '准备商务部分' : '导出商务标 Word'}</button>
-        </footer>
-      )}
+          {template && (
+            <footer className="business-bid-footer">
+              <div aria-live="polite">
+                <p>{remaining} 项字段待填写 · 已选 {Object.values(attachmentIds).reduce((total, ids) => total + ids.length, 0)} 项附件</p>
+                {!!signatures.size && <p>{signatures.size} 项签署需在原件中核对</p>}
+                {!!differences.length && <p>{differences.length} 处申报总价差异，请返回填写字段核对。</p>}
+                {selectedSlotHasError && <p role="alert">请修正附件标记并重新导入模板，或取消勾选对应附件。</p>}
+              </div>
+              {!!remaining && <button type="button" className="secondary-action" disabled={busy} onClick={() => nextField(pending)}>下一待填</button>}
+              <button type="button" className="primary-action" disabled={busy || selectedSlotHasError} onClick={exportTemplate}>{prepareKey ? '准备商务部分' : '导出商务标 Word'}</button>
+            </footer>
+          )}
+        </div>
       </fieldset>
     </div>
   );

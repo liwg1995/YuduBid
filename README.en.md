@@ -1,6 +1,6 @@
 <a id="top"></a>
 <p align="center">
-  <img src="./client/assets/icon_256.png" alt="YuduBid icon" width="76" />
+  <img src="./docs/images/yudubid-icon.png" alt="YuduBid icon" width="76" />
 </p>
 
 <h1 align="center">YuduBid · AI Workspace</h1>
@@ -59,29 +59,15 @@ Choose the file for your system under **Assets** on the [latest release page](ht
 </table>
 
 - **Windows portable** — Keep the other files in the extracted folder alongside the executable.
-- **macOS** — Open the DMG and drag the app into Applications. For bundled instructions, download the matching `manual-package.zip`.
+- **macOS** — Open the DMG and drag **禹都AI解决方案助手** into **Applications**. The app is installed when the copy finishes. It won’t launch automatically. Double-click it in Applications whenever you’re ready. For bundled instructions, download the matching `*-manual-package.zip`.
 
 <details>
-<summary><strong>Trouble opening the app on macOS? See instructions and Terminal commands</strong></summary>
+<summary><strong>What if macOS shows a security warning on first launch?</strong></summary>
 
-The macOS app is currently unsigned and has not been notarized. Skip these steps if it opens normally. If macOS cannot verify the developer, follow [Apple’s instructions](https://support.apple.com/zh-cn/102445) under System Settings → Privacy & Security.
+The macOS app currently lacks a Developer ID signature and Apple notarization.
 
-Before using Terminal, confirm that you downloaded the app from the official release page and moved it to Applications. These commands remove the download quarantine flag from this app. **If macOS detects malware, stop the installation.**
-
-1. Press `⌘ + Space`, type “Terminal” and press Return.
-2. Paste the entire command below into Terminal and press Return.
-
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/禹都AI解决方案助手.app"
-   ```
-
-3. If you see `Permission denied`, try the command below. Type your Mac administrator password and press Return. Terminal will hide the characters as you type.
-
-   ```bash
-   sudo xattr -rd com.apple.quarantine "/Applications/禹都AI解决方案助手.app"
-   ```
-
-4. After the command succeeds, double-click the app in Applications. If you see `No such file`, check the app name and path.
+- If macOS **cannot verify the developer**, confirm that the download came from the [project’s release page](https://github.com/liwg1995/YuduBid/releases) and matches the SHA-256 checksum for that release. Only if you trust the source and have verified the file, follow [Apple’s instructions](https://support.apple.com/en-us/102445). In **System Settings → Privacy & Security**, find **禹都AI解决方案助手**, click **Open Anyway** and confirm.
+- If macOS says the app **is damaged, will damage your computer or contains malware**, stop the installation. Do not override the warning. Check the source and file integrity, then [report the issue](https://github.com/liwg1995/YuduBid/issues).
 
 </details>
 
@@ -90,6 +76,18 @@ If the release notes say a Windows file is signed, check its certificate under P
 **First launch**　In Settings, [configure a text model](./guide/USE-CONFIG.md), test the connection and save. Choose a workspace on the home screen. To follow the demo, [start a technical proposal](./guide/USE-Bid.md).
 
 [Illustrated guide](https://bid.olei.me/guide/use-bid.html) · To check for updates, open Settings → About → Check for updates.
+
+<details>
+<summary><strong>App icons by mode and theme</strong></summary>
+
+Choose a mode in **Settings → Interface & Appearance**. The Windows window icon and macOS Dock icon change with the interface. In Shouju mode, **Follow System** switches between Classic and Dark. The installed app keeps its main icon.
+
+| Platform | Main | Qixiang | Shouju | Shouju · Classic | Shouju · Soft Glow | Shouju · Dark |
+| :-- | :--: | :--: | :--: | :--: | :--: | :--: |
+| Windows | <img src="./docs/images/yudubid-icon.png" alt="Main" width="44" /> | <img src="./client/assets/icons/win/qixiang.png" alt="Qixiang" width="44" /> | <img src="./client/assets/icons/win/shouju.png" alt="Shouju" width="44" /> | <img src="./client/assets/icons/win/shouju-classic.png" alt="Shouju · Classic" width="44" /> | <img src="./client/assets/icons/win/shouju-aurora.png" alt="Shouju · Soft Glow" width="44" /> | <img src="./client/assets/icons/win/shouju-dark.png" alt="Shouju · Dark" width="44" /> |
+| macOS | <img src="./client/assets/icons/mac/main.png" alt="Main" width="44" /> | <img src="./client/assets/icons/mac/qixiang.png" alt="Qixiang" width="44" /> | <img src="./client/assets/icons/mac/shouju.png" alt="Shouju" width="44" /> | <img src="./client/assets/icons/mac/shouju-classic.png" alt="Shouju · Classic" width="44" /> | <img src="./client/assets/icons/mac/shouju-aurora.png" alt="Shouju · Soft Glow" width="44" /> | <img src="./client/assets/icons/mac/shouju-dark.png" alt="Shouju · Dark" width="44" /> |
+
+</details>
 
 ## 90-second demo
 

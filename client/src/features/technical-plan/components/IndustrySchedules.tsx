@@ -1,5 +1,6 @@
 import { ContentToolAction } from './ContentTools';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { scheduleReview } from './scheduleTotals.mjs';
 import { AppDialog, useAppDialog, useToast } from '../../../shared/ui';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import type { BackgroundTaskState } from '../types';
@@ -43,7 +44,8 @@ function ScheduleGrid({ form, rows, update, disabled }: {
         {cellsFor(form, i).filter(c => c.merge !== 'continue').map(c => {
           const j = c.col;
           const proposed = !!form.suggestion && values[j] && values[j] !== form.rows[i]?.[j];
-          return <td key={j} colSpan={c.span} rowSpan={spanRows(form.body, i, c)} data-suggested={!!proposed}>
+          return <td key={j} colSpan={c.span} rowSpan={spanRows(form.body, i, c)} data-suggested={!!proposed}
+            tabIndex={-1} data-cell={i + '-' + j}>
             {form.seed[i]?.[j] || (form.serial && !j) || form.suggestion ? (values[j] || <small>待填写</small>) :
               <textarea value={values[j]} disabled={disabled} rows={2} maxLength={2000} placeholder={/备注|补充说明/.test(form.columns[j]) ? '选填' : '待填写'}
                 aria-label={`第 ${i + 1} 行 ${form.columns[j]}`} onChange={event => {
@@ -78,6 +80,21 @@ export default function IndustrySchedules({ projectId, task, disabled }: Props) 
     forms.find(item => item.id === data?.task?.stats?.scheduleId) || forms[0];
   const suggestion = form?.suggestion;
   const rows = suggestion?.rows || editing || form?.rows || [];
+  const contentRef = useRef<HTMLDivElement>(null);
+  const review = useMemo(() => form && scheduleReview(form, rows, data?.claims), [form, rows, data?.claims]);
+  const issues = review?.issues || [];
+  function locate(row: number, col: number) {
+    // 合并格的续行不单独渲染，定位到实际可见的起始格。
+    if (form) {
+      const cell = form.body[row]?.cells.find(c => c.col <= col && col < c.col + c.span);
+      if (cell) col = cell.col;
+      while (row > 0 && form.body[row]?.cells.some(c => c.col === col && c.merge === 'continue')) row--;
+    }
+    const target = contentRef.current?.querySelector<HTMLElement>(`[data-cell="${row}-${col}"]`);
+    if (!target) return;
+    (target.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)') ?? target).focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center', inline: 'center' });
+  }
   const citations = suggestion?.citations || form?.citations || [];
   const running = busy(task) ? task : busy(data?.task) ? data?.task : undefined;
   const locked = saving || !!running || disabled;
@@ -123,7 +140,9 @@ export default function IndustrySchedules({ projectId, task, disabled }: Props) 
   async function change(action: 'save' | 'confirm' | 'generate' | 'adopt' | 'reject') {
     if (!api || !form || !data?.signature || locked) return;
     if (action === 'confirm' && !await confirm({ title: '确认「' + form.title + '」？',
-      description: '请逐项核对数量、型号、人员投入、工期等承诺。确认后可将本表加入 Word 导出。', confirmLabel: '确认本表' })) return;
+      description: issues.length
+        ? `还有 ${issues.length} 处提示，请核对明细、原表和正文。确认后将按当前数据导出，不会自动改写合计或正文。`
+        : '请逐项核对数量、型号、人员投入、工期等承诺。确认后可将本表加入 Word 导出。', confirmLabel: '确认本表' })) return;
     if (action === 'generate' && !await confirm({ title: '生成「' + form.title + '」建议？',
       description: '将把当前表格、表注以及从当前标段、项目事实和正文筛出的相关片段发送给已配置的文本模型，可能消耗额度。只补空白字段，结果需人工核对。', confirmLabel: '开始生成' })) return;
     setSaving(true);
@@ -211,8 +230,21 @@ export default function IndustrySchedules({ projectId, task, disabled }: Props) 
           {!running && !editing && !form.confirmed && data?.task?.status === 'error' && data.task.stats?.scheduleId === form.id && <p role="alert">{data.task.error || '生成中断，请重新补全。'}</p>}
           {form.stale && <p role="alert">项目资料已变化。请重新核对本表，保存草稿后可再次补全。</p>}
           {data?.warning && <small>{data.warning}</small>}
-          <div key={form.id} className="schedule-content">
+          <div key={form.id} ref={contentRef} className="schedule-content">
             <p>{suggestion ? '高亮字段为 AI 建议，采纳后可继续编辑。' : '可直接编辑空白字段。无此项请填“不适用”，备注可选填。'}</p>
+            {review && (review.summary || issues.length > 0) && <div className="schedule-total-review">
+              {review.summary && <strong className="schedule-summary">{review.summary}</strong>}
+              {!!review.stages.length && <div className="schedule-stages">
+                {review.stages.map(stage => <button type="button" key={stage.col} data-peak={stage.peak}
+                  onClick={() => locate(stage.row, stage.col)}>{stage.message}</button>)}
+              </div>}
+              {!!issues.length && <div className="schedule-checks">
+                <strong>{issues.length} 处待核对 · 保留原表和正文</strong>
+                {issues.map((item, index) => <button key={index} type="button" onClick={() => locate(item.row, item.col)}>
+                  {item.message} · 查看明细
+                </button>)}
+              </div>}
+            </div>}
             <ScheduleGrid form={form} rows={rows} update={setEditing} disabled={locked} />
             {form.notes.map((n,i) => <p key={i}>{n}</p>)}
             {!!citations.length && !editing && <details open={!!suggestion}>

@@ -1,10 +1,11 @@
 const { createHash } = require('node:crypto');
+const { inspectBookForms, bookFormVersion } = require('./bidFormIntegrity.cjs');
 const { coverageFingerprint, getCurrentCoverageReport } = require('./scoringCoverage.cjs');
-const { consistencyVersion } = require('./bidConsistencyTrace.cjs');
+const { consistencyVersion, reviewRows } = require('./bidConsistencyTrace.cjs');
 const { checkConsistencyClaims, readConsistencyBasis } = require('./bidConsistency.cjs');
 const { auditFigures } = require('./bidFigureAudit.cjs');
 const { countMermaidBlocks } = require('./exportService.cjs');
-const { contentChapters, skipsOverview } = require('../../src/shared/utils/planChapters.mjs');
+const { contentChapters, skipsOverview, isBookProtected, bookModeLabels } = require('../../src/shared/utils/planChapters.mjs');
 const { expansionText } = require('../../src/shared/utils/expansionText.mjs');
 const { writingIssues } = require('./bidWriting.cjs');
 const { checkEvidence } = require('./bidEvidence.cjs');
@@ -29,7 +30,9 @@ function inputVersion(state, reportVersion = 3) {
     ...Object.entries(state.contentGenerationOptions?.overviewOverrides || {}).filter(([,rule])=>rule?.skip).map(([id])=>id),
     nameOf(state), scopeOf(state), coverageFingerprint(state), consistencyVersion(state), state.contentGenerationOptions?.bidderCompanyId,
     state.contentGenerationOptions?.missingFactPolicy, state.globalFactsTask?.status, state.globalFactsTask?.stats?.globalFactsPolicy,
-    state.contentGenerationTask?.stats?.content, state.bidAnalysisTasks?.scoringCoverage?.content,
+    state.contentGenerationTask?.stats?.content,
+    ...(state.consistencyTask?.stats?.consistency ? [state.consistencyTask.stats.consistency] : []),
+    state.bidAnalysisTasks?.scoringCoverage?.content,
     state.bidAnalysisTasks?.deviationReview?.content, state.bidAnalysisTasks?.scoringCoverage?.status,
     state.bidAnalysisTasks?.deviationReview?.status,
     Object.entries(state.contentGenerationSections || {}).map(([id, s]) => [id, s.status, s.error]),
@@ -80,12 +83,21 @@ function reviewSection(state, chapters, key, title, add) {
   return { category, title, status: 'current', matched, total, summary: '找到响应 ' + matched + ' / ' + total };
 }
 
-async function checkBody(state, chapters, add, issues, legacy) {
+async function checkBody(state, chapters, add, issues, legacy, forms) {
   let populated = 0, skipped = 0;
   for (const chapter of chapters.values()) {
     const status = state.contentGenerationSections?.[chapter.id];
     const hasContent = !!chapter.content?.trim();
-    if (!hasContent && skipsOverview(chapter, state.contentGenerationOptions?.overviewOverrides)) {
+    if (forms?.handledIds.has(chapter.id)) {
+      // 表单单列核查，不重复报正文空白，也不把条件选填项误判为必填。
+      skipped++;
+      continue;
+    }
+    if (!hasContent && isBookProtected(chapter) && chapter.book.mode !== 'group') {
+      add('body', 'important', bookModeLabels[chapter.book.mode] + '待核对', '请核对原表和附件，补齐所需材料。', [location(chapter)], chapter.book.citation);
+      continue;
+    }
+    if (!hasContent && (chapter.book?.mode === 'group' || skipsOverview(chapter, state.contentGenerationOptions?.overviewOverrides))) {
       skipped++;
       continue;
     }
@@ -101,7 +113,7 @@ async function checkBody(state, chapters, add, issues, legacy) {
   return { category: 'body', title: legacy ? '正文完整性' : '正文质量', summary: '有正文 ' + populated + ' / ' + (chapters.size - skipped) };
 }
 
-function checkFacts(state, chapters, add) {
+function checkFacts(state, chapters, add, forms) {
   const facts = state.globalFacts || [];
   const options = state.contentGenerationOptions || {};
   const policy = state.globalFactsTask?.stats?.globalFactsPolicy;
@@ -121,6 +133,7 @@ function checkFacts(state, chapters, add) {
     if (issue) add('facts', 'important', '资信资料' + issue, '请在生成设置中核实「' + item.title + '」。', [], '', 'settings');
   }
   for (const chapter of chapters.values()) {
+    if (forms?.handledIds.has(chapter.id)) continue;
     const text = expansionText(chapter.content);
     if (!pending.test(text)) continue;
     const quotes = text.split(/\n|(?<=[。；！？])/).filter(line => pending.test(line));
@@ -130,33 +143,78 @@ function checkFacts(state, chapters, add) {
   return { category: 'facts', title: '事实与资信', summary: facts.length + ' 组事实 · ' + (options.bidderMaterials?.length || 0) + ' 份资料' };
 }
 
+// 行号始终从当前 Markdown 计算。重复出现的短句列出多个位置，不默认为第一次出现。
+function evidencePosition(content, quote) {
+  if (!content || !quote) return '';
+  const positions = [];
+  let cursor = 0, line = 1;
+  while (cursor < content.length) {
+    const at = content.indexOf(quote, cursor);
+    if (at < 0) break;
+    if (positions.length === 3) return positions.join('、') + '等多处';
+    line += content.slice(cursor, at).split('\n').length - 1;
+    const start = content.lastIndexOf('\n', at - 1) + 1;
+    const end = content.indexOf('\n', at);
+    const row = content.slice(start, end < 0 ? undefined : end);
+    const label = `第 ${line} 行`;
+    const pipes = [...row.matchAll(/(?<!\\)\|/g)].map(match => match.index);
+    if (pipes.length > 1 && /^\s*\|/.test(row) && !quote.includes('\n')) {
+      const column = pipes.filter(index => index < at - start).length;
+      positions.push(label + (column && !quote.includes('|') ? `第 ${column} 列` : '（表格）'));
+    } else positions.push(label);
+    cursor = at + quote.length;
+    line += quote.split('\n').length - 1;
+  }
+  return positions.join('、');
+}
+
 function checkConsistency(state, chapters, add, basis) {
-  checkConsistencyClaims(state, chapters, add, basis);
+  const current = state.consistencyTask?.stats?.consistency ? reviewRows(state) : null;
+  checkConsistencyClaims(state, chapters, add, basis, current?.claims);
   const stats = state.contentGenerationTask?.stats?.content;
   const trace = stats?.audit_trace;
   let summary = '本地比对 5 类信息';
-  if (trace && trace.version === consistencyVersion(state) && Array.isArray(trace.findings)) {
+  let findings = [];
+  if (current) {
+    const { rows } = current.trace;
+    const pending = {
+      failed: ['部分审计失败', '模型请求失败或结果格式不完整，可重新复核这些章节。'],
+      oversized: ['超过模型上下文上限', '本节连同全局事实和关键解析结果过长，未发送或截断。请缩短输入或选择支持更长上下文的模型。'],
+      unverified: ['审计证据未核验', '模型返回的引文或依据无法在本节确认，未执行自动修复。'],
+      stale: ['审计记录已过期', '正文、章节路径或项目依据已变化，旧结论未参与本次报告。'],
+      pending: ['尚未送审', '本节暂无可用的模型审计记录，本次只进行了本地核对。'],
+    };
+    for (const [status, [title, detail]] of Object.entries(pending)) {
+      const places = rows.filter(row => row.status === status).map(row => location(chapters.get(row.id)));
+      if (places.length) add('consistency','pending',title + ' · ' + places.length + ' 节',detail,places);
+    }
+    const passed = rows.filter(row => row.status === 'passed').length;
+    const repaired = rows.filter(row => row.status === 'repaired').length;
+    summary = `审计通过 ${passed}/${rows.length} 节` + (repaired ? ` · 已修复 ${repaired} 节` : '');
+    findings = rows.flatMap(row => (row.findings || []).map(finding => ({ ...finding, id:row.id })));
+  } else if (trace && trace.version === consistencyVersion(state) && Array.isArray(trace.findings)) {
     summary = '另有审计记录 ' + trace.targets + ' 节';
     if (trace.failedGroups) add('consistency', 'pending', '部分审计未完成', '生成时有 ' + trace.failedGroups + ' 组审计失败，请人工核验。');
-    for (const finding of trace.findings) {
-      const chapter = chapters.get(finding.id);
-      if (!chapter) continue;
-      const quote = finding.quote && chapter.content?.includes(finding.quote) ? finding.quote : '';
-      const facts = (state.globalFacts || []).filter(f => finding.fact && f.title === finding.fact && f.content?.trim());
-      const references = facts.length === 1 && facts[0].content.length <= 500
-        ? [{ kind: 'fact', title: facts[0].title, quote: facts[0].content }] : [];
-      add('consistency', 'review', '审计待复核 · ' + (finding.fact || chapter.title),
-        finding.reason || '生成时未能自动修复，请对照全局事实核对。', [location(chapter, quote)], '',
-        facts.length ? 'global-facts' : undefined, references);
-    }
+    findings = trace.findings;
   } else if (trace || stats?.audit_group_total) {
     const info = trace ? '审计后正文或依据已变化，未沿用旧结论。' : '旧版审计仅有统计记录，无法核对具体证据。';
     add('consistency', 'pending', trace ? '审计记录已过期' : '缺少审计明细', info + ' 本次只展示本地比对结果。');
   }
+  for (const finding of findings) {
+    const chapter = chapters.get(finding.id);
+    if (!chapter) continue;
+    const quote = finding.quote && chapter.content?.includes(finding.quote) ? finding.quote : '';
+    const facts = (state.globalFacts || []).filter(f => finding.fact && f.title === finding.fact && f.content?.trim());
+    const references = facts.length === 1 && facts[0].content.length <= 500
+      ? [{ kind: 'fact', title: facts[0].title, quote: facts[0].content }] : [];
+    add('consistency', 'review', '审计待复核 · ' + (finding.fact || chapter.title),
+      finding.reason || '请对照当前全局事实核对。', [location(chapter, quote)], '',
+      facts.length ? 'global-facts' : undefined, references);
+  }
   return { category: 'consistency', title: '一致性', summary };
 }
 
-async function buildQualityReport(state, audit = auditFigures, basis, { legacy = false, reportVersion = 3, readDocument } = {}) {
+async function buildQualityReport(state, audit = auditFigures, basis, { legacy = false, reportVersion = 3, readDocument, forms } = {}) {
   const outline = state.outlineData?.outline || [];
   const chapters = new Map(contentChapters(outline).map(item => [item.id, item]));
   const issues = [];
@@ -165,11 +223,18 @@ async function buildQualityReport(state, audit = auditFigures, basis, { legacy =
   const sections = [
     reviewSection(state, chapters, 'scoringCoverage', '评分覆盖', add),
     reviewSection(state, chapters, 'deviationReview', '要求偏离', add),
-    await checkBody(state, chapters, add, issues, legacy),
-    checkFacts(state, chapters, add),
+    await checkBody(state, chapters, add, issues, legacy, forms),
+    checkFacts(state, chapters, add, forms),
     checkConsistency(state, chapters, add, basis),
   ];
   const includeEvidence = !legacy && reportVersion >= 3;
+  if (includeEvidence) for (const issue of issues) {
+    if (issue.category !== 'consistency') continue;
+    for (const place of issue.places) {
+      const position = evidencePosition(chapters.get(place.id)?.content, place.quote);
+      if (position) place.position = position;
+    }
+  }
   const traced = includeEvidence ? await checkEvidence(state, chapters, issues, readDocument) : [];
   const claims = traced.length + issues.filter(issue => issue.evidence).length;
   if (claims) sections.find(s => s.category === 'facts').summary = '找到出处 ' + traced.length + ' / ' + claims;
@@ -193,9 +258,14 @@ async function buildQualityReport(state, audit = auditFigures, basis, { legacy =
   const mermaidCount = [...chapters.values()].reduce((n, item) => n + countMermaidBlocks(item.content), 0);
   if (mermaidCount) summary += ' · Mermaid ' + mermaidCount + ' 张（仅计数）';
   sections.push({ category: 'figures', title: '配图', summary, mermaidCount });
+  if (forms) {
+    const {summary,total,matched} = forms;
+    sections.push({category:'forms', title:'整册表单', summary, total, matched});
+    issues.push(...forms.issues);
+  }
   issues.sort((a, b) => priority[a.level] - priority[b.level]);
   for (const section of sections) section.count = issues.filter(issue => issue.category === section.category).length;
-  return { projectName: nameOf(state), bidSection: scopeOf(state), sections, issues, ...(includeEvidence && { traced }) };
+  return { projectName: nameOf(state), bidSection: scopeOf(state), sections, issues, ...(forms && {formRecords:forms.records}), ...(includeEvidence && { traced }) };
 }
 
 function createQualityService(getStore, exporter, audit) {
@@ -204,11 +274,14 @@ function createQualityService(getStore, exporter, audit) {
     const state = store.loadTechnicalPlan();
     const reportVersion = options?.legacy ? 1 : options?.reportVersion;
     const version = inputVersion(state, reportVersion);
+    const forms = (reportVersion ?? 3) >= 3 ? await inspectBookForms(store,state) : null;
     const result = await buildQualityReport(state, audit, readConsistencyBasis(store, state), {
-      reportVersion, legacy: reportVersion === 1, readDocument: id => store.readQualityDocument?.(id),
+      forms, reportVersion, legacy: reportVersion === 1, readDocument: id => store.readQualityDocument?.(id),
     });
-    if (getStore(projectId) !== store || inputVersion(store.loadTechnicalPlan(), reportVersion) !== version) throw Error(changed);
-    return { ...result, fingerprint: hash([projectId, version, result]), checkedAt: new Date().toLocaleString('zh-CN', { hour12: false }) };
+    const latest = store.loadTechnicalPlan();
+    if (getStore(projectId) !== store || inputVersion(latest, reportVersion) !== version ||
+        (forms && bookFormVersion(store,latest) !== forms.version)) throw Error(changed);
+    return { ...result, fingerprint: hash([projectId, version, result, ...(forms ? [forms.version] : [])]), checkedAt: new Date().toLocaleString('zh-CN', { hour12: false }) };
   }
 
   async function save({ projectId, fingerprint }) {

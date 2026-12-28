@@ -1,7 +1,10 @@
+import { BidDocumentTools, BidOutputDialog, IssueRows, type BidDocumentTool } from '../components/BidDocumentTools';
+import { LastWordExport, LayoutComparison } from '../components/BidWordRecheck';
+import type { BidOutputCheck, BidOutputIssue, ChapterPointer, LastBidExport, LayoutSummary } from '../../../shared/types/contracts/bidOutput';
 import { PAPER_DIMENSIONS } from '../../../shared/types/exportFormat';
 import { contentArea } from '../../../shared/utils/templateTable.mjs';
 import './planWorkspace.css';
-import { contentChapters, skipsOverview } from '../../../shared/utils/planChapters.mjs';
+import { contentChapters, skipsOverview, isBookProtected } from '../../../shared/utils/planChapters.mjs';
 import { launchGeneration, type LaunchGeneration } from '../services/generationLaunch';
 import { useFigureCheck } from '../components/useFigureCheck';
 import { repeatedParagraphs } from '../../../shared/utils/expansionText.mjs';
@@ -130,6 +133,9 @@ interface ExportProgressState {
   combinedBusiness?: boolean;
   layoutChecking?: boolean;
   layoutAudit?: WordLayoutAuditResult;
+  previousAudit?: LayoutSummary;
+  issues?: BidOutputIssue[];
+  chapters?: ChapterPointer[];
   layoutError?: string;
 }
 
@@ -143,7 +149,6 @@ const initialExportProgress: ExportProgressState = {
 };
 
 const MAX_UI_TASK_LOGS = 80;
-const requiredBidAnalysisTasks = getBidAnalysisTasks('key');
 
 function hasOwnField<T extends object>(value: T, field: PropertyKey) {
   return Object.prototype.hasOwnProperty.call(value, field);
@@ -157,8 +162,8 @@ function trimTaskLogs(task?: BackgroundTaskState): BackgroundTaskState | undefin
   return { ...task, logs: task.logs.slice(-MAX_UI_TASK_LOGS) };
 }
 
-function areRequiredBidAnalysisTasksReady(tasks: BidAnalysisTasks) {
-  return requiredBidAnalysisTasks.every((task) => {
+function areRequiredBidAnalysisTasksReady(tasks: BidAnalysisTasks, scope: 'technical' | 'business' | 'complete') {
+  return getBidAnalysisTasks('key', scope).every((task) => {
     const state = tasks[task.id];
     return state?.status === 'success' && state.content.trim();
   });
@@ -265,7 +270,15 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   }, [hydrated, navigationTarget, projectId, setState]);
   const [tenderMarkdown, setTenderMarkdown] = useState('');
   const [originalPlanMarkdown, setOriginalPlanMarkdown] = useState('');
+  const [reviewTool, setReviewTool] = useState<BidDocumentTool | null>(null);
+  const checkingBlind = reviewTool === 'blind';
+  const [blindStatus,setBlindStatus] = useState<{confirmed:boolean;count:number}>();
+  const [preflight,setPreflight] = useState<{report:BidOutputCheck; resolve:(ok:boolean) => void}>();
+  const [jumpTo,setJumpTo] = useState<ChapterPointer>();
   const [exportProgress, setExportProgress] = useState<ExportProgressState>(initialExportProgress);
+  const [checkingExport, setCheckingExport] = useState(false);
+  const exportLock = useRef(false);
+  useEffect(() => () => { exportLock.current = false; }, [workflowKind, projectId]);
   const [exportChoiceOpen, setExportChoiceOpen] = useState(false);
   const [technicalVolumeOpen, setTechnicalVolumeOpen] = useState(false);
   const [technicalVolumeDraftIds, setTechnicalVolumeDraftIds] = useState<string[]>([]);
@@ -296,7 +309,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const agentContinuousPersistenceReadyRef = useRef(false);
   const activeIndex = steps.indexOf(state.step);
   const pendingBidReview = workflowKind === 'technical-plan' && !!state.bidAnalysisTask?.stats?.bidReview && state.bidAnalysisTask.status !== 'stopped';
-  const bidAnalysisReady = !pendingBidReview && areRequiredBidAnalysisTasksReady(state.bidAnalysisTasks) && ((state.contentGenerationOptions?.bidGenerationScope || 'technical') === 'technical' || state.bidAnalysisTasks.responseFileRequirements?.status === 'success');
+  const scope = state.contentGenerationOptions?.bidGenerationScope ?? 'technical';
+  const bidAnalysisReady = !pendingBidReview && areRequiredBidAnalysisTasksReady(state.bidAnalysisTasks, scope);
   const generationSettingsStale = Boolean(state.generationSettingsSnapshot && (
     state.generationSettingsSnapshot.minimumWords !== (state.contentGenerationOptions?.minimumWords || 0)
     || (state.generationSettingsSnapshot.maximumWords || 0) !== (state.contentGenerationOptions?.maximumWords || 0)
@@ -312,11 +326,11 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const isContentPaused = contentTaskStatus === 'paused';
   const [includeToc, setIncludeToc] = useState(false);
   const figureCheck = useFigureCheck({workflowKind,projectId}, state.outlineData?.outline || [], isContentGenerating || isContentPaused, (item,content)=>saveChapterContent(item,content));
-  const isExporting = exportProgress.running;
+  const isExporting = checkingExport || exportProgress.running;
   const hasOriginalPlan = Boolean(state.originalPlanFile);
   const [originalPlanBusy, setOriginalPlanBusy] = useState(false);
   const outlineLeaves = useMemo(() => state.outlineData?.outline ? contentChapters(state.outlineData.outline) : [], [state.outlineData]);
-  const writableChapters = useMemo(() => outlineLeaves.filter(item => !skipsOverview(item, state.contentGenerationOptions?.overviewOverrides)),
+  const writableChapters = useMemo(() => outlineLeaves.filter(item => !isBookProtected(item) && !skipsOverview(item, state.contentGenerationOptions?.overviewOverrides)),
     [outlineLeaves, state.contentGenerationOptions?.overviewOverrides]);
   const generatedLeaves = useMemo(
     () => writableChapters.filter((item) => getLeafContent(item, state.contentGenerationSections).trim()),
@@ -390,7 +404,14 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     ? '可返回上一步查看扩写后的正文。'
     : expandLatestLog || (expandTaskStatus === 'stopped' ? '扩写已停止，已保留当前已完成内容，可重新开始。' : '选择小节并设置扩写参数后即可开始。');
   const expandStatusClass = ['running', 'pausing', 'stopping', 'stopped', 'paused', 'success', 'error'].includes(expandTaskStatus) ? expandTaskStatus : 'idle';
-  const scope = state.contentGenerationOptions?.bidGenerationScope ?? 'technical';
+  useEffect(() => {
+    if (state.step!=='generation-settings' || workflowKind!=='technical-plan' || !hydrated || !state.tenderFile || !projectId || checkingBlind) return;
+    let active=true;
+    void window.yibiao?.export.reviewBidDocument({projectId,action:'status'}).then(result => {
+      if (active) setBlindStatus(result);
+    }).catch(() => { if (active) setBlindStatus(undefined); });
+    return () => { active=false; };
+  }, [hydrated,projectId,workflowKind,state.step,state.tenderFile?.contentHash,state.tenderFile?.writing?.id,state.selectedBidSectionId,scope,checkingBlind]);
   const isNextDisabled = activeIndex >= steps.length - 1
     || (state.step === 'document-analysis' && !state.tenderFile)
     || (state.step === 'bid-analysis' && !bidAnalysisReady)
@@ -617,8 +638,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     try {
       if (action === 'bid-analysis') {
         if (!state.contentGenerationOptions) { switchStep('generation-settings'); showToast('请先保存本次生成设置', 'info'); return; }
-        const taskIds = getBidAnalysisTasks(state.bidAnalysisMode).map((task) => task.id);
-        await window.yibiao?.tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, task_ids: taskIds, force_rerun: false });
+        await window.yibiao?.tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, force_rerun: false });
         switchStep('bid-analysis');
       } else if (action === 'outline-generation') {
         if (!state.contentGenerationOptions) { switchStep('generation-settings'); showToast('请先保存本次生成设置', 'info'); return; }
@@ -673,12 +693,20 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   useEffect(() => {
     if (agentContinuousStatus !== 'running' || !projectId || agentContinuousLaunchingRef.current) return;
 
+    if (state.consistencyTask && ['running','stopping'].includes(state.consistencyTask.status)) {
+      setAgentContinuousMessage('正在核对正文一致性…');
+      return;
+    }
     if (state.scheduleTask && ['running', 'pausing', 'stopping'].includes(state.scheduleTask.status)) {
       setAgentContinuousMessage('正在生成专项附表…');
       return;
     }
     if (state.revisionTask && ['running', 'pausing', 'stopping'].includes(state.revisionTask.status)) {
       setAgentContinuousMessage('正在生成全文调整预览…');
+      return;
+    }
+    if (state.outlineGenerationTask?.stats?.outlineQuestion?.book && state.outlineGenerationTask.status==='running') {
+      setAgentContinuousMessage('请在目录生成页核对整册目录，确认后自动继续。');
       return;
     }
     const taskStates = [state.bidAnalysisTask, state.outlineGenerationTask, state.globalFactsTask, state.contentGenerationTask];
@@ -701,6 +729,12 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
     if (!bidAnalysisReady) nextAction = 'bid-analysis';
     else if (!state.outlineData?.outline?.length) nextAction = 'outline-generation';
+    else if (outlineLeaves.length && outlineLeaves.every(isBookProtected)) {
+      setAgentContinuousStatus('blocked');
+      setAgentContinuousMessage('本册没有自动撰写项，请按目录逐项核对并手工填写。');
+      switchStep('content-edit');
+      return;
+    }
     else if (!globalFactsReady) nextAction = 'global-facts';
     else if (generatedLeaves.length < writableChapters.length || state.contentGenerationTask?.status !== 'success') nextAction = 'content-generation';
     else nextAction = 'completed';
@@ -718,7 +752,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
 
     if (nextAction === 'completed') {
       setAgentContinuousStatus('completed');
-      setAgentContinuousMessage(`连续执行已完成：${generatedLeaves.length}/${writableChapters.length} 个正文小节已生成。请复核内容后手动导出。`);
+      const manual = outlineLeaves.filter(item=>isBookProtected(item) && item.book?.mode!=='group' && !item.content?.trim());
+      setAgentContinuousMessage(`已生成 ${generatedLeaves.length}/${writableChapters.length} 个正文小节。${manual.length ? '另有 '+manual.length+' 项待手工填写。' : ''}请复核内容后手动导出。`);
       switchStep('content-edit');
       showToast('技术方案连续执行已完成，请复核正文', 'success');
       return;
@@ -729,8 +764,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     void (async () => {
       try {
         if (nextAction === 'bid-analysis') {
-          const taskIds = getBidAnalysisTasks(state.bidAnalysisMode).map((task) => task.id);
-          await window.yibiao?.tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, task_ids: taskIds, force_rerun: false });
+          await window.yibiao?.tasks.startBidAnalysis({ workflowKind, projectId, mode: state.bidAnalysisMode, force_rerun: false });
           switchStep('bid-analysis');
         } else if (nextAction === 'outline-generation') {
           if (!await startPlanTask('startOutlineGeneration',{
@@ -747,7 +781,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         } else {
           const config = await window.yibiao?.config.load();
           const savedOptions = state.contentGenerationOptions;
-          if (outlineLeaves.some(item => skipsOverview(item, savedOptions?.overviewOverrides) && item.content?.trim())) {
+          if (outlineLeaves.some(item => !isBookProtected(item) && skipsOverview(item, savedOptions?.overviewOverrides) && item.content?.trim())) {
             setAgentContinuousStatus('blocked');
             setAgentContinuousMessage('设为「为空」的章节仍有正文，请在正文生成配置中确认是否清空。');
             switchStep('content-edit');
@@ -784,7 +818,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         agentContinuousLaunchingRef.current = false;
       }
     })();
-  }, [agentContinuousStatus, bidAnalysisReady, generatedLeaves.length, writableChapters.length, globalFactsReady, outlineLeaves.length, projectId, hasOriginalPlan, scope, state.bidAnalysisMode, state.bidAnalysisTask, state.contentGenerationOptions, state.contentGenerationTask, state.revisionTask, state.scheduleTask, state.globalFactsTask, state.outlineData, state.outlineGenerationTask, state.outlineMode, state.referenceKnowledgeDocumentIds, state.responseFileRequirements, workflowKind]);
+  }, [agentContinuousStatus, bidAnalysisReady, generatedLeaves.length, writableChapters.length, globalFactsReady, outlineLeaves.length, projectId, hasOriginalPlan, scope, state.bidAnalysisMode, state.bidAnalysisTask, state.contentGenerationOptions, state.contentGenerationTask, state.revisionTask, state.consistencyTask, state.scheduleTask, state.globalFactsTask, state.outlineData, state.outlineGenerationTask, state.outlineMode, state.referenceKnowledgeDocumentIds, state.responseFileRequirements, workflowKind]);
 
   const startExpandOnly = async () => {
     if (!state.outlineData?.outline?.length) {
@@ -907,6 +941,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       }
 
       setState((prev) => {
+        if (taskType === 'consistency-review') return { ...prev, consistencyTask: latestTask || technicalPlan.consistencyTask };
         if (taskType === 'industry-schedule') return { ...prev, scheduleTask: latestTask || technicalPlan.scheduleTask };
         if (taskType === 'content-revision') return { ...prev, revisionTask: latestTask || technicalPlan.revisionTask };
         if (taskType === 'bid-section-extraction') {
@@ -1094,6 +1129,10 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   };
 
   const openExportChoice = () => {
+    if (draftDirtyRef.current) {
+      showToast('请先保存当前编辑，再导出 Word。', 'info');
+      return;
+    }
     if (!state.outlineData?.outline?.length) {
       showToast('请先生成目录', 'info');
       return;
@@ -1101,12 +1140,24 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     setExportChoiceOpen(true);
   };
 
-  const auditExportedWordLayout = async (filePath: string) => {
+  async function locateOutputIssue(target: ChapterPointer) {
+    const current = findOutlineItem(state.outlineData?.outline || [],target.id);
+    if (!current || current.chapterKey!==target.chapterKey || current.title!==target.title) {
+      showToast('目录已变化，请重新检查后定位。','info');
+      return;
+    }
+    if (!await confirmDiscardDraft()) return;
+    setExportProgress(initialExportProgress);
+    setJumpTo(target);
+    if (state.step!=='content-edit') applyStep('content-edit');
+  }
+
+  const auditExportedWordLayout = async (filePath: string, chapters?:ChapterPointer[]) => {
     setExportProgress((prev) => prev.filePath === filePath
       ? { ...prev, layoutChecking: true, layoutError: undefined, layoutAudit: undefined }
       : prev);
     try {
-      const layoutAudit = await window.yibiao?.export.checkWordLayout(filePath);
+      const layoutAudit = await window.yibiao?.export.checkWordLayout(filePath,chapters);
       setExportProgress((prev) => prev.filePath === filePath
         ? { ...prev, layoutChecking: false, layoutAudit }
         : prev);
@@ -1117,7 +1168,31 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
   };
 
-  const exportWord = async (mode: Exclude<BidWordExportMode, 'original-template'> = 'word-optimization', template?: BidExportTemplateRecord, outlineOverride?: OutlineItem[], includeScoringResponse = false) => {
+  const exportWord = async (...args: Parameters<typeof prepareWordExport>) => {
+    if (exportLock.current || isContentGenerating) return;
+    exportLock.current = true;
+    setCheckingExport(true);
+    try {
+      await prepareWordExport(...args);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '导出检查失败', 'error');
+    } finally {
+      exportLock.current = false;
+      setCheckingExport(false);
+    }
+  };
+
+  const prepareWordExport = async (mode: BidWordExportMode = 'word-optimization', template?: BidExportTemplateRecord,
+    outlineOverride?: OutlineItem[], includeScoringResponse = false, recheck?: LastBidExport) => {
+    if (draftDirtyRef.current) {
+      showToast('请先保存当前编辑，再导出 Word。', 'info');
+      return;
+    }
+    if (mode === 'original-template' && (state.originalPlanFile?.sourceExt !== '.docx' || !state.originalPlanFile?.sourcePath)) {
+      showToast('原格式导出需要原方案 DOCX，请重新导入或选择其他排版。', 'info');
+      return;
+    }
+    const wholeBook = workflowKind === 'technical-plan' && !!projectId && !outlineOverride && !includeScoringResponse;
     if (!state.outlineData?.outline?.length) {
       showToast('请先生成目录', 'info');
       return;
@@ -1130,30 +1205,56 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     }
     const leaves = contentChapters(exportOutline);
     const repeated = repeatedParagraphs(leaves);
-    const config = mode==='custom-template' ? template?.config : undefined;
+    const config = mode === 'custom-template'
+      ? (recheck?.page && recheck.image ? { page: recheck.page, image: recheck.image } : template?.config) : undefined;
     const area = config && contentArea(config.page,PAPER_DIMENSIONS[config.page.paper_size]);
     const printArea = {
       width: area && config ? Math.floor(area.width/15*config.image.max_width_percent/100)*25.4/96 : 156,
       height: Math.min(222, area ? area.height*25.4/1440-25 : Infinity),
     };
-    if (!await figureCheck.check(leaves.map(item => item.id),printArea,config?.page.two_column)) return;
     const issues = [
       { label: '正文含待补充内容', rows: leaves.filter(item => /(?:待补充|待填写|未完待续|正在编写当中|暂未完成|【占位】)/.test(item.content || '')) },
       { label: '图题编号重复', rows: leaves.filter(item => {
         const numbers = [...(item.content || '').matchAll(/^\s*\*?图\s*(\d+(?:[-.]\d+)*)[：:\s]/gm)].map(m=>m[1]);
         return numbers.length !== new Set(numbers).size;
       }) },
-      { label: '正文为空', rows: leaves.filter(item => !item.content?.trim() && !skipsOverview(item, state.contentGenerationOptions?.overviewOverrides)) },
+      { label: '表单或手填材料待核对', rows: leaves.filter(item => !item.content?.trim() && item.book?.mode !== 'group' && isBookProtected(item)) },
+      { label: '正文为空', rows: leaves.filter(item => !item.content?.trim() && !isBookProtected(item) && !skipsOverview(item, state.contentGenerationOptions?.overviewOverrides)) },
       { label: '正文输出被截断，请重试', rows: leaves.filter(item => state.contentGenerationSections[item.id]?.error?.includes('截断')) },
       { label: '生成异常', rows: leaves.filter(item => state.contentGenerationSections[item.id]?.status === 'error' && !state.contentGenerationSections[item.id]?.error?.includes('截断')) },
       { label: '存在跨节重复段落', rows: leaves.filter(item => repeated.has(item.id)) },
     ].filter(issue => issue.rows.length);
-    if (issues.length && !await confirm({
-      title: '导出前检查',
-      description: issues.map(({ label, rows }) => `${label}（${rows.length} 节）${rows.slice(0, 3).map(row => row.title).join('、')}${rows.length > 3 ? '等' : ''}`).join('。') + '。仍要继续导出吗？',
-      confirmLabel: '继续导出',
-      cancelLabel: '返回检查',
-    })) return;
+    const chapters = leaves.map(({id,chapterKey,title}) => ({id,chapterKey,title}));
+    let check:BidOutputCheck = {pending:false,issues:[],stamp:''};
+    if (projectId && workflowKind==='technical-plan' && window.yibiao) {
+      try {
+        check = await window.yibiao.export.reviewBidDocument({
+          projectId, action: 'check', rootIds: exportOutline.map(item => item.id),
+          volumeOnly: !!outlineOverride, original: mode === 'original-template', repeat: !!recheck,
+        });
+        if (!exportLock.current) return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '导出检查失败','error');
+        return;
+      }
+    }
+    const handledForms = new Set(check.handledFormIds);
+    for (const {label,rows} of issues) {
+      for (const {id,chapterKey,title} of rows) {
+        if (handledForms.has(id) && (label === '表单或手填材料待核对' || label === '正文含待补充内容')) continue;
+        check.issues.push({id,chapterKey,title,stage:'正文',detail:label,blocking:false});
+      }
+    }
+    if (check.pending || check.issues.length) {
+      const proceed = await new Promise<boolean>(resolve => setPreflight({report:check,resolve}));
+      if (!proceed) return;
+    }
+    if (!await figureCheck.check(leaves.map(item => item.id),printArea,!recheck && config?.page.two_column)) return;
+    if (!exportLock.current) return;
+    if (draftDirtyRef.current) {
+      showToast('预检期间有未保存的编辑，请保存后重新导出。', 'info');
+      return;
+    }
     const requestId = `export-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const mermaidCount = countOutlineMermaidDiagrams(exportOutline);
     let unsubscribe: (() => void) | undefined;
@@ -1168,6 +1269,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             : '正在准备导出 Word。',
         warnings: [],
         mermaidCount,
+        chapters,
       });
 
       unsubscribe = window.yibiao?.export.onWordExportProgress((event: WordExportProgressEvent) => {
@@ -1181,6 +1283,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           running: event.phase === 'running',
           progress: event.progress,
           message: event.message,
+          issues: event.issues || prev.issues,
           warnings: event.warnings || prev.warnings,
           error: event.phase === 'error' ? event.message : undefined,
         }));
@@ -1190,8 +1293,12 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         requestId,
         documentScope: 'bid',
         exportMode: mode,
-        includeToc: !outlineOverride && !includeScoringResponse && includeToc,
-        figureIndex: state.contentGenerationOptions?.figureIndex,
+        wholeBook,
+        volumeOnly: !!outlineOverride,
+        recheckId: recheck?.id,
+        originalTemplatePath: mode === 'original-template' ? state.originalPlanFile?.sourcePath : undefined,
+        includeToc: mode !== 'original-template' && !outlineOverride && !includeScoringResponse && includeToc,
+        figureIndex: mode !== 'original-template' && state.contentGenerationOptions?.figureIndex,
         exportFormat: template?.config,
         singleColumn: figureCheck.singleColumn.current,
         templateId: template?.templateId,
@@ -1199,6 +1306,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         projectId,
         project_name: `${state.outlineData.project_name || projectName || state.projectName || '技术方案'}${outlineOverride ? '-技术卷' : ''}`,
         outline: exportOutline,
+        preflightStamp: check.stamp,
         ...(includeScoringResponse ? {
           scoringResponse: buildScoringResponse(state.techRequirements, exportOutline).map(({ title, details, candidates }) => ({
             title, details, chapterIds: candidates.map(({ id }) => id),
@@ -1218,95 +1326,15 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         message: result?.message || 'Word 已导出，请打开文档核对图片、表格和版式。',
         warnings: result?.warnings || prev.warnings,
         filePath: result?.path || result?.filePath,
+        layoutAudit: result?.layoutAudit,
+        layoutError: result?.layoutError,
+        previousAudit: result?.previousAudit,
       }));
       const exportedPath = result?.path || result?.filePath;
-      if (exportedPath) void auditExportedWordLayout(exportedPath);
+      if (exportedPath && !result?.layoutAudit && !result?.layoutError) void auditExportedWordLayout(exportedPath,chapters);
       showToast(result?.message || 'Word 已导出', result?.warnings?.length ? 'info' : 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : '导出 Word 失败';
-      setExportProgress((prev) => ({
-        ...prev,
-        open: true,
-        running: false,
-        progress: 100,
-        message,
-        error: message,
-      }));
-      showToast(message, 'error');
-    } finally {
-      unsubscribe?.();
-    }
-  };
-
-  const exportOriginalFormatWord = async () => {
-    if (!state.outlineData?.outline?.length) {
-      showToast('请先生成目录', 'info');
-      return;
-    }
-    if (state.originalPlanFile?.sourceExt !== '.docx' || !state.originalPlanFile?.sourcePath) {
-      showToast('原格式导出当前仅支持 DOCX 原方案，请重新导入 DOCX 原方案或使用优化格式导出', 'info');
-      return;
-    }
-
-    if (!await figureCheck.check()) return;
-    const requestId = `export-original-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    let unsubscribe: (() => void) | undefined;
-
-    try {
-      setExportChoiceOpen(false);
-      setExportProgress({
-        open: true,
-        running: true,
-        progress: 5,
-        message: '正在准备按原方案格式导出 Word。',
-        warnings: [],
-        mermaidCount: 0,
-      });
-
-      unsubscribe = window.yibiao?.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (event.requestId && event.requestId !== requestId) {
-          return;
-        }
-
-        setExportProgress((prev) => ({
-          ...prev,
-          open: true,
-          running: event.phase === 'running',
-          progress: event.progress,
-          message: event.message,
-          warnings: event.warnings || prev.warnings,
-          error: event.phase === 'error' ? event.message : undefined,
-        }));
-      });
-
-      const result = await window.yibiao?.export.exportWord({
-        requestId,
-        workflowKind,
-        projectId,
-        exportMode: 'original-template',
-        project_name: state.outlineData.project_name || projectName || state.projectName,
-        outline: state.outlineData.outline,
-        originalTemplatePath: state.originalPlanFile.sourcePath,
-      });
-      if (result?.canceled) {
-        setExportProgress(initialExportProgress);
-        showToast('已取消导出', 'info');
-        return;
-      }
-      setExportProgress((prev) => ({
-        ...prev,
-        open: true,
-        running: false,
-        progress: 100,
-        message: result?.message || 'Word 已按原方案格式导出。',
-        warnings: result?.warnings || prev.warnings,
-        filePath: result?.path || result?.filePath,
-      }));
-      const exportedPath = result?.path || result?.filePath;
-      if (exportedPath) void auditExportedWordLayout(exportedPath);
-      showToast(result?.message || 'Word 已按原方案格式导出', 'success');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '原格式导出 Word 失败';
       setExportProgress((prev) => ({
         ...prev,
         open: true,
@@ -1448,7 +1476,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       : step === 'generation-settings' ? Boolean(state.generationSettingsSnapshot)
       : step === 'outline-generation' ? Boolean(state.outlineData?.outline?.length)
       : step === 'global-facts' ? Boolean(state.globalFacts.length) && task?.status === 'success'
-      : step === 'content-edit' ? leaves.length > 0 && leaves.every((item) => skipsOverview(item, state.contentGenerationOptions?.overviewOverrides) || item.content?.trim()) && task?.status === 'success'
+      : step === 'content-edit' ? leaves.length > 0 && leaves.every(item=>item.book?.mode==='group' || item.content?.trim() || (!isBookProtected(item) && skipsOverview(item,state.contentGenerationOptions?.overviewOverrides))) && (leaves.every(isBookProtected) || task?.status === 'success')
       : task?.status === 'success';
     return complete ? 'success' : 'pending';
   }
@@ -1706,6 +1734,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
 
       {state.step === 'generation-settings' && (
         <GenerationSettingsPage chapters={outlineLeaves}
+          blindStatus={blindStatus}
+          onOpenReview={projectId && state.tenderFile && workflowKind === 'technical-plan' ? setReviewTool : undefined}
           openKnowledge={openKnowledge}
           options={state.contentGenerationOptions}
           initialTemplateId={state.initialExportTemplateId}
@@ -1782,7 +1812,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           outlineMode={state.outlineMode}
           referenceKnowledgeDocumentIds={state.referenceKnowledgeDocumentIds}
           outlineData={state.outlineData}
-          mutationLocked={[state.bidAnalysisTask, state.contentGenerationTask, state.globalFactsTask, state.revisionTask, state.scheduleTask].some(task => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status || ''))}
+          mutationLocked={[state.bidAnalysisTask, state.contentGenerationTask, state.globalFactsTask, state.revisionTask, state.consistencyTask, state.scheduleTask].some(task => ['running', 'pausing', 'paused', 'stopping'].includes(task?.status || ''))}
           task={state.outlineGenerationTask}
           onDraftDirtyChange={reportDraftDirty}
           openGenerationConfigRequestId={navigationTarget?.panelId === 'outline-generation-config' ? navigationTarget.requestId : undefined}
@@ -1808,6 +1838,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
       {state.step === 'global-facts' && (
         <GlobalFactsPage
+          hasOriginalPlan={!!state.originalPlanFile && scope === 'technical'}
           keepText={!!state.tenderFile?.writing || state.generationSettingsSnapshot?.preserveReviewedText}
           startPlanTask={startPlanTask}
           projectId={projectId}
@@ -1824,6 +1855,9 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       )}
       {state.step === 'content-edit' && (
         <ContentEditPage
+          jumpTo={jumpTo}
+          onJumpHandled={() => setJumpTo(undefined)}
+          consistencyTask={state.consistencyTask}
           scheduleTask={state.scheduleTask}
           revisionTask={state.revisionTask}
           onRevisionSaved={saved => setState(prev => ({ ...prev, ...saved, revisionTask: saved.revisionTask }))}
@@ -2138,6 +2172,9 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         </Dialog.Portal>
       </Dialog.Root>
 
+      {reviewTool && projectId && <BidDocumentTools projectId={projectId} tool={reviewTool} onClose={() => setReviewTool(null)} />}
+      {preflight && <BidOutputDialog report={preflight.report} locate={locateOutputIssue}
+        close={ok => { setPreflight(undefined); preflight.resolve(ok); }} review={() => setReviewTool('blind')} />}
       {figureCheck.dialog}
       <BidWordExportDialog toc={{enabled:includeToc,change:setIncludeToc}}
         open={exportChoiceOpen}
@@ -2148,7 +2185,13 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         preferredTemplateId={state.contentGenerationOptions?.wordExportTemplateId || state.initialExportTemplateId}
         disabled={isExporting}
         onConfirm={exportWord}
-        onOriginal={exportOriginalFormatWord}
+        previousExport={workflowKind === 'technical-plan' && projectId && exportChoiceOpen &&
+          <LastWordExport key={projectId} projectId={projectId} disabled={isExporting || isContentGenerating || draftDirty}
+            repeat={record => {
+              setExportChoiceOpen(false);
+              return exportWord(record.mode, undefined, undefined, false, record);
+            }} />}
+        onOriginal={() => exportWord('original-template')}
       />
 
       <Dialog.Root
@@ -2168,7 +2211,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
               <Dialog.Description>
                 {exportProgress.mermaidCount > 0
                   ? `本次包含 ${exportProgress.mermaidCount} 张 Mermaid 图，导出时会在本地转换成 Word 图片，无需联网，图较多时可能需要稍等。`
-                  : '正在将正文、表格和图片写入 Word 文档。'}
+                  : exportProgress.running ? '正在将正文、表格和图片写入 Word 文档。' : '请核对导出结果和版式提示。'}
               </Dialog.Description>
             </div>
             <div className="export-progress-body">
@@ -2176,6 +2219,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                 <span style={{ width: `${exportProgress.progress}%` }} />
               </div>
               <p>{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
+              {!!exportProgress.issues?.length && <IssueRows issues={exportProgress.issues} locate={locateOutputIssue} />}
               {!exportProgress.running && exportProgress.filePath && (
                 <div className="export-file-path technical-plan-export-path">
                   <span>生成路径</span>
@@ -2201,7 +2245,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                 <div className="word-layout-audit">
                   <div className="word-layout-audit-toolbar">
                     <small>自动预检导出文档的分页和结构</small>
-                    <button type="button" className="word-layout-audit-action" aria-label="重新检查 Word 文档" disabled={exportProgress.layoutChecking} onClick={() => exportProgress.filePath && void auditExportedWordLayout(exportProgress.filePath)}>
+                    <button type="button" className="word-layout-audit-action" aria-label="重新检查 Word 文档" disabled={exportProgress.layoutChecking} onClick={() => exportProgress.filePath && void auditExportedWordLayout(exportProgress.filePath,exportProgress.chapters)}>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M20 11a8 8 0 1 0-2.3 6.1" />
                         <path d="M20 4v7h-7" />
@@ -2210,16 +2254,24 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                     </button>
                   </div>
                   {exportProgress.layoutError && <p role="alert">{exportProgress.layoutError}</p>}
+                  {exportProgress.layoutAudit && exportProgress.previousAudit &&
+                    <LayoutComparison previous={exportProgress.previousAudit} current={exportProgress.layoutAudit} />}
                   {exportProgress.layoutAudit && <div className="word-layout-audit-result" role="status">
                     <div className="word-layout-audit-summary">
                       <strong>{exportProgress.layoutAudit.issues.length > 0
-                        ? `发现 ${exportProgress.layoutAudit.issues.length} 处需要复核`
+                        ? `发现 ${exportProgress.layoutAudit.issueCount} 处需要复核`
                         : '检查完成'}</strong>
                       <span>{exportProgress.layoutAudit.renderer === '内置分页预检'
                         ? `已预检 ${exportProgress.layoutAudit.checkedPages}/${exportProgress.layoutAudit.pageCount} 页`
                         : '已检查文档结构'}</span>
                     </div>
                     {exportProgress.layoutAudit.note && <p className="word-layout-audit-note">{exportProgress.layoutAudit.note}</p>}
+                    {!!exportProgress.layoutAudit.ranges?.length && <details className="bid-page-ranges">
+                      <summary>章节页码（内置预检，共 {exportProgress.layoutAudit.ranges.length} 节）</summary>
+                      {exportProgress.layoutAudit.ranges.map(row => <button key={row.id} className="detail-help-link" type="button" onClick={() => void locateOutputIssue(row)}>
+                        第 {row.first}{row.first===row.last ? '' : '–'+row.last} 页　{row.id}　{row.title}
+                      </button>)}
+                    </details>}
                     {exportProgress.layoutAudit.issues.length === 0 && <p className="word-layout-audit-empty">{exportProgress.layoutAudit.renderer === '内置分页预检'
                       ? '未发现明显空白页或大块留白。请仍在 Word/WPS 中核对表格跨页和图片位置。'
                       : '未发现明显的结构问题。实际分页和页面留白请在 Word/WPS 中核对。'}</p>}
@@ -2229,7 +2281,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                         <span>{issue.message}</span>
                       </li>)}
                     </ol>}
-                    {exportProgress.layoutAudit.truncated && <p className="word-layout-audit-truncated">提示数量或文档页数超过检查上限，其余内容请手动核对。</p>}
+                    {exportProgress.layoutAudit.truncated && <p className="word-layout-audit-truncated">仅展示前 {exportProgress.layoutAudit.issues.length} 条提示，请继续核对其他页面。</p>}
                   </div>}
                 </div>
               )}

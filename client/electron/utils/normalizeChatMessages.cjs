@@ -18,4 +18,11 @@ function normalizeChatMessages(messages) {
   ];
 }
 
-module.exports = { normalizeChatMessages };
+// 分组预估与实际发出请求前的上下文检查共用输出预留规则。
+function textInputTokenLimit(contextTokens, outputTokens) {
+  const limit = Number(contextTokens);
+  if (!limit) return Infinity;
+  return limit - Math.min(Number(outputTokens) || 1024, Math.floor(limit / 2));
+}
+
+module.exports = { normalizeChatMessages, textInputTokenLimit };

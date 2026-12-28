@@ -343,7 +343,16 @@ async function runGlobalFactsTask({ aiService, workspaceStore, knowledgeBaseServ
   if (!outlineData?.outline?.length) {
     throw new Error('请先生成目录，再生成全局事实');
   }
-  const originalPlanMarkdown = scope === 'technical' ? readGenerationOriginalPlan(storedPlan, workspaceStore) : '';
+  let originalPlanMarkdown = scope === 'technical' ? readGenerationOriginalPlan(storedPlan, workspaceStore) : '';
+  if (!expansion && originalPlanMarkdown) {
+    const { materialIndex, distribute } = require('./originalPlanMaterials.cjs');
+    const index = materialIndex(storedPlan, workspaceStore, originalPlanMarkdown, storedPlan.contentGenerationOptions, tenderMarkdown);
+    const { rows } = distribute(index);
+    const assigned = rows.filter(row => row.assigned.length);
+    // 跨章节共用的原文仅提交一次，防止暂存或有冲突的旧承诺经全局事实重新进入写作。
+    originalPlanMarkdown = assigned.map(row => row.prompt).join('\n\n');
+    logs.push(`原方案取材已采用 ${assigned.length} 段，${rows.length - assigned.length} 段待确认。`);
+  }
 
   let technicalPlan = workspaceStore.updateTechnicalPlan({
     globalFactsTask: updateTask({ status: 'running', progress: 5, logs }),

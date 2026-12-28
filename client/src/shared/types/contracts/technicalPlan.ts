@@ -5,7 +5,7 @@ export type TechnicalPlanStep = 'document-analysis' | 'generation-settings' | 'b
 export type TechnicalPlanWorkflowKind = 'technical-plan' | 'existing-plan-expansion';
 export type BidAnalysisMode = 'key' | 'full';
 export type BidAnalysisTaskStatus = 'idle' | 'running' | 'success' | 'error';
-export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation' | 'content-revision' | 'industry-schedule';
+export type BackgroundTaskType = 'bid-section-extraction' | 'bid-analysis' | 'outline-generation' | 'global-facts-generation' | 'content-generation' | 'content-revision' | 'industry-schedule' | 'consistency-review';
 export type BackgroundTaskStatus = 'running' | 'pausing' | 'stopping' | 'stopped' | 'paused' | 'success' | 'error';
 export type ContentGenerationSectionStatus = 'idle' | 'running' | 'success' | 'error';
 export type ContentTableRequirement = 'none' | 'light' | 'moderate' | 'heavy';
@@ -90,15 +90,23 @@ export interface BackgroundTaskState {
     scheduleId?: string;
     lastFactFailure?: string;
     bidReview?: { mode: BidAnalysisMode; scope: string; items: BidAnalysisTasks };
+    outlineReport?: {
+      points: { id:string; title:string; source?:string; chapters:string[]; wrongRoot?:string; excludedRoot?:string }[];
+      chapters: { title:string; target?:number; actual:number; overviewWords:number }[];
+    };
     outlineQuestion?: {
+      revisionItems?: {id:string; title:string; reason:string; recommended:boolean}[];
+      retryBranches?: boolean;
+      budget?: { minimumWords:number; maximumWords:number; sectionWords:number };
       editable?: boolean;
       allowRevise?: boolean;
+      book?: import('../outline').BidBookQuestion;
       documentStage?: 'preview' | 'review';
       unmatched?: string[];
       indicators?: {id:string;title:string;standard:string}[];
       id: string;
       message: string;
-      items?: { id: string; title: string; description?: string; source_requirement_title?: string; indicatorIds?: string[] }[];
+      items?: { id: string; title: string; weight?: number; description?: string; source_requirement_title?: string; indicatorIds?: string[] }[];
     };
     globalFactsPolicy?: MissingFactPolicy;
     content?: {
@@ -124,6 +132,10 @@ export interface BackgroundTaskState {
       word_repair_total?: number;
       word_repair_completed?: number;
       word_limit_warning?: string;
+      audit_reused?: number;
+      audit_submitted?: number;
+      audit_extracted?: number;
+      audit_cross_chapter?: number;
       audit_group_total?: number;
       audit_group_completed?: number;
       audit_conflict_total?: number;
@@ -353,6 +365,7 @@ export interface TechnicalPlanState {
   contentGenerationTask?: BackgroundTaskState;
   revisionTask?: BackgroundTaskState;
   scheduleTask?: BackgroundTaskState;
+  consistencyTask?: BackgroundTaskState;
   contentGenerationOptions?: ContentGenerationOptions;
   generationSettingsSnapshot?: { bidGenerationScope?: 'technical' | 'business' | 'complete'; minimumWords: number; maximumWords?: number; sectionWords?: number; preserveReviewedText?: boolean };
   contentGenerationSections: ContentGenerationSections;

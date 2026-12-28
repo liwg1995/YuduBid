@@ -2,13 +2,18 @@ const figures = require('./bidFigure.cjs');
 const visio = require('./visioFigure.cjs');
 const { chooseVector, selectSections } = require('./contentVectorPolicy.cjs');
 const { vectorDefaults, inspectIllustrations } = require('../../src/shared/utils/figureDocument.mjs');
-const { contentFailureKind, skipsOverview } = require('../../src/shared/utils/planChapters.mjs');
+const { contentFailureKind, skipsOverview, isBookProtected } = require('../../src/shared/utils/planChapters.mjs');
 const { styleMermaid } = require('../../src/shared/utils/mermaidSource.mjs');
-const { consistencyTrace } = require('./bidConsistencyTrace.cjs');
+const {
+  formatChapterPath, reviewSources,
+  prepareReview, reviewGroup, reviewSummary, saveGenerationReview, reconcileGenerationReview, AUDIT_WORD_LIMIT,
+} = require('./consistencyReview.cjs');
 const { chapterWithIndicators } = require('./documentIndicators.cjs');
 const { generationOverview, checkGeneratedOverview } = require('./planOverview.cjs');
-const { overviewInstructions, overviewRequest } = require('../../src/shared/prompts/planOverviewPrompts.cjs');
-const { BIDDER_FACT_GROUP_ID, assertCurrentMaterials, bidScope, scopedAi, readGenerationOriginalPlan, usesOriginalPlanForChapter } = require('./bidScopeWorkflow.cjs');
+const {
+  buildChapterContentPlanMessages, buildChapterContentMessages, buildContentExpansionMessages,
+} = require('../../src/shared/prompts/contentWriting.cjs');
+const { assertCurrentMaterials, bidScope, scopedAi, readGenerationOriginalPlan, usesOriginalPlanForChapter } = require('./bidScopeWorkflow.cjs');
 const { enabledIllustrationTypes } = require('./contentImagePolicy.cjs');
 const { countReadableWords } = require('../utils/wordCount.cjs');
 const fs = require('node:fs');
@@ -23,7 +28,8 @@ const localImageRenderService = createLocalImageRenderService();
 
 const { AI_IMAGE_STYLES } = require('./aiImageStyles.cjs');
 const { wordTolerance } = require('../../src/shared/utils/wordTolerance.mjs');
-const { normalizeWordCount, resolveSectionWordTarget } = require('./generationWordBudget.cjs');
+const { normalizeWordCount, resolveSectionWordTarget, allocateSectionWords } = require('./generationWordBudget.cjs');
+const { createContentBatchGuard, unavailable } = require('./contentBatchGuard.cjs');
 const IMAGE_STYLES = new Set(Object.keys(AI_IMAGE_STYLES));
 const TECHNICAL_DIAGRAM_TYPES = new Set(['architecture', 'data-flow', 'flowchart', 'deployment', 'process', 'topology']);
 const TECHNICAL_DIAGRAM_STYLES = new Set(['document', 'blueprint', 'clean']);
@@ -44,7 +50,6 @@ const MIN_SECTION_EXPANSION_INCREMENT = 800;
 const EXPAND_ONLY_SECTION_INCREMENT = 500;
 const EXPAND_ONLY_DEFAULT_MIN_SECTION_WORDS = 900;
 const DEFAULT_MAX_MERMAID_IMAGES = 6;
-const CONSISTENCY_AUDIT_GROUP_WORD_LIMIT = 300000;
 const CONSISTENCY_REPAIR_MAX_ATTEMPTS = 2;
 const TABLE_REQUIREMENT_LABELS = {
   none: '不要',
@@ -70,18 +75,6 @@ function singleLine(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
-function formatGlobalFactsForPrompt(globalFacts) {
-  const groups = (Array.isArray(globalFacts) ? globalFacts : [])
-    .map((group, index) => {
-      const title = singleLine(group?.title || `全局事实${index + 1}`);
-      const content = String(group?.content || '').trim();
-      if (!title || !content) return '';
-      return `## ${title}\n${content}`;
-    })
-    .filter(Boolean);
-  return groups.join('\n\n');
-}
-
 function appendGlobalFactsMessage(messages, globalFactsText) {
   const content = String(globalFactsText || '').trim();
   if (!content) return;
@@ -104,21 +97,7 @@ function formatGlobalFactTitlesForPrompt(globalFacts) {
   const titles = (Array.isArray(globalFacts) ? globalFacts : [])
     .map((group) => singleLine(group?.title))
     .filter(Boolean);
-  return JSON.stringify([...new Set(titles)], null, 2);
-}
-
-function formatBidAnalysisFactForPrompt(storedPlan, itemId, label) {
-  const item = storedPlan?.bidAnalysisTasks?.[itemId];
-  const content = item?.status === 'success' ? String(item.content || '').trim() : '';
-  return content ? `## ${label}\n${content}` : '';
-}
-
-function formatBidAnalysisFactsForPrompt(storedPlan) {
-  return [
-    formatBidAnalysisFactForPrompt(storedPlan, 'projectInfo', '项目信息'),
-    formatBidAnalysisFactForPrompt(storedPlan, 'partAInfo', '甲方信息'),
-    formatBidAnalysisFactForPrompt(storedPlan, 'deliveryAndServiceRequirements', '交货和服务要求'),
-  ].filter(Boolean).join('\n\n');
+  return JSON.stringify([...new Set(titles)]);
 }
 
 function normalizeFactTitles(value, allowedFactTitles) {
@@ -255,13 +234,6 @@ function countContentWords(content) {
   return countReadableWords(String(content || ''));
 }
 
-function compactOriginalPlanForPrompt(content) {
-  const text = String(content || '').trim();
-  const maxChars = 80000;
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, Math.floor(maxChars * 0.65))}\n\n……（原方案过长，中间内容已省略）……\n\n${text.slice(-Math.floor(maxChars * 0.35))}`;
-}
-
 function maxTablesForRequirement(requirement, leafCount) {
   if (requirement === 'none') return 0;
   if (requirement === 'light') return Math.floor(Math.max(0, leafCount) * 0.2);
@@ -277,6 +249,40 @@ function clearContentPlanTable(contentPlan) {
       purpose: '',
     },
   };
+}
+
+async function markdownTables(source) {
+  if (typeof source !== 'string' || !source.includes('|') || !source.includes('-')) return [];
+  const [{ unified }, { default: parse }, { default: gfm }] = await Promise.all([
+    import('unified'), import('remark-parse'), import('remark-gfm'),
+  ]);
+  return unified().use(parse).use(gfm).parse(source).children.filter(block => block.type === 'table');
+}
+
+// 只处理新生成的普通 Markdown 表。直接取原单元格源码，避免模型改写时遗漏数值、单位或条件。
+async function describeGeneratedTables(source) {
+  const parts = [];
+  let offset = 0;
+  for (const table of await markdownTables(source)) {
+    const invalid = () => new Error('本节已选择不要表格，模型返回的表格无法逐项转为文字，请重试本小节。');
+    const cells = row => row.children.map(cell => {
+      const nodes = cell.children;
+      if (!nodes.length || nodes.some(node => node.type === 'html')) throw invalid();
+      return source.slice(nodes[0].position.start.offset, nodes.at(-1).position.end.offset);
+    });
+    const [heading, ...rows] = table.children;
+    const headers = cells(heading);
+    if (!rows.length) throw invalid();
+    parts.push(source.slice(offset, table.position.start.offset));
+    const lines = rows.map(row => {
+      const values = cells(row);
+      if (values.length !== headers.length) throw invalid();
+      return '- ' + values.map((value, i) => headers[i] + '为' + value).join('，');
+    });
+    parts.push(lines.join('\n'));
+    offset = table.position.end.offset;
+  }
+  return offset ? parts.join('') + source.slice(offset) : source;
 }
 
 function normalizeKnowledgeItemIds(value, allowedKnowledgeItemIds) {
@@ -455,15 +461,6 @@ function validateMermaidRepairResult(result) {
   }
 }
 
-function formatContentPlanForPrompt(plan) {
-  const lines = [
-    `事实变量：${plan.facts?.titles?.length ? plan.facts.titles.join('；') : '无'}`,
-    `表格：${plan.table.needed ? `需要，目的：${plan.table.purpose || '提升正文表达清晰度'}` : '不需要，本小节不要输出 Markdown 表格'}`,
-    `AI 生图：${plan.image.needed ? `需要，风格：${plan.image.style}，标题：${plan.image.title}` : '不需要'}`,
-  ];
-  return lines.join('\n');
-}
-
 function buildMermaidRepairMessages({ chapter, parentChapters, siblingChapters, projectOverview, selectedFactsText, regenerateRequirement, mermaidPlan, invalidCode, errorMessage, attempt }) {
   const chapterId = chapter.id || 'unknown';
   const chapterTitle = chapter.title || '未命名章节';
@@ -529,264 +526,6 @@ ${normalizeMermaidCode(invalidCode)}
   });
 
   return messages;
-}
-
-function renderKnowledgeItemsForPrompt(items) {
-  return JSON.stringify((items || []).map((item) => ({
-    id: String(item.id || '').trim(),
-    title: String(item.title || '').trim(),
-    resume: String(item.resume || '').trim(),
-  })).filter((item) => item.id && item.title && item.resume), null, 2);
-}
-
-function buildChapterContentPlanMessages({ chapter, parentChapters, siblingChapters, projectOverview, bidAnalysisFactsText, globalFactTitlesText, regenerateRequirement, tableRequirement, maxTables, tableTotalSections, imageGenerationAvailable, mermaidGenerationAvailable, technicalDiagramAvailable, htmlGenerationAvailable, illustrateEverySection, maxAiImages, maxTechnicalDiagrams, totalSections, knowledgeItems }) {
-  const chapterId = chapter.id || 'unknown';
-  const chapterTitle = chapter.title || '未命名章节';
-  const chapterDescription = chapter.description || '';
-  const tableRequirementLabel = TABLE_REQUIREMENT_LABELS[tableRequirement] || TABLE_REQUIREMENT_LABELS.heavy;
-  const tablePlanningAllowed = tableRequirement !== 'none';
-  const tableLimitInstruction = tableRequirement === 'heavy'
-    ? '表格需求为“大量”，保持现有编排逻辑；仍然只有明显适合表格的小节才将 table.needed 设为 true。'
-    : tableRequirement === 'none'
-      ? '表格需求为“不要”，table.needed 必须为 false，table.purpose 留空。'
-      : `表格需求为“${tableRequirementLabel}”，table.needed 表示进入表格候选池，不代表最终一定生成；全文表格上限为 ${maxTables || 0} 个，共 ${tableTotalSections || totalSections || 0} 个叶子小节，系统后续会全局择优。`;
-  const messages = [
-    {
-      role: 'system',
-      content: `你是投标技术方案正文编排助手。请根据章节上下文判断本小节最适合的表达方式。
-
-要求：
-1. 只返回 JSON，不要输出解释、总结或 Markdown。
-2. ${tablePlanningAllowed ? '由你自行判断是否适合使用表格；配图按本次覆盖要求判断，优先表达有事实依据的关系。' : '本次不编排表格，table.needed 必须为 false；配图按本次覆盖要求判断。'}
-3. ${tableLimitInstruction}
-4. ${tablePlanningAllowed ? '表格仅在能明显提升表达清晰度时使用，例如归纳职责、步骤、参数、风险、措施、成果等。' : '不要为了满足 JSON 格式而编造表格目的。'}
-5. ${illustrateEverySection ? '本次要求每个小节至少一张图；请优先选择一种最合适的图，不要为了覆盖而同时选择多种。' : '由你判断本小节是否真正需要配图；不需要时 illustration_needed 和所有配图 needed 均为 false，允许本小节没有图。'}
-6. ${mermaidGenerationAvailable ? '可选择 Mermaid 表达简单流程、层级、时间线或职责关系；仅适合时将 mermaid.needed 设为 true 并填写合法代码。' : '当前未启用 Mermaid 图，mermaid.needed 必须为 false。'}
-7. ${technicalDiagramAvailable ? `可选择技术图谱表达复杂架构、拓扑、数据流或模块关系；仅适合时将 diagram.needed 设为 true。本次技术图谱上限为 ${maxTechnicalDiagrams || 0} 张。` : '当前未启用 technical-diagram 技能，diagram.needed 必须为 false。'}
-8. ${imageGenerationAvailable ? `可选择 AI 生图表达具象工程对象或现场场景；仅适合时将 image.needed 设为 true。本次 AI 生图上限为 ${maxAiImages || 0} 张，共 ${totalSections || 0} 个小节。` : '当前未启用或不可用 AI 生图，image.needed 必须为 false。'}
-9. ${htmlGenerationAvailable ? 'HTML 图可在正文完成后表达有明确事实依据的甘特、WBS、拓扑等结构。若本节只适合 HTML 图，可以将 illustration_needed 设为 true，其他图的 needed 为 false。' : '当前未启用 HTML 图。'}
-10. ${imageGenerationAvailable ? '选择 AI 生图时，提示词要围绕当前章节的具象工程对象或现场场景，并填写完整。' : '不要为了满足格式而编造 AI 生图需求。'}
-11. priority 含义：3 表示有价值候选，4 表示推荐，5 表示强推荐；只有达到 3 才将对应配图的 needed 设为 true。
-12. image.style 从以下画面风格中按内容选择：${Object.entries(AI_IMAGE_STYLES).map(([key, value]) => `${key}（${value.label}）`).join('、')}。
-13. 优先选择与章节对象相符的画面风格，不要在图中生成需要精确核验的文字或参数。
-14. diagram.type 只能取 architecture、data-flow、flowchart、deployment、process、topology；diagram.style 只能取 document、blueprint、clean。投标技术方案默认优先 document，需要正式工程感时用 blueprint，极简文档图用 clean。
-15. diagram.prompt 要描述图中应包含的层级、节点、箭头关系和图例语义，不要输出 SVG、Mermaid、PlantUML 或 draw.io XML。
-16. knowledge.item_ids 只能从参考知识库轻量条目的 id 中选择；可以多选，可以为空数组；不要编造 id，不要输出 reason。
-17. facts.titles 只能从全局事实变量标题清单中选择；请选择编写本章节正文时会用到的变量组标题，可以多选，可以为空数组；不要编造标题，不要输出具体变量内容。
-18. 编排判断必须结合 Step02 关键解析结果和全局事实变量标题，不要规划会造成时间、地点、人员、设备、标准或服务承诺前后不一致的表达。`,
-    },
-  ];
-
-  messages.push({
-    role: 'user',
-    content: `参考知识库轻量条目（只包含 id、标题和简介，不包含正文；如无合适条目，knowledge.item_ids 返回空数组）：
-${renderKnowledgeItemsForPrompt(knowledgeItems)}`,
-  });
-
-  if (String(projectOverview || '').trim()) {
-    messages.push({ role: 'user', content: `项目概述信息：\n${projectOverview}` });
-  }
-  if (String(bidAnalysisFactsText || '').trim()) {
-    messages.push({ role: 'user', content: `Step02 关键解析结果（用于判断正文需要引用哪些事实）：\n${bidAnalysisFactsText}` });
-  }
-  if (String(globalFactTitlesText || '').trim()) {
-    messages.push({ role: 'user', content: `Step04 全局事实变量标题清单（编排时只能选择标题，不要输出具体变量内容）：\n${globalFactTitlesText}` });
-  }
-
-  if (parentChapters?.length) {
-    messages.push({
-      role: 'user',
-      content: ['上级章节信息：', ...parentChapters.map((parent) => `- ${parent.id || 'unknown'} ${parent.title || '未命名章节'}\n  ${parent.description || ''}`)].join('\n'),
-    });
-  }
-
-  if (siblingChapters?.length) {
-    const siblingLines = ['同级章节信息：'];
-    for (const sibling of siblingChapters) {
-      if (sibling.id !== chapterId) {
-        siblingLines.push(`- ${sibling.id || 'unknown'} ${sibling.title || '未命名章节'}\n  ${sibling.description || ''}`);
-      }
-    }
-    if (siblingLines.length > 1) {
-      messages.push({ role: 'user', content: siblingLines.join('\n') });
-    }
-  }
-
-  if (String(regenerateRequirement || '').trim()) {
-    messages.push({ role: 'user', content: `用户对本次重新生成的额外要求：\n${regenerateRequirement}` });
-  }
-
-  messages.push({
-    role: 'user',
-    content: `请为以下章节返回正文编排 JSON：
-
-章节ID: ${chapterId}
-章节标题: ${chapterTitle}
-章节描述: ${chapterDescription}
-
-JSON 格式：
-{
-  "illustration_needed": false,
-  "knowledge": {
-    "item_ids": ["从参考知识库轻量条目中选择的 id；没有合适条目时返回空数组"]
-  },
-  "facts": {
-    "titles": ["从全局事实变量标题清单中选择正文会用到的变量组标题；没有需要引用的变量时返回空数组"]
-  },
-  "table": {
-    "needed": true,
-    "purpose": "说明表格在本小节中要表达什么；不需要表格时留空"
-  },
-  "mermaid": {
-    "needed": false,
-    "title": "Mermaid 图标题；不需要时留空",
-    "code": "合法 Mermaid 代码，不包含 Markdown 代码围栏；不需要时留空",
-    "priority": 3,
-    "reason": "为什么适合或不适合 Mermaid 图"
-  },
-  "image": {
-    "needed": false,
-    "style": "从上述画面风格中选择一个；不需要配图时留空",
-    "title": "图片标题；不需要配图时留空",
-    "prompt": "用于生图模型的中文提示词；不需要配图时留空",
-    "priority": 3,
-    "reason": "为什么适合或不适合 AI 生图"
-  },
-  "diagram": {
-    "needed": false,
-    "type": "architecture、data-flow、flowchart、deployment、process、topology 之一；不需要时留空",
-    "style": "document、blueprint、clean 之一；不需要时留空",
-    "title": "技术图谱标题；不需要时留空",
-    "prompt": "用于生成结构化技术图谱的中文说明，必须包含主要分层、节点、箭头和图例语义；不需要时留空",
-    "priority": 3,
-    "reason": "为什么适合或不适合技术图谱"
-  }
-}`,
-  });
-
-  return messages;
-}
-
-function formatKnowledgeContentsForPrompt(contents) {
-  return (contents || [])
-    .map((content) => `<knowledge_content>\n${String(content || '').trim()}\n</knowledge_content>`)
-    .join('\n\n');
-}
-
-function buildChapterContentMessages({ generationScope, chapter, parentChapters, siblingChapters, projectOverview, selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, originalPlanMarkdown, sectionWordTarget, overview }) {
-  const chapterId = chapter.id || 'unknown';
-  const chapterTitle = chapter.title || '未命名章节';
-  const chapterDescription = chapter.description || '';
-  const hasOriginalPlan = String(originalPlanMarkdown || '').trim();
-  const messages = [
-    {
-      role: 'system',
-      content: overview ? overviewInstructions(overview) : `你是一个专业的标书编写专家，负责按当前成册范围和章节要求编写投标文件。
-${hasOriginalPlan ? '当前是“已有方案扩写”模式。原方案是用户已经写好的核心草稿，必须尽量保留其中已有的事实、承诺、技术路线、实施方法、设备参数、人员安排和表达重点；同时要按本次招标文件、目录和全局事实补齐缺失响应点，优化结构和专业表达。' : ''}
-
-要求：
-1. 内容要专业、准确，与章节标题和描述保持一致。
-2. 用具体的响应内容说明本章要求，避免宣传性措辞。
-3. 语言要正式、规范，符合标书写作要求，但不要使用奇怪的连接词，不要让人觉得内容像是 AI 生成的。
-4. 内容要详细具体，避免空泛的描述。
-5. 注意避免与同级章节内容重复，保持内容的独特性和互补性。
-6. 可以使用 Markdown 段落、列表和表格；表格必须服务于内容表达，不要为了形式硬插。
-7. 正文只生成文字、列表、表格等内容，配图由系统另行处理。
-8. 严禁输出 Mermaid、PlantUML、Graphviz、flowchart、graph、sequenceDiagram 等图表代码块、mermaid.ink 链接或图片 Markdown；配图由系统另行处理。
-9. 表格单元格内如有多项内容，优先使用编号、顿号、分号或短句，不要使用 HTML <br> 标签。
-10. 严禁使用 Markdown 标题语法（#、##、###、####、#####、######），也不要生成与当前章节同级或下级的伪目录标题。
-11. 如需在正文中分层表达，只能使用普通段落、列表、表格或加粗引导语，例如 **实施要点：**。
-12. 直接返回章节内容，不生成标题，不要任何额外说明。
-13. 如果本章节需要使用的全局事实变量中包含相关内容，必须优先使用变量值，不得前后矛盾。${generationScope === 'technical' ? '人员配置按岗位、人数和职责描述，仅在需要引用且用户已提供时使用真实姓名。' : '按规定保留人员及企业表单字段，只有明确来源时才能填值，缺失信息标注【待填写】。'}
-${hasOriginalPlan ? '14. 不要把原方案整体照搬到每个章节；只吸收与当前章节相关的内容。原方案与招标文件冲突时，以招标文件和全局事实为准，并用更稳妥的投标表达改写。' : ''}`,
-    },
-  ];
-
-  if (String(projectOverview || '').trim()) {
-    messages.push({ role: 'user', content: `项目概述信息：\n${projectOverview}` });
-  }
-  if (!overview && sectionWordTarget > 0) {
-    messages.push({ role: 'user', content: `本节参考篇幅约 ${sectionWordTarget} 字。按评分要求和内容复杂度自然调整，优先完整响应，不重复其他章节，也不要为凑字数添加空泛段落。` });
-  }
-  if (hasOriginalPlan) {
-    messages.push({
-      role: 'user',
-      content: `原方案正文（本次扩写的核心草稿，请只吸收与当前章节相关的内容）：\n${compactOriginalPlanForPrompt(originalPlanMarkdown)}`,
-    });
-  }
-  appendSelectedFactsMessage(messages, selectedFactsText);
-
-  if (knowledgeContents?.length) {
-    messages.push({
-      role: 'user',
-      content: '参考正文素材使用规则：以下内容只作为可吸收的技术素材。请改写为当前项目语境下的投标技术方案正文，不要照抄，不要提到“知识库”“历史文档”“参考资料”或素材来源。',
-    });
-    messages.push({
-      role: 'user',
-      content: `参考正文素材：\n${formatKnowledgeContentsForPrompt(knowledgeContents)}`,
-    });
-  }
-
-  if (parentChapters?.length) {
-    const parentLines = ['上级章节信息：'];
-    for (const parent of parentChapters) {
-      parentLines.push(`- ${parent.id || 'unknown'} ${parent.title || '未命名章节'}\n  ${parent.description || ''}`);
-    }
-    messages.push({ role: 'user', content: parentLines.join('\n') });
-  }
-
-  if (siblingChapters?.length) {
-    const siblingLines = ['同级章节信息（请避免内容重复）：'];
-    for (const sibling of siblingChapters) {
-      if (sibling.id === chapterId) {
-        continue;
-      }
-      siblingLines.push(`- ${sibling.id || 'unknown'} ${sibling.title || '未命名章节'}\n  ${sibling.description || ''}`);
-    }
-    if (siblingLines.length > 1) {
-      messages.push({ role: 'user', content: siblingLines.join('\n') });
-    }
-  }
-
-  if (String(regenerateRequirement || '').trim()) {
-    messages.push({
-      role: 'user',
-      content: `用户对本次重新生成的额外要求：\n${regenerateRequirement}`,
-    });
-  }
-
-  if (contentPlan) {
-    messages.push({
-      role: 'user',
-      content: `正文编排决策：\n${formatContentPlanForPrompt(contentPlan)}`,
-    });
-  }
-
-  messages.push({
-    role: 'user',
-    content: `请为以下标书章节生成具体内容：
-
-当前章节信息：
-章节ID: ${chapterId}
-章节标题: ${chapterTitle}
-章节描述: ${chapterDescription}
-
-${overview ? overviewRequest(chapter) : `请根据项目概述信息和上述章节层级关系，生成详细的专业内容，确保与上级章节的内容逻辑相承，同时避免与同级章节内容重复，突出本章节的独特性和技术方案优势。
-直接返回编写的正文内容，不要输出标题、Markdown 标题、解释、总结等任何其他内容`}`,
-  });
-
-  return messages;
-}
-
-function formatOutlineForPrompt(items, level = 1, lines = []) {
-  for (const item of items || []) {
-    const indent = '  '.repeat(Math.max(0, level - 1));
-    lines.push(`${indent}- ${item.id || 'unknown'} ${item.title || '未命名章节'}：${item.description || ''}`);
-    if (item.children?.length) {
-      formatOutlineForPrompt(item.children, level + 1, lines);
-    }
-  }
-  return lines.join('\n');
 }
 
 function createOutlineNodeMap(items) {
@@ -1001,58 +740,6 @@ ${formatOutlineExpansionContext(outlineItems || [])}`,
   ];
 }
 
-function buildContentExpansionMessages({ outlineData, context, projectOverview, selectedFactsText, currentContent, currentWords, targetWords, expandOnly = false, tableRequirement = 'none' }) {
-  const { item, parentChapters, siblingChapters } = context;
-  const chapterPath = [...(parentChapters || []), item]
-    .map((chapter) => `${chapter.id || 'unknown'} ${chapter.title || '未命名章节'}`)
-    .join(' > ');
-  const siblingLines = (siblingChapters || [])
-    .filter((chapter) => chapter.id !== item.id)
-    .map((chapter) => `- ${chapter.id || 'unknown'} ${chapter.title || '未命名章节'}：${chapter.description || ''}`)
-    .join('\n');
-
-  return [
-    {
-      role: 'user',
-      content: `你是投标技术方案正文扩写助手。请只针对指定章节进行扩写，避免与其他章节重复。
-
-要求：
-1. 只返回 JSON，不要输出解释、总结或 Markdown 代码围栏。
-2. 不要返回完整正文，只返回一次局部扩写操作。
-3. operation 只能是 "insert" 或 "replace"。
-4. insert 表示新增一个或多个段落，anchor 填写建议插入在哪个原段落之后；如果适合放末尾，anchor 写 "end"。
-5. replace 表示重写并扩写某个原段落，anchor 必须填写要替换的原段落关键摘录。
-6. content 只写新增或替换后的正文片段，不要包含章节标题。
-7. 禁止输出图片 Markdown、Mermaid、代码块或其他图表代码。
-8. 扩写内容必须服务当前章节，不要写其他目录应承载的内容。
-9. 严禁使用 Markdown 标题语法（#、##、###、####、#####、######），也不要新增伪目录标题；需要分层时使用加粗引导语或列表。
-10. 如果本章节需要使用的全局事实变量中包含相关内容，扩写必须优先使用变量值，不得新增前后不一致的时间、地点、人员、设备、标准或服务承诺。
-11. 先按段落判断扩写空间：优先选择只有结论、论据不足、缺少实施细节、风险边界或验收标准的段落；信息已经饱和、纯表格、图片、Mermaid、占位内容和“定稿勿动”内容不要改。
-12. 扩写以实质加厚为主，不做同义改写凑字数；优先补充现状依据、方案机理、实施步骤、关键参数依据、风险应对、验收指标和交付物。
-13. 不得编造客户名称、业绩、测试数据、未提供的设备参数或服务承诺；行业通识必须用“通常”“一般”等表述与已承诺事实区分。
-14. 不得使用“高度重视”“保驾护航”“全力以赴”等空洞套话。
-${expandOnly ? '15. 当前是主动“继续扩写”模式，应优先选择最值得加厚的一处段落进行补充；如果章节已较饱满，也要尽量补充一段可核查的实施或验收说明，但不得重复堆砌。' : ''}
-${tableRequirement === 'none'
-  ? '16. 本次不要新增 Markdown 表格。'
-  : '16. 如当前段落确实适合对比、验收、风险或实施分工表达，可以补充一个简短 Markdown 表格；表格必须服务内容表达，不得编造未提供的参数、数量或测试数据。'}
-
-返回格式：
-{
-  "operation": "insert",
-  "anchor": "end",
-  "content": "扩写后的新增段落或替换段落"
-}`,
-    },
-    { role: 'user', content: `项目概述：\n${projectOverview || '未提供'}` },
-    ...(String(selectedFactsText || '').trim() ? [{ role: 'user', content: `本章节需要使用的全局事实变量（扩写涉及这些内容时必须参考）：\n${selectedFactsText}` }] : []),
-    { role: 'user', content: `完整目录：\n${formatOutlineForPrompt(outlineData.outline || [])}` },
-    { role: 'user', content: `当前章节路径：${chapterPath}\n当前章节描述：${item.description || ''}` },
-    { role: 'user', content: `同级章节（扩写时避免重复）：\n${siblingLines || '无'}` },
-    { role: 'user', content: `当前章节原正文：\n${currentContent}` },
-    { role: 'user', content: `当前章节统计字数：${currentWords}\n期望本章节扩写后至少达到：${targetWords}\n请返回一次局部扩写 JSON。` },
-  ];
-}
-
 function normalizeContentExpansionPatch(value) {
   const source = value?.result && typeof value.result === 'object' ? value.result : value || {};
   const rawPatch = Array.isArray(source.operations) ? source.operations[0] : Array.isArray(source.patches) ? source.patches[0] : source;
@@ -1109,12 +796,6 @@ function stripPromptLineNumbers(text) {
 
 function normalizeConsistencyPatchText(text) {
   return stripPromptLineNumbers(text).trim();
-}
-
-function formatChapterPath(context) {
-  return [...(context.parentChapters || []), context.item]
-    .map((chapter) => `${chapter.id || 'unknown'} ${chapter.title || '未命名章节'}`)
-    .join(' > ');
 }
 
 function formatContentWithLineNumbers(content) {
@@ -1211,117 +892,6 @@ function applyConsistencyRepairPatches(content, patches) {
   return { content: nextContent, appliedCount, errors };
 }
 
-function formatConsistencyAuditGroupContent(group) {
-  return (group.items || []).map((entry) => `<section>
-编号：${entry.item.id || 'unknown'}
-标题：${entry.item.title || '未命名章节'}
-路径：${formatChapterPath(entry)}
-正文：
-${entry.content || ''}
-</section>`).join('\n\n');
-}
-
-function buildConsistencyAuditMessages({ group, globalFactsText, bidAnalysisFactsText }) {
-  const allowedIds = (group.items || []).map(({ item }) => item.id).filter(Boolean);
-  return [
-    {
-      role: 'user',
-      content: `你是投标技术方案全文一致性审计助手。请审计本组正文是否与给定事实冲突。
-
-要求：
-1. 只返回 JSON，不要输出解释、总结或 Markdown。
-2. 只找正文中已经明确写出、且与事实相违背的内容。
-3. 正文没有涉及某条事实时，不要报告缺失，不要建议补充。
-4. 不报告文风、质量、重复、篇幅、表达优化等问题。
-5. section_id 必须来自允许的目录编号清单，禁止编造编号。
-6. 只筛选冲突目录编号和冲突证据，不要重写正文。
-
-返回格式：
-{
-  "conflicts": [
-    {
-      "section_id": "1.2.3",
-      "fact_title": "相关事实变量标题",
-      "evidence": "正文中的冲突原文摘录",
-      "reason": "为什么与事实冲突",
-      "severity": "high"
-    }
-  ]
-}`,
-    },
-    { role: 'user', content: `允许返回的目录编号清单：\n${JSON.stringify(allowedIds, null, 2)}` },
-    { role: 'user', content: `Step04 全局事实变量：\n${globalFactsText || '未提供'}` },
-    { role: 'user', content: `Step02 关键解析结果（项目信息、甲方信息、交货和服务要求）：\n${bidAnalysisFactsText || '未提供'}` },
-    { role: 'user', content: `待审计正文分组：\n${formatConsistencyAuditGroupContent(group)}` },
-  ];
-}
-
-function normalizeConsistencyAuditResponse(value, allowedSectionIds) {
-  const source = value?.result && typeof value.result === 'object' ? value.result : value || {};
-  const rawConflicts = Array.isArray(source)
-    ? source
-    : Array.isArray(source.conflicts)
-      ? source.conflicts
-      : Array.isArray(source.items)
-        ? source.items
-        : [];
-  const allowed = allowedSectionIds instanceof Set ? allowedSectionIds : new Set(allowedSectionIds || []);
-  const issues = [];
-  const conflicts = [];
-
-  rawConflicts.forEach((item, index) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      issues.push(`conflicts[${index}] 必须是对象`);
-      return;
-    }
-    const sectionId = singleLine(item.section_id || item.sectionId || item.id || item.chapter_id || item.chapterId);
-    if (!sectionId || !allowed.has(sectionId)) {
-      issues.push(`conflicts[${index}].section_id 无效：${sectionId || '空'}`);
-      return;
-    }
-    conflicts.push({
-      section_id: sectionId,
-      fact_title: singleLine(item.fact_title || item.factTitle || item.fact || item.title),
-      evidence: String(item.evidence || item.quote || item.source || '').trim(),
-      reason: String(item.reason || item.description || item.issue || '').trim(),
-      severity: singleLine(item.severity || 'medium') || 'medium',
-    });
-  });
-
-  if (issues.length) {
-    throw new Error(`审计结果格式无效：${issues.join('；')}`);
-  }
-  return { conflicts };
-}
-
-function validateConsistencyAuditResponse(value) {
-  if (!value || !Array.isArray(value.conflicts)) {
-    throw new Error('一致性审计结果缺少 conflicts 数组');
-  }
-}
-
-function buildConsistencyAuditRepairMessages({ invalidContent, issues }, allowedSectionIds) {
-  const issueLines = (issues || []).map((item, index) => `${index + 1}. ${item}`).join('\n');
-  return [
-    {
-      role: 'user',
-      content: `你是严格的 JSON 修复器。请把模型输出修复为“全文一致性审计”JSON。
-
-必须满足：
-1. 顶层只能包含 conflicts 数组。
-2. conflicts 可以为空数组。
-3. 每条 conflict 必须包含 section_id、fact_title、evidence、reason、severity。
-4. section_id 只能来自允许清单。
-5. 禁止输出正文、修复方案、Markdown 或解释文字。
-
-允许的 section_id：
-${JSON.stringify(Array.from(allowedSectionIds || []), null, 2)}`,
-    },
-    { role: 'user', content: `错误列表：\n${issueLines}` },
-    { role: 'user', content: `待修复内容：\n\`\`\`json\n${String(invalidContent || '').slice(0, 60000)}\n\`\`\`` },
-  ];
-}
-
 function buildConsistencyRepairMessages({ context, conflicts, globalFactsText, bidAnalysisFactsText, currentContent, attempt, failures }) {
   const { item } = context;
   const failureBlock = (failures || []).length
@@ -1359,10 +929,10 @@ function buildConsistencyRepairMessages({ context, conflicts, globalFactsText, b
   ]
 }`,
     },
-    { role: 'user', content: `当前小节：${item.id || 'unknown'} ${item.title || '未命名章节'}\n路径：${formatChapterPath(context)}\n描述：${item.description || ''}` },
-    { role: 'user', content: `审计发现的冲突：\n${JSON.stringify(conflicts || [], null, 2)}` },
     { role: 'user', content: `Step04 全局事实变量：\n${globalFactsText || '未提供'}` },
     { role: 'user', content: `Step02 关键解析结果（项目信息、甲方信息、交货和服务要求）：\n${bidAnalysisFactsText || '未提供'}` },
+    { role: 'user', content: `当前小节：${item.id || 'unknown'} ${item.title || '未命名章节'}\n路径：${formatChapterPath(context)}\n描述：${item.description || ''}` },
+    { role: 'user', content: `审计发现的冲突：\n${JSON.stringify(conflicts || [], null, 2)}` },
     { role: 'user', content: `当前小节正文（带行号；patch 的 old_text/new_text 不要包含这些行号）：\n${formatContentWithLineNumbers(currentContent)}` },
     { role: 'user', content: `修复尝试次数：${attempt}/${CONSISTENCY_REPAIR_MAX_ATTEMPTS}${failureBlock}\n请只返回 JSON。` },
   ];
@@ -1729,6 +1299,12 @@ function normalizeParagraphs(content) {
   return String(content || '').split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
 }
 
+// 精简只允许删减措辞。逐项比较，避免把 190 误作 90、丢失负号或少掉重复的百分比。
+function numericDetails(text) {
+  const pattern = /[+−±-]?\d+(?:[.,]\d+)*(?:[ \t]*(?:%|‰|°[CF]|日历天|日历日|工作日|小时|分钟|毫秒|秒|天|日|个月|月|年|万元|元|人次|人|台|套|次|平方米|米|[KMGT]i?B(?:\/s)?|[KMGT]?bps|[KMG]?Hz|kg|km|cm|mm|ms))?/gi;
+  return (text.normalize('NFKC').match(pattern) || []).map(value => value.replace(/[ \t]/g, '').replace('−', '-')).join('|');
+}
+
 function isMostlyNonNarrativeContent(content) {
   const lines = normalizeNewlines(content)
     .split('\n')
@@ -1753,7 +1329,7 @@ function isMostlyNonNarrativeContent(content) {
   return nonNarrativeLines / lines.length >= 0.65 && narrativeChars < 180;
 }
 
-function applyContentExpansionPatch(content, patch) {
+async function applyContentExpansionPatch(content, patch, protectTables = false) {
   const normalizedContent = String(content || '').trim();
   const patchContent = normalizeGeneratedMarkdown(patch.content).trim();
   if (!normalizedContent) {
@@ -1763,11 +1339,17 @@ function applyContentExpansionPatch(content, patch) {
   const paragraphs = normalizeParagraphs(normalizedContent);
   const anchor = String(patch.anchor || '').trim();
   const anchorKey = anchor.replace(/\s+/g, ' ').trim();
-  const anchorIndex = anchorKey && !/^end$/i.test(anchorKey)
-    ? paragraphs.findIndex((paragraph) => paragraph.replace(/\s+/g, ' ').includes(anchorKey) || anchorKey.includes(paragraph.replace(/\s+/g, ' ')))
+  let anchorIndex = anchorKey && !/^end$/i.test(anchorKey)
+    ? paragraphs.findIndex(paragraph => paragraph.replace(/\s+/g, ' ').includes(anchorKey))
     : -1;
+  if (anchorIndex < 0 && anchorKey && !/^end$/i.test(anchorKey)) {
+    anchorIndex = paragraphs.findIndex(paragraph => anchorKey.includes(paragraph.replace(/\s+/g, ' ')));
+  }
 
   if (patch.operation === 'replace' && anchorIndex >= 0) {
+    if (protectTables && (await markdownTables(paragraphs[anchorIndex])).length) {
+      throw Error('扩写替换位置包含原表，已保留原文。请改为补充普通段落。');
+    }
     const next = [...paragraphs];
     next[anchorIndex] = patchContent;
     return next.join('\n\n');
@@ -2268,6 +1850,10 @@ function normalizeContentGenerationRuntime(value) {
     outline_expansion_completed: Math.max(0, Math.round(Number(source.outline_expansion_completed ?? source.outlineExpansionCompleted) || 0)),
     expansion_cycle_item_ids: normalizeStringArray(source.expansion_cycle_item_ids || source.expansionCycleItemIds),
     expansion_attempted_item_ids: normalizeStringArray(source.expansion_attempted_item_ids || source.expansionAttemptedItemIds),
+    ...(source.expansion_text_complete === true && {
+      expansion_text_complete: true,
+      expansion_failed_item_ids: normalizeStringArray(source.expansion_failed_item_ids),
+    }),
     expansion_cycle_start_words: Math.max(0, Math.round(Number(source.expansion_cycle_start_words ?? source.expansionCycleStartWords) || 0)),
     target_item_id: String(source.target_item_id || source.targetItemId || '').trim(),
     regenerate_requirement: String(source.regenerate_requirement || source.regenerateRequirement || '').trim(),
@@ -2360,6 +1946,11 @@ function needsWriting(section, content) {
   return !String(content || '').trim() || (section?.status === 'error' && !figureFailure(section));
 }
 
+// 沿用自动补字和精简识别的定稿标记。仍须审计和提示冲突，不能在后处理阶段自动改稿。
+function preserveDraft(content) {
+  return /定稿勿动|请勿修改|不要修改/.test(content);
+}
+
 function createInitialSections(leaves, existingSections) {
   const next = { ...(existingSections || {}) };
   const leafIds = new Set(leaves.map(({ item }) => item.id));
@@ -2373,7 +1964,7 @@ function createInitialSections(leaves, existingSections) {
   for (const { item } of leaves) {
     const existing = next[item.id];
     const interrupted = existing?.status === 'running';
-    const content = existing?.content || item.content || '';
+    const content = item.content ?? existing?.content ?? '';
     // 正文以目录内容为准；旧任务可能留下「已有正文、状态仍为 idle」的记录。
     const existingStatus = interrupted ? 'error' : existing?.status === 'idle' && content.trim() ? 'success' : existing?.status;
     next[item.id] = {
@@ -2435,7 +2026,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const resume = Boolean(payload.resume);
   const storedPlan = previousState || workspaceStore.loadTechnicalPlan() || {};
   if (storedPlan.workflowKind === 'existing-plan-expansion') return require('./planExpansionTask.cjs').runPlanExpansionTask({ app,technicalDiagramService,configStore,aiService, workspaceStore, knowledgeBaseService, updateTask, payload, taskControl, previousState: storedPlan });
-  const scope = bidScope(storedPlan.contentGenerationOptions);
+  const sources = reviewSources(storedPlan);
+  const { scope, globalFacts, bidderFacts, globalFactsText, bidAnalysisFactsText } = sources;
   let outlineData = storedPlan.outlineData;
 
   if (!outlineData?.outline?.length) {
@@ -2443,23 +2035,21 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   if (scope !== 'technical') assertCurrentMaterials(storedPlan.contentGenerationOptions);
-  const globalFacts = (Array.isArray(storedPlan.globalFacts) ? storedPlan.globalFacts : [])
-    .filter(group => group.id !== BIDDER_FACT_GROUP_ID || (scope !== 'technical' && storedPlan.contentGenerationOptions?.bidderCompanyId));
-  const globalFactsText = formatGlobalFactsForPrompt(globalFacts);
   if (!globalFactsText || storedPlan.globalFactsTask?.status !== 'success') {
     throw new Error('请先完成全局事实设定，再生成正文');
   }
-  const bidderFacts = scope !== 'technical' && storedPlan.contentGenerationOptions?.bidderCompanyId
-    ? globalFacts.find((group) => group.id === BIDDER_FACT_GROUP_ID)
-    : undefined;
   if (scope !== 'technical' && storedPlan.contentGenerationOptions?.bidderCompanyId && !bidderFacts) {
     throw new Error('当前全局事实缺少投标企业资料，请重新生成全局事实');
   }
   aiService = require('./planWritingAi.cjs').planWritingAi(aiService, configStore);
-  aiService = scopedAi(aiService, scope, bidderFacts);
+  aiService = scopedAi(aiService, scope, bidderFacts, { bidderFirst:true });
+  const interrupted = () => !!(taskControl?.isPauseRequested?.() || taskControl?.isStopRequested?.() || taskControl?.signal?.aborted);
+  const textBatch = createContentBatchGuard(aiService, interrupted);
+  const retryOnResume = new Set();
+  // 商务和完整标的企业快照已经随公共消息发送，不在小节选取的事实中重复附上。
+  const chapterFacts = bidderFacts ? globalFacts.filter(group => group !== bidderFacts) : globalFacts;
   const globalFactTitlesText = formatGlobalFactTitlesForPrompt(globalFacts);
   const allowedFactTitles = new Set(globalFacts.map((group) => singleLine(group?.title)).filter(Boolean));
-  const bidAnalysisFactsText = formatBidAnalysisFactsForPrompt(storedPlan);
   const originalPlanMarkdown = retryFigures ? '' : readGenerationOriginalPlan(storedPlan, workspaceStore);
 
   const projectOverview = outlineData.project_overview || storedPlan.projectOverview || '';
@@ -2487,8 +2077,11 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const withIndicators = retryFigures ? null : chapterWithIndicators(storedPlan, workspaceStore, allChapters);
   const evidence = retryFigures ? null : require('./tenderWritingBasis.cjs').chapterEvidence(workspaceStore.readWritingBasis?.());
   const paths = new Map(allChapters.map(({item,parentChapters}) => [item.id,parentChapters.map(p=>p.title).join(' / ')]));
+  const blind = require('./bidBlind.cjs');
+  const blindPolicies = blind.chapterPolicies(storedPlan,blind.savedPolicy(workspaceStore,storedPlan));
   const writingChapter = item => {
-    const chapter = withIndicators(item);
+    const limits = require('../../src/shared/prompts/bidBlind.cjs').blindInstructions(blindPolicies.get(item.id));
+    const chapter = withIndicators(limits ? {...item, description:[limits,item.description].filter(Boolean).join('\n')} : item);
     if (!writingVersion || scope === 'business' || ['business','pricing'].includes(item.section_purpose)) return chapter;
     return { ...chapter, description: [chapter.description,evidence(item,paths.get(item.id))].filter(Boolean).join('\n') };
   };
@@ -2499,7 +2092,14 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const { chapterModelIds: ignoredModels, ...generationOptions } = resume && (failureRetry || expandOnly || targetItemId)
     ? contentRuntime.generation_options || storedPlan.contentGenerationOptions || {}
     : payload.generationOptions || payload.generation_options || storedPlan.contentGenerationOptions || { useSvgImages: true, imageQuantity: 30 };
-  const writable = ({ item }) => !skipsOverview(item, generationOptions.overviewOverrides);
+  const materials = require('./originalPlanMaterials.cjs');
+  const sourceIndex = originalPlanMarkdown ? materials.materialIndex(storedPlan, workspaceStore, originalPlanMarkdown, generationOptions) : null;
+  const originalMaterials = sourceIndex && materials.distribute(sourceIndex);
+  if (allChapters.some(({item})=>isBookProtected(item) &&
+      (item.id === targetItemId || expandTargetItemIds.has(item.id) || retryItems.has(item.id)))) {
+    throw Error('请按整册目录约定手工处理该章节。');
+  }
+  const writable = ({ item }) => !isBookProtected(item) && !skipsOverview(item, generationOptions.overviewOverrides);
   let leaves = allChapters.filter(writable);
   const factPolicy = storedPlan.contentGenerationOptions?.missingFactPolicy || 'infer';
   const generatedFactPolicy = storedPlan.globalFactsTask?.stats?.globalFactsPolicy;
@@ -2508,7 +2108,10 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
   if (factPolicy === 'placeholder') {
     const pending = (storedPlan.globalFacts || []).filter((group) => String(group.content || '').includes('【待填写】'));
-    if (pending.length) throw new Error(`请先补齐 ${pending.length} 个全局事实大项中的【待填写】，再生成正文`);
+    if (pending.length) {
+      const names = pending.slice(0, 3).map(group => String(group.title || '未命名事实').slice(0, 32)).join('、');
+      throw new Error(`请先补齐 ${pending.length} 个全局事实大项中的【待填写】（${names}${pending.length > 3 ? '等' : ''}），再生成正文`);
+    }
   }
   const requestedImageStyle = IMAGE_STYLES.has(generationOptions.aiImageStyle) ? generationOptions.aiImageStyle : '';
   const contentConcurrency = normalizeContentConcurrency(
@@ -2540,11 +2143,11 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   if (!retryFigures && !resume && !expandOnly && !targetItemId && storedPlan.generationSettingsSnapshot) {
     assertGenerationSettingsMatch(storedPlan.generationSettingsSnapshot, generationOptions);
   }
-  function ordinaryWordTarget() {
-    const reserved = leaves.reduce((sum,{item})=>sum + (overviewFor(item)?.words || 0), 0);
-    return resolveSectionWordTarget(configuredSectionWords, maximumWords ? Math.max(1,maximumWords-reserved) : 0, ordinaryCount);
-  }
-  let sectionWordTarget = ordinaryWordTarget();
+  let sectionTargets = new Map();
+  // 单节重写和失败项重试不独占全文剩余篇幅。概述仍按逐节规则处理。
+  const retryWordTarget = retryText ? resolveSectionWordTarget(configuredSectionWords,
+    maximumWords ? Math.max(1, maximumWords - leaves.reduce((sum, { item }) => sum + (overviewFor(item)?.words || 0), 0)) : 0,
+    ordinaryCount) : minimumWords || maximumWords ? 0 : configuredSectionWords;
   const referenceKnowledgeDocumentIds = normalizeReferenceDocumentIds(storedPlan);
   const imageAvailability = aiService.getImageModelAvailability
     ? aiService.getImageModelAvailability()
@@ -2660,7 +2263,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   // 保存设置、单节重写及重试均不改动其他章节。保留标题及下级，只清空本节。
   if (!resume && !targetItemId && !expandOnly && !failureRetry) {
     for (const context of allChapters) {
-      if (writable(context)) continue;
+      if (writable(context) || isBookProtected(context.item)) continue;
       const { item } = context;
       item.content = '';
       sections[item.id] = { id:item.id, title:item.title, content:'', status:'idle' };
@@ -2795,13 +2398,36 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       ? '全文一致性审计已启用，继续扩写完成后将检查并修复事实冲突。'
       : '全文一致性审计已启用，正文扩写完成后将在配图前检查并修复事实冲突。'
     : '全文一致性审计未启用，本次正文生成将直接进入配图阶段。'];
-  if (originalPlanMarkdown) {
-    logs = [...logs, `已有方案扩写模式：已读取原方案，约 ${countContentWords(originalPlanMarkdown)} 字，将作为正文扩写核心草稿。`];
+  const originalWords = new Map();
+  if (originalMaterials) {
+    // 只统计实际送入本章的正文，排除行号、取材提示和未确认的冲突片段。
+    for (const block of originalMaterials.rows) {
+      if (!block.assigned.length) continue;
+      const words = countContentWords(block.text);
+      for (const id of block.assigned) originalWords.set(id, (originalWords.get(id) || 0) + words);
+    }
+    const pending = originalMaterials.rows.filter(row => !row.assigned.length);
+    const shared = originalMaterials.rows.filter(row => row.assigned.length > 1);
+    logs = [...logs, `原方案取材共 ${originalMaterials.rows.length} 段，其中 ${shared.length} 段跨章共用，${pending.length} 段待确认。未分配片段不参与写作，可在正文工具中核对。`];
+    if (sourceIndex.outdated) logs.push('原方案或写作依据已变化，旧的手动关联已失效。');
   }
 
   if (failureRetry) {
     const action = retryFigures ? '重试失败配图' : '重试失败正文';
-    logs = [`${resume ? '继续' : ''}${action}，共 ${retryItems.size} 节，已处理 ${retryDone.size} 节。仅处理所选小节，跳过全文审计、字数调整和版式补写。`];
+    logs = [`${resume ? '继续' : ''}${action}，共 ${retryItems.size} 节，已处理 ${retryDone.size} 节。仅处理所选小节，跳过全文审计、字数调整和版式补写。`,
+      retryFigures ? '补图后请核对分页和版式。' : '重写后请复核篇幅、一致性、配图和版式。'];
+  }
+
+  // 模型流式状态与同一阶段的计数共用一次推送。无延后定时器，暂停后不会发出迟到的运行状态。
+  let lastProgressAt = -Infinity;
+  function reportTemporaryProgress(message) {
+    const timestamp = Date.now();
+    if (timestamp - lastProgressAt < 250 || isPauseRequested()) return;
+    lastProgressAt = timestamp;
+    updateTask({
+      status: 'running', progress: progressFor(leaves, sections), stats: statsSnapshot(),
+      logs: message ? [...logs, message] : logs,
+    }, {}, { progressOnly: true });
   }
 
   function appendDeveloperLog(message) {
@@ -2809,7 +2435,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       return;
     }
     logs = [...logs, message];
-    updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
+    reportTemporaryProgress();
   }
 
   const availableDocumentIds = retryFigures ? [] : referenceKnowledgeDocumentIds.filter(id=>!payload.skipReferenceIds?.includes(id));
@@ -2827,21 +2453,50 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     return sections[item.id]?.content || item.content || '';
   }
 
+  // 进度、预算、排版反复统计同一份正文，每个小节只保留当前版本的计数。
+  const wordCounts = new Map();
+  function leafWords(item) {
+    const content = getLeafContentForWords(item);
+    const cached = wordCounts.get(item.id);
+    if (cached?.content === content) return cached.words;
+    const words = countContentWords(content);
+    wordCounts.set(item.id, { content, words });
+    return words;
+  }
+
   function countTotalContentWords() {
-    return leaves.reduce((sum, { item }) => sum + countContentWords(getLeafContentForWords(item)), 0);
+    return leaves.reduce((sum, { item }) => sum + leafWords(item), 0);
+  }
+
+  function allocatePendingWords() {
+    if (!minimumWords && !maximumWords) return;
+    const pending = new Set(tasksToRun.map(({ item }) => item.id));
+    const items = [];
+    let reserved = 0;
+    for (const { item } of leaves) {
+      if (!pending.has(item.id)) reserved += leafWords(item);
+      else if (overviewFor(item)) reserved += overviewFor(item).words;
+      else items.push(item);
+    }
+    if (!items.length) return;
+    sectionTargets = allocateSectionWords(items, { minimumWords, maximumWords, sectionWords: configuredSectionWords, reserved });
+    const budget = [...sectionTargets.values()].reduce((sum, words) => sum + words, 0);
+    logs = [...logs, budget
+      ? `已写正文和待写概述预留 ${reserved} 字，另外 ${items.length} 节按关联条款分配约 ${budget} 字。`
+      : `已有正文和概述已占 ${reserved} 字，剩余目标不足以分配到各节。保留已有内容，其余章节优先完整响应。`];
   }
 
   function countExpansionTargetWords() {
     return leaves
       .filter(({ item }) => !expandTargetItemIds.size || expandTargetItemIds.has(item.id))
-      .reduce((sum, { item }) => sum + countContentWords(getLeafContentForWords(item)), 0);
+      .reduce((sum, { item }) => sum + leafWords(item), 0);
   }
 
   function leafWordStats() {
     return leaves.map((context) => ({
       ...context,
       content: getLeafContentForWords(context.item),
-      words: countContentWords(getLeafContentForWords(context.item)),
+      words: leafWords(context.item),
     }));
   }
 
@@ -2885,7 +2540,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         if (stats.audit_fix_total) add('fixing', stats.audit_fix_total, stats.audit_fix_completed);
         else add(phase, stats.audit_group_total, stats.audit_group_completed);
       } else if (enableConsistencyAudit && !stats.audit_group_total && phase !== 'illustrating' && !stats.word_repair_mode) {
-        add('auditing', Math.max(1, Math.ceil(stats.current_words / CONSISTENCY_AUDIT_GROUP_WORD_LIMIT)));
+        add('auditing', Math.max(1, Math.ceil(stats.current_words / AUDIT_WORD_LIMIT)));
       }
 
       // 编排时先按计划估计，进入配图后改用实际队列。各类配图串行切换，类内并发。
@@ -2912,7 +2567,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   function statsSnapshot() {
-    contentStats.generation_completed = leaves.filter(({ item }) => ['success', 'error'].includes(sections[item.id]?.status)).length;
+    contentStats.generation_total = generationTargets.length;
+    contentStats.generation_completed = generationTargets.filter(({ item }) => ['success', 'error'].includes(sections[item.id]?.status)).length;
     if (failureRetry) {
       contentStats.retry_completed = retryDone.size;
       contentStats.generation_total = retryText ? retryItems.size : 0;
@@ -2938,7 +2594,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   function isPauseRequested() {
-    return Boolean(taskControl?.isPauseRequested?.() || taskControl?.isStopRequested?.());
+    return textBatch.paused || interrupted();
   }
 
   function isStopRequested() {
@@ -2969,7 +2625,9 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       throw stopError;
     }
 
-    logs = [...logs, message];
+    // 先等待池内任务落盘。成功和业务校验失败的条目不重复派发，未取得回复的条目保留重试资格。
+    for (const id of retryOnResume) retryDone.delete(id);
+    logs = [...logs, textBatch.paused ? textBatch.message : message];
     const runtime = syncRuntime();
     const saved = workspaceStore.updateTechnicalPlan({
       outlineData,
@@ -3013,7 +2671,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
   if (!leaves.length) {
     contentStats.phase = 'done';
-    const done = { status:'success', progress:100, logs:[...logs, '全部设为空，已保留章节标题。'], stats:statsSnapshot() };
+    const done = { status:'success', progress:100, logs:[...logs, '没有需要自动撰写的章节，已保留标题和人工填写内容。'], stats:statsSnapshot() };
     const saved = workspaceStore.updateTechnicalPlan({ contentGenerationTask:updateTask(done), contentGenerationRuntime:null });
     updateTask(done, saved);
     return;
@@ -3069,20 +2727,33 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       outlineData: nextOutlineData,
       contentGenerationRuntime: runtime,
     });
+    // 目录结构不变时，界面通过 contentSection 合并本节内容，避免每写一节重复发送整本正文。
     updateTask({ status: 'running', progress: progressFor(leaves, sections), stats: statsSnapshot(), ...taskPartial }, saved, {
-      outlineData: nextOutlineData,
       contentSection: sections[item.id],
       contentRuntime: runtime,
     });
     return saved;
   }
 
-  // 复用知识库与事实选择，清除模型或历史编排中不适用于概述的图表计划。
+  // 复用知识库与事实选择。历史编排同样遵守当前表格设置，概述仍以逐节选项为准。
   function scopedPlan(item, plan) {
     const overview = overviewFor(item);
-    if (!overview) return plan;
+    if (!overview) return tableRequirement === 'none' ? clearContentPlanTable(plan) : plan;
     return normalizeContentPlan({knowledge:plan.knowledge, facts:plan.facts,
       table:{needed:overview.table, purpose:overview.table ? '归纳关键内容' : ''}});
+  }
+
+  function disallowsGeneratedTables({ item, parentChapters }) {
+    return tableRequirement === 'none' && !overviewFor(item) &&
+      ![item, ...parentChapters].some(chapter => ['business', 'pricing'].includes(chapter.section_purpose)) &&
+      usesOriginalPlanForChapter(scope, item, parentChapters);
+  }
+
+  async function enforceTablePolicy(context, source) {
+    if (!disallowsGeneratedTables(context)) return source;
+    const result = await describeGeneratedTables(source);
+    if (result !== source) logs = [...logs, context.item.id + ' 已按禁表设置逐行保留表头和数据，转为文字。'];
+    return result;
   }
 
   function illustrationTypeForSinglePlan(contentPlan) {
@@ -3209,24 +2880,24 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       nextPlans[context.item.id] = createStoredContentPlan(contentPlan, getIllustrationType(context));
     }
     storedContentPlans = failureRetry ? nextPlans : pruneContentGenerationPlans(nextPlans, leaves);
+    contentStats.planning_completed = targets.length;
     const saved = workspaceStore.updateTechnicalPlan({ contentGenerationPlans: storedContentPlans, contentGenerationRuntime: syncRuntime() });
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, saved);
     return saved;
   }
 
   function reportModelProgress(stage, item, message) {
-    if (!message || isStopRequested()) return;
-    logs = [...logs, `${stage} · ${item.id} · ${message}`];
-    updateTask({ logs }, {});
+    if (message) reportTemporaryProgress(`${stage} · ${item.id} · ${message}`);
   }
 
   async function planOne(context) {
     const { item, parentChapters, siblingChapters } = context;
     let contentPlan;
+    let transient = false;
     const overview = overviewFor(item);
 
     try {
-      contentPlan = await aiService.collectJsonResponse({
+      contentPlan = await textBatch.collectJsonResponse({
         messages: buildChapterContentPlanMessages({
           chapter: writingChapter(item),
           parentChapters,
@@ -3235,6 +2906,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           bidAnalysisFactsText,
           globalFactTitlesText,
           regenerateRequirement,
+          tableRequirementLabel: TABLE_REQUIREMENT_LABELS[tableRequirement],
+          imageStyles: AI_IMAGE_STYLES,
           tableRequirement: overview ? (overview.table ? 'heavy' : 'none') : tableRequirement,
           maxTables,
           tableTotalSections: ordinaryCount,
@@ -3257,24 +2930,24 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         validator: validateContentPlan,
       });
     } catch (error) {
+      transient = unavailable(error) || interrupted();
       contentPlan = normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
       logs = [...logs, `编排失败：${item.id} ${item.title || '未命名章节'}，${error.message || '模型返回无效'}，将按纯正文生成。`];
     }
 
-    if (tableRequirement === 'none') {
-      contentPlan = clearContentPlanTable(contentPlan);
-    }
-
     contentPlan = scopedPlan(item, contentPlan);
     contentPlans.set(item.id, contentPlan);
-    storedContentPlans = pruneContentGenerationPlans({
-      ...storedContentPlans,
-      [item.id]: createStoredContentPlan(contentPlan, 'none'),
-    }, leaves);
-    workspaceStore.updateTechnicalPlan({ contentGenerationPlans: storedContentPlans, contentGenerationRuntime: syncRuntime() });
-    contentStats.planning_completed += 1;
+    // 短暂故障仍按原有纯文字策略处理。整批因服务故障暂停时，不能把降级结果当作已完成的编排。
+    if (!transient) {
+      storedContentPlans = pruneContentGenerationPlans({
+        ...storedContentPlans,
+        [item.id]: createStoredContentPlan(contentPlan, 'none'),
+      }, leaves);
+      workspaceStore.updateTechnicalPlan({ contentGenerationPlans: storedContentPlans, contentGenerationRuntime: syncRuntime() });
+    }
+    if (!transient) contentStats.planning_completed += 1;
     logs = [...logs, `编排完成：${item.id} ${item.title || '未命名章节'}（知识库：${contentPlan.knowledge.item_ids.length} 条，事实变量：${contentPlan.facts.titles.length} 项，表格：${contentPlan.table.needed ? '需要' : '不需要'}，Mermaid：${contentPlan.mermaid.needed ? '需要' : '不需要'}，技术图谱：${contentPlan.diagram.needed ? '需要' : '不需要'}，AI 图：${contentPlan.image.needed ? '需要' : '不需要'}）`];
-    updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
+    reportTemporaryProgress();
   }
 
   async function planAll() {
@@ -3416,19 +3089,26 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       const contentPlan = contentPlans.get(item.id) || normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
       const references = resolveKnowledgeContents(contentPlan.knowledge?.item_ids, knowledgeContentMap);
       const knowledgeContents = references.map(row=>row.content);
-      const selectedFactsText = resolveSelectedFactsText(contentPlan, globalFacts);
+      const selectedFactsText = resolveSelectedFactsText(contentPlan, chapterFacts);
 
       const overview = overviewFor(item);
+      const sectionWordTarget = sectionTargets.get(item.id) ?? retryWordTarget;
+      const originalPlanMarkdown = usesOriginalPlanForChapter(scope, item, parentChapters) ? originalMaterials?.forChapter(item.id) || '' : '';
+      const originalPlanWords = originalPlanMarkdown ? originalWords.get(item.id) || 0 : 0;
+      if (!overview && sectionWordTarget && originalPlanWords >= sectionWordTarget) {
+        logs = [...logs, `${item.id} 原方案取材约 ${originalPlanWords} 字，已达到本节参考篇幅 ${sectionWordTarget} 字。按当前要求整理，保留导入原稿。`];
+      }
       const messages = buildChapterContentMessages({
         generationScope: scope, chapter: writingChapter(item), parentChapters, siblingChapters, projectOverview,
         selectedFactsText, regenerateRequirement, contentPlan, knowledgeContents, sectionWordTarget, overview,
-        originalPlanMarkdown: usesOriginalPlanForChapter(scope, item, parentChapters) ? originalPlanMarkdown : '',
+        originalPlanMarkdown, originalPlanWords,
       });
       let generatedContent = '', correction = '';
       const attempts = overview ? 2 : 3;
       for (let attempt = 0; attempt < attempts; attempt += 1) {
         let truncated = false;
-        generatedContent = await aiService.chat({
+        generatedContent = await textBatch.chat({
+          measureFirstText: true,
           reject_truncated_output: true,
           progressCallback: message => reportModelProgress('正文生成', item, message),
           responseMetaCallback: meta => { truncated = meta?.finishReason === 'length'; },
@@ -3450,13 +3130,14 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           }
         }
         if (!hasUnexpectedGeneratedIllustration(generatedContent)) break;
-        correction = '上次输出包含图片链接或图表代码，无法保证图片可用。请重新生成完整正文，只输出文字、列表和表格，不要包含任何图片、图片网址或图表代码。';
+        correction = '上次输出包含图片链接或图表代码，无法保证图片可用。请重新生成完整正文，只输出' +
+          (contentPlan.table.needed ? '文字、列表和表格' : '文字和列表') + '，不要包含任何图片、图片网址或图表代码。';
         logs = [...logs, `正文包含未经校验的图片或图表：${item.id}，重新生成（第 ${attempt + 1} 次）。`];
       }
       if (hasUnexpectedGeneratedIllustration(generatedContent)) {
         throw new Error('模型连续返回未经校验的图片或图表，请重试本小节');
       }
-      const generatedBody = normalizeLeafContentForSave(generatedContent, item);
+      const generatedBody = normalizeLeafContentForSave(await enforceTablePolicy(context, generatedContent), item);
       if (!generatedBody.trim()) {
         throw new Error('模型未返回可用的小节正文，请重试本小节');
       }
@@ -3467,6 +3148,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       rememberTouchedItem(item.id);
       saveSection(item, { status: 'success', content, error: undefined, knowledgeRefs:references.map(row=>row.ref) }, content, { logs });
     } catch (error) {
+      if (retryText && (unavailable(error) || interrupted())) retryOnResume.add(item.id);
       const message = error.code === 'FACTORY_OUTPUT_TRUNCATED' ? '正文达到输出上限被截断，请缩短单节篇幅后重试。' : error.message || '正文生成失败';
       console.warn('[content-generation] 未采用失败的正文', { id:item.id, preserved:!!previousContent.trim(), code:error.code });
       logs = [...logs, `生成失败：${item.id} ${item.title || '未命名章节'}，${message}${previousContent.trim() ? '。已保留原正文。' : ''}`];
@@ -3498,7 +3180,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     leaves = allChapters.filter(writable);
     overviewPolicies.clear();
     ordinaryCount = leaves.filter(ordinary).length;
-    sectionWordTarget = ordinaryWordTarget();
+    sectionTargets.clear();
     sections = createInitialSections(allChapters, sections);
     for (const id of pendingRewrites) if (sections[id]?.status === 'success') sections[id].status = 'idle';
     storedContentPlans = pruneContentGenerationPlans(storedContentPlans, leaves);
@@ -3559,7 +3241,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
   function averageGeneratedWords(targets) {
     const words = (Array.isArray(targets) ? targets : [])
-      .map(({ item }) => countContentWords(getLeafContentForWords(item)))
+      .map(({ item }) => leafWords(item))
       .filter((value) => value > 0);
     if (!words.length) {
       return 0;
@@ -3646,6 +3328,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
 
   async function runOutlineExpansionIfNeeded(initialEstimatedWords, leafAverageWords) {
+    if (allChapters.some(({item})=>item.book)) return 0;
     if (minimumWords <= 0) {
       return 0;
     }
@@ -3776,7 +3459,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         return sections[item.id]?.status === 'success'
           && (!expandTargetItemIds.size || expandTargetItemIds.has(item.id))
           && text.trim()
-          && !/定稿勿动|请勿修改|不要修改|无需扩写/.test(text)
+          && !preserveDraft(text) && !text.includes('无需扩写')
           && !isMostlyNonNarrativeContent(text);
       })
       .sort((a, b) => a.words - b.words);
@@ -3800,15 +3483,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     return { cycleIds, attemptedIds };
   }
 
-  function persistExpansionAttempted(attemptedIds) {
-    workspaceStore.updateTechnicalPlan({
-      contentGenerationRuntime: syncRuntime({ expansion_attempted_item_ids: Array.from(attemptedIds) }),
-    });
-  }
-
   function selectNextExpansionContext(cycleIds, attemptedIds) {
     const statsById = new Map(leafWordStats().filter(ordinary).map((context) => [context.item.id, context]));
-    let changed = false;
     for (const itemId of cycleIds) {
       if (attemptedIds.has(itemId)) {
         continue;
@@ -3818,11 +3494,6 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         return context;
       }
       attemptedIds.add(itemId);
-      changed = true;
-    }
-
-    if (changed) {
-      persistExpansionAttempted(attemptedIds);
     }
     return null;
   }
@@ -3862,8 +3533,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           return null;
         }
 
+        // 派发只在本轮内占位。未返回的请求不能进入可恢复的已完成列表。
         attemptedIds.add(context.item.id);
-        persistExpansionAttempted(attemptedIds);
         launchedCount += 1;
         return context;
       },
@@ -3906,9 +3577,9 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       : Math.max(words * 2, words + MIN_SECTION_EXPANSION_INCREMENT);
     const storedContentPlan = normalizeStoredContentPlan(storedContentPlans[item.id]);
     const contentPlan = contentPlans.get(item.id) || storedContentPlan?.plan || normalizeContentPlan({}, allowedKnowledgeItemIds, allowedFactTitles);
-    const selectedFactsText = resolveSelectedFactsText(contentPlan, globalFacts);
+    const selectedFactsText = resolveSelectedFactsText(contentPlan, chapterFacts);
     logs = [...logs, `开始扩写：${item.id} ${item.title || '未命名章节'}（当前 ${words} 字，目标 ${targetWords} 字）。`];
-    updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
+    reportTemporaryProgress();
 
     try {
       const messages = buildContentExpansionMessages({
@@ -3923,7 +3594,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         tableRequirement,
       });
       if (options.layoutRepair) messages.push({ role: 'user', content: `这是 Word 第 ${context.layoutPage || '相关'} 页的图片挤出留白修复。当前页末尾文字：${context.precedingText || '未取得'}。请在这处文字之后、下一张图片或图示之前补充约 250 字有实质内容的实施说明。不得放在图片之后，不得新增标题，也不得修改原图。` });
-      const patch = await aiService.collectJsonResponse({
+      const patch = await textBatch.collectJsonResponse({
         messages,
         temperature: 0.7,
         logTitle: `正文扩写-${item.id}-${item.title || '未命名章节'}`,
@@ -3933,23 +3604,43 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         validator: validateContentExpansionPatch,
         repairMessagesBuilder: buildContentExpansionRepairMessages,
       });
-      if (options.layoutRepair && (/^end$/i.test(patch.anchor) || !normalizeParagraphs(content).some((paragraph) => paragraph.replace(/\s+/g, ' ').includes(String(patch.anchor).replace(/\s+/g, ' '))))) {
-        throw new Error('格式补写未定位到图片前的正文段落');
+      if (options.layoutRepair) {
+        const anchor = String(patch.anchor || '').replace(/\s+/g, ' ').trim();
+        const matches = normalizeParagraphs(content).filter(paragraph => paragraph.replace(/\s+/g, ' ').includes(anchor));
+        if (!anchor || /^end$/i.test(anchor) || patch.operation !== 'insert' ||
+            matches.length !== 1 || matches[0] !== context.layoutAnchor) {
+          throw new Error('格式补写未唯一定位到图片前的正文段落，已保留原稿');
+        }
       }
-      const nextContent = applyContentExpansionPatch(content, patch);
+      // 扩写只能整理本次新增的片段，不能重排原正文中的表格。
+      const nextContent = await applyContentExpansionPatch(content, {
+        ...patch, content: await enforceTablePolicy(context, patch.content),
+      }, disallowsGeneratedTables(context));
       const nextWords = countContentWords(nextContent);
       logs = [...logs, `扩写完成：${item.id} ${item.title || '未命名章节'}（${words} -> ${nextWords} 字）。`];
-      if (!options.layoutRepair) expansionAttempts++;
-      expansionCompletedItemIds.add(item.id);
-      expansionFailedItemIds.delete(item.id);
+      if (!options.layoutRepair) {
+        expansionAttempts++;
+        expansionCompletedItemIds.add(item.id);
+        expansionFailedItemIds.delete(item.id);
+        // 与小节正文一起落盘。最后一个请求返回时恰好暂停，也不能在恢复后再追加一遍。
+        const completed = new Set(contentRuntime.expansion_attempted_item_ids);
+        completed.add(item.id);
+        syncRuntime({
+          expansion_attempted_item_ids: [...completed],
+          expansion_text_complete: expandOnly && !minimumWords &&
+            contentRuntime.expansion_cycle_item_ids.every(id => completed.has(id)),
+        });
+      }
       contentStats.expansion_completed = expansionCompletedItemIds.size;
       contentStats.expansion_failed = expansionFailedItemIds.size;
       rememberTouchedItem(item.id);
       saveSection(item, { status: 'success', content: nextContent, error: undefined }, nextContent, { logs });
     } catch (error) {
-      if (!options.layoutRepair) expansionAttempts++;
-      expansionCompletedItemIds.add(item.id);
-      expansionFailedItemIds.add(item.id);
+      if (!options.layoutRepair) {
+        expansionAttempts++;
+        expansionCompletedItemIds.add(item.id);
+        expansionFailedItemIds.add(item.id);
+      }
       contentStats.expansion_completed = expansionCompletedItemIds.size;
       contentStats.expansion_failed = expansionFailedItemIds.size;
       logs = [...logs, `扩写失败：${item.id} ${item.title || '未命名章节'}，${error.message || '模型返回无效'}。`];
@@ -3974,8 +3665,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
       const expansionResult = await runExpansionWorkerPool(currentWords);
       currentWords = expansionResult.currentWords;
+      pauseIfRequested('正文生成已在扩写阶段暂停，可导出当前已完成内容，稍后继续。');
       if (!expansionResult.launchedCount) {
-        pauseIfRequested('正文生成已在扩写阶段暂停，可导出当前已完成内容，稍后继续。');
         logs = [...logs, '没有可补写的小节，保留现有正文并继续后续检查。'];
         return;
       }
@@ -4020,14 +3711,14 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       contentStats.word_repair_completed = attempts - 1;
       pauseIfRequested('正文已在字数精简阶段暂停，可稍后继续。');
       const context = leafWordStats().filter(ordinary)
-        .filter(({ item, content, words }) => sections[item.id]?.status === 'success' && words >= 350 && content.trim() && !attempted.has(item.id) && !/定稿勿动|请勿修改|不要修改/.test(content))
+        .filter(({ item, content, words }) => sections[item.id]?.status === 'success' && words >= 350 && content.trim() && !attempted.has(item.id) && !preserveDraft(content))
         .sort((a, b) => b.words - a.words)[0];
       if (!context) break;
       attempted.add(context.item.id);
       const { item, content, words } = context;
-      const selectedFactsText = resolveSelectedFactsText(normalizeStoredContentPlan(storedContentPlans[item.id])?.plan, globalFacts);
+      const selectedFactsText = resolveSelectedFactsText(normalizeStoredContentPlan(storedContentPlans[item.id])?.plan, chapterFacts);
       try {
-        const patch = await aiService.collectJsonResponse({
+        const patch = await textBatch.collectJsonResponse({
           messages: [
             { role: 'user', content: `你是投标技术方案正文精简助手。全文超过字数上限，请只精简当前小节一个重复或冗长的纯文字段落。返回 JSON：{"operation":"replace","anchor":"原段落连续摘录","content":"精简后的完整段落"}。必须保留事实、数值、承诺、范围、风险、验收要求和全局事实；不得修改标题、表格、图片、Mermaid、代码块或引用。新段落必须短于原段落，不得删除实质信息。不要返回完整正文。` },
             { role: 'user', content: `项目概述：${projectOverview || '未提供'}\n相关全局事实：${selectedFactsText || '无'}\n小节：${item.title || '未命名章节'}\n当前字数：${words}\n全文超额：${countTotalContentWords() - maximumWords}\n当前正文：\n${content}` },
@@ -4041,11 +3732,17 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           repairMessagesBuilder: buildContentExpansionRepairMessages,
         });
         const anchor = String(patch.anchor || '').replace(/\s+/g, ' ').trim();
-        const originalParagraph = normalizeParagraphs(content).find((paragraph) => paragraph.replace(/\s+/g, ' ').includes(anchor));
-        if (!anchor || !originalParagraph || /!\[[^\]]*\]\(|```|^\s*[#|]/m.test(originalParagraph)) throw new Error('未定位到可安全精简的纯文字段落');
-        const numbers = originalParagraph.match(/\d+(?:[.,%-]\d+)*/g) || [];
-        if (numbers.some((number) => !patch.content.includes(number))) throw new Error('精简结果遗漏原段落数值，已拒绝改写');
-        const nextContent = applyContentExpansionPatch(content, patch);
+        const paragraphs = normalizeParagraphs(content);
+        const matches = paragraphs.flatMap((text, index) => text.replace(/\s+/g, ' ').includes(anchor) ? [index] : []);
+        const originalParagraph = paragraphs[matches[0]];
+        if (!anchor || matches.length !== 1 || /!\[[^\]]*\]\(|```|~~~|<table\b|^\s*[#|]/im.test(originalParagraph + '\n' + patch.content)
+          || (await markdownTables(originalParagraph)).length || (await markdownTables(patch.content)).length) {
+          throw new Error('未定位到可安全精简的纯文字段落');
+        }
+        if (numericDetails(originalParagraph) !== numericDetails(patch.content)) throw new Error('精简结果与原段落数值或单位不符，已拒绝改写');
+        // 使用校验过的同一段，不能再按相似锚点重新查找。
+        paragraphs[matches[0]] = patch.content;
+        const nextContent = paragraphs.join('\n\n');
         const reduction = words - countContentWords(nextContent);
         if (reduction < 20) throw new Error('精简后字数减少不足 20 字');
         rememberTouchedItem(item.id);
@@ -4112,6 +3809,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     logs = [...logs, `格式自检完成：检查 ${audit.checkedPages} 页，发现 ${previousIssueCount} 处版面提示。`];
     for (let round = 1; round <= 2; round += 1) {
       const targets = selectLayoutRepairTargets(audit, leafWordStats().filter(ordinary))
+        .filter(({ content }) => !preserveDraft(content) && !content.includes('无需扩写'))
         .filter(({ item }) => !expandOnly || !expandTargetItemIds.size || expandTargetItemIds.has(item.id))
         .slice(0, 4);
       if (!targets.length) break;
@@ -4121,10 +3819,10 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       let changed = false;
       for (const context of targets) {
         pauseIfRequested('正文已在格式补写阶段暂停，可稍后继续。');
-        const before = countContentWords(getLeafContentForWords(context.item));
+        const before = leafWords(context.item);
         await expandOneSection(context, { layoutRepair: true });
         layoutCompleted++;
-        const after = countContentWords(getLeafContentForWords(context.item));
+        const after = leafWords(context.item);
         if (after > before) changed = true;
       }
       if (!changed) break;
@@ -4155,6 +3853,22 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     contentStats.expansion_completed = 0;
     contentStats.expansion_failed = 0;
     expansionCompletedItemIds.clear();
+    if (resume) {
+      for (const { item } of successfulTargets) {
+        if (touchedItemIds.has(item.id)) expansionCompletedItemIds.add(item.id);
+      }
+      contentStats.expansion_completed = expansionCompletedItemIds.size;
+      if (contentRuntime.expansion_text_complete) {
+        for (const id of contentRuntime.expansion_failed_item_ids) {
+          expansionFailedItemIds.add(id);
+          expansionCompletedItemIds.add(id);
+        }
+        contentStats.expansion_completed = expansionCompletedItemIds.size;
+        contentStats.expansion_failed = expansionFailedItemIds.size;
+        logs = [...logs, '已恢复完成的扩写正文，继续后续检查。'];
+        return;
+      }
+    }
     expansionFailedItemIds.clear();
     logs = [...logs, minimumWords > 0
       ? `开始继续扩写，当前 ${currentWords}/${minimumWords} 字。`
@@ -4200,6 +3914,9 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       });
     }
 
+    workspaceStore.updateTechnicalPlan({ contentGenerationRuntime: syncRuntime({
+      expansion_text_complete: true, expansion_failed_item_ids: [...expansionFailedItemIds],
+    }) });
     logs = [...logs, minimumWords > 0
       ? `继续扩写完成，当前 ${currentWords}/${minimumWords} 字。`
       : `继续扩写完成，当前总字数 ${currentWords} 字。`];
@@ -4282,61 +3999,12 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
   }
 
-  function buildConsistencyAuditTargets(auditTargetItemId = '', auditTargetItemIds = null) {
-    const normalizedTargetId = String(auditTargetItemId || '').trim();
-    const targetIds = auditTargetItemIds instanceof Set ? auditTargetItemIds : null;
-    return leaves
-      .filter(({ item }) => {
-        if (targetIds?.size) {
-          return targetIds.has(item.id);
-        }
-        return !normalizedTargetId || item.id === normalizedTargetId;
-      })
-      .map((context) => {
-        const content = sections[context.item.id]?.content || context.item.content || '';
-        return {
-          ...context,
-          content,
-          words: countContentWords(content),
-        };
-      })
-      .filter(({ item, content }) => sections[item.id]?.status === 'success' && String(content || '').trim());
-  }
-
-  function buildConsistencyAuditGroups(targets) {
-    const totalWords = (targets || []).reduce((sum, item) => sum + item.words, 0);
-    if (!targets?.length) {
-      return [];
-    }
-
-    let groupCount = 1;
-    if (totalWords > CONSISTENCY_AUDIT_GROUP_WORD_LIMIT) {
-      groupCount = 2;
-      while (totalWords / groupCount > CONSISTENCY_AUDIT_GROUP_WORD_LIMIT) {
-        groupCount += 1;
-      }
-    }
-    const targetWords = Math.max(1, Math.ceil(totalWords / groupCount));
-    const groups = [];
-    let current = { index: 1, items: [], words: 0, targetWords };
-
-    for (const target of targets) {
-      if (current.items.length && current.words + target.words > targetWords && groups.length < groupCount - 1) {
-        groups.push(current);
-        current = { index: groups.length + 1, items: [], words: 0, targetWords };
-      }
-      current.items.push(target);
-      current.words += target.words;
-    }
-    if (current.items.length) {
-      groups.push(current);
-    }
-    return groups.map((group, index) => ({ ...group, index: index + 1, total: groups.length, totalWords }));
-  }
-
   async function repairConsistencySection({ context, conflicts }) {
     const { item } = context;
     let currentContent = sections[item.id]?.content || item.content || '';
+    if (preserveDraft(currentContent)) {
+      return { appliedCount: 0, failed: true, errors: ['本节标注了保留原稿，请人工核对冲突。'] };
+    }
     let failures = [];
     let appliedTotal = 0;
 
@@ -4346,7 +4014,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       }
 
       try {
-        const response = await aiService.collectJsonResponse({
+        const response = await textBatch.collectJsonResponse({
           messages: buildConsistencyRepairMessages({
             context,
             conflicts,
@@ -4366,6 +4034,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           max_retries: 1,
         });
 
+        if (isStopRequested()) return { appliedCount:appliedTotal, paused:true };
         if (!response.patches.length) {
           failures = ['模型未返回可应用的 patches'];
         } else {
@@ -4394,6 +4063,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     return { appliedCount: appliedTotal, failed: true, paused: false, errors: failures };
   }
 
+  let auditedOutline;
   async function runConsistencyAuditIfEnabled(options = {}) {
     if (!enableConsistencyAudit) {
       logs = [...logs, '全文一致性审计未启用，跳过审计阶段。'];
@@ -4401,85 +4071,48 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       return { ran: false, fixedCount: 0, failedCount: 0 };
     }
 
-    const auditTargets = buildConsistencyAuditTargets(options.targetItemId || targetItemId, options.targetItemIds);
-    if (!auditTargets.length) {
-      logs = [...logs, '全文一致性审计跳过：没有可审计的成功正文小节。'];
-      updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-      return { ran: false, fixedCount: 0, failedCount: 0 };
-    }
-
-    const auditGroups = buildConsistencyAuditGroups(auditTargets);
-    const targetById = new Map(auditTargets.map((context) => [context.item.id, context]));
-    const conflictsBySectionId = new Map();
-    const unresolved = [];
-    let failedGroups = 0;
-    delete contentStats.audit_trace;
-    const saveTrace = () => {
-      contentStats.audit_trace = consistencyTrace({ ...storedPlan, outlineData }, auditTargets.length, failedGroups, unresolved);
+    const id = options.targetItemId || targetItemId;
+    const within = options.targetItemIds || (id ? new Set([id]) : undefined);
+    const current = () => {
+      const saved = workspaceStore.loadTechnicalPlan();
+      return { ...storedPlan, outlineData, contentGenerationSections:sections, consistencyTask:saved.consistencyTask,
+        contentGenerationOptions:{ ...storedPlan.contentGenerationOptions, overviewOverrides:saved.contentGenerationOptions?.overviewOverrides } };
     };
-
+    const index = prepareReview(current(), aiService, within, sources);
+    const repairTargets = [];
+    const auditGroups = index.groups;
     contentStats.phase = 'auditing';
-    contentStats.audit_group_total = auditGroups.length;
-    contentStats.audit_group_completed = 0;
-    contentStats.audit_conflict_total = 0;
-    contentStats.audit_fix_total = 0;
-    contentStats.audit_fix_completed = 0;
-    contentStats.audit_fix_failed = 0;
+    Object.assign(contentStats, {
+      audit_group_total:auditGroups.length, audit_group_completed:0, audit_conflict_total:0,
+      audit_fix_total:0, audit_fix_completed:0, audit_fix_failed:0,
+      audit_reused:index.reused.length, audit_submitted:index.count, audit_extracted:index.extracted,
+    });
+    const progress = () => updateTask({
+      status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot(),
+    }, workspaceStore.loadTechnicalPlan());
     workspaceStore.updateTechnicalPlan({ contentGenerationRuntime: syncRuntime({ phase: 'auditing' }) });
-    logs = [...logs, options.reaudit
-      ? `开始一致性复审：${auditTargets.length} 个小节，拆分为 ${auditGroups.length} 组。`
-      : `开始全文一致性审计：${auditTargets.length} 个小节，拆分为 ${auditGroups.length} 组，并发 ${contentConcurrency}。`];
-    updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-
-    await runItemsWithWorkerPool(auditGroups, contentConcurrency, async (group) => {
-      const allowedIds = new Set(group.items.map(({ item }) => item.id).filter(Boolean));
-      try {
-        const response = await aiService.collectJsonResponse({
-          messages: buildConsistencyAuditMessages({ group, globalFactsText, bidAnalysisFactsText }),
-          temperature: 0.1,
-          logTitle: `一致性审计-${group.index}-${group.total}`,
-          progressLabel: '全文一致性审计',
-          failureMessage: '模型返回的一致性审计结果格式无效',
-          normalizer: (value) => normalizeConsistencyAuditResponse(value, allowedIds),
-          validator: validateConsistencyAuditResponse,
-          repairMessagesBuilder: (contextForRepair) => buildConsistencyAuditRepairMessages(contextForRepair, allowedIds),
-          max_retries: 1,
-        });
-
-        for (const conflict of response.conflicts) {
-          const list = conflictsBySectionId.get(conflict.section_id) || [];
-          list.push(conflict);
-          conflictsBySectionId.set(conflict.section_id, list);
-        }
-        contentStats.audit_conflict_total = conflictsBySectionId.size;
-        logs = [...logs, `一致性审计完成：第 ${group.index}/${group.total} 组，发现 ${response.conflicts.length} 条冲突，累计 ${conflictsBySectionId.size} 个冲突小节。`];
-      } catch (error) {
-        failedGroups++;
-        logs = [...logs, `一致性审计失败：第 ${group.index}/${group.total} 组，${error.message || '模型返回无效'}，已跳过该组。`];
-      } finally {
-        contentStats.audit_group_completed += 1;
-        updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-      }
+    logs = [...logs, `${options.reaudit ? '一致性复审' : '一致性审计'}：复用 ${index.reused.length} 节，送审 ${index.count} 节，共 ${auditGroups.length} 组。本地更新 ${index.extracted} 节事实。`];
+    progress();
+    await runItemsWithWorkerPool(auditGroups, contentConcurrency, async group => {
+      const result = await reviewGroup(textBatch, group, sources);
+      if (isStopRequested()) return;
+      repairTargets.push(...result.conflicts);
+      contentStats.audit_conflict_total = repairTargets.length;
+      contentStats.audit_group_completed++;
+      const note = result.failed ? '复核失败，请在综合质量报告查看未完成章节' :
+        `${result.conflicts.length} 节有冲突，${result.unverified} 节引文无法核验`;
+      logs = [...logs, `一致性审计第 ${group.index}/${group.total} 组，${note}。`];
+      saveGenerationReview(workspaceStore, index, logs.slice(-1));
+      progress();
     }, isPauseRequested);
+    pauseIfRequested('正文生成已在一致性审计阶段暂停，继续后复用已通过的章节。');
 
-    pauseIfRequested('正文生成已在一致性审计阶段暂停，可导出当前已完成内容，稍后继续。');
-
-    const repairTargets = Array.from(conflictsBySectionId.entries())
-      .map(([sectionId, conflicts]) => ({ context: targetById.get(sectionId), conflicts }))
-      .filter((target) => target.context);
     contentStats.audit_fix_total = repairTargets.length;
-    contentStats.audit_fix_completed = 0;
-    contentStats.audit_fix_failed = 0;
-    logs = [...logs, repairTargets.length
-      ? `一致性审计发现 ${repairTargets.length} 个冲突小节，开始局部修复，并发 ${contentConcurrency}。`
-      : '一致性审计未发现需要修复的事实冲突。'];
-    updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-
-    if (!repairTargets.length) {
-      saveTrace();
-      return { ran: true, fixedCount: 0, failedCount: 0 };
+    if (repairTargets.length) {
+      logs = [...logs, `一致性审计发现 ${repairTargets.length} 个冲突小节，开始局部修复，并发 ${contentConcurrency}。`];
+      progress();
     }
-
+    const repaired = new Set();
     let fixedCount = 0;
     await runItemsWithWorkerPool(repairTargets, contentConcurrency, async (target) => {
       const item = target.context.item;
@@ -4487,15 +4120,14 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         const result = await repairConsistencySection(target);
         if (result.appliedCount > 0) {
           fixedCount += 1;
+          if (!result.failed && !result.paused) repaired.add(item.id);
           logs = [...logs, `一致性修复完成：${item.id} ${item.title || '未命名章节'}，应用 ${result.appliedCount} 个局部替换。`];
         }
         if (result.failed) {
-          unresolved.push(target);
           contentStats.audit_fix_failed += 1;
           logs = [...logs, `一致性修复需人工核对：${item.id} ${item.title || '未命名章节'}，${(result.errors || []).join('；') || '未能唯一定位替换内容'}。`];
         }
       } catch (error) {
-        unresolved.push(target);
         contentStats.audit_fix_failed += 1;
         logs = [...logs, `一致性修复失败：${item.id} ${item.title || '未命名章节'}，${error.message || '模型返回无效'}。`];
       } finally {
@@ -4506,10 +4138,23 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     pauseIfRequested('正文生成已在一致性修复阶段暂停，可导出当前已完成内容，稍后继续。');
 
-    saveTrace();
-    logs = [...logs, `一致性审计完成：发现 ${repairTargets.length} 个冲突小节，成功修复 ${fixedCount} 个，${contentStats.audit_fix_failed} 个需人工核对。`];
-    updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-    return { ran: true, fixedCount, failedCount: contentStats.audit_fix_failed };
+    // 修复改变了原文。只重取这些章节的事实，修复记录不可冒充新稿已通过模型核验。
+    const latest = current();
+    const finalIndex = fixedCount ? prepareReview(latest, aiService, within, sources) : index;
+    for (const itemId of repaired) {
+      const context = finalIndex.contexts.get(itemId);
+      if (context) {
+        context.row.status = 'repaired';
+        delete context.row.findings;
+      }
+    }
+    const summary = reviewSummary(latest, finalIndex);
+    contentStats.audit_cross_chapter = summary.differences;
+    logs = [...logs, ...summary.logs];
+    saveGenerationReview(workspaceStore, finalIndex, summary.logs, true);
+    auditedOutline = outlineData;
+    progress();
+    return { ran:true, fixedCount, failedCount:contentStats.audit_fix_failed };
   }
 
   function getCurrentSuccessfulContent(item) {
@@ -4590,7 +4235,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       aiService,
       context,
       projectOverview,
-      selectedFactsText: resolveSelectedFactsText(contentPlan, globalFacts),
+      selectedFactsText: resolveSelectedFactsText(contentPlan, chapterFacts),
       regenerateRequirement,
       mermaidPlan: contentPlan.mermaid,
     });
@@ -4644,7 +4289,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
           parentChapters,
           siblingChapters,
           projectOverview,
-          selectedFactsText: resolveSelectedFactsText(contentPlan, globalFacts),
+          selectedFactsText: resolveSelectedFactsText(contentPlan, chapterFacts),
           regenerateRequirement,
           diagramPlan: contentPlan.diagram,
           baseContent,
@@ -4916,7 +4561,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       if (!base) return;
       imageStats.svg.attempted++;
       try {
-        const figure = await figures.draw({app,aiService,outline:outlineData.outline,title:item.title,content:base,chapterPath:profile?.path,layoutPlan,nodeId:item.id,kind:svgMode,theme:vector.figureTheme,style:vector.figureStyle,detail:vector.visio.detail,direction:singleDirection?.direction,participants:singleDirection?.participants,signal:taskControl?.signal});
+        const figure = await figures.draw({app,aiService,outline:outlineData.outline,title:item.title,content:base,chapterPath:profile?.path,layoutPlan,nodeId:item.id,kind:svgMode,theme:blindPolicies.get(item.id)?.mono ? 'mono' : vector.figureTheme,style:vector.figureStyle,detail:vector.visio.detail,direction:singleDirection?.direction,participants:singleDirection?.participants,signal:taskControl?.signal});
         if (isStopRequested()) return;
         imageStats.svg.success++;
         contentStats.illustration_completed++;
@@ -4952,8 +4597,10 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       } else {
         await planAll();
         pauseIfRequested('正文生成已在正文编排后暂停，可导出当前已完成内容，稍后继续。');
+        allocatePendingWords();
         await runEarlyContentProbeIfNeeded();
         if (tasksToRun.length) {
+          if (minimumWords) allocatePendingWords();
           await runItemsWithWorkerPool(tasksToRun, contentConcurrency, runOne, isPauseRequested);
           pauseIfRequested('正文生成已在正文生成阶段暂停，可导出当前已完成内容，稍后继续。');
         }
@@ -5033,14 +4680,24 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
 
     if (!failureRetry) await runLayoutCheckIfEnabled();
     pauseIfRequested();
+    const retried = [...retryItems.keys()].filter(id => sections[id]?.status === 'success').length;
+    if ((auditedOutline && auditedOutline !== outlineData) || (retryText && retried > 0)) {
+      const summary = reconcileGenerationReview(workspaceStore);
+      if (summary) {
+        contentStats.audit_cross_chapter = summary.differences;
+        logs = [...logs, ...summary.logs];
+      }
+    }
 
     const failedCount = leaves.filter(({ item }) => sections[item.id]?.status === 'error').length;
     const pendingCount = leaves.filter(({ item }) => !['success', 'error'].includes(sections[item.id]?.status)).length;
     const finalProgress = progressFor(leaves, sections);
-    const finalStatus = taskStatusFor(leaves, sections);
+    // 继续扩写失败时旧正文依然有效，不能把它标成待整节重写，也不能据此宣告扩写成功。
+    const failedExpansions = expandOnly ? [...expansionFailedItemIds] : [];
+    const finalStatus = failedExpansions.length ? 'error' : taskStatusFor(leaves, sections);
     contentStats.phase = 'done';
     const finalWords = countTotalContentWords();
-    if (!failureRetry && !targetItemId && !expandOnly) {
+    if ((!failureRetry || (retryText && retried > 0)) && !targetItemId && !expandOnly) {
       delete contentStats.word_limit_warning;
       if (finalWords < lower || (upper && finalWords > upper)) {
         const difference = finalWords < lower ? `低于目标下限 ${minimumWords - finalWords}` : `超过目标上限 ${finalWords - maximumWords}`;
@@ -5049,18 +4706,19 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       }
     }
     const failedIds = leaves.filter(({ item }) => sections[item.id]?.status === 'error').map(({ item }) => item.id);
-    const retried = [...retryItems.keys()].filter(id => sections[id]?.status === 'success').length;
     if (failureRetry) contentStats.retry_success = retried;
-    const retrySummary = failureRetry ? `${retryFigures ? '配图' : '正文'}重试成功 ${retried}/${retryItems.size} 节` : '';
+    const followUp = !retried ? '' : retryFigures ? '，请复核版式' : '，请复核篇幅、一致性、配图和版式';
+    const retrySummary = failureRetry ? `${retryFigures ? '配图' : '正文'}重试成功 ${retried}/${retryItems.size} 节${followUp}` : '';
     const finalError = [
       failureRetry && (failedCount || pendingCount) ? retrySummary : '',
+      failedExpansions.length ? `${failedExpansions.length} 节扩写失败（${failedExpansions.slice(0, 5).join('、')}${failedExpansions.length > 5 ? '等' : ''}），已保留原正文，请重新选择这些小节扩写` : '',
       pendingCount ? `${pendingCount} 个小节尚未完成` : '',
       failedCount ? `${failedCount} 个小节失败（${failedIds.slice(0, 5).join('、')}${failedCount > 5 ? '等' : ''}），请筛选“生成失败”查看原因，配图异常可在配图管理中处理。` : '',
     ].filter(Boolean).join('。') || undefined;
     logs = [...logs, failureRetry ? (finalError || retrySummary) : pendingCount
       ? `仍有 ${pendingCount} 个小节未完成，任务不能标记为成功；请继续生成正文。`
       : expandOnly
-        ? (failedCount ? `继续扩写完成，${failedCount} 个小节处于失败状态，请人工核对。` : '继续扩写完成。')
+        ? (finalError || '继续扩写完成。')
         : targetItemId
           ? (failedCount ? `小节重新生成结束，当前整体进度 ${finalProgress}%，${failedCount} 个小节失败。` : `小节重新生成完成，当前整体进度 ${finalProgress}%。`)
           : (failedCount ? `正文生成完成，${failedCount} 个小节失败。` : '正文生成完成。')];

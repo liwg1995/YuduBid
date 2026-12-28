@@ -1,4 +1,4 @@
-const { Paragraph, TextRun, Table, TableRow, TableCell, PageReference, WidthType, AlignmentType, VerticalAlign } = require('docx');
+const { Paragraph, TextRun, Table, TableRow, TableCell, PageReference, BookmarkStart, BookmarkEnd, WidthType, AlignmentType, VerticalAlign } = require('docx');
 
 const labels = { answer: '投标应答', status: '偏离情况', chapter: '响应章节', page: '起始页' };
 
@@ -78,7 +78,7 @@ function responseBlocks(table, references, withBody) {
   });
   const total = weights.reduce((a, b) => a + b, 0);
   return [
-    new Paragraph({ children: [new TextRun({ text: table.kind, size: 30, bold: true })],
+    new Paragraph({ children: [...(withBody?[new BookmarkStart('YdSupplement',99999),new BookmarkEnd(99999)]:[]),new TextRun({ text: table.kind, size: 30, bold: true })],
       alignment: AlignmentType.CENTER, pageBreakBefore: withBody, keepNext: true, spacing: { after: 140 } }),
     ...(table.title !== table.kind && table.rows[0].cells[0].text !== table.title ? [paragraph(table.title, true)] : []),
     new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: weights.map(w => Math.round(8800 * w / total)) }),

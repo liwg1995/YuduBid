@@ -6,7 +6,8 @@ import type { SectionId } from '../shared/types/navigation';
 import TaskMonitor from './TaskMonitor';
 import AssistantWidget from '../features/plugin-host/components/AssistantWidget';
 import { moduleNavigationIcons, navigationIcons } from './Sidebar';
-import logoUrl from '../../assets/icon_256.png';
+import { PRODUCT_NAME } from '../shared/productName';
+import AppIcon from '../shared/ui/AppIcon';
 
 interface Props {
   activeSection: SectionId;
@@ -73,7 +74,7 @@ export default function ModernShell({ activeSection, children, developerMode, fe
   ];
 
   const navigationContent = (<>
-        <div className="modern-navigation-heading">{compactNavigation && <Dialog.Close className="modern-navigation-close" aria-label="关闭功能导航">×</Dialog.Close>}<div className="modern-navigation-brand"><span>禹都</span><strong>AI解决方案助手</strong><small>你的智能生产力空间</small></div></div>
+        <div className="modern-navigation-heading">{compactNavigation && <Dialog.Close className="modern-navigation-close" aria-label="关闭功能导航">×</Dialog.Close>}<div className="modern-navigation-brand"><strong>{PRODUCT_NAME}</strong><small>你的智能生产力空间</small></div></div>
         <label className="modern-navigation-search"><span>查找功能</span><input ref={navigationSearchRef} aria-label="查找功能" disabled={navigationHidden} value={navigationSearch} onChange={(event) => setNavigationSearch(event.target.value)} placeholder="搜索功能名称" />{navigationSearch && <button type="button" tabIndex={navigationHidden ? -1 : 0} aria-label="清除功能搜索" onClick={() => { setNavigationSearch(''); navigationSearchRef.current?.focus(); }}>清除</button>}</label>
         <div className="modern-navigation-label">{searchTerm ? `搜索结果 · ${navigationItems.length}` : selectedGroup.label}</div>
         <nav>
@@ -94,14 +95,14 @@ export default function ModernShell({ activeSection, children, developerMode, fe
           })}
           {searchTerm && !navigationItems.length && <p role="status" className="modern-navigation-empty">未找到功能，请换个关键词。</p>}
         </nav>
-        <div className="modern-navigation-bottom"><small>禹都 · 智能工作空间</small></div>
+        <div className="modern-navigation-bottom"><small>启象 · 智能工作空间</small></div>
   </>);
 
   return (
     <Dialog.Root open={compactNavigation && navigationOpen} onOpenChange={(open) => { if (compactNavigation) setNavigationOpen(open); }}>
     <div className="app-shell modern-shell">
       <aside className="modern-rail" aria-label="工作区分类">
-        <div className="modern-rail-brand" aria-label="禹都 AI解决方案助手"><img src={logoUrl} alt="" /></div>
+        <div className="modern-rail-brand" aria-label={PRODUCT_NAME}><AppIcon /></div>
         <div className="modern-rail-items">
           {groups.map((group) => {
             const Icon = moduleNavigationIcons[group.id as FeatureModuleId] || navigationIcons[group.items[0].id];

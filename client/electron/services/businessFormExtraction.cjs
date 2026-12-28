@@ -38,6 +38,31 @@ function listBusinessForms(buffer) {
   return formCandidates(openDocument(buffer));
 }
 
+// 整册复核只接受本册原表名称。段落和表号沿用模板字段定位规则，
+// 不把其他表里的空白算到当前表上，也不使用选择器截短后的预览判断正文。
+function reviewBusinessForms(buffer, expected) {
+  const { nodes, styles } = openDocument(buffer);
+  const forms = [], paragraphs = [null], tables = [null];
+  let current;
+  for (const node of nodes) {
+    const text = textOf(node);
+    if (node.localName === 'p') {
+      const style = node.getElementsByTagNameNS(WORD,'pStyle')[0]?.getAttributeNS(WORD,'val') || '';
+      const title = text.length <= 200 && !/^toc/i.test(style) && !node.getElementsByTagNameNS(WORD,'instrText').length && expected(text);
+      if (title) {
+        current = { title:text, lines:[], filled:false, missing:0 };
+        forms.push(current);
+      } else if (headingLevel(node,styles) !== null) current = undefined;
+      paragraphs.push(current);
+      if (title) continue;
+    }
+    if (node.localName === 'tbl') tables.push(current);
+    for (let i = 0, count = node.getElementsByTagNameNS(WORD,'tbl').length; i < count; i++) tables.push(current);
+    if (current && text) current.lines.push(text);
+  }
+  return { forms, paragraphs, tables };
+}
+
 function formCandidates({ nodes, styles }) {
   const headings = nodes.flatMap((node, start) => {
     const level = headingLevel(node, styles);
@@ -148,7 +173,7 @@ function extractBusinessForms(buffer, ids, preserveNumbers = true) {
   zip.updateFile('word/document.xml', Buffer.from(new XMLSerializer().serializeToString(doc), 'utf8'));
   return zip.toBuffer();
 }
-module.exports = { listBusinessForms, extractBusinessForms };
+module.exports = { listBusinessForms, extractBusinessForms, reviewBusinessForms };
 
 const FORM_TITLE = /(?:投标|响应|商务).*(?:格式|表单)|资格审查|授权委托书|法定代表人身份证明|投标函|报价表|偏离表|承诺函|承诺书|业绩表|人员.*表|证书.*表/;
 

@@ -180,7 +180,7 @@ export function SoftwareCopyrightCaseManager({ blocked, onWorkspaceChanged }: So
             <Dialog.Description>{editor?.mode === 'duplicate' ? '将复制完整工作区并立即切换到副本。' : '项目名称仅用于本地档案管理，不会自动修改申请表中的软件全称。'}</Dialog.Description>
             <label className="software-copyright-case-name">
               <span>项目名称</span>
-              <input disabled={Boolean(busyId)} value={name} maxLength={80} autoFocus onChange={(event) => setName(event.target.value)} placeholder="例如：禹都助手 V1.0 申报" />
+              <input disabled={Boolean(busyId)} value={name} maxLength={80} autoFocus onChange={(event) => setName(event.target.value)} placeholder="例如：文档管理系统 V1.0 申报" />
             </label>
             <div className="software-copyright-dialog-actions">
               <button type="button" className="secondary-action" disabled={Boolean(busyId)} onClick={() => setEditor(null)}>取消</button>

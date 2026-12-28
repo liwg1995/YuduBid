@@ -86,6 +86,9 @@
     "verify:bid-storage-desktop": "node scripts/verify-generation-safety-desktop.cjs --bid-storage",
     "verify:plan-workspace": "node scripts/verify-generation-safety-desktop.cjs --workspace",
     "verify:outline-edit": "node scripts/verify-outline-ordering.cjs && node scripts/verify-outline-store.cjs",
+    "verify:content-input": "node scripts/verify-content-input.cjs",
+    "verify:changed-content": "node scripts/verify-changed-content.cjs",
+    "verify:changed-content-desktop": "node scripts/verify-generation-safety-desktop.cjs --changed-content",
     "verify:bid-quality": "node scripts/verify-bid-quality.cjs",
     "verify:industry-schedules": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/verify-industry-schedules.cjs",
     "verify:content-revision": "cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/verify-content-revision.cjs",
@@ -108,9 +111,12 @@
     "verify:mermaid-packaging": "node scripts/verify-mermaid-packaging.cjs",
     "verify:renderer-packaging": "node scripts/verify-renderer-packaging.cjs",
     "verify:asset-packaging": "node scripts/verify-asset-packaging.cjs",
+    "verify:dmg": "node scripts/verify-dmg.cjs",
     "verify:bid-opportunity": "electron scripts/verify-bid-opportunity.cjs",
     "dist": "npm run build && electron-builder",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist:win": "npm run build:blind-helper -- win-x64 && npm run build && electron-builder --win",
+    "build:installer": "node scripts/build-orbit-installer.cjs",
+    "verify:installer": "electron scripts/verify-orbit-ui.cjs",
     "dist:mac": "npm run build && electron-builder --mac",
     "postinstall": "electron-builder install-app-deps",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
@@ -149,7 +155,18 @@
     "verify:duplicate-check": "electron scripts/verify-duplicate-check.cjs",
     "verify:bid-workflow": "node scripts/verify-bid-workflow.cjs && node scripts/verify-bid-library-integrity.cjs && node scripts/verify-word-template-extraction.cjs",
     "verify:render-recovery": "electron scripts/verify-render-recovery.cjs",
-    "verify:bid-stability": "node scripts/verify-bid-stability.cjs && node scripts/verify-bid-stream.cjs && node scripts/verify-bid-workflow.cjs && node scripts/verify-tender-response.cjs && npm run verify:bid-quality",
+    "verify:bid-planning": "node scripts/verify-outline-planning.cjs && node scripts/verify-original-materials.cjs && node scripts/verify-content-retry.cjs",
+    "verify:bid-book": "node scripts/verify-bid-book.cjs",
+    "verify:bid-finishing": "node scripts/verify-bid-finishing.cjs",
+    "verify:form-integrity": "node scripts/verify-form-integrity.cjs",
+    "verify:form-integrity-desktop": "node scripts/verify-generation-safety-desktop.cjs --form-integrity",
+    "verify:schedule-totals-desktop": "node scripts/verify-generation-safety-desktop.cjs --schedule-totals",
+    "verify:word-recheck": "node scripts/verify-word-recheck.cjs && node scripts/verify-word-layout-coverage.cjs",
+    "verify:bid-pages": "node scripts/verify-bid-pages.cjs",
+    "verify:bid-finishing-desktop": "node scripts/verify-generation-safety-desktop.cjs --bid-finishing",
+    "verify:bid-book-desktop": "node scripts/verify-generation-safety-desktop.cjs --bid-book",
+    "verify:bid-planning-desktop": "node scripts/verify-generation-safety-desktop.cjs --outline-planning",
+    "verify:bid-stability": "node scripts/verify-bid-stability.cjs && node scripts/verify-bid-stream.cjs && node scripts/verify-bid-workflow.cjs && node scripts/verify-tender-response.cjs && npm run verify:bid-quality && npm run verify:changed-content && npm run verify:content-input && npm run verify:bid-book && npm run verify:bid-finishing",
     "verify:bid-release": "node scripts/verify-expansion-source-export.cjs && node scripts/verify-document-outline.cjs && node scripts/verify-factory-attachments.cjs && npm run verify:bid-stability",
     "verify:packaging-dependencies": "node scripts/verify-packaging-dependencies.cjs"
   },
@@ -181,6 +198,7 @@
       "src/shared/utils/releaseVersion.mjs",
       "src/shared/utils/expansionChapterLabels.mjs",
       "src/shared/utils/planChapters.mjs",
+      "src/shared/utils/bidQuote.mjs",
       "src/shared/utils/expansionDirections.mjs",
       "src/shared/utils/expansionText.mjs",
       "src/shared/utils/figureDocument.mjs",
@@ -211,8 +229,12 @@
       "src/shared/prompts/bidDeviation.cjs",
       "src/shared/prompts/industrySchedules.cjs",
       "src/shared/prompts/contentRevision.cjs",
+      "src/shared/prompts/consistencyReview.cjs",
+      "src/shared/prompts/contentWriting.cjs",
       "src/shared/utils/scoringRules.mjs",
       "src/shared/prompts/documentOutline.cjs",
+      "src/shared/prompts/bidBook.cjs",
+      "src/shared/prompts/bidBlind.cjs",
       "src/shared/prompts/planExpansionPrompts.cjs",
       "src/shared/prompts/planOverviewPrompts.cjs",
       "src/shared/prompts/tenderWriting.cjs",
@@ -238,10 +260,12 @@
         "to": "mermaid/mermaid.min.js"
       }
     ],
+    "afterPack": "./scripts/build-orbit-installer.cjs",
     "afterSign": "./scripts/normalize-windows-product-version.cjs",
     "win": {
       "files": [
         "assets/icon.ico",
+        "assets/icons/win/*.ico",
         "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}.node)"
       ],
       "extraResources": [
@@ -269,6 +293,7 @@
       ]
     },
     "nsis": {
+      "include": "installer-assets/orbit/installer.nsh",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
@@ -281,10 +306,18 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
+    "dmg": {
+      "iconSize": 112,
+      "iconTextSize": 13,
+      "contents": [
+        { "type": "file", "x": 178, "y": 210 },
+        { "type": "link", "path": "/Applications", "x": 542, "y": 210 }
+      ]
+    },
     "mac": {
       "compression": "maximum",
       "files": [
-        "assets/icon_256.png",
+        "assets/dock/*.png",
         "!node_modules/better-sqlite3/prebuilds/!(darwin-${arch}.node)"
       ],
       "extraResources": [

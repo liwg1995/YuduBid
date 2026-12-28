@@ -220,6 +220,24 @@ function* codeFences(text) {
   }
 }
 
+// 审计依赖正文。保留普通代码示例和段落，只移除本地配图、逐线表和完整的 Mermaid 围栏及图题。
+export function reviewProse(text = '') {
+  const ranges = figureBlocks(text).map(block => [block.start, block.tableEnd]);
+  for (const { opening, after, mermaid } of codeFences(text)) {
+    if (!mermaid) continue;
+    const caption = text.slice(after).match(/^\s*\*图[：:][^*\n]+\*/)?.[0] || '';
+    ranges.push([opening, after + caption.length]);
+  }
+  const parts = [];
+  let cursor = 0;
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    if (cursor < start) parts.push(text.slice(cursor, start));
+    cursor = Math.max(cursor, end);
+  }
+  parts.push(text.slice(cursor));
+  return parts.join('\n').replace(/\r\n?/g, '\n').replace(/\n(?:[ \t]*\n)+/g, '\n\n').trim();
+}
+
 function illustrationProse(text) {
   // 等长占位让单图替换仍能按原文位置寻址。保留换行，避免把围栏两侧拼成一张图。
   const mask = match => match.replace(/[^\r\n]/g, ' ');

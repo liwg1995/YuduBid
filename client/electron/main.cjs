@@ -1,4 +1,4 @@
-const { app, BrowserWindow, nativeTheme, shell, protocol, net, dialog } = require('electron');
+const { app, BrowserWindow, nativeTheme, systemPreferences, shell, protocol, net, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -7,14 +7,11 @@ const { downloadReleaseInstaller, cancelReleaseInstallerDownload, installDownloa
 const { getCredentialLibraryDir, getGeneratedImagesDir, getImportedImagesDir, getKnowledgeImageLibraryDir, getSoftwareCopyrightDir } = require('./utils/paths.cjs');
 const { createAppLogger } = require('./utils/appLogger.cjs');
 const { findFeasibilityImportedImage } = require('./utils/importedImages.cjs');
+const { getIconPath, setAppIcon } = require('./services/appIconService.cjs');
 
 const rendererUrl = process.env.ELECTRON_RENDERER_URL;
 const userDataDir = process.env.YIBIAO_USER_DATA_DIR;
-const windowIconPath = process.platform === 'win32'
-  ? path.join(__dirname, '../assets/icon.ico')
-  : process.platform === 'linux'
-    ? path.join(__dirname, '../assets/icon_256.png')
-    : null;
+const windowIconPath = process.platform === 'darwin' ? null : getIconPath('main');
 const packagedIndexUrl = pathToFileURL(path.join(__dirname, '../dist/index.html')).toString();
 const legacyUserDataNames = ['禹都AI投标助手', 'yudubid-client'];
 let mainWindow = null;
@@ -178,12 +175,13 @@ function migrateLegacyUserData() {
   }
 }
 
-function createMainWindow() {
+function createMainWindow(orbitLaunch = false) {
   const appWindow = new BrowserWindow({
     width: 1440,
     height: 920,
     minWidth: 1040,
     minHeight: 720,
+    ...(orbitLaunch ? { show: false } : {}),
     backgroundColor: '#f8fafd',
     title: '禹都AI解决方案助手',
     ...(windowIconPath && fs.existsSync(windowIconPath) ? { icon: windowIconPath } : {}),
@@ -196,7 +194,11 @@ function createMainWindow() {
     },
   });
 
+  if (orbitLaunch) {
+    require('./services/installerLaunch.cjs').revealInstallerLaunch(appWindow, systemPreferences, appLogger);
+  }
   require('./utils/rendererHealth.cjs').installRendererHealth({window:appWindow,logger:appLogger,dialog});
+  if (process.platform === 'darwin' && !app.isPackaged) setAppIcon(appWindow, 'main');
   appWindow.setMenuBarVisibility(false);
 
   if (rendererUrl) {
@@ -239,7 +241,8 @@ if (gotSingleInstanceLock) {
     nativeTheme.themeSource = 'system';
     migrateLegacyUserData();
     registerAssetProtocol();
-    mainWindow = createMainWindow();
+    const orbitLaunch = process.platform === 'win32' && process.argv.includes('--yudubid-orbit-launch');
+    mainWindow = createMainWindow(orbitLaunch);
     registerIpcHandlers({ app, mainWindow, appLogger, downloadReleaseInstaller, cancelReleaseInstallerDownload, installDownloadedRelease, getDownloadedReleasePath });
 
     app.on('activate', () => {

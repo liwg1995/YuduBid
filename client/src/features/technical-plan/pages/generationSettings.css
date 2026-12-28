@@ -411,3 +411,26 @@
   .bid-analysis-command-bar.generation-settings-command-bar { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .generation-settings-header-actions { justify-content: flex-start; }
 }
+.bid-blind-hint, .bid-blind-hint > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+.bid-blind-hint {
+  justify-content: space-between;
+  padding: 2px 4px;
+  color: var(--yb-text-soft);
+  font-size: 13px;
+}
+.bid-blind-hint button {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--yb-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bid-blind-hint button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.bid-blind-hint button:disabled { opacity: .55; cursor: default; }

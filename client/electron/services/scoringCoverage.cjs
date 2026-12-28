@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
 const { splitUserTextByContextLimit } = require('../utils/userTextSplitter.cjs');
-const { scoringRules } = require('../../src/shared/utils/scoringRules.mjs');
+const { scoringRules, conditionParts } = require('../../src/shared/utils/scoringRules.mjs');
 const { detectBidSections, lotNumbers } = require('./bidSectionSelection.cjs');
 const { evidenceMessages, reviewMessages } = require('../../src/shared/prompts/scoringCoverage.cjs');
 
@@ -209,18 +209,6 @@ async function ask(ai, messages, logTitle, key) {
   } catch {}
   if (!Array.isArray(data?.[key])) throw Error(logTitle + '返回格式无效，请重试。');
   return data[key];
-}
-// 独立于模型返回值建立核对清单。保留条件中的数字和单位，排除单纯计分说明。
-function conditionParts(standard) {
-  const points = /^(?:每(?:项|条|个|提供一项)|各|共|合计|最高|最多|满分|本项|全部满足|满足要求|满足)?(?:可?得|加|计|扣|为|不超过)?\d+(?:\.\d+)?分$/;
-  const conjunction = /以及|并且|同时|且|并(?!发|行|联|网|存|入)|和(?!平|谐)|(?<!参)与|(?<!涉|普|触)及(?!时|格|以上|以下|其)/u;
-  const parts = standard.replace(/<br\s*\/?>/gi, '\n')
-    .split(/[；;。！？、，\n]|,(?!\d{3}(?:\D|$))|[①-⑳]|[（(]\d+[）)]/u)
-    .flatMap(part => part.split(conjunction))
-    .map(part => part.trim().replace(/^\d+[.．](?!\d)\s*/, ''))
-    .filter(part => part && !points.test(compact(part)) &&
-      !/^(?:\d+|不得分|不计分|缺项不得分|包括|包含|如下)[：:]?$/.test(compact(part)));
-  return parts.length > 1 ? parts : [];
 }
 
 function uncheckedParts(parts, conditions) {

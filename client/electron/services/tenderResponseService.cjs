@@ -180,6 +180,7 @@ function createTenderResponseService(getStore, exporter) {
       outline: mode === 'body' ? state.outlineData.outline : [],
     }, undefined, undefined, {
       responseTable: table,
+      bidOutput:mode==='body' ? require('./bidOutput.cjs').bindOutput(store,{outline:state.outlineData.outline}) : undefined,
       beforeWrite(filePath) {
         check();
         require('./tenderResponseSource.cjs').protectOriginals(store,filePath);

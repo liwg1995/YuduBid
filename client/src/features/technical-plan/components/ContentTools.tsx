@@ -8,6 +8,8 @@ import './contentTools.css';
 const tools = {
   revision: ['edit', Pencil2Icon, '批量替换或用 AI 调整选定章节'],
   figures: ['edit', ImageIcon, '统一配图样式，或选择多张重绘'],
+  consistency: ['review', CheckCircledIcon, '仅送审变更、未核验或未通过的章节，保留原稿'],
+  materials: ['review', ReaderIcon, '核对原方案来源和章节对应关系'],
   restore: ['edit', ClipboardCopyIcon, '预览并回填原稿内容到空白小节'],
   quality: ['review', CheckCircledIcon, '汇总问题，跳转到对应章节'],
   deviation: ['review', ReaderIcon, '逐条比对招标要求和正文承诺'],

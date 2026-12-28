@@ -1,10 +1,8 @@
 // 在临时 SQLite 项目中跑真实任务调度、绘图和 Word 图片检查，只替换模型响应。
+const root = require('./bid-test-directory.cjs')(__filename, '正文失败重试-');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { app } = require('electron');
-const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), '正文失败重试-'));
 app.setPath('userData', root);
 const scope = { workflowKind:'technical-plan', projectId:'default' };
 const original = '设计、开发、验收阶段分别核对成果。'.repeat(60);
@@ -14,6 +12,10 @@ async function verify() {
   const store = require('../electron/services/technicalPlanStore.cjs').createTechnicalPlanStore({app,db:database.db});
   const read = () => store.loadTechnicalPlan();
   const calls = [];
+  let reviewCount = 0;
+  await assert.rejects(require('../electron/services/figureReview.cjs').reviewFigure(
+    { collectJsonResponse: async () => ({}) }, original, { kind: 'cards', items: [] },
+  ), /句号编号/);
   let pause, fail = false;
   const aiService = {
     chat: async req => {
@@ -22,7 +24,12 @@ async function verify() {
       return '新的实施计划按阶段交付。';
     },
     collectJsonResponse: async req => {
+      if (req.logTitle === '配图正文复核') {
+        reviewCount++;
+        return { issues: [] };
+      }
       calls.push(req.logTitle);
+      if (req.logTitle?.startsWith('一致性审计-')) return req.normalizer({conflicts:[]});
       if (req.logTitle==='Visio 配图') return require('../src/shared/utils/visioCatalog.mjs').visioExample('architecture');
       if (req.logTitle !== 'SVG 配图') return req.normalizer ? req.normalizer({}) : {};
       if (pause) { pause(); pause = undefined; }
@@ -63,6 +70,7 @@ async function verify() {
     const out = await settled();
     assert.equal(out.contentGenerationTask.status,'success',JSON.stringify(out.contentGenerationTask.logs));
     assert.deepEqual(calls,['SVG 配图','SVG 配图']);
+    assert.equal(reviewCount, 2);
     assert.deepEqual(out.outlineData.outline.slice(0,62),before.outlineData.outline.slice(0,62));
     for (const i of [62,63]) {
       const content = out.outlineData.outline[i].content;
@@ -159,4 +167,3 @@ async function verify() {
   } finally { database.close(); }
 }
 app.whenReady().then(verify).then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1); });
-app.on('will-quit', () => fs.rmSync(root,{recursive:true,force:true,maxRetries:3}));

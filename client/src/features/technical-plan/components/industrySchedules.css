@@ -56,3 +56,13 @@
   .schedule-workspace nav button { flex-wrap: wrap; }
   .schedule-editor header div { flex-basis: 100%; }
 }
+
+.schedule-total-review { display: grid; gap: 4px; padding: 8px 10px; margin-bottom: 10px; background: var(--yb-control-bg); border-left: 3px solid var(--yb-primary); font-size: 13px; }
+.schedule-total-review button { font: inherit; text-align: left; color: var(--yb-primary); border: 0; background: transparent; padding: 4px 0; overflow-wrap: anywhere; }
+.schedule-total-review button:hover { text-decoration: underline; }
+.schedule-table-wrap td[data-cell]:focus { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
+.schedule-summary { overflow-wrap: anywhere; }
+.schedule-stages { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.schedule-stages button[data-peak=true] { font-weight: 600; }
+.schedule-checks { display: grid; gap: 3px; min-width: 0; max-height: min(160px, 22vh); overflow: auto; scrollbar-width: thin; }
+.schedule-total-review button:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }

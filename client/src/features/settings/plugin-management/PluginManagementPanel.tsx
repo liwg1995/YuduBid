@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { PRODUCT_NAME } from '../../../shared/productName';
 import type { InstalledPluginRecord } from '../../../shared/types';
 import { useAppDialog, useToast } from '../../../shared/ui';
 
@@ -84,7 +85,7 @@ export default function PluginManagementPanel() {
         <span />
         <div>
           <strong>插件管理</strong>
-          <small>连接更多能力，让禹都标书工具持续进化。</small>
+          <small>为{PRODUCT_NAME}导入和管理插件。</small>
         </div>
         <button type="button" className="inline-action" onClick={() => void importPlugin()} disabled={Boolean(busyAction)}>
           {busyAction === 'import' ? '正在导入…' : '导入插件'}

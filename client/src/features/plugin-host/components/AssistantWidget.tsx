@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import logoUrl from '../../../../assets/assistant-chat.png';
+import AppIcon from '../../../shared/ui/AppIcon';
 import type { AssistantActionPresentation, AssistantActionResult, AssistantChatMessage, AssistantChatResult, AssistantHistoryResult, AssistantKnowledgeTargetConfirmationPresentation, AssistantKnowledgeUploadConfigurationPresentation, AssistantNavigationContext, AssistantOpportunityActionConfirmationPresentation, AssistantOpportunityBulkConfigurationPresentation, AssistantOpportunityDecisionConfigurationPresentation, AssistantOpportunityDecisionOutcome, AssistantOpportunityOption, AssistantOpportunitySelectionPresentation, AssistantOpportunitySelectionResult, AssistantOpportunityWorkflowStage, AssistantOutlineConfigurationPresentation, AssistantOutlineMode, AssistantProgressPresentation, AssistantProjectDeleteConfirmationPresentation, AssistantProjectDeleteResult, AssistantProjectOption, AssistantProjectSelectionPresentation, AssistantProjectSelectionResult, AssistantRejectionCheckConfigurationPresentation } from '../../../shared/types';
 import type { AppMenuGroup } from '../../../shared/types/navigation';
 import { shouldReduceMotion } from '../../../shared/motionPreference';
@@ -957,14 +957,14 @@ export default function AssistantWidget({ context, navigationGroups }: Assistant
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button className="assistant-widget-trigger" type="button" aria-label="打开 AI 智能助手">
-          <img src={logoUrl} alt="" />
+          <AppIcon />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="assistant-widget-panel" side="top" align="end" sideOffset={14} collisionPadding={18}>
           <header className="assistant-widget-header">
             <div className="assistant-widget-identity">
-              <img src={logoUrl} alt="" />
+              <AppIcon />
               <div>
                 <strong>AI 智能助手</strong>
                 <div className="assistant-widget-context">

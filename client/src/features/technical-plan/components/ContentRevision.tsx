@@ -1,3 +1,4 @@
+import { isBookProtected } from '../../../shared/utils/planChapters.mjs';
 import { ContentToolAction } from './ContentTools';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OutlineItem } from '../../../shared/types';
@@ -140,7 +141,7 @@ export default function ContentRevision({ chapters, projectId, disabled, task, o
   const [scope, setScope] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const background = useRef<string | undefined>(undefined);
-  const available = useMemo(() => chapters.filter(c => c.content?.trim()), [chapters]);
+  const available = useMemo(() => chapters.filter(c => c.content?.trim() && !isBookProtected(c)), [chapters]);
   const filtered = available.filter(c => label(c).toLowerCase().includes(query.trim().toLowerCase()));
   const invoke = useCallback((request: RevisionAction) =>
     window.yibiao!.technicalPlan.contentRevision({ ...request, projectId }), [projectId]);

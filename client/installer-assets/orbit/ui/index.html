@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>禹都AI解决方案助手安装程序</title>
+    <link rel="stylesheet" href="orbit.css" />
+    <script src="kitten.js" defer></script>
+    <script src="orbit.js" defer></script>
+  </head>
+  <body>
+    <main class="yd-stage">
+      <div class="yd-ignition" aria-hidden="true" hidden>
+        <canvas width="760" height="500"></canvas>
+        <img src="icon.png" width="90" height="90" alt="" />
+      </div>
+
+      <section class="yd-window" data-mode="opening" aria-labelledby="product" inert>
+        <div class="yd-titlebar">
+          <span class="yd-wordmark"
+            ><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M10 1C11 8 12 10 19 11C12 12 11 14 10 21C9 14 8 12 1 11C8 10 9 8 10 1ZM19 13C19.6 17 20 17.4 24 18C20 18.6 19.6 19 19 23C18.4 19 18 18.6 14 18C18 17.4 18.4 17 19 13Z"
+              /></svg
+            >YuduBid</span
+          >
+          <button type="button" class="yd-close" aria-label="关闭安装程序">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.2"
+              aria-hidden="true"
+            >
+              <path d="M3 3L13 13M13 3L3 13" />
+            </svg>
+          </button>
+        </div>
+        <div class="yd-sky" aria-hidden="true">
+          <svg viewBox="0 0 660 410" preserveAspectRatio="none" width="100%" height="100%">
+            <defs>
+              <linearGradient id="focus-waves">
+                <stop stop-color="#3ef6fc" />
+                <stop offset=".25" stop-color="#338ffb" />
+                <stop offset=".5" stop-color="#4862ee" stop-opacity=".1" />
+                <stop offset=".72" stop-color="#5965fa" />
+                <stop offset="1" stop-color="#b678ff" />
+              </linearGradient>
+              <linearGradient id="focus-tail">
+                <stop stop-color="#ffffff" stop-opacity="0" />
+                <stop offset="1" stop-color="#ffffff" />
+              </linearGradient>
+              <filter id="focus-glow" x="-90%" y="-90%" width="280%" height="280%">
+                <feGaussianBlur stdDeviation="5" />
+              </filter>
+            </defs>
+            <g class="yd-stars"></g>
+            <g class="yd-tides" stroke="url(#focus-waves)" fill="none"></g>
+            <g class="yd-satellites">
+              <ellipse
+                cx="330"
+                cy="116"
+                rx="156"
+                ry="34"
+                transform="rotate(-15 330 116)"
+                stroke="#a0cdff"
+                stroke-width=".9"
+                stroke-opacity=".40"
+                fill="none"
+              />
+              <ellipse
+                cx="330"
+                cy="116"
+                rx="126"
+                ry="25"
+                transform="rotate(17 330 116)"
+                stroke="#a2c8ff"
+                stroke-width=".75"
+                stroke-opacity=".23"
+                fill="none"
+              />
+              <g class="yd-comet">
+                <path d="M-46 0 H0" stroke="url(#focus-tail)" stroke-width="1.3" />
+                <circle r="6" fill="#55f3ff" filter="url(#focus-glow)" />
+                <circle r="2.5" fill="#efffff" />
+              </g>
+              <g class="yd-spark" transform="translate(425 67)">
+                <circle r="7" fill="#87e5ff" filter="url(#focus-glow)" />
+                <path d="M0 -8 Q.6 -.7 7 0 Q.6 .7 0 8 Q-.6 .7 -7 0 Q-.6 -.7 0 -8" fill="#f9ffff" />
+              </g>
+            </g>
+          </svg>
+        </div>
+        <div class="yd-emblem">
+          <svg class="yd-gauge" viewBox="0 0 128 128" width="128" height="128" aria-hidden="true">
+            <circle cx="64" cy="64" r="61" fill="none" stroke="#c4ecff" opacity=".17" stroke-width="2" />
+            <circle
+              class="yd-value"
+              cx="64"
+              cy="64"
+              r="61"
+              fill="none"
+              stroke="#5ceaff"
+              stroke-width="3"
+              stroke-linecap="round"
+              transform="rotate(-90 64 64)"
+              pathLength="100"
+              stroke-dasharray="100"
+              stroke-dashoffset="100"
+            />
+          </svg>
+
+          <img class="yd-logo" src="icon.png" alt="" width="90" height="90" draggable="false" />
+          <div class="yd-tick" aria-hidden="true"></div>
+        </div>
+        <div class="yd-feature" hidden>
+          <svg
+            viewBox="0 0 24 24"
+            width="23"
+            height="23"
+            stroke="currentColor"
+            stroke-width="1.6"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path />
+          </svg>
+          <span></span>
+        </div>
+
+        <div class="yd-content">
+          <div class="yd-step yd-start">
+            <h2 id="product"></h2>
+            <div class="yd-meta yd-build">
+              <span class="yd-system"
+                ><svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+                  <path d="M0 0h6.4v6.4H0zm7.6 0H14v6.4H7.6zM0 7.6h6.4V14H0zm7.6 0H14V14H7.6z" /></svg
+                >Windows 64 位</span
+              >
+              <span class="yd-version"
+                ><svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 20 20"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  fill="none"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 2.5H9L17.5 11L11 17.5L2.5 9V3Z" />
+                  <circle cx="6.4" cy="6.4" r="1" fill="currentColor" stroke="none" /></svg
+                ><b></b
+              ></span>
+            </div>
+            <button type="button" class="yd-go yd-primary">
+              立即安装
+              <svg
+                viewBox="0 0 18 18"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 9H15M10 4L15 9L10 14" />
+              </svg>
+            </button>
+            <button type="button" class="yd-custom">
+              自定义安装
+              <svg
+                viewBox="0 0 14 14"
+                width="13"
+                height="13"
+                stroke="currentColor"
+                fill="none"
+                stroke-width="1.45"
+                aria-hidden="true"
+              >
+                <path d="M3 5L7 9L11 5" />
+              </svg>
+            </button>
+          </div>
+          <div class="yd-step yd-progress" hidden>
+            <h2>正在安装 <span class="yd-percent">0%</span></h2>
+            <div class="yd-meta yd-status" aria-live="polite">正在准备安装文件</div>
+            <button class="yd-cancel" type="button">取消安装</button>
+          </div>
+          <div class="yd-step yd-end" hidden>
+            <h2>安装完成</h2>
+            <div class="yd-meta"></div>
+            <button type="button" class="yd-startup yd-primary">
+              立即启动
+              <svg
+                viewBox="0 0 18 18"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 9H15M10 4L15 9L10 14" />
+              </svg>
+            </button>
+            <button type="button" class="yd-exit">稍后再说</button>
+          </div>
+        </div>
+        <div
+          class="yd-track"
+          role="progressbar"
+          aria-label="安装进度"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div></div>
+          <canvas class="yd-cat" width="348" height="384" aria-hidden="true"></canvas>
+        </div>
+
+        <div class="yd-overlay" hidden>
+          <div class="yd-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+            <h3 id="dialog-title"></h3>
+            <div class="yd-config">
+              <label for="directory">安装位置</label>
+              <div class="yd-location">
+                <input id="directory" spellcheck="false" autocomplete="off" type="text" aria-describedby="path-error" />
+                <button type="button" class="yd-browse yd-soft">浏览</button>
+              </div>
+              <div id="path-error" role="alert" hidden>请填写完整的安装目录</div>
+              <label class="yd-option"><input type="checkbox" />创建桌面快捷方式</label>
+              <button type="button" class="yd-classic">高级安装（可为所有用户安装）</button>
+            </div>
+            <div class="yd-message" role="alert" hidden></div>
+            <div class="yd-actions">
+              <button type="button" class="yd-back yd-soft"></button>
+              <button type="button" class="yd-save yd-primary"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="yd-flare" aria-hidden="true"></div>
+    </main>
+  </body>
+</html>

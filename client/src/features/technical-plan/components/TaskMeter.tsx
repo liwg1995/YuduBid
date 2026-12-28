@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BackgroundTaskState } from '../types';
+import { usageAmount } from '../../../shared/utils/usageAmount';
 import './taskMeter.css';
 
 function duration(seconds: number) {
@@ -40,7 +41,7 @@ function useStageDeadline(task?: BackgroundTaskState) {
   return sample?.key === key ? sample.deadline : undefined;
 }
 
-export default function TaskMeter({ task }: { task?: BackgroundTaskState }) {
+export default function TaskMeter({ task, showFirstText = false }: { task?: BackgroundTaskState; showFirstText?: boolean }) {
   const [now, setNow] = useState(Date.now);
   const active = task?.status === 'running';
   const data = task?.stats?.meter;
@@ -62,11 +63,24 @@ export default function TaskMeter({ task }: { task?: BackgroundTaskState }) {
     : phase === 'validating-images' ? '正在校验配图'
     : phase === 'layout-checking' ? '正在检查排版'
     : phase === 'done' ? '正在收尾' : '等待本阶段首批结果';
-  const tokens = data.reported ? (data.unknown ? '≥ ' : '') + data.tokens.toLocaleString('zh-CN') : '未知';
+  const tokens = data.reported ? (data.unknown || (data.requests || 0) > data.reported ? '≥ ' : '') + data.tokens.toLocaleString('zh-CN') : '未知';
+  const input = usageAmount(data.input, data.inputReported, data.requests);
+  const output = usageAmount(data.output, data.outputReported, data.requests);
+  const cached = usageAmount(data.cached, data.cacheReported, data.requests);
+  const firstText = data.firstTextSamples && data.firstTextMs != null
+    ? `${(data.firstTextMs / data.firstTextSamples / 1000).toFixed(2)} 秒（${data.firstTextSamples} 次）` : '未知';
+  const details = [
+    `本任务输入 ${input} Token，输出 ${output} Token，缓存命中 ${cached} Token。仅计服务商返回值。`,
+    data.queueSamples && data.queueMs != null
+      ? `文本请求平均本地排队 ${(data.queueMs / data.queueSamples / 1000).toFixed(2)} 秒（${data.queueSamples} 次），不含模型响应时间。` : '',
+    showFirstText
+      ? `流式正文平均首段等待 ${firstText}。从发出请求到首段可见文字，不含排队时间。` : '',
+    `剩余时间按工作量、并发数和实际速度估算，不含暂停时间。新增修复或配图任务会影响估时。`,
+  ].filter(Boolean).join('\n');
   return (
     <small
       className="bid-task-meter"
-      title={`仅统计本任务文本模型返回的用量。已上报输入 ${data.input}，输出 ${data.output}，${data.unknown} 次用量不完整。剩余时间根据已知工作量、并发数和实际速度动态估算，不含暂停时间。新增修复或配图任务会影响估时。`}
+      title={details}
     >
       <span>Token <span className="meter-tokens">{tokens}</span></span>
       {' · '}<span>用时 <span className="meter-elapsed">{duration(elapsedSeconds)}</span></span>

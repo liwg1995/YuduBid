@@ -5,7 +5,7 @@ const { getUserDataPath } = require('../utils/paths.cjs');
 const MAX_RECENT_RECORDS = 200;
 
 function createEmptyStats() {
-  return { version: 1, updated_at: null, totals: { requests: 0, prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, cached_tokens: 0, total_tokens: 0 }, daily: {}, hourly: {}, five_minute: {}, recent: [] };
+  return { version: 1, updated_at: null, totals: { requests: 0, prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, cached_tokens: 0, cache_reported_requests: 0, total_tokens: 0 }, daily: {}, hourly: {}, five_minute: {}, recent: [] };
 }
 
 function normalizeNumber(value) {
@@ -13,13 +13,32 @@ function normalizeNumber(value) {
   return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
 }
 
-function reportedCachedTokens(usage = {}) {
-  const details = usage.prompt_tokens_details || usage.promptTokensDetails || usage.input_token_details || usage.inputTokenDetails || {};
-  return usage.cached_tokens ?? usage.cachedTokens ?? usage.prompt_cached_tokens ?? usage.prompt_cache_hit_tokens ??
-    usage.cache_read_input_tokens ?? usage.cached_content_token_count ?? details.cached_tokens ?? details.cache_read ?? details.cache_read_input_tokens;
+function reportedTokens(value) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return;
+  const count = Number(value);
+  if (Number.isSafeInteger(count) && count >= 0) return count;
 }
-function normalizeUsage(usage = {}) {
-  const promptTokens = normalizeNumber(usage.prompt_tokens ?? usage.input_tokens);
+
+function reportedCachedTokens(usage) {
+  if (!usage) return;
+  const details = usage.prompt_tokens_details || usage.promptTokensDetails || usage.input_tokens_details ||
+    usage.input_token_details || usage.inputTokenDetails || {};
+  return reportedTokens(usage.cached_tokens ?? usage.cachedTokens ?? usage.prompt_cached_tokens ?? usage.prompt_cache_hit_tokens ??
+    usage.cache_read_input_tokens ?? usage.cached_content_token_count ?? details.cached_tokens ?? details.cache_read ?? details.cache_read_input_tokens);
+}
+
+function reportedInputTokens(usage) {
+  if (!usage) return;
+  const count = reportedTokens(usage.prompt_tokens ?? usage.input_tokens);
+  if (count !== undefined) return count;
+  const hit = reportedTokens(usage.prompt_cache_hit_tokens);
+  const miss = reportedTokens(usage.prompt_cache_miss_tokens);
+  if (hit !== undefined && miss !== undefined) return hit + miss;
+}
+
+function normalizeUsage(usage) {
+  usage ||= {};
+  const promptTokens = reportedInputTokens(usage) ?? 0;
   const completionTokens = normalizeNumber(usage.completion_tokens ?? usage.output_tokens);
   const reasoningTokens = normalizeNumber(usage.reasoning_tokens ?? usage.reasoning_tokens_details?.reasoning_tokens);
   const cachedTokens = normalizeNumber(reportedCachedTokens(usage));
@@ -114,6 +133,7 @@ function createUsageStatsStore(app) {
       };
       for (const key of Object.keys(stats.totals)) stats.totals[key] += normalizedUsage[key] || 0;
       stats.totals.requests += 1;
+      if (reportedCachedTokens(usage) !== undefined) stats.totals.cache_reported_requests += 1;
       const day = String(record.created_at).slice(0, 10);
       const daily = stats.daily[day] || { requests: 0, prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, cached_tokens: 0, total_tokens: 0 };
       daily.requests += 1;
@@ -142,4 +162,4 @@ function createUsageStatsStore(app) {
   };
 }
 
-module.exports = { createUsageStatsStore, normalizeUsage, reportedCachedTokens };
+module.exports = { createUsageStatsStore, normalizeUsage, reportedCachedTokens, reportedInputTokens };

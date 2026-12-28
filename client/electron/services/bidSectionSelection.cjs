@@ -141,7 +141,7 @@ function detectBidSections(markdown) {
   }), lines);
 }
 
-function selectBidSectionMarkdown(markdown, sectionId, candidates) {
+function selectBidSectionMarkdown(markdown, sectionId, candidates, keepLineNumbers = false) {
   const source = String(markdown || '');
   if (!sectionId) return source;
   const sections = normalizeBidSections(candidates?.length ? candidates : detectBidSections(source), source);
@@ -161,6 +161,7 @@ function selectBidSectionMarkdown(markdown, sectionId, candidates) {
       }
     }
   }
+  if (keepLineNumbers) return lines.map((line,i)=>otherLines.has(i+1) ? '' : line).join('\n');
   return lines.filter((_, index) => !otherLines.has(index + 1)).join('\n');
 }
 

@@ -3,7 +3,7 @@ const path = require('node:path');
 const Database = require('better-sqlite3');
 const { getWorkspaceDatabasePath } = require('../utils/paths.cjs');
 
-const schemaVersion = 42;
+const schemaVersion = 45;
 
 function createInitialSchema(db) {
   db.exec(`
@@ -1407,6 +1407,15 @@ END;
   } },
   { version: 42, description: '保存废标项检查的资格与商务核验范围', up(db) {
     addColumnIfMissing(db, 'rejection_check_results', 'review_scope_json', 'TEXT');
+  } },
+  { version: 43, description: '保存整册目录的原文依据和处理方式', up(db) {
+    addColumnIfMissing(db, 'technical_plan_outline_nodes', 'book_json', 'TEXT');
+  } },
+  { version: 44, description: '按项目保存暗标依据与适用范围', up(db) {
+    addColumnIfMissing(db, 'technical_plan_meta', 'blind_policy_json', 'TEXT');
+  } },
+  { version: 45, description: '保存上次整本 Word 排版配置和检查摘要', up(db) {
+    addColumnIfMissing(db, 'technical_plan_meta', 'word_recheck_json', 'TEXT');
   } },
 ];
 

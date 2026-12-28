@@ -1,4 +1,4 @@
-const { normalizeUsage } = require('./usageStatsStore.cjs');
+const { normalizeUsage, reportedCachedTokens, reportedInputTokens } = require('./usageStatsStore.cjs');
 
 // 每个阶段独立采样。队列按执行顺序排列，并发数只用于换算批次，不再除以实测吞吐量。
 function createWorkTimer(previous) {
@@ -58,11 +58,31 @@ function createTaskMeter(previous, clock = Date.now) {
     output: old?.output || 0,
     unknown: old?.unknown || 0,
     reported: old?.reported || 0,
+    inputReported: old?.inputReported || 0,
+    outputReported: old?.outputReported || 0,
+    cached: old?.cached || 0,
+    cacheReported: old?.cacheReported || 0,
+    firstTextMs: old?.firstTextMs || 0,
+    firstTextSamples: old?.firstTextSamples || 0,
+    queueMs: old?.queueMs || 0,
+    queueSamples: old?.queueSamples || 0,
   };
   let pausedAt = null,
     paused = 0;
-  function onUsage(raw) {
-    const data = normalizeUsage(raw || {});
+  function onUsage(raw, firstTextMs) {
+    const data = normalizeUsage(raw);
+    const input = reportedInputTokens(raw);
+    const output = raw?.completion_tokens ?? raw?.output_tokens;
+    if (input !== undefined) usage.inputReported++;
+    if (output != null && Number.isSafeInteger(Number(output)) && Number(output) >= 0) usage.outputReported++;
+    if (reportedCachedTokens(raw) !== undefined) {
+      usage.cacheReported++;
+      usage.cached += data.cached_tokens;
+    }
+    if (Number.isFinite(firstTextMs) && firstTextMs >= 0) {
+      usage.firstTextSamples++;
+      usage.firstTextMs += firstTextMs;
+    }
     if (!data.total_tokens) {
       usage.unknown++;
       return;
@@ -73,7 +93,7 @@ function createTaskMeter(previous, clock = Date.now) {
     usage.output += data.completion_tokens;
     if (
       !raw?.total_tokens &&
-      ((raw?.prompt_tokens ?? raw?.input_tokens) == null || (raw?.completion_tokens ?? raw?.output_tokens) == null)
+      (input === undefined || output == null)
     )
       usage.unknown++;
   }
@@ -100,6 +120,11 @@ function createTaskMeter(previous, clock = Date.now) {
         : undefined;
     return { ...usage, elapsedMs, remainingMs };
   }
-  return { onRequestStart() { usage.requests++; }, onUsage, snapshot };
+  function onQueueWait(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return;
+    usage.queueMs += ms;
+    usage.queueSamples++;
+  }
+  return { onRequestStart() { usage.requests++; }, onQueueWait, onUsage, snapshot };
 }
 module.exports = { createTaskMeter };

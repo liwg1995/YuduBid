@@ -1,3 +1,4 @@
+import { scopedAnalysisTasks } from '../../../shared/utils/scoringRules.mjs';
 import { buildInvalidBidAndRejectionItemsPrompt } from '../../../shared/prompts';
 import type { BackgroundTaskStatus, BidAnalysisMode, BidAnalysisTasks } from '../types';
 
@@ -74,6 +75,14 @@ export const bidAnalysisTasks: BidAnalysisTaskDefinition[] = [
 4. 单位尽量统一为“分”或“%”，必要时注明原文单位。
 
 直接返回提取结果，除此之外不输出任何其他内容。`,
+  },
+  {
+    id: 'responseFileRequirements',
+    label: '响应文件要求',
+    description: '提取响应文件组成、技术文件目录和编制要求。',
+    required: false,
+    output: 'markdown',
+    buildTaskPrompt: () => '提取响应文件组成、规定表单及编制要求，保留原文顺序和来源。',
   },
   {
     id: 'projectInfo',
@@ -217,12 +226,20 @@ export const bidAnalysisTasks: BidAnalysisTaskDefinition[] = [
 }`),
   },
   {
-    id: 'businessScoring',
-    label: '商务评分要求',
-    description: '商务评分因素，为商务方案准备。',
+    id: 'businessVolumeRequirements',
+    label: '商务卷编制要求',
+    description: '提取商务卷目录、表单及证明材料要求。',
     required: false,
     output: 'markdown',
-    buildTaskPrompt: () => '任务：提取招标文件中的商务评分因素，为编写投标文件中的商务方案做准备。保持原文准确性，整理成方便阅读的 Markdown，不要使用表格；如果原文是表格，请转换为列表。仅输出整理结果。',
+    buildTaskPrompt: () => '按原文顺序提取商务卷目录、规定表单、证明材料与附件、签署和排版要求，不填写投标人事实。',
+  },
+  {
+    id: 'businessScoring',
+    label: '商务评分要求',
+    description: '提取商务评分项、分值、证明材料、扣分规则和原文位置。',
+    required: false,
+    output: 'markdown',
+    buildTaskPrompt: () => '按原文顺序提取商务评分项名称、权重或分值、评分标准和数据来源。保留扣分条件、证明材料和表后说明，不代拟承诺。',
   },
   {
     id: 'discardedBids',
@@ -261,8 +278,7 @@ export const bidAnalysisTasks: BidAnalysisTaskDefinition[] = [
 ];
 
 export function getBidAnalysisTasks(mode: BidAnalysisMode, scope: 'technical' | 'business' | 'complete' = 'technical') {
-  const tasks = scope === 'technical' ? bidAnalysisTasks : bidAnalysisTasks.map((task) => task.id === 'responseFileRequirements' ? { ...task, required: true, description: '提取当前成册范围的文件组成、规定表单及响应要求。' } : task);
-  return mode === 'key' ? tasks.filter((task) => task.required) : tasks;
+  return scopedAnalysisTasks(bidAnalysisTasks, mode, scope);
 }
 
 export function getBidAnalysisTaskById(taskId: string) {

@@ -142,6 +142,7 @@ async function verifyConsistency() {
   const manager = issue(report, '项目经理存在');
   assert.deepEqual(manager.places.map(p => [p.id, p.value]), [['1', '张三'], ['1.1', '李四']]);
   assert.equal(manager.places[1].quote, '| 项目经理 | 李四 |');
+  assert.equal(manager.places[1].position, '第 4 行（表格）');
   assert.equal(issue(report, '技术负责人存在').references[0].quote, '刘明');
   assert.equal(issue(report, '项目名称存在').references[0].title, '采购要求.md · 选段内第 4 行');
   for (const row of findings(report)) for (const p of row.places) assert((p.id === '1' ? a : b).includes(p.quote));
@@ -159,6 +160,14 @@ async function verifyConsistency() {
   current.selectedBidSectionId = '';
   current.bidSections = [{ id: 'one' }, { id: 'two' }];
   assert.doesNotMatch(JSON.stringify(await inspect()), /赵六/);
+  const scoped = async (a,b) => findings(await buildQualityReport({ outlineData:{ outline:[a,b] } }))
+    .filter(issue=>issue.title.includes('工期存在不同表述'));
+  const left = { id:'1', title:'第一标段 设备A 试运行阶段', content:'工期为30天。' };
+  const right = { id:'2', title:'第一标段 设备A 试运行阶段', content:'工期为45天。' };
+  assert.equal((await scoped(left,right)).length,1);
+  for (const title of ['第二标段 设备A 试运行阶段','第一标段 设备B 试运行阶段','第一标段 设备A 施工阶段']) {
+    assert.equal((await scoped(left,{...right,title})).length,0);
+  }
 }
 
 const processA = '项目组每周收集用户反馈意见，梳理系统运行过程中发现的问题，建立整改清单并跟踪问题处理进度，向项目负责人提交书面报告。';

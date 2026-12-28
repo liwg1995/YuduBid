@@ -4,14 +4,69 @@ const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { app } = require('electron');
+const AdmZip = require('adm-zip');
+const cheerio = require('cheerio');
+const { createCanvas } = require('@napi-rs/canvas');
+const { getGeneratedImagesDir } = require('../electron/utils/paths.cjs');
 const { buildDocxResult } = require('../electron/services/exportService.cjs');
 const { inspectDocxStructure } = require('../electron/services/wordLayoutAudit.cjs');
 const figures = require('../electron/services/bidFigure.cjs');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), '配图分页-'));
 app.setPath('userData', root);
+
+async function verifyAssetCache() {
+  const folder = getGeneratedImagesDir(app);
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, '重复插图.png');
+  const outline = ['准备', '实施', '验收'].map((title, i) => ({
+    id: String(i + 1), title, content: `![${title}示例](yibiao-asset://generated-images/重复插图.png)`,
+  }));
+  const canvas = createCanvas(64, 48);
+  const ctx = canvas.getContext('2d');
+  const read = fs.promises.readFile;
+  const readSync = fs.readFileSync;
+  let reads = 0;
+  function count(fn) {
+    return function (name, ...args) {
+      if (name === file) reads++;
+      return fn.call(this, name, ...args);
+    };
+  }
+  try {
+    fs.promises.readFile = count(read);
+    fs.readFileSync = count(readSync);
+    for (const color of ['#184674', '#d06920']) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const png = canvas.toBuffer('image/png');
+      fs.writeFileSync(file, png);
+      reads = 0;
+      const result = await buildDocxResult({ documentScope: 'bid', exportMode: 'basic', outline });
+      assert.equal(reads, 1, '同一图片应在每次导出中恰好读取一次');
+      assert.deepEqual(result.warnings, []);
+      const zip = new AdmZip(result.buffer);
+      const doc = cheerio.load(zip.readAsText('word/document.xml'), { xmlMode: true });
+      const rels = cheerio.load(zip.readAsText('word/_rels/document.xml.rels'), { xmlMode: true });
+      const images = doc('a\\:blip').toArray();
+      assert.equal(images.length, outline.length, '每章都应保留图片');
+      for (const image of images) {
+        const id = doc(image).attr('r:embed');
+        const target = rels(`Relationship[Id="${id}"]`).attr('Target');
+        assert(target && zip.readFile('word/' + target)?.equals(png), '插图必须引用本次导出时的图片内容');
+      }
+    }
+  } finally {
+    fs.promises.readFile = read;
+    fs.readFileSync = readSync;
+    fs.rmSync(file, { force: true });
+  }
+  console.log('通过跨章重复插图单次读取、同路径替换后重新读取及每张插图内容核对');
+}
+
 app
   .whenReady()
   .then(async () => {
+    await verifyAssetCache();
     const outline = [];
     const table =
       '| 验收编号 | 核查对象 | 核查方式 |\n| --- | --- | --- |\n' +

@@ -14,6 +14,7 @@ const { scheduleBlocks } = require('./industryScheduleWord.cjs');
 const { responseReferences, responseBlocks } = require('./tenderResponseWord.cjs');
 const { combineBidWord, openBusinessWord } = require('./combinedBidWord.cjs');
 const cheerio = require('cheerio');
+const { HtmlTableLayoutError, htmlTableRows } = require('./htmlTableLayout.cjs');
 const mammoth = require('mammoth');
 const { getSafeImageDimensions } = require('../utils/safeImageDimensions.cjs');
 const { createCanvas, GlobalFonts, loadImage: loadCanvasImage } = require('@napi-rs/canvas');
@@ -26,7 +27,7 @@ const localImageRenderService = createLocalImageRenderService();
 const {
   AlignmentType,
   BorderStyle,
-  Bookmark,
+  BookmarkStart, BookmarkEnd,
   Document,
   ExternalHyperlink,
   Footer,
@@ -46,6 +47,7 @@ const {
   ShadingType,
   SimpleField,
   SectionType,
+  Tab,
   Table,
   TableCell,
   TableLayoutType,
@@ -137,6 +139,13 @@ function reportConversionProgress(context, message) {
 }
 
 function addWarning(context, message) {
+  if (context?.chapterIssues && context.currentChapter && /图片无法导出|Mermaid 图未渲染/.test(message)) {
+    const mermaid=message.includes('Mermaid 图未渲染');
+    context.chapterIssues.push(require('./bidOutput.cjs').issue(context.currentChapter,mermaid?'流程图':'图片',
+      mermaid?'流程图转换失败，请检查代码。':'图片无法写入，请检查或替换章节图片。'));
+    // 章节错误只返回可定位的信息，避免把模型输出、网址和文件路径写入日志或进度。
+    return;
+  }
   if (context?.warnings) {
     context.warnings.push(message);
   }
@@ -1156,14 +1165,40 @@ function createPresalesProposalCover(payload = {}) {
   ];
 }
 
-function createProjectManagementTocPage(outline) {
+function createProjectManagementTocPage(outline, bidContext) {
   const cachedEntries = [];
+  const contentChildren = [];
+  if (bidContext) bidContext.tocBookmarks = new Map();
+  const page = bidContext?.exportFormat?.page;
+  let position = 9025;
+  if (page) {
+    const paper = PAPER_DIMENSIONS_MM[page.paper_size] || PAPER_DIMENSIONS_MM.a4;
+    const width = page.orientation === 'landscape' ? paper.height : paper.width;
+    const available = centimetersToTwips(width / 10 - page.margin_left_cm - page.margin_right_cm);
+    position = Math.max(240, page.two_column ? Math.floor((available - 480) / 2) : available);
+  }
   const collectEntries = (items, level = 1) => {
     if (level > 4) return;
     for (const item of items || []) {
       const title = String(item?.title || '').trim();
       const heading = item?.sourceLevel || level;
-      if (title && !item.hideTitle && heading <= 4) cachedEntries.push({ title, level: heading });
+      if (title && !item.hideTitle && heading <= 4) {
+        if (bidContext) {
+          // WPS 转 PDF 时会计算页码域，Word 重建目录时会移除旧域引用的书签。
+          // 使用单独的目录书签，保留正文定位和评分表的书签。
+          const target = '_YdToc_' + (contentChildren.length + 1);
+          bidContext.tocBookmarks.set(item, target);
+          const label = bidContext.wordOptimizationEnabled ? title : `${item.id || ''} ${title}`.trim();
+          contentChildren.push(new Paragraph({
+            style: `TOC${heading}`,
+            tabStops: [{ type: 'right', position, leader: 'dot' }],
+            children: [
+              new TextRun({ children: [label, new Tab()] }),
+              new PageReference(target, { hyperlink: true }),
+            ],
+          }));
+        } else cachedEntries.push({ title, level: heading });
+      }
       collectEntries(item?.children, level + 1);
     }
   };
@@ -1176,11 +1211,12 @@ function createProjectManagementTocPage(outline) {
     }),
     new TableOfContents('目录', {
       cachedEntries,
+      contentChildren,
       hyperlink: true,
       headingStyleRange: '1-4',
       useAppliedParagraphOutlineLevel: true,
       // docx 会把 stylesWithLevels 同时用于缓存段落。缓存套用 Heading 会让目录把自身收录为正文。
-      stylesWithLevels: cachedEntries.length ? undefined : [1, 2, 3, 4].map((level) => ({ styleName: `Heading${level}`, level })),
+      stylesWithLevels: cachedEntries.length || contentChildren.length ? undefined : [1, 2, 3, 4].map((level) => ({ styleName: `Heading${level}`, level })),
     }),
   ];
 }
@@ -1448,11 +1484,6 @@ function createDocxTable(rows, columnCount, options = {}) {
     alignment: templateStyle ? docxAlignment(templateStyle.alignment) : projectManagementDocument ? AlignmentType.CENTER : undefined,
     borders: tableBorders(optimized, projectManagementDocument, options.templateStyle),
   });
-}
-
-function normalizeColumnSpan(value) {
-  const span = Number.parseInt(String(value || ''), 10);
-  return Number.isFinite(span) && span > 1 ? span : 1;
 }
 
 function isMarkdownTableRowLine(line) {
@@ -2289,14 +2320,24 @@ async function loadImage(source, context = {}, options = {}) {
 
   if (/^yibiao-asset:\/\//i.test(url)) {
     const assetPath = resolveAssetImagePath(url);
-    if (!assetPath || !fs.existsSync(assetPath)) {
-      return null;
+    if (!assetPath) return null;
+    // 同一份投标文件中的重复插图共享原始字节。每次导出独立，避免复用上次的文件。
+    const cache = context.assetCache;
+    const cached = cache?.images.get(assetPath);
+    if (cached) return cached;
+    let buffer;
+    try {
+      buffer = await fs.promises.readFile(assetPath);
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
     }
-
-    return {
-      buffer: fs.readFileSync(assetPath),
-      type: imageTypeFromPath(assetPath),
-    };
+    const loaded = {buffer, type: imageTypeFromPath(assetPath)};
+    if (cache && buffer.length <= cache.remaining && cache.images.size < 256) {
+      cache.images.set(assetPath, loaded);
+      cache.remaining -= buffer.length;
+    }
+    return loaded;
   }
 
   if (/^https?:\/\//i.test(url)) {
@@ -2703,29 +2744,19 @@ async function htmlTableToDocx($, tableNode, context) {
   const rows = [];
   const optimized = Boolean(context.wordOptimizationEnabled);
   const templateStyle = context.customTemplateEnabled ? context.exportFormat.table : null;
-  const rowDescriptors = $(tableNode).find('tr').toArray().map((rowNode) => {
-    const cells = $(rowNode).children('th,td').toArray().map((cellNode) => ({
-      node: cellNode,
-      columnSpan: normalizeColumnSpan($(cellNode).attr('colspan')),
-    }));
-    return {
-      cells,
-      columnCount: cells.reduce((sum, cell) => sum + cell.columnSpan, 0),
-    };
-  }).filter((row) => row.cells.length);
+  const rowDescriptors = htmlTableRows($, tableNode);
   const maxColumns = Math.max(1, ...rowDescriptors.map((row) => row.columnCount));
 
   const grid = templateGrid(context, maxColumns);
   for (const row of rowDescriptors) {
-    let columnIndex = 0;
     const cells = [];
-    for (const [cellIndex, cell] of row.cells.entries()) {
-      const cellNode = cell.node;
+    for (const cell of row.cells) {
+      const { node: cellNode, columnIndex, rowSpan } = cell;
       const isHeader = templateStyle ? rows.length === 0 : htmlTagName(cellNode) === 'th' || (optimized && rows.length === 0);
-      const templateCellStyle = templateStyle ? (isHeader ? templateStyle.header_row : cellIndex === 0 ? templateStyle.first_column : templateStyle.body_cell) : null;
-      const remainingSpan = cellIndex === row.cells.length - 1 ? maxColumns - row.columnCount : 0;
+      const templateCellStyle = templateStyle ? (isHeader ? templateStyle.header_row : columnIndex === 0 ? templateStyle.first_column : templateStyle.body_cell) : null;
+      const remainingSpan = rowSpan === 1 && columnIndex + cell.columnSpan === row.columnCount ? maxColumns - row.columnCount : 0;
       cells.push(createTableCell({
-        grid, columnIndex,
+        grid, columnIndex, rowSpan,
         children: await htmlTableCellParagraphs($, cellNode, context, {
           bold: isHeader,
           font: templateCellStyle?.font || (optimized && isHeader ? '黑体' : undefined),
@@ -2745,7 +2776,6 @@ async function htmlTableToDocx($, tableNode, context) {
         templateStyle,
         templateCellStyle,
       }));
-      columnIndex += cell.columnSpan;
     }
     const header = rows.length === 0 && (optimized || (context.bidLayout && row.cells.some(cell => htmlTagName(cell.node) === 'th')));
     const shortRow = row.cells.every(cell => $(cell.node).text().length <= 240 && $(cell.node).find('img,br,p').length < 5);
@@ -3615,6 +3645,7 @@ async function addOutlineItems(children, items, context, depth = 1) {
   const structuredDocument = projectManagementDocument || presalesProposalDocument;
   const formalDocument = officialDocument || structuredDocument || patentDisclosureDocument;
   for (const item of items || []) {
+    context.currentChapter = item;
     const level = context.reformattedExpansion ? item.sourceLevel : depth;
     if(level===1 || !context.figureChapter){
       context.figureChapter=(context.figureChapter||0)+1;
@@ -3642,7 +3673,19 @@ async function addOutlineItems(children, items, context, depth = 1) {
       });
       const reference = context.scoringReferences?.get(item.id);
       if (reference) reference.title = title;
-      children.push(paragraph(reference ? [new Bookmark({ id: reference.bookmark, children: [titleRun] })] : [titleRun], {
+      const index = context.chapterIndex = (context.chapterIndex || 0) + 1;
+      const key = 100000 + index * 3;
+      const runs = reference ? [new BookmarkStart(reference.bookmark,key),titleRun,new BookmarkEnd(key)] : [titleRun];
+      if (context.chapterIssues) {
+        runs.unshift(new BookmarkStart(require('./bidOutput.cjs').bookmark(item),key+1));
+        runs.push(new BookmarkEnd(key+1));
+        const target = context.tocBookmarks?.get(item);
+        if (target) {
+          runs.unshift(new BookmarkStart(target, key + 2));
+          runs.push(new BookmarkEnd(key + 2));
+        }
+      }
+      children.push(paragraph(runs, {
         ...customHeadingDecoration(context, level),
         heading: headingLevel(level),
         outlineLevel: headingNumberingLevel(level),
@@ -3684,7 +3727,14 @@ async function addOutlineItems(children, items, context, depth = 1) {
       if (String(item.content || '').trim()) {
         context.chapterTitle = rawTitle;
         context.references?.begin(item.id, context.figureChapter, false);
-        await addMarkdownContent(children, item.content, context);
+        try { await addMarkdownContent(children, item.content, context); }
+        catch (error) {
+          if (!context.chapterIssues) throw error;
+          const { issue } = require('./bidOutput.cjs');
+          context.chapterIssues.push(error instanceof HtmlTableLayoutError
+            ? issue(item, '表格', error.message)
+            : issue(item, '正文转换', '无法转换本节内容，请检查表格、图片和 Markdown 结构。'));
+        }
       }
       context.convertedLeafCount = (context.convertedLeafCount || 0) + 1;
       reportConversionProgress(context, `已处理 ${context.convertedLeafCount}/${context.stats?.leafCount || context.convertedLeafCount} 个正文小节。`);
@@ -3773,6 +3823,8 @@ async function buildDocxResult(payload, options = {}) {
   );
   const context = {
     bidLayout: documentScope === 'bid',
+    assetCache: documentScope === 'bid' ? { images: new Map(), remaining: 24 * 1024 * 1024 } : undefined,
+    chapterIssues: documentScope==='bid' && payload.workflowKind==='technical-plan' && !options.fragmentOnly ? [] : undefined,
     visioObjects: options.pendingVisio || new Map(),
     fragmentWidth: options.fragmentWidth,
     fragmentHeight: options.fragmentHeight,
@@ -3878,11 +3930,13 @@ async function buildDocxResult(payload, options = {}) {
     ? `准备导出正文，并转换 ${stats.mermaidCount} 张 Mermaid 图。`
     : '准备导出正文。');
   if (context.bidLayout && !options.fragmentOnly && payload.includeToc) {
-    children.push(...createProjectManagementTocPage(payload.outline), pageBreakParagraph());
+    children.push(...createProjectManagementTocPage(payload.outline, context.chapterIssues ? context : undefined), pageBreakParagraph());
   }
   if (context.basicExpansion) context.references = createExpansionReferences(message => addWarning(context, message));
   await addOutlineItems(children, payload.outline || [], context);
   context.references?.finish();
+  if (context.chapterIssues?.length) throw Object.assign(Error('有 '+context.chapterIssues.length+' 处内容无法转换，Word 未导出。'),{issues:context.chapterIssues});
+  context.currentChapter=undefined;
   if (options.qualityReport) children.push(...qualityBlocks(options.qualityReport));
   if (options.schedules) children.push(...scheduleBlocks(options.schedules, !!payload.outline.length));
   if (options.responseTable) children.push(...responseBlocks(options.responseTable, context.scoringReferences, !!payload.outline.length));
@@ -3906,7 +3960,7 @@ async function buildDocxResult(payload, options = {}) {
       ] }));
     }
     children.push(
-      paragraph([textRun('技术评分应答表', { bold: true, size: 30 })], { pageBreakBefore: true, keepNext: true }),
+      paragraph([new BookmarkStart('YdSupplement',99999),textRun('技术评分应答表', { bold: true, size: 30 }),new BookmarkEnd(99999)], { pageBreakBefore: true, keepNext: true }),
       paragraph([textRun('请核对候选章节与评分规则，并在 Word 中更新域以取得排版后的页码。')]),
       new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows }),
     );
@@ -4279,7 +4333,9 @@ function prepareReformattedExpansion(payload, sourcePath, keepSourceNumbering, t
 
 function assertExpansionExportTarget(filePath, sourcePath) {
   const targetPath = fs.existsSync(filePath) ? fs.realpathSync(filePath) : path.resolve(filePath);
-  if (targetPath === fs.realpathSync(sourcePath)) {
+  const existing = fs.statSync(targetPath, { throwIfNoEntry: false });
+  const source = fs.statSync(sourcePath);
+  if (targetPath === fs.realpathSync(sourcePath) || (existing && source.ino && existing.ino === source.ino && existing.dev === source.dev)) {
     throw new Error('请另存为新文件，不能覆盖已保存的 DOCX 原稿。');
   }
 }
@@ -4326,7 +4382,7 @@ async function exportPreservedPlanWord(payload, templatePath, onProgress) {
   return { success: true, path: result.filePath, filePath: result.filePath, message, warnings };
 }
 
-async function exportOriginalTemplateWord(payload = {}, onProgress) {
+async function exportOriginalTemplateWord(payload = {}, onProgress, bidOutput) {
   if (!Array.isArray(payload.outline) || !payload.outline.length) {
     throw new Error('没有可导出的目录内容');
   }
@@ -4341,10 +4397,11 @@ async function exportOriginalTemplateWord(payload = {}, onProgress) {
 
   if (payload.preserveOriginalFormat === true) return exportPreservedPlanWord(payload, templatePath, onProgress);
   const progressContext = { onProgress, warnings: [], stats: countOutlineStats(payload.outline || [], (payload.documentScope || payload.document_scope) === 'bid') };
-  const defaultFilename = `${sanitizeFilename(payload.project_name || '已有方案扩写')}-原格式.docx`;
+  const recheck = bidOutput?.recheck;
+  const defaultFilename = `${sanitizeFilename(payload.project_name || '已有方案扩写')}-原格式${recheck?.replay ? '-复验' : ''}.docx`;
   const defaultDir = app?.getPath ? app.getPath('documents') : process.env.USERPROFILE || process.cwd();
   const result = await dialog.showSaveDialog({
-    title: '原格式导出 Word 文档',
+    title: recheck?.replay ? '另存原格式复验副本' : '原格式导出 Word 文档',
     defaultPath: path.join(defaultDir, defaultFilename),
     filters: [{ name: 'Word 文档', extensions: ['docx'] }],
   });
@@ -4354,6 +4411,7 @@ async function exportOriginalTemplateWord(payload = {}, onProgress) {
     return { success: false, canceled: true, message: '已取消导出' };
   }
 
+  assertExpansionExportTarget(result.filePath, templatePath);
   reportProgress(progressContext, 5, '正在读取原方案 DOCX 模板。');
 
   const zip = new AdmZip(templatePath);
@@ -4376,13 +4434,17 @@ async function exportOriginalTemplateWord(payload = {}, onProgress) {
   neutralizeWordPackage(zip);
   const output = zip.toBuffer();
   progressContext.warnings.push(...bidLayoutWarnings(output));
-  fs.writeFileSync(result.filePath, output);
+  bidOutput?.beforeWrite();
+  assertExpansionExportTarget(result.filePath, templatePath);
+  await require('./bidWordRecheck.cjs').writeExport(result.filePath, output, recheck?.replay);
 
   const message = injection.matchedCount
     ? `Word 已按原方案格式导出，已匹配 ${injection.matchedCount} 个原方案章节，请打开文档核对扩写内容位置和分页。`
     : 'Word 已按原方案格式导出，请打开文档核对扩写内容位置和分页。';
+  const exported = { success: true, path: result.filePath, filePath: result.filePath, message, warnings: progressContext.warnings };
+  const response = recheck ? await recheck.finish(payload, exported, onProgress) : exported;
   reportProgress(progressContext, 100, message, { phase: 'success' });
-  return { success: true, path: result.filePath, filePath: result.filePath, message, warnings: progressContext.warnings };
+  return response;
 }
 
 function resolveBidTemplatePayload(payload = {}, templateStore) {
@@ -4470,8 +4532,11 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       return { success: true, path: target };
     },
     async exportWord(payload = {}, onProgress, preparedBusinessBuffer, options = {}) {
+      const recheck = options.bidOutput?.recheck;
+      if (payload.recheckId && !recheck?.replay) throw Error('无法确定上次导出的项目，请重新选择排版。');
+      if (recheck) payload = recheck.prepare(payload);
       if (payload.exportMode === 'original-template') {
-        return exportOriginalTemplateWord(payload, onProgress);
+        return exportOriginalTemplateWord(payload, onProgress, options.bidOutput);
       }
 
       if (!Array.isArray(payload.outline) || (!payload.outline.length && !options.responseTable && !options.schedules?.length && !options.qualityReport)) {
@@ -4481,7 +4546,7 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       const config = configStore ? configStore.load() : null;
       const documentScope = payload.documentScope || payload.document_scope;
       const exportMode = payload.exportMode || payload.export_mode;
-      if (exportMode === 'custom-template') {
+      if (exportMode === 'custom-template' && !recheck?.replay) {
         const templateStore = typeof getTemplateStore === 'function' ? getTemplateStore() : null;
         payload = resolveBidTemplatePayload(payload, templateStore);
       }
@@ -4534,8 +4599,9 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         : `${sanitizeFilename(payload.project_name || '标书文档')}-技术方案.docx`;
       const defaultDir = app?.getPath ? app.getPath('documents') : process.env.USERPROFILE || process.cwd();
       const result = await dialog.showSaveDialog({
-        title: '导出 Word 文档',
-        defaultPath: path.join(defaultDir, combineBusiness ? `${sanitizeFilename(payload.project_name || '标书文档')}-技术标与商务标.docx` : defaultFilename),
+        title: recheck?.replay ? '另存整本复验副本' : '导出 Word 文档',
+        defaultPath: path.join(defaultDir, recheck?.replay ? defaultFilename.replace(/\.docx$/, '-复验.docx')
+          : combineBusiness ? `${sanitizeFilename(payload.project_name || '标书文档')}-技术标与商务标.docx` : defaultFilename),
         filters: [{ name: 'Word 文档', extensions: ['docx'] }],
       });
 
@@ -4562,7 +4628,8 @@ function createExportService({ configStore, getTemplateStore } = {}) {
         throw new Error(`${message}\n${imageWarnings.slice(0, 5).join('\n')}`);
       }
       reportProgress({ onProgress, warnings: buildResult.warnings, stats: buildResult.stats }, 96, '正在写入 Word 文件。');
-      const technicalBuffer = neutralizeWordBuffer(buildResult.buffer);
+      const checked = await require('./bidWordChapters.cjs').enforce(buildResult.buffer,payload.outline,options.bidOutput);
+      const technicalBuffer = neutralizeWordBuffer(checked);
       const output = businessBuffer ? combineBidWord(technicalBuffer, neutralizeWordBuffer(businessBuffer)) : technicalBuffer;
       if (businessFile && fs.existsSync(result.filePath)) {
         const source = fs.statSync(businessFile);
@@ -4577,14 +4644,17 @@ function createExportService({ configStore, getTemplateStore } = {}) {
       }
       const pendingWriteCheck = options.beforeWrite?.(result.filePath);
       if (pendingWriteCheck) await pendingWriteCheck;
-      fs.writeFileSync(result.filePath, output);
+      options.bidOutput?.beforeWrite();
+      await require('./bidWordRecheck.cjs').writeExport(result.filePath, output, recheck?.replay);
       const message = combineBusiness
         ? '合并文档已导出，请用 Microsoft Word 打开并另存，再复核商务标和页码。'
         : buildResult.warnings.length
         ? `Word 已导出，但有 ${buildResult.warnings.length} 条导出提示，请打开文档核对。`
         : 'Word 已导出，请打开文档核对图片、表格和版式。';
-      reportProgress({ onProgress, warnings: buildResult.warnings, stats: buildResult.stats }, 100, message, { phase: 'success' });
-      return { success: true, path: result.filePath, filePath: result.filePath, message, warnings: buildResult.warnings };
+      const exported = { success: true, path: result.filePath, filePath: result.filePath, message, warnings: buildResult.warnings };
+      const response = recheck ? await recheck.finish(payload, exported, onProgress) : exported;
+      reportProgress({ onProgress, warnings: response.warnings, stats: buildResult.stats }, 100, message, { phase: 'success' });
+      return response;
     },
   };
 }

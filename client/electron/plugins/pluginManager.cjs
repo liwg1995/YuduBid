@@ -246,10 +246,10 @@ function createPluginManager({ app, aiService }) {
 
   async function importPackage() {
     const selection = await dialog.showOpenDialog({
-      title: '导入禹都插件',
+      title: '导入插件包',
       properties: ['openFile'],
       filters: [
-        { name: '禹都插件包', extensions: ['yudu-plugin'] },
+        { name: '插件包', extensions: ['yudu-plugin'] },
         { name: 'ZIP 压缩包', extensions: ['zip'] },
       ],
     });

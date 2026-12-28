@@ -1,3 +1,5 @@
+const { scopedAnalysisTasks } = require('../../src/shared/utils/scoringRules.mjs');
+const { businessScoringPrompt } = require('../../src/shared/prompts/bidBook.cjs');
 const { bidScope, responseRequirementsPrompt } = require('./bidScopeWorkflow.cjs');
 const { suggestOriginalPlanMapping } = require('./originalPlanMapping.cjs');
 const { checkDeviation } = require('./bidDeviation.cjs');
@@ -113,7 +115,7 @@ const tasks = [
 保留招标文件顺序、表单原名、必填字段、适用条件和原文位置。注明资料来自商务卷、报价卷或资格卷，独立成册的内容不得混入商务卷。
 区分明确要求和原文未明确的内容。没有证据时写「原文未明确」。不要生成投标人名称、报价、人员、证书、签章或业绩，不要把技术正文要求归入商务卷。`,
   },
-  { id: 'businessScoring', label: '商务评分要求', required: false, output: 'markdown', description: '商务评分因素，为商务方案准备。', prompt: () => '任务：提取招标文件中的商务评分因素，为编写投标文件中的商务方案做准备。整理成 Markdown，不要使用表格。仅输出整理结果。' },
+  { id: 'businessScoring', label: '商务评分要求', required: false, output: 'markdown', description: '提取商务评分项、分值、证明材料、扣分规则和原文位置。', prompt: businessScoringPrompt },
   { id: 'discardedBids', label: '无效标与废标项', required: false, output: 'markdown', description: '投标无效、废标相关风险项。', prompt: buildInvalidBidAndRejectionItemsPrompt },
   { id: 'signingProcess', label: '合同授予与签订', required: false, output: 'json', description: '中标公示、合同签订、履约保证金和合同文本。', ...jsonTask('提取合同授予和签订流程', '提取中标公示、合同签订、履约保证金、合同文本等信息。', `{"bid_notice":"中标公示","contract_sign":"合同签订","performance_bond":"履约保证金","contract_text":"合同文本"}`) },
   { id: 'terminationCondition', label: '合同解除和终止', required: false, output: 'json', description: '违约解除、不可抗力、合同终止和争议解决。', ...jsonTask('提取合同解除和终止条件', '提取违约解除、不可抗力、合同终止、争议解决等信息。', `{"breach_termination":"违约解除","force_majeure":"不可抗力","contract_termination":"合同终止","dispute_resolution":"争议解决"}`) },
@@ -125,8 +127,8 @@ const businessDraftTask = {
 仅根据已知要求拟写可复核的章节和表单草稿。投标人信息、报价、证书、人员、业绩、签署及承诺等缺少依据时保留【待填写】。不得编造或代签。明确必须沿用原表的地方，提示按招标原表复核。不要输出内部分析过程。`,
 };
 
-function getBidAnalysisTasks(mode) {
-  return mode === 'key' ? tasks.filter((task) => task.required) : tasks;
+function getBidAnalysisTasks(mode, scope) {
+  return scopedAnalysisTasks(tasks, mode, scope);
 }
 
 function getBidAnalysisTaskById(taskId) {
@@ -199,7 +201,9 @@ async function runSingleBidAnalysisPromptTask({ aiService, fileContent, task }) 
       validate(result);
       results.push(result);
     } else {
-      results.push(await aiService.chat({ ...request, reject_truncated_output:true }));
+      const result = await aiService.chat({ ...request, reject_truncated_output:true });
+      if (!String(result || '').trim()) throw Error(task.label + '返回空内容，请重试此项');
+      results.push(result);
     }
   }
   if (results.length === 1 && task.output !== 'json') return results[0];
@@ -216,11 +220,11 @@ function runInvalidBidAndRejectionItemsExtraction({ aiService, fileContent }) {
 }
 
 async function runBidAnalysisTask({ aiService, workspaceStore, updateTask, payload, taskControl, previousState }) {
-  const expansion = workspaceStore.loadTechnicalPlan()?.workflowKind === 'existing-plan-expansion';
+  const plan = workspaceStore.loadTechnicalPlan();
+  const expansion = plan?.workflowKind === 'existing-plan-expansion';
   const mode = expansion ? 'key' : payload.mode || 'key';
-  const scope = expansion ? 'technical' : bidScope(workspaceStore.loadTechnicalPlan()?.contentGenerationOptions);
-  const defaultTasks = getBidAnalysisTasks(mode);
-  if (scope !== 'technical' && !defaultTasks.some((task) => task.id === 'responseFileRequirements')) defaultTasks.push(getBidAnalysisTaskById('responseFileRequirements'));
+  const scope = expansion ? 'technical' : bidScope(plan?.contentGenerationOptions);
+  const defaultTasks = getBidAnalysisTasks(mode, scope);
   const fileContent = workspaceStore.readTenderMarkdownForGeneration();
   if (!String(fileContent || '').trim()) {
     throw new Error('请先上传招标文件，再开始解析');
@@ -288,7 +292,7 @@ async function runBidAnalysisTask({ aiService, workspaceStore, updateTask, paylo
   }
   let technicalPlan = workspaceStore.updateTechnicalPlan(initialPartial);
   const currentTasks = draft || technicalPlan.bidAnalysisTasks || {};
-  let tasksToRun = !staging && (requestedTaskIds || forceRerun) ? scopedTasks : scopedTasks.filter(task => currentTasks[task.id]?.status !== 'success');
+  let tasksToRun = !staging && (requestedTaskIds || forceRerun) ? scopedTasks : scopedTasks.filter(task => currentTasks[task.id]?.status !== 'success' || !currentTasks[task.id]?.content?.trim());
   async function runOne(task, taskAiService, signal) {
     signal?.throwIfAborted();
     const runningPrev = readAnalysis() || {};

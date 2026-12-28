@@ -1,4 +1,5 @@
-import logoUrl from '../../assets/icon_256.png';
+import { PRODUCT_NAME } from '../shared/productName';
+import AppIcon from '../shared/ui/AppIcon';
 
 interface ModernWelcomePageProps {
   exiting: boolean;
@@ -12,7 +13,7 @@ function ModernWelcomePage({ exiting, onStart }: ModernWelcomePageProps) {
       <div className="modern-welcome-ambient" aria-hidden="true"><span /><span /></div>
       <div className="modern-welcome-layout">
         <section className="modern-welcome-copy">
-          <div className="modern-welcome-brand"><img src={logoUrl} alt="" /><span>禹都 <b>AI解决方案助手</b></span></div>
+          <div className="modern-welcome-brand"><AppIcon /><span>{PRODUCT_NAME}</span></div>
           <span className="modern-welcome-kicker">工作空间已准备就绪</span>
           <h1 id="modern-welcome-title">欢迎来到<br /><em>新版工作空间</em></h1>
           <p>从资料整理到成果交付，熟悉的项目和工具，都在这里继续。</p>

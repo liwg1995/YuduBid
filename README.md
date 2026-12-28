@@ -1,6 +1,6 @@
 <a id="top"></a>
 <p align="center">
-  <img src="./client/assets/icon_256.png" alt="禹都AI解决方案助手图标" width="76" />
+  <img src="./docs/images/yudubid-icon.png" alt="禹都AI解决方案助手图标" width="76" />
 </p>
 
 <h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
@@ -35,7 +35,7 @@
   <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
 </p>
 
-[![写方案，做研究，写代码，管项目。禹都 AI 工作台提供九个工作空间，支持自选模型和本地存储。](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
+[![写方案，做研究，写代码，管项目。禹都AI解决方案助手提供九个工作空间，支持自选模型和本地存储。](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
 
 ## 下载与安装
 
@@ -59,29 +59,15 @@
 </table>
 
 - **Windows 便携版**请保留解压目录中的其他文件。
-- **macOS** 打开 DMG 后，将应用拖入「应用程序」。如需随包说明，可下载同架构的 `manual-package.zip`。
+- **macOS** 双击打开 DMG，将「禹都AI解决方案助手」拖入「应用程序」。拷贝完成后，应用不会自动启动。需要使用时，从「应用程序」双击打开。如需随包说明，可下载同架构的 `*-manual-package.zip`。
 
 <details>
-<summary><strong>macOS 首次打开遇到提示？展开查看操作步骤和终端命令</strong></summary>
+<summary><strong>macOS 首次打开时出现安全提示怎么办？</strong></summary>
 
-当前 macOS 版尚未签名和公证。如果可以正常打开，请跳过以下步骤。若系统提示无法验证开发者，可先按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中允许打开。
+当前 macOS 版尚未使用 Developer ID 签名，也未经过 Apple 公证。
 
-如需使用终端，请先确认应用来自本项目的官方发布页，并已移入「应用程序」。以下命令会移除该应用的下载隔离标记。**若系统提示检测到恶意软件，请停止安装。**
-
-1. 按 `⌘ + 空格`，输入「终端」，按回车打开。
-2. 复制以下整行命令，粘贴到终端并按回车。
-
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/禹都AI解决方案助手.app"
-   ```
-
-3. 若提示 `Permission denied`（权限不足），再运行下方命令。输入 Mac 管理员密码时，终端不会显示字符，输完按回车即可。
-
-   ```bash
-   sudo xattr -rd com.apple.quarantine "/Applications/禹都AI解决方案助手.app"
-   ```
-
-4. 命令执行成功后，回到「应用程序」双击打开。若提示 `No such file`，请检查应用名称和安装路径。
+- 若提示**无法验证开发者**，请先确认安装包来自[本项目发布页](https://github.com/liwg1995/YuduBid/releases)，并核对同版本的 SHA-256 校验值。只有在信任来源、确认文件完整后，才按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 前往「系统设置」→「隐私与安全性」，找到「禹都AI解决方案助手」，点按「仍要打开」并确认。
+- 若提示**应用已损坏、将损坏电脑或检测到恶意软件**，请停止安装，不要强行打开。核验下载来源和文件完整性，再向[项目维护者反馈](https://github.com/liwg1995/YuduBid/issues)。
 
 </details>
 
@@ -90,6 +76,18 @@
 **第一次使用**　在「设置」中[配置文本模型](./guide/USE-CONFIG.md)，测试连接并保存。回到首页选择工作空间。想跟着演示做一遍，可以从[新建技术方案](./guide/USE-Bid.md)开始。
 
 [查看图文教程](https://bid.olei.me/guide/use-bid.html) · 检查更新请打开「设置 → 关于 → 检测版本」。
+
+<details>
+<summary><strong>查看不同模式和主题的应用图标</strong></summary>
+
+在「设置 → 界面与外观」切换模式，Windows 窗口和 macOS 程序坞（Dock）的图标会同步更新。守矩选择「跟随系统」时，浅色用经典图标，深色用暗黑图标。安装包和应用文件始终使用主图标。
+
+| 平台 | 主图标 | 启象 | 守矩 | 守矩·经典 | 守矩·柔光 | 守矩·暗黑 |
+| :-- | :--: | :--: | :--: | :--: | :--: | :--: |
+| Windows | <img src="./docs/images/yudubid-icon.png" alt="主图标" width="44" /> | <img src="./client/assets/icons/win/qixiang.png" alt="启象" width="44" /> | <img src="./client/assets/icons/win/shouju.png" alt="守矩" width="44" /> | <img src="./client/assets/icons/win/shouju-classic.png" alt="守矩·经典" width="44" /> | <img src="./client/assets/icons/win/shouju-aurora.png" alt="守矩·柔光" width="44" /> | <img src="./client/assets/icons/win/shouju-dark.png" alt="守矩·暗黑" width="44" /> |
+| macOS | <img src="./client/assets/icons/mac/main.png" alt="主图标" width="44" /> | <img src="./client/assets/icons/mac/qixiang.png" alt="启象" width="44" /> | <img src="./client/assets/icons/mac/shouju.png" alt="守矩" width="44" /> | <img src="./client/assets/icons/mac/shouju-classic.png" alt="守矩·经典" width="44" /> | <img src="./client/assets/icons/mac/shouju-aurora.png" alt="守矩·柔光" width="44" /> | <img src="./client/assets/icons/mac/shouju-dark.png" alt="守矩·暗黑" width="44" /> |
+
+</details>
 
 ## 90 秒演示
 

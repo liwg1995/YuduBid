@@ -1,0 +1,29 @@
+.original-materials {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 102;
+  width: min(1120px, calc(100vw - 40px)); height: min(780px, calc(100vh - 48px)); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 12px; padding: 22px;
+  color: var(--yb-text); background: var(--yb-surface); border: 1px solid var(--yb-border-soft);
+  border-radius: 16px; box-shadow: 0 24px 70px #0004;
+}
+.original-materials :is(h2,p) { margin: 0; }
+.original-materials :is(p,small) { color: var(--yb-text-muted); line-height: 1.6; }
+.original-materials small { display: block; }
+.original-materials [role="status"] { padding: 8px; background: var(--yb-surface-soft); color: var(--yb-text); }
+.original-materials footer, .material-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.original-materials footer { justify-content: flex-end; }
+.material-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 24% minmax(0,1fr) 27%; gap: 12px; }
+.material-columns > div { overflow: auto; overflow-wrap: anywhere; border: 1px solid var(--yb-border-soft); border-radius: 10px; }
+.material-list button { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; padding: 10px; border: 0; border-bottom: 1px solid var(--yb-border-soft); cursor: pointer; }
+.original-materials button[aria-pressed="true"] { background: color-mix(in srgb, var(--yb-primary, #6285eb) 15%, transparent); box-shadow: inset 3px 0 var(--yb-primary, #6285eb); }
+.material-source, .material-targets { padding: 12px; }
+.material-image-review { margin-top: 10px; padding: 10px; background: var(--yb-surface-soft); border-radius: 8px; }
+.material-image-review p { margin-top: 6px; white-space: pre-wrap; color: var(--yb-text); }
+.material-source pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.7; }
+.material-targets { display: flex; flex-direction: column; gap: 10px; }
+.material-targets > div:first-of-type { overflow: auto; flex: 1; min-height: 90px; }
+.material-targets label { display: flex; align-items: baseline; gap: 6px; padding: 6px 0; cursor: pointer; }
+.material-targets input[type="search"] { background: transparent; border: 1px solid var(--yb-border-soft); border-radius: 6px; padding: 8px; color: inherit; }
+@media (max-width: 760px) {
+  .material-columns { grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: 26% minmax(0,1fr); }
+  .material-list { grid-column: 1 / -1; }
+}

@@ -86,6 +86,44 @@ function sourceSnapshot(store) {
   return { state, source, scoped, markdown, signature, chapters,basis,files:basis&&store.readWritingSources().files };
 }
 
+// 仅核对当前正文明确陈述的绝对值，不把招标上限、示例、区间或代码片段当作承诺。
+function bodyClaims({ state, chapters }) {
+  if (!state.selectedBidSectionId && state.bidSections?.length > 1) return [];
+  const { decimal } = require('../../src/shared/utils/bidQuote.mjs');
+  const claims = new Map();
+  for (const chapter of chapters) {
+    const body = chapter.content || '';
+    if (!/峰|用地|占地/.test(body) || /示例|样例|参考案例|过往业绩/.test(chapter.title)) continue;
+    let fence;
+    const visible = body.replace(/<!--[\s\S]*?(?:-->|$)|<(?:pre|code)\b[^>]*>[\s\S]*?(?:<\/(?:pre|code)>|$)/gi,
+      match => match.replace(/[^\n]/g, ' '));
+    for (const [index, line] of visible.split(/\r?\n/).entries()) {
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (marker) {
+        if (!fence) fence = marker[1];
+        else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+        continue;
+      }
+      if (fence || /^(?: {4}|\t)|[`|]|示例|例如|假设|上限|不得|不超过|第[一二三四五六七八九十\d]+标段/.test(line)) continue;
+      for (const clause of line.split(/[。；;]/)) {
+        const text = clause.trim().replace(/^[-*+]\s+|\*\*/g, '');
+        const match = /^(?:本项目|本工程|本标段)?\s*(劳动力(?:计划|投入)?峰值(?:人数)?|(?:施工)?人员投入峰值|(?:施工)?用工峰值|劳动力高峰期(?:投入)?人数|高峰期(?:投入)?劳动力(?:人数)?|临时(?:用地|占地)(?:总面积|面积合计|面积总计|合计面积))\s*(?:为|是)?\s*[：:]?\s*([\d,.，]+)\s*(人|平方米|㎡|m²|m2|亩|公顷)$/.exec(text);
+        if (!match) continue;
+        const [, label, value, rawUnit] = match;
+        const type = label.startsWith('临时') ? 'land' : 'labor';
+        const number = decimal(value);
+        if (number == null || (type === 'labor') !== (rawUnit === '人') || type === 'labor' && number % 100000000n) continue;
+        const unit = /^(?:㎡|m²|m2)$/.test(rawUnit) ? '平方米' : rawUnit;
+        const key = type + unit + number;
+        if (!claims.has(key)) claims.set(key, {
+          type, value, unit, text, source: `${chapter.id} ${String(chapter.title || '').slice(0, 60)} · 第 ${index + 1} 行`,
+        });
+      }
+    }
+  }
+  return [...claims.values()];
+}
+
 async function catalog(snapshot, store) {
   const key = snapshot.signature + (snapshot.state.contentGenerationOptions?.figureTheme || '');
   const cached = parsedForms.get(store);
@@ -95,7 +133,7 @@ async function catalog(snapshot, store) {
   const engineering = snapshot.state.contentGenerationOptions?.figureTheme === 'engineering';
   const templates = definitions.map(builtIn);
   if (engineering) templates.sort((a, b) => Number(b.group === '工程') - Number(a.group === '工程'));
-  const result = { forms: [...originals, ...templates], warning };
+  const result = { forms: [...originals, ...templates], warning, claims: bodyClaims(snapshot) };
   parsedForms.set(store, { key, result });
   return result;
 }

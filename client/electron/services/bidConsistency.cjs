@@ -166,8 +166,62 @@ function evidenceSources({ chapter, entry, factTitle }, basis, { quote, line }) 
   ];
 }
 
-function checkConsistencyClaims(state, chapters, add, basis) {
+// 仅采用原文或章节路径明确给出的适用范围，不推断设备归属或把不同阶段合并。
+function comparisonScope(labels) {
+  const parts = ['', '', ''];
+  for (const text of labels) {
+    if (!text) continue;
+    const lot = text.match(/第?[一二三四五六七八九十百\d]+(?:标段|标包|采购包)/)?.[0];
+    const stage = text.match(/(?:第[一二三四五六七八九十\d]+|试运行|试点|实施|安装|调试|部署|运维|验收|供货|施工)阶段/)?.[0];
+    const device = text.match(/(?:设备|机组|终端|服务器)[A-Za-z0-9_-]{1,40}(?![A-Za-z0-9_-])|(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{1,40}(?:设备|机组|终端|服务器)/)?.[0];
+    if (lot) parts[0] = lot.replace(/^第/, '');
+    if (stage) parts[1] = stage;
+    if (device) parts[2] = device;
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+
+// 正文只采集可在原句中定位、能确定含义和单位的陈述。全局事实与招标条款另行读取。
+function chapterClaims(content) {
+  const claims = [];
+  const seen = new Set();
+  for (const { text, quote } of fragments(content)) {
+    const scoped = /^(.{1,35}?)：((?:总工期|工期|交付期|实施周期|响应时间|平均响应时间|可用性).+)$/.exec(text);
+    const scope = scoped && comparisonScope([scoped[1]]);
+    const item = claim(scope ? scoped[2] : text, false);
+    if (!item) continue;
+    if (scope) item.scope = scope;
+    const key = JSON.stringify([item.metric, item.unit, item.value, item.scope]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    claims.push({ ...item, quote });
+  }
+  return claims;
+}
+
+function checkConsistencyClaims(state, chapters, add, basis, cachedClaims) {
   const groups = new Map();
+  const paths = new Map();
+  function visit(nodes, parents) {
+    for (const node of nodes || []) {
+      const titles = [...parents, node.title];
+      paths.set(node.id, titles);
+      if (node.children?.length) visit(node.children, titles);
+    }
+  }
+  visit(state.outlineData?.outline, []);
+  function record(item, source, fragment) {
+    const titles = source.chapter ? paths.get(source.chapter.id) || [source.chapter.title] : [];
+    const scope = item.type === 'period' || item.type === 'performance' ? comparisonScope([...titles, item.scope]) : '';
+    const key = item.metric + '/' + (item.unit || '') + '/' + scope;
+    if (!groups.has(key)) groups.set(key, { metric: item.metric, type: item.type, scope, records: new Map() });
+    const { records } = groups.get(key);
+    const value = item.display || item.value;
+    for (const origin of evidenceSources(source, basis, fragment)) {
+      const id = JSON.stringify([origin.kind, origin.id || origin.title, value]);
+      if (!records.has(id)) records.set(id, { origin: { ...origin, value }, value: item.value, bound: item.bound });
+    }
+  }
   function collect(content, source = {}) {
     const { chapter, factTitle } = source;
     // 只有整条事实是单一值时，才允许从标题补出字段名。
@@ -177,23 +231,19 @@ function checkConsistencyClaims(state, chapters, add, basis) {
         claim(fragment.text, !factTitle && !chapter) ||
         (singleValue && claim(factTitle + '：' + fragment.text, false));
       if (!item) continue;
-      const key = item.metric + '/' + (item.unit || '');
-      if (!groups.has(key)) groups.set(key, { metric: item.metric, type: item.type, records: new Map() });
-      const { records } = groups.get(key);
-      const value = item.display || item.value;
-      for (const origin of evidenceSources(source, basis, fragment)) {
-        const id = JSON.stringify([origin.kind, origin.id || origin.title, value]);
-        if (!records.has(id)) records.set(id, { origin: { ...origin, value }, value: item.value, bound: item.bound });
-      }
+      record(item, source, fragment);
     }
   }
   if (basis?.warning) add('consistency', 'pending', '招标依据待核对', basis.warning);
   if (basis?.markdown) collect(basis.markdown);
   for (const entry of basis?.entries || []) collect(entry.text, { entry });
   for (const fact of state.globalFacts || []) collect(fact.content, { factTitle: fact.title?.trim() || '全局事实' });
-  for (const chapter of chapters.values()) collect(chapter.content, { chapter });
+  for (const chapter of chapters.values()) {
+    const claims = cachedClaims?.get(chapter.id) || chapterClaims(chapter.content);
+    for (const item of claims) record(item, { chapter }, item);
+  }
 
-  for (const { metric, type, records } of groups.values()) {
+  for (const { metric, type, scope, records } of groups.values()) {
     const rows = [...records.values()];
     const exact = rows.filter((row) => !row.bound);
     const values = new Set(exact.map((row) => row.value));
@@ -216,7 +266,7 @@ function checkConsistencyClaims(state, chapters, add, basis) {
     add(
       'consistency',
       'review',
-      metric + '存在不同表述',
+      (scope ? scope + ' · ' : '') + metric + '存在不同表述',
       advice[type],
       places,
       '',
@@ -226,6 +276,6 @@ function checkConsistencyClaims(state, chapters, add, basis) {
   }
 }
 module.exports = {
-  readConsistencyBasis, checkConsistencyClaims,
+  readConsistencyBasis, checkConsistencyClaims, chapterClaims,
   performanceValue: (metric, raw) => numeric('performance', metric, raw, true),
 };

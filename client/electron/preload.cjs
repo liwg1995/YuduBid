@@ -263,6 +263,7 @@ const bridge = {
   appName: '禹都AI解决方案助手',
   platform: process.platform,
   getVersion: () => invoke('app:get-version'),
+  setAppIcon: (name) => invoke('app:set-icon', name),
   getLatestVersion: (source) => invoke('app:get-latest-version', source),
   getReleaseHistory: (source) => invoke('app:get-release-history', source),
   openLogDirectory: () => invoke('app:open-log-directory'),
@@ -793,6 +794,8 @@ const bridge = {
     resumeOutlineGeneration: (payload) => invoke('tasks:resume-outline-generation', payload),
     stopOutlineGeneration: (payload) => invoke('tasks:stop-outline-generation', payload),
     startGlobalFactsGeneration: (payload) => invoke('tasks:start-global-facts-generation', payload),
+    reviewChangedContent: (payload) => invoke('tasks:review-changed-content', payload),
+    originalPlanMaterials: (payload) => invoke('tasks:original-plan-materials', payload),
     previewPlanExpansion: (payload) => invoke('tasks:preview-plan-expansion', payload),
     suggestExpansionDirection: (payload) => invoke('tasks:suggest-expansion-direction', payload),
     retryContentGeneration: (payload) => invoke('tasks:retry-content-generation', payload),
@@ -848,7 +851,8 @@ const bridge = {
     previewWord: (payload) => invoke('export:preview-word', payload),
     exportWord: (payload) => invoke('export:word', payload),
     showExportFile: (filePath) => invoke('export:show-file', filePath),
-    checkWordLayout: (filePath) => invoke('export:check-word-layout', filePath),
+    reviewBidDocument: payload=>invoke('export:review-bid-document',payload),
+    checkWordLayout: (filePath,chapters) => invoke('export:check-word-layout', filePath,chapters),
     onWordExportProgress: (callback) => {
       const listener = (_event, payload) => callback(payload);
       ipcRenderer.on('export:word-progress', listener);

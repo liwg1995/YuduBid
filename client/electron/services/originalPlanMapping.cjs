@@ -1,29 +1,45 @@
 const { splitUserTextByContextLimit } = require('../utils/userTextSplitter.cjs');
 
-function getOriginalPlanSections(markdown) {
-  const sections = [];
-  let title = '原方案开头';
-  let lines = [];
+// 目录和正文共用同一套标题识别规则。目录还要保留没有正文的父标题。
+function headingReader() {
   let fence;
-
-  function saveSection() {
-    const content = lines.join('\n').trim();
-    if (content) sections.push({ title, content });
-    lines = [];
-  }
-
-  for (const line of markdown.split(/\r?\n/)) {
+  return line => {
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (marker) {
       if (!fence) fence = marker[1];
       else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
-      lines.push(line);
-      continue;
+      return;
     }
-    const heading = !fence && /^ {0,3}#{1,6}[ \t]+(.+?)\s*#*\s*$/.exec(line);
+    if (fence) return;
+    const match = /^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/.exec(line);
+    if (match) return { level: match[1].length, title: match[2] };
+  };
+}
+
+function getOriginalPlanSections(markdown, positions = false) {
+  const sections = [];
+  const path = [];
+  let startLine = 1;
+  let title = '原方案开头';
+  let lines = [];
+  const readHeading = headingReader();
+
+  function saveSection() {
+    const content = lines.join('\n').trim();
+    if (content) sections.push(positions
+      ? { title, content: lines.join('\n'), path: path.filter(Boolean), startLine }
+      : { title, content });
+    lines = [];
+  }
+
+  for (const [index, line] of markdown.split(/\r?\n/).entries()) {
+    const heading = readHeading(line);
     if (heading) {
       saveSection();
-      title = heading[1];
+      title = heading.title;
+      path.length = heading.level - 1;
+      path.push(title);
+      startLine = index + 2;
     } else {
       lines.push(line);
     }
@@ -102,4 +118,4 @@ async function suggestOriginalPlanMapping(aiService, state, markdown, onProgress
   onProgress({ completed, total: completed, title: '章节映射完成' });
   return JSON.stringify({ fingerprint: mappingFingerprint(markdown, targets), suggestions });
 }
-module.exports = { suggestOriginalPlanMapping, mappingFingerprint, getOriginalPlanSections, createMappingBatches };
+module.exports = { headingReader, suggestOriginalPlanMapping, mappingFingerprint, getOriginalPlanSections, createMappingBatches };

@@ -1,3 +1,4 @@
+import { bookModeLabels, isBookProtected } from '../../../shared/utils/planChapters.mjs';
 import { Tree } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -46,12 +47,15 @@ export default function ContentChapterNavigator({ outline, selectedId, statusFor
       const matches = parentMatches || !query.trim() || `${item.id} ${item.title}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
       const children = item.children?.length ? build(item.children, matches) : undefined;
       const status = statusForItem(item.id);
-      const statusMatches = filter === 'all' || (filter === 'error' ? status === 'error' : status !== 'success' && status !== 'skipped');
+      const manual = item.book && isBookProtected(item);
+      const pending = manual ? item.book?.mode!=='group' && !item.content?.trim() : status !== 'success' && status !== 'skipped';
+      const label = item.book && manual ? bookModeLabels[item.book.mode] + (pending ? ' · 待填' : '') : statusLabels[status] || status;
+      const statusMatches = filter === 'all' || (filter === 'error' ? status === 'error' : pending);
       if (!children?.length && (!matches || !statusMatches)) return [];
       if (children?.length) matchedGroups.push(item.id);
-      return [{ key: item.id, children, title: <span className={`chapter-tree-label is-${status}`} title={`${item.id} ${item.title} · ${statusLabels[status] || status}${children?.length ? ' · 双击展开或收起' : ''}`}>
+      return [{ key: item.id, children, title: <span className={`chapter-tree-label is-${status}`} title={`${item.id} ${item.title} · ${label}${children?.length ? ' · 双击展开或收起' : ''}`}>
         <span className="chapter-tree-number">{item.id}</span><span className="chapter-tree-title">{item.title}</span>
-        <span className="chapter-tree-status" aria-label={statusLabels[status] || status} />
+        <span className="chapter-tree-status" aria-label={label} />
       </span> }];
     });
     return { data: build(outline), matchedGroups };
