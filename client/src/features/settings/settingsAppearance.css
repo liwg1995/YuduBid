@@ -264,6 +264,14 @@
   line-height: 1.4;
 }
 
+.about-app-brand p {
+  margin: 2px 0 0;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: text;
+}
+
 .modern-shell .settings-page .about-grid { gap: 10px; padding: 0 18px 12px; }
 .modern-shell .settings-page .about-grid > div { min-height: 82px; gap: 5px; border-radius: 9px; padding: 13px 16px; background: #1a293c; }
 .modern-shell .settings-page .about-grid > div > span:first-of-type { color: #8fa1ba; font-size: 10px; }

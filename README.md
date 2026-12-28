@@ -5,6 +5,8 @@
 
 <h1 align="center">禹都AI解决方案助手 · YuduBid</h1>
 
+<p align="center"><sub>禹都智能方案生成助手</sub></p>
+
 <p align="center"><a href="./README.en.md"><img src="./docs/images/lang-zh.svg" width="224" alt="切换到 English" /></a></p>
 
 <p align="center">从零散资料到图文报告，从需求草稿到软件原型，都能在这个开源 AI 工作台里完成。</p>

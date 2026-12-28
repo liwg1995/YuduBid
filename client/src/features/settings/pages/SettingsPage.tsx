@@ -9,7 +9,7 @@ import SettingsDisclosure from '../components/SettingsDisclosure';
 import StorageSpaceDialog from '../components/StorageSpaceDialog';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
-import { PRODUCT_NAME } from '../../../shared/productName';
+import { PRODUCT_NAME, SOFTWARE_NAME } from '../../../shared/productName';
 import AppIcon from '../../../shared/ui/AppIcon';
 import brandProducerLogo from '../../../assets/brand-producer-logo.svg';
 import { configurableFeatureModules } from '../../../app/menuConfig';
@@ -2757,7 +2757,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           </div>
           <div className="about-app-brand">
             <AppIcon />
-            <h2>{PRODUCT_NAME}</h2>
+            <div>
+              <h2>{PRODUCT_NAME}</h2>
+              <p>{SOFTWARE_NAME}</p>
+            </div>
           </div>
           <div className="about-update-source">
             <label htmlFor="about-update-source">更新渠道</label>

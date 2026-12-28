@@ -5,6 +5,8 @@
 
 <h1 align="center">YuduBid · AI Workspace</h1>
 
+<p align="center"><sub>禹都智能方案生成助手</sub></p>
+
 <p align="center"><a href="./README.md"><img src="./docs/images/lang-en.svg" width="224" alt="Switch to 简体中文" /></a></p>
 
 <p align="center">Turn scattered notes into illustrated reports and rough requirements into working prototypes in one open-source desktop app.</p>
