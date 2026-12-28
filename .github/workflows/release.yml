@@ -11,6 +11,13 @@ on:
         description: '要发布的 tag，例如 v2.0.1'
         required: true
         type: string
+      macos_runner:
+        description: 'GitHub 托管 Mac 构建机，两种机型都打包 Intel 和 Apple 芯片版本'
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
       gitcode_previous_tag:
         description: '仅修复尚未发布的 GitCode 同名标签，填写已核实的原标签对象 SHA。正常发布留空。'
         required: false
@@ -62,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, "${{ inputs.macos_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-latest' }}"]
 
     defaults:
       run:
