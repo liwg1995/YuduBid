@@ -154,7 +154,19 @@ async function main() {
     files.push(file);
   }
 
-  await runGit(['push', `https://gitcode.com/${repoPath}.git`, `${replaceExisting ? '+' : ''}refs/tags/${tag}:refs/tags/${tag}`]);
+  // 重新打包前可能已镜像了旧标签。仅在尚无 GitCode 发布且原对象未变化时允许校正。
+  const previousTag = process.env.GITCODE_PREVIOUS_TAG?.trim();
+  const lease = [];
+  if (previousTag) {
+    if (!/^[a-f0-9]{40}$/.test(previousTag) || replaceExisting || checksumsOnly) {
+      throw new Error('Invalid GitCode tag repair parameters');
+    }
+    if (await request(releasePath, { allow404: true })) {
+      throw new Error('Cannot move the tag of an existing GitCode release');
+    }
+    lease.push(`--force-with-lease=refs/tags/${tag}:${previousTag}`);
+  }
+  await runGit(['push', ...lease, `https://gitcode.com/${repoPath}.git`, `${replaceExisting ? '+' : ''}refs/tags/${tag}:refs/tags/${tag}`]);
   let release = await request(releasePath, { allow404: true });
   if (!release) {
     if (checksumsOnly) throw new Error('Cannot repair checksums before the GitCode Release exists');

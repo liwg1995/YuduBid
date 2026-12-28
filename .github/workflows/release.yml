@@ -11,6 +11,14 @@ on:
         description: '要发布的 tag，例如 v2.0.1'
         required: true
         type: string
+      gitcode_previous_tag:
+        description: '仅修复尚未发布的 GitCode 同名标签，填写已核实的原标签对象 SHA。正常发布留空。'
+        required: false
+        type: string
+      github_hosted_mirror:
+        description: '使用 GitHub 托管的构建机同步 GitCode 附件'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -180,10 +188,32 @@ jobs:
           export ELECTRON_CACHE="$HOME/Library/Caches/electron"
           export ELECTRON_BUILDER_CACHE="$HOME/Library/Caches/electron-builder"
 
-          for arch in x64 arm64; do
+          host="$(node -p process.arch)"
+          case "$host" in
+            arm64) other=x64 ;;
+            x64) other=arm64 ;;
+            *) exit 1 ;;
+          esac
+          canvas_dirs=(node_modules/@napi-rs node_modules/pdf-parse/node_modules/@napi-rs)
+          for arch in "$host" "$other"; do
+            if [ "$arch" != "$host" ]; then
+              # npm ci 只安装宿主架构的可选依赖。两个 canvas 版本必须分别按锁文件提取。
+              deps="$(mktemp -d "$RUNNER_TEMP/mac-deps.XXXXXX")"
+              mkdir -p "$deps/vendor"
+              cp package.json package-lock.json "$deps/"
+              cp -R vendor/safe-image-size vendor/temp-cleanup "$deps/vendor/"
+              (cd "$deps" && npm ci --cpu="$arch" --omit=dev --include=optional --ignore-scripts --prefer-offline --no-audit --no-fund)
+              # DMG 背景由宿主 Node 绘制，保留它的原生模块，但不装入目标应用。
+              for dir in "${canvas_dirs[@]}"; do
+                mkdir -p "$deps/host/$dir"
+                mv "$dir/canvas-darwin-$host" "$deps/host/$dir/"
+                cp -R "$deps/$dir/canvas-darwin-$arch" "$dir/"
+              done
+              export NODE_PATH="$deps/host/node_modules${NODE_PATH:+:$NODE_PATH}"
+            fi
             rm -rf vendor/openxmlhelper
             npm run build:blind-helper -- "osx-${arch}"
-            if [ "$arch" = "$(node -p process.arch)" ]; then npm run verify:openxml-documents; fi
+            if [ "$arch" = "$host" ]; then npm run verify:openxml-documents; fi
             for attempt in 1 2 3; do
               echo "Build macOS ${arch} artifacts, attempt ${attempt}/3."
               if npx electron-builder --mac dmg --"${arch}" --publish never -c.electronDist="$ELECTRON_DIST_DIR"; then
@@ -193,6 +223,12 @@ jobs:
                 exit 1
               fi
               sleep $((attempt * 20))
+            done
+            bundle=release/mac-arm64
+            cpu=arm64
+            if [ "$arch" = x64 ]; then bundle=release/mac; cpu=x86_64; fi
+            for dir in "${canvas_dirs[@]}"; do
+              lipo -verify_arch "$cpu" "$bundle/"*.app/Contents/Resources/app.asar.unpacked/"$dir/canvas-darwin-$arch/skia.darwin-$arch.node"
             done
           done
 
@@ -322,7 +358,7 @@ jobs:
   sync-gitcode-release:
     name: Sync release to GitCode
     needs: release
-    runs-on: [self-hosted, atomgit-upload]
+    runs-on: ${{ inputs.github_hosted_mirror && 'ubuntu-latest' || fromJSON('["self-hosted","atomgit-upload"]') }}
     permissions:
       contents: read
     steps:
@@ -346,6 +382,7 @@ jobs:
           TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPLACE_EXISTING_RELEASE: ${{ github.event.forced == true }}
+          GITCODE_PREVIOUS_TAG: ${{ inputs.gitcode_previous_tag }}
         run: |
           (cd release-assets && shasum -a 256 -c *-sha256.txt)
           node .github/scripts/sync-gitcode-release.mjs release-assets
