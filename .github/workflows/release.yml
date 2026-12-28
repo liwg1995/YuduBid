@@ -15,10 +15,6 @@ on:
         description: '仅修复尚未发布的 GitCode 同名标签，填写已核实的原标签对象 SHA。正常发布留空。'
         required: false
         type: string
-      github_hosted_mirror:
-        description: '使用 GitHub 托管的构建机同步 GitCode 附件'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -228,7 +224,8 @@ jobs:
             cpu=arm64
             if [ "$arch" = x64 ]; then bundle=release/mac; cpu=x86_64; fi
             for dir in "${canvas_dirs[@]}"; do
-              lipo -verify_arch "$cpu" "$bundle/"*.app/Contents/Resources/app.asar.unpacked/"$dir/canvas-darwin-$arch/skia.darwin-$arch.node"
+              lipo "$bundle/"*.app/Contents/Resources/app.asar.unpacked/"$dir/canvas-darwin-$arch/skia.darwin-$arch.node" -verify_arch "$cpu"
+              echo "Verified $dir/canvas-darwin-$arch ($cpu)"
             done
           done
 
@@ -358,7 +355,7 @@ jobs:
   sync-gitcode-release:
     name: Sync release to GitCode
     needs: release
-    runs-on: ${{ inputs.github_hosted_mirror && 'ubuntu-latest' || fromJSON('["self-hosted","atomgit-upload"]') }}
+    runs-on: [self-hosted, atomgit-upload]
     permissions:
       contents: read
     steps:
