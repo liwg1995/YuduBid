@@ -78,7 +78,10 @@ namespace YuduBid.Installer
             Closed += (s,e) => view.Dispose();
             Loaded += async (s,e) => {
                 try { await Initialize(); }
-                catch (Exception error) { Log(error); Exit(2); }
+                catch (Exception error) {
+                    Log($"WebView2: initialization failed ({error.GetType().Name}, 0x{error.HResult:X8})");
+                    Exit(2);
+                }
             };
         }
 
@@ -95,14 +98,51 @@ namespace YuduBid.Installer
             Dispatcher.BeginInvoke(new Action(() => Application.Current.Shutdown(code)));
         }
 
+        private static string PrepareWebViewProfile()
+        {
+            // NSIS owns the short-lived plug-in directory. WebView2 processes may outlive it.
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(local)) throw new DirectoryNotFoundException();
+            var profile = Path.Combine(local, "YuDuBid", "Installer", "WebView2");
+            // A pre-existing directory can still be unwritable. Check the actual browser
+            // subdirectory before starting the controller, which can show a native modal.
+            var data = Directory.CreateDirectory(Path.Combine(profile, "EBWebView"));
+            using (var probe = new FileStream(Path.Combine(data.FullName, Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                probe.WriteByte(1);
+                probe.Flush();
+                probe.Position = 0;
+                if (probe.ReadByte() != 1) throw new IOException("WebView2 profile probe failed");
+            }
+            return profile;
+        }
+
         private async Task Initialize()
         {
             var watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
-            watchdog.Tick += (s, e) => { watchdog.Stop(); if (!initialized) Exit(2); };
+            watchdog.Tick += (s, e) => {
+                watchdog.Stop();
+                if (!initialized) { Log("WebView2: initialization timed out"); Exit(2); }
+            };
             watchdog.Start();
+            Log("WebView2: checking local profile");
+            var profile = await Task.Run(PrepareWebViewProfile);
+            if (exiting) return;
             var options = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = false };
-            var env = await CoreWebView2Environment.CreateAsync(null, SessionFile("profile"), options);
+            Log("WebView2: creating environment");
+            var env = await CoreWebView2Environment.CreateAsync(null, profile, options);
+            if (exiting) return;
+            // Policy or an environment variable can redirect the runtime to an untested folder.
+            if (!string.Equals(env.UserDataFolder.TrimEnd('\\'), profile, StringComparison.OrdinalIgnoreCase))
+            {
+                Log("WebView2: profile redirected, using classic installer");
+                Exit(2);
+                return;
+            }
+            Log("WebView2: creating controller");
             await view.EnsureCoreWebView2Async(env);
+            if (exiting) return;
             var web = view.CoreWebView2;
             web.Settings.AreDevToolsEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false;
@@ -117,6 +157,7 @@ namespace YuduBid.Installer
             web.PermissionRequested += (s,e) => e.State = CoreWebView2PermissionState.Deny;
             web.DownloadStarting += (s,e) => e.Cancel = true;
             web.ProcessFailed += (s,e) => {
+                Log("WebView2: " + e.ProcessFailedKind);
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
                     e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Exit(2);
             };
@@ -134,6 +175,7 @@ namespace YuduBid.Installer
                             if (initialized) return;
                             initialized = true;
                             watchdog.Stop();
+                            Log("WebView2: ready");
                             Activate();
                             view.Focus();
                             session.Ready();
