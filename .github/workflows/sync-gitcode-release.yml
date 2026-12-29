@@ -21,6 +21,8 @@ permissions:
 jobs:
   sync:
     runs-on: [self-hosted, atomgit-upload]
+    outputs:
+      manifest: ${{ steps.sync.outputs.publish_manifest }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +47,7 @@ jobs:
             (cd release-assets && shasum -a 256 -c *-sha256.txt)
           fi
       - name: Sync GitCode Release
+        id: sync
         env:
           ATOMGIT_ACCESS_TOKEN: ${{ secrets.ATOMGIT_ACCESS_TOKEN }}
           ATOMGIT_OWNER: ${{ vars.ATOMGIT_OWNER }}
@@ -54,6 +57,23 @@ jobs:
           GITCODE_CHECKSUMS_ONLY: ${{ inputs.checksums_only }}
           GITCODE_REPAIR_ASSET: ${{ inputs.repair_asset }}
         run: node .github/scripts/sync-gitcode-release.mjs release-assets
+      - uses: actions/upload-artifact@v4
+        if: steps.sync.outputs.publish_manifest == 'true'
+        with:
+          name: signed-update
+          path: release-assets/latest.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Remove downloaded release assets
         if: always()
         run: python3 .github/scripts/cleanup-release-assets.py
+
+  publish-manifest:
+    needs: sync
+    if: needs.sync.outputs.manifest == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-update-manifest.yml
+    with:
+      tag_name: ${{ inputs.tag_name }}

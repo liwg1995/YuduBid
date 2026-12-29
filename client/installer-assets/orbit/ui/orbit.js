@@ -495,6 +495,7 @@
   let mode = 'waiting',
     dialog = null,
     config,
+    upgrading = false,
     canCancel = false,
     pauseRequested = false;
   const dir = $('location input'),
@@ -506,14 +507,29 @@
     close = $('close'),
     back = $('back'),
     save = $('save'),
-    status = $('status');
+    status = $('status'),
+    action = $('action');
+  function setUninstalling(active, title) {
+    if (active === percent.hidden) return;
+    percent.hidden = cancel.hidden = active;
+    if (active) {
+      action.textContent = title;
+      track.setAttribute('aria-valuetext', title);
+    } else {
+      action.textContent = upgrading ? '正在升级' : '正在安装';
+      track.removeAttribute('aria-valuetext');
+    }
+  }
   function show(next) {
     mode = box.dataset.mode = next;
     cancelAnimationFrame(frame);
     $('start').hidden = mode !== 'ready';
     $('progress').hidden = mode !== 'run';
     $('end').hidden = !['done', 'affection'].includes(mode);
-    if (mode !== 'run') close.disabled = false;
+    if (mode !== 'run') {
+      setUninstalling(false);
+      close.disabled = false;
+    }
     if (!['ready', 'run'].includes(mode)) stopFeatures();
   }
   function hideDialog() {
@@ -541,13 +557,13 @@
     dir.value = config.path;
     desktop.checked = config.desktop;
     warning.hidden = true;
-    showDialog('config', '自定义安装', '', '确认', '返回');
+    showDialog('config', upgrading ? '升级选项' : '自定义安装', '', '确认', '返回');
   }
   function setCancellable(enabled) {
     canCancel = enabled;
     if (!enabled) pauseRequested = false;
     cancel.disabled = close.disabled = !enabled || pauseRequested;
-    cancel.textContent = pauseRequested ? '正在暂停…' : '取消安装';
+    cancel.textContent = pauseRequested ? '正在暂停…' : upgrading ? '取消升级' : '取消安装';
   }
   function requestClose() {
     if (box.inert && mode !== 'opening' && mode !== 'waiting') return;
@@ -585,12 +601,13 @@
     post('install', config);
   }
   function progress(data) {
-    if (mode !== 'run' || dialog === 'cancel') return;
-    if (typeof data.status === 'string' && data.status && data.status !== status.textContent)
-      status.textContent = data.status;
-    setCancellable(data.cancellable === true);
-    if (!Number.isFinite(data.percent)) return;
-    target = Math.max(target, Math.min(99, data.percent) / 100);
+    if (mode !== 'run' || dialog === 'cancel' || !Number.isFinite(data.percent) || data.percent / 100 < target) return;
+    const uninstalling = data.uninstalling === true;
+    setUninstalling(uninstalling, data.status);
+    const message = uninstalling ? '卸载完成后将自动安装新版本' : data.status;
+    if (typeof message === 'string' && message && message !== status.textContent) status.textContent = message;
+    setCancellable(!uninstalling && data.cancellable === true);
+    target = Math.min(99, data.percent) / 100;
     fitRotation();
     if (!motion) {
       paint(target);
@@ -613,7 +630,7 @@
     const retry = !launching && data.retryable === true;
     showDialog(
       retry ? 'retry' : 'error',
-      launching ? '启动失败' : '安装失败',
+      launching ? '启动失败' : upgrading ? '升级失败' : '安装失败',
       data.message || '操作未完成，请重新打开安装程序。',
       retry ? '返回设置' : '关闭',
       retry ? '退出安装' : ''
@@ -682,13 +699,18 @@
         if (mode !== 'waiting') return;
         mode = 'opening';
         config = { path: data.path, desktop: data.desktop === true };
-        if (data.machine) {
+        upgrading = data.upgrade === true || data.machine === true;
+        if (upgrading) {
           $('go').firstChild.textContent = '立即升级';
           $('custom').firstChild.textContent = '升级选项';
+          action.textContent = '正在升级';
+          $('end h2').textContent = '升级完成';
           $('classic').textContent = '高级安装（更改安装方式）';
           dir.readOnly = true;
           $('browse').disabled = true;
-          document.querySelector('label[for="directory"]').textContent = '安装位置（所有用户，升级需要管理员授权）';
+          document.querySelector('label[for="directory"]').textContent = data.machine
+            ? '安装位置（所有用户，升级需要管理员授权）'
+            : '安装位置（升级时沿用原目录）';
         }
         document.title = data.productName + '安装程序';
         document.getElementById('product').textContent = data.productName;
@@ -710,7 +732,8 @@
         if (mode !== 'run' || !pauseRequested) return;
         pauseRequested = false;
         cancelAnimationFrame(frame);
-        showDialog('cancel', '退出安装？', '安装尚未完成。', '退出安装', '继续安装');
+        if (upgrading) showDialog('cancel', '退出升级？', '升级尚未完成。', '退出升级', '继续升级');
+        else showDialog('cancel', '退出安装？', '安装尚未完成。', '退出安装', '继续安装');
         break;
       case 'done':
         arrive();

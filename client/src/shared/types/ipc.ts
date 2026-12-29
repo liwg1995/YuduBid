@@ -84,6 +84,8 @@ export interface LatestReleaseInfo {
   body: string;
   published_at: string;
   html_url: string;
+  manifest?: boolean;
+  history?: Array<Pick<LatestReleaseInfo, 'version' | 'name' | 'body' | 'published_at'>>;
   download_url?: string;
   download_name?: string;
   platform?: string;
@@ -102,6 +104,7 @@ export interface LatestReleaseInfo {
 
 export interface ReleaseInstallerDownloadResult {
   success: boolean;
+  retryAt?: number;
   source?: Exclude<UpdateSource, 'auto'>;
   downloaded?: boolean;
   canceled?: boolean;
@@ -535,13 +538,14 @@ export interface YuDuBidBridge {
   platform: string;
   getVersion: () => Promise<string>;
   setAppIcon: (name: AppIconName) => Promise<boolean>;
+  setWindowTheme: (source: 'dark' | 'light' | 'system') => Promise<boolean>;
   getLatestVersion: (source?: UpdateSource) => Promise<LatestReleaseInfo>;
   getReleaseHistory: (source: Exclude<UpdateSource, 'auto'>) => Promise<Array<Pick<LatestReleaseInfo, 'version' | 'name' | 'body' | 'published_at'>>>;
   openLogDirectory: () => Promise<{ success: boolean; message?: string }>;
   openExternal: (url: string) => Promise<{ success: boolean; message?: string }>;
-  downloadReleaseInstaller: (source?: UpdateSource) => Promise<ReleaseInstallerDownloadResult>;
+  downloadReleaseInstaller: (source?: UpdateSource, expectedVersion?: string) => Promise<ReleaseInstallerDownloadResult>;
   cancelReleaseInstallerDownload: () => Promise<{ success: boolean; canceled?: boolean; message?: string }>;
-  installDownloadedRelease: () => Promise<{ success: boolean; message?: string }>;
+  installDownloadedRelease: () => Promise<{ success: boolean; message?: string; redownload?: boolean }>;
   showDownloadedRelease: () => Promise<{ success: boolean; path?: string; fileName?: string; version?: string; message?: string }>;
   onUpdateProgress: (callback: (event: UpdateProgressEvent) => void) => () => void;
   storage: {

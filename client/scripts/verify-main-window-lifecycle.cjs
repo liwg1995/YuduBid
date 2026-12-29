@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 
-async function verifyWindow(platform, argv, expectTransition) {
+async function verifyWindow(platform, argv, expectTransition, cachedTheme) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-window-lifecycle-'));
   const windows = [];
   let quitCount = 0;
@@ -15,6 +15,8 @@ async function verifyWindow(platform, argv, expectTransition) {
   class MockWindow extends EventEmitter {
     constructor(options) {
       super();
+      const expectedTheme = platform === 'win32' ? cachedTheme || 'dark' : 'system';
+      assert.equal(electron.nativeTheme.themeSource, expectedTheme, '创建窗口前应恢复对应平台的标题栏主题');
       this.visible = options.show !== false;
       windows.push(this);
       this.webContents = new EventEmitter();
@@ -75,6 +77,7 @@ async function verifyWindow(platform, argv, expectTransition) {
   const requireMock = (name) => mocks[name] || requireFromMain(name);
 
   try {
+    if (cachedTheme) fs.writeFileSync(path.join(userDataDir, 'window-theme.txt'), cachedTheme, 'utf8');
     vm.runInNewContext(source, {
       require: requireMock,
       __dirname: path.dirname(modulePath),
@@ -109,6 +112,35 @@ async function verifyWindow(platform, argv, expectTransition) {
     const log = fs.readFileSync(path.join(userDataDir, 'logs', dayDirectory, 'info.log'), 'utf8');
     assert.match(log, /"event":"main-window-closed","remainingWindows":1/);
     assert.match(log, /"event":"before-quit","remainingWindows":1/);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+}
+
+function verifyWindowTheme() {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-window-theme-'));
+  const app = { getPath: () => userDataDir };
+  const logger = { info() {}, warning: assert.fail };
+  const nativeTheme = { themeSource: 'system', get shouldUseDarkColors() { return this.themeSource === 'dark'; } };
+  const platform = { platform: 'win32' };
+  const service = { exports: {} };
+  try {
+    const filename = require.resolve('../electron/services/windowThemeService.cjs');
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module: service, process: platform, require }, { filename });
+    const { readWindowTheme, setWindowTheme } = service.exports;
+    fs.writeFileSync(path.join(userDataDir, 'window-theme.txt'), 'invalid', 'utf8');
+    assert.equal(readWindowTheme(app, logger), 'dark');
+    for (const source of ['dark', 'light', 'dark', 'system']) {
+      assert.equal(setWindowTheme(app, nativeTheme, source, logger), source === 'dark');
+      assert.equal(nativeTheme.themeSource, source);
+      assert.equal(readWindowTheme(app, logger), source);
+    }
+    setWindowTheme(app, nativeTheme, 'invalid', logger);
+    assert.equal(nativeTheme.themeSource, 'system');
+    platform.platform = 'darwin';
+    setWindowTheme(app, nativeTheme, 'dark', logger);
+    assert.equal(nativeTheme.themeSource, 'system');
+    assert.equal(readWindowTheme(app, logger), 'system');
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
@@ -180,14 +212,15 @@ async function verifyTransition(scenario) {
 
 async function main() {
   const installer = ['app.exe', '--yudubid-orbit-launch'];
+  verifyWindowTheme();
   await verifyWindow('win32', ['app.exe'], false);
-  await verifyWindow('win32', ['app.exe', '--updated'], false);
-  await verifyWindow('win32', installer, true);
-  await verifyWindow('darwin', installer, false);
+  await verifyWindow('win32', ['app.exe', '--updated'], false, 'light');
+  await verifyWindow('win32', installer, true, 'system');
+  await verifyWindow('darwin', installer, false, 'dark');
   for (const scenario of ['system', 'preference', 'error', 'unsupported', 'interrupt', 'complete']) {
     await verifyTransition(scenario);
   }
-  console.log('主窗口关闭、单实例与安装启动入口验证通过');
+  console.log('主窗口主题、关闭、单实例与安装启动入口验证通过');
 }
 
 main().catch((error) => {

@@ -28,6 +28,8 @@
   !define isNoDesktopShortcut '"" OrbitSkipShortcut ""'
 
   !macro customHeader
+    !include "${PROJECT_DIR}\installer-assets\orbit\shortcut-icons.nsh"
+
     ; These two callbacks run in the original user process. No UI files,
     ; paths or launch commands are ever supplied to the elevated installer.
     Function orbitStage
@@ -180,6 +182,7 @@
       IfFileExists "$appExe" 0 orbitIncomplete
       IfFileExists "$INSTDIR\resources\app.asar" 0 orbitIncomplete
       IfFileExists "$INSTDIR\${UNINSTALL_FILENAME}" 0 orbitIncomplete
+      Call orbitRefreshInstalledIcons
       ${If} $orbitActive == "machine"
         !insertmacro UAC_AsUser_Call Function orbitInstalledAsAdmin 0
       ${Else}
@@ -191,6 +194,9 @@
         Quit
       orbitFinished:
         ClearErrors
+    ${Else}
+      ; Stock UI and command-line installs share the same post-install hook.
+      Call orbitRefreshInstalledIcons
     ${EndIf}
   !macroend
 !endif

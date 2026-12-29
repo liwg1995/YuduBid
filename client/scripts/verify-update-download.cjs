@@ -77,6 +77,7 @@ async function checkDownload(root) {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   global.fetch = async (url, { signal }) => {
+    if (url.endsWith('/latest.json')) return new Response(null, { status: 404 });
     if (url.startsWith('https://api.')) {
       if (hold === 'metadata') return waitForCancel(signal);
       const github = url.includes('github.com');
@@ -85,12 +86,13 @@ async function checkDownload(root) {
       return Response.json([{ tag_name: 'v1.2.3', assets: files.map(n => asset(n, github)) }]);
     }
     if (url.endsWith('.txt')) {
-      if (hold === 'checksum' || (hold === 'fallback' && requests.length)) return waitForCancel(signal);
+      if (hold === 'checksum') return waitForCancel(signal);
       return new Response(names.map(name => sha + '  ' + name).join('\n'));
     }
     const source = url.startsWith('https://gitcode.com/') ? 'gitcode' : 'github';
     requests.push(source);
     if (source === 'gitcode' && (hold === 'fallback' || failure === 'mirror')) return new Response('', { status: 503 });
+    if (hold === 'fallback' && source === 'github') return waitForCancel(signal);
     if (hold === 'body') {
       return new Response(new ReadableStream({
         start(controller) { controller.enqueue(data.subarray(0, 4)); active.resolve(); },
@@ -112,7 +114,7 @@ async function checkDownload(root) {
     const result = await cancelReleaseInstallerDownload();
     assert(result.canceled, phase);
     assert((await task).canceled, phase);
-    assert.deepEqual(requests, ['metadata','checksum'].includes(phase) ? [] : ['gitcode']);
+    assert.deepEqual(requests, ['metadata','checksum'].includes(phase) ? [] : phase === 'fallback' ? ['gitcode', 'github'] : ['gitcode']);
     assertClean();
   }
   holdAt('last');

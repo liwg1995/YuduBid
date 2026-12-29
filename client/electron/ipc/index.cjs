@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { shouldIncludePrerelease } = require('../services/releaseMetadataService.cjs');
 const { fetchLatestReleaseInfo, fetchReleaseHistory } = require('../services/releaseCatalogService.cjs');
-const { BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const { setWindowTheme } = require('../services/windowThemeService.cjs');
 const { setAppIcon } = require('../services/appIconService.cjs');
 const { registerAiIpc } = require('./aiIpc.cjs');
 const { registerAgentIpc } = require('./agentIpc.cjs');
@@ -822,6 +823,10 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     if (event.senderFrame !== event.sender.mainFrame) return false;
     return setAppIcon(BrowserWindow.fromWebContents(event.sender), name);
   });
+  ipcMain.handle('app:set-window-theme', (event, source) => {
+    if (event.senderFrame !== event.sender.mainFrame || event.sender !== mainWindow.webContents) return false;
+    return setWindowTheme(app, nativeTheme, source, appLogger);
+  });
 
   ipcMain.handle('app:open-external', async (_event, url) => {
     const externalUrl = normalizeExternalUrl(url);
@@ -838,15 +843,17 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     }
   });
 
-  ipcMain.handle('app:get-latest-version', (_event, source) => fetchLatestReleaseInfo({ includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source }));
+  ipcMain.handle('app:get-latest-version', (_event, source) => fetchLatestReleaseInfo({
+    currentVersion: app.getVersion(), includePrerelease: shouldIncludePrerelease(app), logger: appLogger, source,
+  }));
   ipcMain.handle('app:get-release-history', (_event, source) => fetchReleaseHistory(source, shouldIncludePrerelease(app)));
   ipcMain.handle('app:open-log-directory', async () => {
     fs.mkdirSync(appLogger.directory, { recursive: true });
     const error = await shell.openPath(appLogger.directory);
     return error ? { success: false, message: error } : { success: true };
   });
-  ipcMain.handle('app:download-release-installer', (event, source) => downloadReleaseInstaller({
-    app, mainWindow, source, logger: appLogger,
+  ipcMain.handle('app:download-release-installer', (event, source, expectedVersion) => downloadReleaseInstaller({
+    app, mainWindow, source, expectedVersion, logger: appLogger,
     onProgress: (progress) => {
       if (!event.sender.isDestroyed()) event.sender.send('app:update-progress', progress);
     },

@@ -1,0 +1,41 @@
+name: Publish signed update manifest
+
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-update
+      - name: Attach verified manifest to the same GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          test "$(jq -r '.payload.tag' latest.json)" = "$TAG_NAME"
+          hash=$(sha256sum latest.json | cut -d' ' -f1)
+          manifest_digest() {
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG_NAME" \
+              --jq '.assets[] | select(.name=="latest.json") | (.digest // "missing")'
+          }
+          # 上传成功后若回读中断，重试只核对摘要，绝不覆盖已公开的同名附件。
+          digest=$(manifest_digest)
+          if [ -z "$digest" ]; then
+            gh release upload "$TAG_NAME" latest.json --repo "$GITHUB_REPOSITORY"
+            digest=$(manifest_digest)
+          fi
+          if [ "$digest" != "sha256:$hash" ]; then
+            echo "GitHub 更新清单摘要与签发文件不符" >&2
+            exit 1
+          fi

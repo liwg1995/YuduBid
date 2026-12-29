@@ -136,19 +136,19 @@ Use custom Word templates for new or expanded technical proposals and feasibilit
     <th width="500" valign="top">Projects and IP</th>
   </tr>
   <tr>
-    <td width="500" valign="top"><strong>Technical bids</strong><br>Extract scoring criteria, draft proposals and check for disqualification risks.</td>
-    <td width="500" valign="top"><strong>Official correspondence</strong><br>Draft notices, requests and reports from templates and check formatting.</td>
-    <td width="500" valign="top"><strong>Project management</strong><br>Track requirements, schedules, risks and payments.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/technical-bids.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Technical bids</strong><br>Extract scoring criteria, draft proposals and check for disqualification risks.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/official-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Official correspondence</strong><br>Draft notices, requests and reports from templates and check formatting.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/project-management.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Project management</strong><br>Track requirements, schedules, risks and payments.</td>
   </tr>
   <tr>
-    <td width="500" valign="top"><strong>Presales</strong><br>Clarify requirements, plan interviews and prepare feasibility reports.</td>
-    <td width="500" valign="top"><strong>Academic writing</strong><br>Organize literature reviews, map research methods and prepare for a defense.</td>
-    <td width="500" valign="top"><strong>Software copyright</strong><br>Prepare registration materials from source code and documentation.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/presales.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Presales</strong><br>Clarify requirements, plan interviews and prepare feasibility reports.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/academic-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Academic writing</strong><br>Organize literature reviews, map research methods and prepare for a defense.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/software-copyright.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Software copyright</strong><br>Prepare registration materials from source code and documentation.</td>
   </tr>
   <tr>
-    <td width="500" valign="top"><strong>Software development</strong><br>Break down tasks, preview interfaces and review deliverables.</td>
-    <td width="500" valign="top"><strong>Research proposals</strong><br>Check eligibility, draft each section and review supporting materials.</td>
-    <td width="500" valign="top"><strong>Patent drafting</strong><br>Identify innovations, research prior art and draft invention disclosures.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/software-development.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Software development</strong><br>Break down tasks, preview interfaces and review deliverables.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/research-proposals.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Research proposals</strong><br>Check eligibility, draft each section and review supporting materials.</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/patent.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Patent drafting</strong><br>Identify innovations, research prior art and draft invention disclosures.</td>
   </tr>
 </table>
 
@@ -168,7 +168,7 @@ For release signing, SignPath must validate the product name, company name, file
 
 ### Privacy policy
 
-Settings and workspaces stay on your device. The client does not send usage statistics, API keys or business documents to the maintainer. At startup and during manual update checks, the client queries [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) or [GitCode](https://docs.gitcode.com/docs/help/home/protocol/privacy-policy/) according to your settings. Automatic mode may contact both. Update services may receive your IP address and other request details.
+Settings and workspaces stay on your device. The client does not send usage statistics, API keys or business documents to the maintainer. Stable builds look for a signed manifest during startup and manual update checks. Automatic mode tries [GitCode](https://docs.gitcode.com/docs/help/home/protocol/privacy-policy/) first and falls back to [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Selecting GitHub limits checks and downloads to GitHub. Older releases without manifests and prereleases use the release APIs, with cross-checks in Automatic and GitCode modes. The app checks SHA-256 after downloading and again before installation. Update services may receive your IP address and other request details.
 
 When you use online models, document parsing or web search, the client sends the relevant provider the prompts, files, queries or credentials needed for the task. Review the provider’s privacy policy, confirm you have permission to submit the material and check network settings for local models.
 

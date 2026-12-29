@@ -11,6 +11,7 @@ import type { PluginNavigationTarget } from './shared/types/plugin';
 import { canNavigateToSection } from './shared/navigationBlocker';
 import { shouldReduceMotion } from './shared/motionPreference';
 import { getStoredUiAppearance, UI_APPEARANCE_CHANGE_EVENT, type UiAppearance } from './shared/uiAppearance';
+import { DISMISS_STARTUP_UPDATE_EVENT, dismissStartupUpdate, getStoredUpdateSource } from './shared/updateSource';
 import { compareReleaseVersions } from './shared/utils/releaseVersion.mjs';
 import './styles/startupUpdateNotice.css';
 
@@ -102,6 +103,7 @@ function App() {
   const [startupMessage, setStartupMessage] = useState('正在初始化本地配置...');
   const [startupDone, setStartupDone] = useState(false);
   const [updateReminder, setUpdateReminder] = useState<LatestReleaseInfo | null>(null);
+  const startupUpdateSource = useRef<UpdateSource | null>(null);
   const [updateDialogRequest, setUpdateDialogRequest] = useState<{ id: number; release: LatestReleaseInfo } | null>(null);
   const sectionVisibilityRef = useRef({ developerMode, featureModuleSettings });
 
@@ -112,16 +114,27 @@ function App() {
   useEffect(() => {
     if (!startupDone || !window.yibiao) return;
     let canceled = false;
-    const storedSource = window.localStorage.getItem('yibiao-update-source');
-    const source: UpdateSource = storedSource === 'github' || storedSource === 'gitcode' ? storedSource : 'auto';
+    const source = getStoredUpdateSource();
+    startupUpdateSource.current = source;
+    // 手动检测或切换渠道后，即使切回原渠道也不再接受这次启动检查。
+    const dismiss = () => {
+      startupUpdateSource.current = null;
+      setUpdateReminder(null);
+      setUpdateDialogRequest(null);
+    };
+    window.addEventListener(DISMISS_STARTUP_UPDATE_EVENT, dismiss);
     void Promise.all([window.yibiao.getVersion(), window.yibiao.getLatestVersion(source)])
       .then(([currentVersion, release]) => {
-        if (!canceled && release?.version && !release.syncPending && compareReleaseVersions(release.version, currentVersion) > 0) {
+        if (canceled || startupUpdateSource.current !== source || getStoredUpdateSource() !== source) return;
+        if (release?.version && !release.syncPending && compareReleaseVersions(release.version, currentVersion) > 0) {
           setUpdateReminder(release);
         }
       })
       .catch(() => undefined);
-    return () => { canceled = true; };
+    return () => {
+      canceled = true;
+      window.removeEventListener(DISMISS_STARTUP_UPDATE_EVENT, dismiss);
+    };
   }, [startupDone]);
 
   useEffect(() => {
@@ -264,7 +277,8 @@ function App() {
   const openUpdateDialog = useCallback(() => {
     if (!updateReminder) return;
     void canNavigateToSection('settings').then((allowed) => {
-      if (!allowed) return;
+      if (!allowed || startupUpdateSource.current !== getStoredUpdateSource()) return;
+      startupUpdateSource.current = null;
       setUpdateDialogRequest({ id: Date.now(), release: updateReminder });
       setActiveSection('settings');
       setUpdateReminder(null);
@@ -337,7 +351,7 @@ function App() {
             <p>可前往更新详情，确认后手动下载并安装。</p>
           </div>
           <div className="startup-update-notice-actions">
-            <button type="button" className="is-later" onClick={() => setUpdateReminder(null)}>稍后更新</button>
+            <button type="button" className="is-later" onClick={dismissStartupUpdate}>稍后更新</button>
             <button type="button" className="is-now" onClick={openUpdateDialog}>立刻更新</button>
           </div>
         </aside>

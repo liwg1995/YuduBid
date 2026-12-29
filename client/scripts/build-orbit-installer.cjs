@@ -11,6 +11,10 @@ async function buildInstaller(context) {
   }
   if (context && (context.electronPlatformName !== 'win32' ||
       !context.targets.some(target => target.name === 'nsis'))) return;
+  if (context) {
+    // Explorer 无法从 app.asar 中读取快捷方式图标。
+    await access(path.join(context.appOutDir, 'resources', 'app.asar.unpacked', 'assets', 'icon.ico'));
+  }
   const cwd = path.resolve(__dirname, '..');
   const out = path.join(cwd, 'release', 'orbit-host');
   const { stdout } = await execFile(process.env.YIBIAO_DOTNET || 'dotnet', [

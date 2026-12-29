@@ -8,10 +8,11 @@ const { shouldIncludePrerelease } = require('./releaseMetadataService.cjs');
 const { fetchLatestReleaseInfo, normalizeUpdateSource } = require('./releaseCatalogService.cjs');
 const { normalizeVersion } = require('../../src/shared/utils/releaseChannel.mjs');
 const { spawn } = require('node:child_process');
-const { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile } = require('../utils/updateIntegrity.cjs');
+const { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile, fetchReleaseFile } = require('../utils/updateIntegrity.cjs');
 
 const updateState = {
   releaseDownloadPromise: null,
+  downloadKey: '',
   releaseDownloadAbortController: null,
   releaseInstallerPath: '',
   releaseInstallerVersion: '',
@@ -71,6 +72,13 @@ function downloadFailure(message) {
   return { success: false, downloaded: false, message };
 }
 
+function pendingDownload(release) {
+  return {
+    ...downloadFailure(release.syncMessage),
+    ...(release.retryAt && { retryAt: release.retryAt, version: release.version }),
+  };
+}
+
 function localWriteFailure(error) {
   if (error.code === 'ENOSPC' || error.code === 'EDQUOT') return '磁盘空间不足，请清理空间后重新下载。';
   if (['EACCES', 'EPERM', 'EROFS', 'EBUSY'].includes(error.code)) return '安装包无法写入，请检查目录权限或关闭占用文件的程序。';
@@ -79,7 +87,12 @@ function localWriteFailure(error) {
 
 // 从版本校验开始管理整次下载。备用源、已有缓存的复核以及文件写入共用取消信号。
 function downloadReleaseInstaller(options = {}) {
-  if (updateState.releaseDownloadPromise) return updateState.releaseDownloadPromise;
+  const key = JSON.stringify([normalizeUpdateSource(options.source), options.expectedVersion, options.url, options.digest]);
+  if (updateState.releaseDownloadPromise) {
+    if (key === updateState.downloadKey) return updateState.releaseDownloadPromise;
+    return Promise.resolve(downloadFailure('另一项更新正在下载，请等待完成或取消后再试。'));
+  }
+  updateState.downloadKey = key;
   const controller = new AbortController();
   const { signal } = controller;
   updateState.releaseDownloadAbortController = controller;
@@ -92,6 +105,7 @@ function downloadReleaseInstaller(options = {}) {
     return downloadFailure(localWriteFailure(error) || normalizeUpdateErrorMessage(getErrorMessage(error)));
   }).finally(() => {
     updateState.releaseDownloadPromise = null;
+    updateState.downloadKey = '';
     updateState.releaseDownloadAbortController = null;
     setProgressBar(options.mainWindow, -1);
   });
@@ -101,28 +115,28 @@ function downloadReleaseInstaller(options = {}) {
 async function downloadLatest(options, signal) {
   const { app, logger } = options;
   const source = normalizeUpdateSource(options.source);
-  const check = candidate => fetchLatestReleaseInfo({
-    includePrerelease: shouldIncludePrerelease(app), logger, source: candidate, signal,
+  const checked = await fetchLatestReleaseInfo({
+    currentVersion: app.getVersion(), includePrerelease: shouldIncludePrerelease(app), logger, source, signal,
   });
-  const checked = await check(source);
   signal.throwIfAborted();
-  if (checked.syncPending) return downloadFailure(checked.syncMessage);
+  if (checked.syncPending) return pendingDownload(checked);
+  if (options.expectedVersion !== undefined && options.expectedVersion !== checked.version) {
+    return downloadFailure('最新版本已变化，请重新检测版本后下载。');
+  }
   if (compareReleaseVersions(checked.version, app.getVersion()) <= 0) {
     return downloadFailure('当前没有可升级的版本，请刷新更新状态。');
   }
-  const sources = source === 'auto' && checked.source === 'gitcode' ? ['gitcode', 'github'] : [checked.source];
+  const verified = checked.assets.find(item => item.browser_download_url === checked.download_url && item.name === checked.download_name);
+  if (!verified) return downloadFailure('未找到当前系统的官方安装包');
+  // 同一份已验证清单锁定两个地址。下载期间即使发布新版也不切换版本。
+  const sources = [[checked.source, verified]];
+  if (source === 'auto' && checked.source === 'gitcode' && checked.backup) sources.push(['github', checked.backup]);
   let failure;
-  for (const candidate of sources) {
+  for (const [candidate, asset] of sources) {
     signal.throwIfAborted();
     try {
-      const release = candidate === checked.source ? checked : await check(candidate);
-      signal.throwIfAborted();
-      if (release.syncPending) return downloadFailure(release.syncMessage);
-      if (release.version !== checked.version) return downloadFailure('两个更新渠道的版本已发生变化，请刷新状态后重试。');
-      const asset = release.assets.find(item => item.browser_download_url === release.download_url && item.name === release.download_name);
-      if (!asset) throw Error('未找到当前系统的官方安装包');
       const result = await downloadAsset({
-        ...options, url: asset.browser_download_url, fileName: asset.name, version: release.version,
+        ...options, url: asset.browser_download_url, fileName: asset.name, version: checked.version,
         size: asset.size, digest: asset.digest,
       }, signal);
       if (result.success) return { ...result, source: candidate };
@@ -167,21 +181,30 @@ async function downloadAsset(options, signal) {
   const tempPath = installerPath + '.download';
   fs.mkdirSync(updateDir, { recursive: true });
   setProgressBar(options.mainWindow, 0);
+  // 仅限制连接和连续无数据的时间，慢速但仍在传输的大文件可以继续。
+  const idle = new AbortController();
+  const transferSignal = AbortSignal.any([signal, idle.signal]);
+  const timer = setTimeout(() => idle.abort(), 30000);
   try {
-    const response = await fetch(url, {
-      headers: { Accept: 'application/octet-stream', 'User-Agent': 'YuDuBid-Client' }, signal,
-    });
+    const response = await fetchReleaseFile(url, transferSignal);
+    timer.refresh();
     signal.throwIfAborted();
     if (!response.ok || !response.body) {
       await response.body?.cancel().catch(() => {});
       return downloadFailure('下载安装包失败，服务器返回 ' + response.status);
     }
     const contentLength = Number(response.headers.get('content-length') || 0);
+    if (expectedSize > 0 && contentLength > 0 && expectedSize !== contentLength) {
+      await response.body.cancel().catch(() => {});
+      return downloadFailure('安装包下载不完整，文件长度与版本记录不符');
+    }
     const total = contentLength || expectedSize;
     const hash = crypto.createHash('sha256');
     let transferred = 0, lastEmitAt = 0, lastBytes = 0, lastSpeedAt = Date.now();
     const meter = new Transform({
       transform(chunk, _encoding, callback) {
+        timer.refresh();
+        if (total > 0 && transferred + chunk.length > total) return callback(new Error('安装包长度超出预期'));
         hash.update(chunk);
         transferred += chunk.length;
         const now = Date.now();
@@ -198,7 +221,7 @@ async function downloadAsset(options, signal) {
       },
     });
     // pipeline 同时接管打开、写入、关闭和网络错误，等待文件句柄关闭后再清理或改名。
-    await pipeline(Readable.fromWeb(response.body), meter, fs.createWriteStream(tempPath), { signal });
+    await pipeline(Readable.fromWeb(response.body), meter, fs.createWriteStream(tempPath), { signal: transferSignal });
     signal.throwIfAborted();
     if ((expectedSize > 0 && transferred !== expectedSize) || (contentLength > 0 && transferred !== contentLength)) {
       return downloadFailure('安装包下载不完整，请重新下载');
@@ -215,7 +238,11 @@ async function downloadAsset(options, signal) {
       percent: 100, transferred, total: total || transferred, bytesPerSecond: 0, fileName: installerName, version,
     });
     return createReleaseDownloadResult(version, installerPath, installerName);
+  } catch (error) {
+    if (idle.signal.aborted && !signal.aborted) return downloadFailure('安装包下载超时，请切换渠道或稍后重试。');
+    throw error;
   } finally {
+    clearTimeout(timer);
     try {
       fs.rmSync(tempPath, { force: true });
     } catch (error) {
@@ -273,13 +300,13 @@ async function installDownloadedRelease(options = {}) {
   const installerPath = updateState.releaseInstallerPath;
 
   if (!installerPath || !fs.existsSync(installerPath)) {
-    return { success: false, message: '安装包尚未下载完成，请先下载更新' };
+    return { success: false, redownload: true, message: '未找到已下载的安装包，请重新下载' };
   }
 
   if (!updateState.releaseInstallerDigest || await hashFile(installerPath) !== updateState.releaseInstallerDigest) {
     updateState.releaseInstallerPath = '';
     updateState.releaseInstallerDigest = '';
-    return { success: false, message: '安装包完整性校验失败，请重新下载' };
+    return { success: false, redownload: true, message: '安装包完整性校验失败，请重新下载' };
   }
 
   if (process.platform === 'win32') {

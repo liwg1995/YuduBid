@@ -136,19 +136,19 @@ https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
     <th width="500" valign="top">项目与知识产权</th>
   </tr>
   <tr>
-    <td width="500" valign="top"><strong>技术标书</strong><br>提取评分点，编写方案，检查废标风险</td>
-    <td width="500" valign="top"><strong>公文写作</strong><br>按模板起草通知、请示和报告，检查格式</td>
-    <td width="500" valign="top"><strong>项目管理</strong><br>跟踪需求、排期、风险和回款</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/technical-bids.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>技术标书</strong><br>提取评分点，编写方案，检查废标风险</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/official-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>公文写作</strong><br>按模板起草通知、请示和报告，检查格式</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/project-management.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>项目管理</strong><br>跟踪需求、排期、风险和回款</td>
   </tr>
   <tr>
-    <td width="500" valign="top"><strong>售前工作台</strong><br>梳理需求，准备调研提纲和可研报告</td>
-    <td width="500" valign="top"><strong>论文导师</strong><br>整理综述，绘制技术路线图，准备答辩</td>
-    <td width="500" valign="top"><strong>软件著作</strong><br>从源码和文档整理软著申请材料</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/presales.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>售前工作台</strong><br>梳理需求，准备调研提纲和可研报告</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/academic-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>论文导师</strong><br>整理综述，绘制技术路线图，准备答辩</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/software-copyright.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>软件著作</strong><br>从源码和文档整理软著申请材料</td>
   </tr>
   <tr>
-    <td width="500" valign="top"><strong>软件工厂</strong><br>拆分开发任务，预览界面，复核交付成果</td>
-    <td width="500" valign="top"><strong>课题申报</strong><br>核对申报要求，分栏撰写并检查材料</td>
-    <td width="500" valign="top"><strong>国家专利</strong><br>提炼创新点，辅助查新和撰写交底书</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/software-development.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>软件工厂</strong><br>拆分开发任务，预览界面，复核交付成果</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/research-proposals.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>课题申报</strong><br>核对申报要求，分栏撰写并检查材料</td>
+    <td width="500" valign="top"><img src="./docs/images/workspaces/patent.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>国家专利</strong><br>提炼创新点，辅助查新和撰写交底书</td>
   </tr>
 </table>
 
@@ -168,7 +168,7 @@ Windows x64 [主程序](./.github/signpath/windows-app.xml) 和 [NSIS 安装包]
 
 ### Privacy policy / 隐私政策
 
-配置和工作区保存在本机。客户端不向项目维护者上报使用统计、API 密钥或业务文档。启动时和手动检查更新时，客户端会按设置查询 [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) 或 [GitCode](https://docs.gitcode.com/docs/help/home/protocol/privacy-policy/)，自动模式可能访问两者。更新服务可接收 IP 地址等请求信息。
+配置和工作区保存在本机。客户端不向项目维护者上报使用统计、API 密钥或业务文档。启动和手动检查更新时，正式版优先读取签名更新清单。自动模式优先访问 [GitCode](https://docs.gitcode.com/docs/help/home/protocol/privacy-policy/)，失败时尝试 [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)。手选 GitHub 后，检查和下载都只访问 GitHub。没有清单的旧版本和预发布版本沿用原有的发布接口，自动和 GitCode 模式会核对两端产物。应用内下载完成和安装前均校验 SHA-256。更新服务可接收 IP 地址等请求信息。
 
 使用在线模型、文档解析或联网检索时，客户端会向相应服务商发送任务所需的提示词、文件、查询内容或认证信息。请先查阅服务商的隐私政策，确认有权提交相关材料，并检查本地模型服务的联网设置。
 

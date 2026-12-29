@@ -25,6 +25,11 @@ namespace YuduBid.Installer
         private readonly TaskCompletionSource<bool> terminated = new TaskCompletionSource<bool>();
         private TaskCompletionSource<bool> resume;
         private int last = -1;
+        private bool removingOldVersion;
+        private bool IsUpgrade => machine || ExistingApp(DefaultPath);
+
+        private bool ExistingApp(string dir) => File.Exists(Path.Combine(dir, Product + ".exe")) &&
+            File.Exists(Path.Combine(dir, "Uninstall " + Product + ".exe"));
 
         internal InstallSession(string[] args, Action<object> send, Action<int> exit)
         {
@@ -42,12 +47,14 @@ namespace YuduBid.Installer
 
         internal async void Ready()
         {
-            send(new { type = "init", path = DefaultPath, version, desktop = true, productName = Product, machine });
+            send(new { type = "init", path = DefaultPath, version, desktop = true, productName = Product,
+                machine, upgrade = IsUpgrade });
             while (phase != Phase.Closed && !installer.HasExited) await Task.Delay(300);
             if (phase == Phase.Closed) return;
             if (phase == Phase.Installing)
             {
-                Error(machine ? "升级未完成。请确认 Windows 管理员授权和磁盘空间后重试。" :
+                Error(removingOldVersion ? $"卸载旧版本时升级中断。请确认「{Product}」已退出，再重新运行安装程序。" :
+                    machine ? "升级未完成。请确认 Windows 管理员授权和磁盘空间后重试。" :
                     "安装程序提前结束，请检查磁盘空间和目录权限后重试。", false);
                 await Task.WhenAny(terminated.Task, Task.Delay(15000));
             }
@@ -117,11 +124,13 @@ namespace YuduBid.Installer
             send(new { type = "error", message, retryable });
         }
 
-        private void Progress(int percent, string status)
+        private void Progress(int percent, string status, bool uninstalling = false)
         {
-            if (percent <= last || phase == Phase.Closed || phase == Phase.Paused) return;
+            if (percent <= last || (phase != Phase.Preparing && phase != Phase.Installing)) return;
+            if (uninstalling != removingOldVersion) Log(status);
+            removingOldVersion = uninstalling;
             last = percent;
-            send(new { type = "progress", percent, status, cancellable = phase == Phase.Preparing });
+            send(new { type = "progress", percent, status, cancellable = phase == Phase.Preparing, uninstalling });
         }
 
         private string Validate(string path)
@@ -146,10 +155,8 @@ namespace YuduBid.Installer
                 reservations.GroupBy(item => Path.GetPathRoot(item.dir), StringComparer.OrdinalIgnoreCase)
                     .Any(group => new DriveInfo(group.Key).AvailableFreeSpace < group.Sum(item => item.bytes)))
                 throw new ArgumentException("请检查安装盘与系统临时目录的可用空间，并选择本地固定磁盘。");
-            bool ExistingApp(string dir) => File.Exists(Path.Combine(dir, Product + ".exe")) &&
-                File.Exists(Path.Combine(dir, "Uninstall " + Product + ".exe"));
             bool same = string.Equals(path, DefaultPath, StringComparison.OrdinalIgnoreCase);
-            if (!same && (machine || ExistingApp(DefaultPath)))
+            if (!same && IsUpgrade)
                 throw new ArgumentException("升级时请保留原安装位置。如需更改，请使用传统安装向导。");
             if (File.Exists(path) || (Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any() &&
                 !(same && ExistingApp(path))))
@@ -224,7 +231,8 @@ namespace YuduBid.Installer
                 if (!desktop) File.WriteAllText(SessionFile("no-shortcut"), "");
                 // From here NSIS may already have removed the previous version. Never interrupt it.
                 phase = Phase.Installing;
-                Progress(30, machine ? "正在准备升级，请留意 Windows 授权提示" : "正在准备写入程序文件");
+                Progress(30, machine ? "正在准备升级，请留意 Windows 授权提示" :
+                    IsUpgrade ? "正在准备升级文件" : "正在准备安装文件");
                 File.WriteAllText(SessionFile("commit"), "");
                 await MonitorInstall(path);
             }
@@ -267,12 +275,23 @@ namespace YuduBid.Installer
                 {
                     staging = File.ReadAllText(SessionFile("stage.txt"), Encoding.Unicode);
                     awaitingElevation = false;
-                    Progress(32, "正在准备升级文件");
+                    Progress(31, "正在准备升级文件");
                 }
-                long bytes = await Task.Run(() => Bytes(staging));
+                // NSIS keeps old-uninstaller.exe after ExecWait. The new package or its
+                // extraction directory takes precedence, including in the UAC child's session.
+                bool extracting = Directory.Exists(staging);
+                if (last < 33)
+                {
+                    string session = Path.GetDirectoryName(staging);
+                    if (extracting || File.Exists(Path.Combine(session, "app-64.7z")))
+                        Progress(33, "正在准备解压程序文件");
+                    else if (!removingOldVersion && File.Exists(Path.Combine(session, "old-uninstaller.exe")))
+                        Progress(32, "正在卸载旧版本", uninstalling: true);
+                }
+                long bytes = extracting ? await Task.Run(() => Bytes(staging)) : 0;
                 if (bytes > 0)
                 {
-                    Progress(33 + (int)(45 * Math.Min(bytes, unpacked) / unpacked), "正在解压程序文件");
+                    Progress(34 + (int)(44 * Math.Min(bytes, unpacked) / unpacked), "正在解压程序文件");
                     if (bytes >= unpacked * .98)
                     {
                         long written = await Task.Run(() => Bytes(target));

@@ -1,5 +1,7 @@
 import { gitcodeReleaseStatus } from './publish-release.mjs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, stat, writeFile, appendFile } from 'node:fs/promises';
+import { buildPayload, checkPublishedManifest, signManifest } from './update-manifest.mjs';
+import { loadSigningKey } from './update-signing.mjs';
 import { basename, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -109,6 +111,74 @@ async function fetchGithubRelease() {
   return release;
 }
 
+// 附件上传成功后，公开下载地址可能暂时还没更新。只重试读取，不重复上传或签发。
+async function readPublicAsset(name, read, attempts = 3) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if (attempt === attempts) throw new Error(`GitCode 公开附件校验失败 ${name}: ${error.message}`);
+      await delay(attempt * 3000);
+    }
+  }
+}
+
+async function publishManifest(release, checksums, uploaded) {
+  if (githubRepository.toLowerCase() !== 'liwg1995/yudubid' || repoPath.toLowerCase() !== 'oleime/yudubid') {
+    throw new Error('签名清单仅适用于指定的官方发布仓库');
+  }
+  const payload = buildPayload(release, checksums);
+  for (const asset of payload.assets) {
+    if (!uploaded.has(asset.name)) throw new Error('GitCode 未返回安装包 ' + asset.name);
+    await readPublicAsset(asset.name, async () => {
+      const response = await fetch(asset.gitcode, { method: 'HEAD', signal: AbortSignal.timeout(20000) });
+      if (response.status !== 200 || Number(response.headers.get('content-length')) !== asset.size) {
+        throw new Error('GitCode 公开安装包长度核对失败 ' + asset.name);
+      }
+    });
+  }
+  const github = release.assets.find(asset => asset.name === 'latest.json');
+  const gitcode = uploaded.get('latest.json');
+  const mirrorUrl = 'https://gitcode.com/' + repoPath + '/releases/download/' + encodeURIComponent(tag) + '/latest.json';
+  async function readMirror() {
+    const response = await fetch(mirrorUrl, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('无法读取 GitCode 更新清单');
+    return Buffer.from(await response.arrayBuffer());
+  }
+  let bytes;
+  if (gitcode) {
+    bytes = await readPublicAsset('latest.json', readMirror);
+  } else if (github) {
+    const response = await fetch(github.browser_download_url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('无法读取 GitHub 更新清单');
+    bytes = Buffer.from(await response.arrayBuffer());
+  } else {
+    let history = [];
+    try {
+      const response = await fetch('https://api.github.com/repos/' + githubRepository + '/releases?per_page=12', {
+        headers: { Authorization: 'Bearer ' + githubToken, 'User-Agent': 'YuDuBid-Release-Sync' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) history = await response.json();
+    } catch { console.warn('历史版本暂不可用，清单将只包含本次发布说明'); }
+    bytes = signManifest(payload, history, loadSigningKey());
+  }
+  checkPublishedManifest(bytes, payload);
+  if (github && github.digest !== 'sha256:' + createHash('sha256').update(bytes).digest('hex')) {
+    throw new Error('GitHub 与 GitCode 的签名清单不一致');
+  }
+  const file = join(directory, 'latest.json');
+  await writeFile(file, bytes);
+  if (!gitcode) {
+    await uploadAsset(file);
+    await readPublicAsset('latest.json', async () => {
+      if (!bytes.equals(await readMirror())) throw new Error('GitCode 更新清单回读校验失败');
+    });
+  }
+  if (!github && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'publish_manifest=true\n', 'utf8');
+  console.log('GitCode 签名更新清单已验证 ' + tag);
+}
+
 async function main() {
   const githubRelease = await fetchGithubRelease();
   if (githubRelease.tag_name !== tag) throw new Error(`GitHub Release tag does not match ${tag}`);
@@ -124,6 +194,8 @@ async function main() {
   }
 
   const assets = new Map((githubRelease.assets || []).map((asset) => [asset.name, asset]));
+  // 清单只在两端附件核验通过后单独处理，不能混入原始安装包同步或单文件修复。
+  assets.delete('latest.json');
   const version = tag.replace(/^[vV]/, '');
   const checksums = ['Windows', 'macOS'].map((platform) => {
     const name = `YuDuBid-${version}-${platform}-sha256.txt`;
@@ -208,24 +280,23 @@ async function main() {
       throw new Error(`GitCode asset is missing or has the wrong size: ${basename(file)}`);
     }
   }
-  await request(releasePath, { method: 'PATCH', body: JSON.stringify({ ...releaseInfo, release_status: gitcodeReleaseStatus(githubRelease, checksumsOnly, release.release_status) }) });
+  const status = gitcodeReleaseStatus(githubRelease, checksumsOnly, release.release_status);
+  await request(releasePath, { method: 'PATCH', body: JSON.stringify({ ...releaseInfo, release_status: status }) });
+  const verified = new Map();
   for (const asset of checksums) {
     const url = `https://gitcode.com/${repoPath}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(asset.name)}`;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const bytes = Buffer.from(await response.arrayBuffer());
-        const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-        if (digest !== asset.digest.toLowerCase()) throw new Error('SHA-256 differs from GitHub');
-        console.log(`Verified public GitCode checksum: ${asset.name}`);
-        break;
-      } catch (error) {
-        if (attempt === 5) throw new Error(`GitCode checksum unavailable or invalid: ${asset.name}: ${error.message}`);
-        await delay(attempt * 3000);
-      }
-    }
+    const bytes = await readPublicAsset(asset.name, async () => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = Buffer.from(await response.arrayBuffer());
+      const digest = `sha256:${createHash('sha256').update(data).digest('hex')}`;
+      if (digest !== asset.digest.toLowerCase()) throw new Error('SHA-256 differs from GitHub');
+      return data;
+    }, 5);
+    verified.set(asset.name, bytes);
+    console.log(`Verified public GitCode checksum: ${asset.name}`);
   }
+  if (status === 'latest') await publishManifest(githubRelease, verified, uploaded);
   console.log(`GitCode Release published: https://gitcode.com/${repoPath}/releases/${encodeURIComponent(tag)}`);
 }
 

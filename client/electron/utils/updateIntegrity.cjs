@@ -32,10 +32,30 @@ function parseSha256Digest(value) {
   return match ? match[1].toLowerCase() : '';
 }
 
+// 首个 URL 由内置清单地址或已核验的附件提供，后续跳转不得跨渠道或使用第三方代理。
+async function fetchReleaseFile(url, signal) {
+  const hosts = new URL(url).hostname === 'github.com'
+    ? ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com']
+    : ['gitcode.com', 'file.gitcode.com', 'file-cdn.gitcode.com'];
+  for (let redirects = 0; redirects <= 4; redirects++) {
+    const target = new URL(url);
+    if (!hosts.includes(target.hostname) || target.protocol !== 'https:' || target.username || target.password || target.port) break;
+    const response = await fetch(url, {
+      signal, redirect: 'manual', headers: { Accept: 'application/octet-stream', 'User-Agent': 'YuDuBid-Client' },
+    });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel().catch(() => {});
+    const location = response.headers.get('location');
+    if (!location) break;
+    url = new URL(location, url).href;
+  }
+  throw new Error('更新文件的下载地址跳转异常');
+}
+
 async function hashFile(filePath, signal) {
   const hash = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(filePath, { signal })) hash.update(chunk);
   return hash.digest('hex');
 }
 
-module.exports = { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile };
+module.exports = { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile, fetchReleaseFile };

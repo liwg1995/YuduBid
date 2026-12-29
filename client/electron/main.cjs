@@ -182,7 +182,7 @@ function createMainWindow(orbitLaunch = false) {
     minWidth: 1040,
     minHeight: 720,
     ...(orbitLaunch ? { show: false } : {}),
-    backgroundColor: '#f8fafd',
+    backgroundColor: process.platform === 'win32' && nativeTheme.shouldUseDarkColors ? '#080d18' : '#f8fafd',
     title: '禹都AI解决方案助手',
     ...(windowIconPath && fs.existsSync(windowIconPath) ? { icon: windowIconPath } : {}),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -238,7 +238,9 @@ function createMainWindow(orbitLaunch = false) {
 
 if (gotSingleInstanceLock) {
   app.whenReady().then(() => {
-    nativeTheme.themeSource = 'system';
+    nativeTheme.themeSource = process.platform === 'win32'
+      ? require('./services/windowThemeService.cjs').readWindowTheme(app, appLogger)
+      : 'system';
     migrateLegacyUserData();
     registerAssetProtocol();
     const orbitLaunch = process.platform === 'win32' && process.argv.includes('--yudubid-orbit-launch');

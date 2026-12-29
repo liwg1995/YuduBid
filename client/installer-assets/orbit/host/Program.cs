@@ -39,10 +39,12 @@ namespace YuduBid.Installer
             catch (Exception e) { Log(e); return 2; }
         }
 
-        internal static void Log(Exception e)
+        internal static void Log(Exception e) => Log(e.ToString());
+
+        internal static void Log(string message)
         {
             try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "orbit.log"),
-                DateTime.UtcNow.ToString("o") + " " + e + Environment.NewLine, System.Text.Encoding.UTF8); }
+                DateTime.UtcNow.ToString("o") + " " + message + Environment.NewLine, System.Text.Encoding.UTF8); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }

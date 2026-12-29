@@ -38,12 +38,16 @@ function icnsPng(data, type = 'ic08') {
   throw new Error(`ICNS 缺少 ${type} 图层`);
 }
 
-// 以半透明边界度量图案，忽略外发光，避免主题间因原始留白不同产生跳动。
-function visibleBounds(image) {
+function iconPixels(image) {
   const { width, height } = image;
   const ctx = createCanvas(width, height).getContext('2d');
   ctx.drawImage(image, 0, 0);
-  const pixels = ctx.getImageData(0, 0, width, height).data;
+  return ctx.getImageData(0, 0, width, height).data;
+}
+
+// 以半透明边界度量图案，忽略外发光，避免主题间因原始留白不同产生跳动。
+function visibleBounds(image, pixels = iconPixels(image)) {
+  const { width, height } = image;
   let left = width, top = height, right = 0, bottom = 0;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -58,29 +62,44 @@ function visibleBounds(image) {
   return { width: right - left, height: bottom - top, centerX: (left + right) / 2, centerY: (top + bottom) / 2 };
 }
 
+// 原图底色的 alpha 值接近但未达到 255，macOS 会套上灰色底板并缩小图案。
+// 只修正 ICNS 成品图层，保留圆角边缘的抗锯齿，不改变 Dock 或后续缩放的源图。
+function icnsFrame(canvas) {
+  const { width, height } = canvas;
+  const pixels = canvas.getContext('2d').getImageData(0, 0, width, height);
+  for (let i = 3; i < pixels.data.length; i += 4) {
+    if (pixels.data[i] >= 250) pixels.data[i] = 255;
+  }
+  const frame = createCanvas(width, height);
+  frame.getContext('2d').putImageData(pixels, 0, 0);
+  return frame.toBuffer('image/png');
+}
+
 // 这套图标略扁且圆角较大。最长边取 840，使 94 px 的 Dock 图标主体高约 76 px。
 async function macFrames(icns, main) {
   const source = await loadImage(icnsPng(icns, 'ic10'));
   const box = visibleBounds(source);
   const scale = 840 / Math.max(box.width, box.height);
   const frames = new Map();
+  let dock;
   let canvas = createCanvas(1024, 1024);
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 512 - box.centerX * scale, 512 - box.centerY * scale,
     source.width * scale, source.height * scale);
   // 逐级减半，避免直接大比例缩小造成弧线和半透明边缘的锯齿。
-  if (main) frames.set(1024, canvas.toBuffer('image/png'));
+  if (main) frames.set(1024, icnsFrame(canvas));
   for (const size of [512, 256, 128, 64, 32]) {
     const next = createCanvas(size, size);
     const target = next.getContext('2d');
     target.imageSmoothingQuality = 'medium';
     target.drawImage(canvas, 0, 0, size, size);
     canvas = next;
-    if (main || size === 256) frames.set(size, canvas.toBuffer('image/png'));
+    if (main) frames.set(size, icnsFrame(canvas));
+    if (size === 256) dock = canvas.toBuffer('image/png');
     if (!main && size === 256) break;
   }
-  return frames;
+  return { dock, frames };
 }
 
 function buildIcns(frames) {
@@ -104,8 +123,8 @@ async function importIcons(root) {
     const ico = fs.readFileSync(path.join(root, 'Window版', `${stem}.ico`));
     const icns = fs.readFileSync(path.join(root, 'MacOS版', `${stem}.icns`));
     files.set(`icons/mac/${name}.png`, icnsPng(icns));
-    const frames = await macFrames(icns, name === 'main');
-    files.set(`dock/${name}.png`, frames.get(256));
+    const { dock, frames } = await macFrames(icns, name === 'main');
+    files.set(`dock/${name}.png`, dock);
     if (name === 'main') {
       files.set('icon.ico', ico);
       files.set('yibiao_256.ico', ico);
@@ -129,4 +148,4 @@ if (require.main === module) importIcons(process.argv[2]).catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });
-module.exports = { names, icoPng, icnsPng, macSizes, visibleBounds };
+module.exports = { names, icoPng, icnsPng, macSizes, iconPixels, visibleBounds };

@@ -13,11 +13,30 @@ export function resolveUiTheme(preference: UiThemePreference): UiTheme {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'classic';
 }
 
-export function applyUiThemePreference(preference: UiThemePreference) {
-  const resolved = document.documentElement.dataset.uiAppearance === 'modern' ? 'dark' : resolveUiTheme(preference);
+function applyPalette(resolved: UiTheme) {
   document.documentElement.dataset.uiTheme = resolved;
-  document.documentElement.dataset.uiThemePreference = preference;
   document.documentElement.style.colorScheme = resolved === 'dark' ? 'dark' : 'light';
+}
+
+let nativeSource: 'dark' | 'light' | 'system' | undefined;
+
+export function applyUiThemePreference(preference: UiThemePreference) {
+  const modern = document.documentElement.dataset.uiAppearance === 'modern';
+  document.documentElement.dataset.uiThemePreference = preference;
+  applyPalette(modern ? 'dark' : resolveUiTheme(preference));
+
+  const bridge = window.yibiao;
+  if (bridge?.platform !== 'win32' || !bridge.setWindowTheme) return;
+  // Electron 的强制深浅色也会影响 matchMedia。跟随系统时必须先解除强制设置。
+  const source = modern || preference === 'dark' ? 'dark' : preference === 'system' ? 'system' : 'light';
+  if (nativeSource === source) return;
+  nativeSource = source;
+  void bridge.setWindowTheme(source).then(dark => {
+    if (source === 'system' && nativeSource === source) applyPalette(dark ? 'dark' : 'classic');
+  }).catch(error => {
+    if (nativeSource === source) nativeSource = undefined;
+    console.warn('同步 Windows 标题栏主题失败', error);
+  });
 }
 
 export function getStoredUiThemePreference(): UiThemePreference {

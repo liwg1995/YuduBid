@@ -30,6 +30,17 @@ async function main() {
   await assert.rejects(fetcher('network'), /network/);
   await assert.rejects(fetcher('network'), /network/);
   assert.equal(calls, afterRate + 3);
+  mode = 'rate';
+  for (const delay of [120, 120, 240, 480, 900, 900]) {
+    await assert.rejects(fetcher('backoff'), error => error.retryAt === time + delay * 1000);
+    await assert.rejects(fetcher('backoff'), error => error.retryAt === time + delay * 1000);
+    time += delay * 1000;
+  }
+  mode = 'success';
+  await fetcher('backoff');
+  time += 300001;
+  mode = 'rate';
+  await assert.rejects(fetcher('backoff'), error => error.retryAt === time + 120000);
   mode = 'missing';
   await assert.rejects(fetcher('missing', undefined, 'gitcode'), error => error.syncPending === true);
   for (const retry of [null, 'invalid', '0', new Date(time + 90000).toUTCString()]) {
@@ -40,6 +51,12 @@ async function main() {
     assert.equal(count, 1);
   }
   const releases = [{tag_name:'v1.0.0'}];
+  const reset = Math.floor(time / 1000) + 600;
+  const denied = createReleaseJsonFetcher({ now: () => time, fetchImpl: async url => new Response(null, {
+    status: 403, headers: url === 'rate-limit' ? { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) } : {},
+  }) });
+  await assert.rejects(denied('rate-limit'), error => error.status === 429 && error.retryAt === reset * 1000);
+  await assert.rejects(denied('forbidden'), /403/);
   const channels = requests => readReleaseChannels(requests, false);
   const rate = () => Promise.reject(Object.assign(new Error('429'), {status:429,retryAt:time+60000}));
   for (const requests of [[rate(), releases], [releases, rate()], [rate(), rate()]]) {

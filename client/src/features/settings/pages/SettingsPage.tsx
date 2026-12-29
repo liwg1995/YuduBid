@@ -2,6 +2,7 @@ import TextModelRoutingSettings from '../components/TextModelRoutingSettings';
 import ModelPresetSettings, { modelPresetName } from '../components/ModelPresetSettings';
 import TextModelAdvancedSettings from '../components/TextModelAdvancedSettings';
 import { compareReleaseVersions } from '../../../shared/utils/releaseVersion.mjs';
+import { dismissStartupUpdate, getStoredUpdateSource, setStoredUpdateSource } from '../../../shared/updateSource';
 import ModelConnectionStatus from '../../../shared/ui/ModelConnectionStatus';
 import ModelNamePicker from '../components/ModelNamePicker';
 import ModelPresetEditor from '../components/ModelPresetEditor';
@@ -54,15 +55,10 @@ interface ReleaseDownloadState {
 }
 
 const SETTINGS_ACTIVE_TAB_KEY = 'yibiao-settings-active-tab';
-const UPDATE_SOURCE_KEY = 'yibiao-update-source';
 const DEFAULT_SETTINGS_TAB: SettingsTab = 'text-model';
+const officialReleasePage = 'https://github.com/liwg1995/YuduBid/releases/latest';
 const githubReleaseDownloadPattern = /^https:\/\/github\.com\/liwg1995\/YuduBid\/releases\/download\/[^/]+\/[^/?#]+$/i;
 const gitcodeReleaseDownloadPattern = /^https:\/\/gitcode\.com\/oleime\/YuduBid\/releases\/download\/[^/]+\/[^/?#]+$/i;
-
-function getStoredUpdateSource(): UpdateSource {
-  const value = localStorage.getItem(UPDATE_SOURCE_KEY);
-  return value === 'github' || value === 'gitcode' ? value : 'auto';
-}
 
 const localModelHelp: Record<LocalModelHelpKind, { title: string; description: string; sections: Array<{ title: string; content: string }> }> = {
   'ollama-text': {
@@ -280,9 +276,18 @@ function normalizeTextModelProfile(provider: TextModelProvider, profile?: Partia
   };
 }
 
-function isDirectReleaseDownloadUrl(url?: string): boolean {
+function isDirectReleaseDownloadUrl(url: string | undefined, source: UpdateSource): boolean {
   const value = String(url || '');
-  return githubReleaseDownloadPattern.test(value) || gitcodeReleaseDownloadPattern.test(value);
+  return (source !== 'gitcode' && githubReleaseDownloadPattern.test(value))
+    || (source !== 'github' && gitcodeReleaseDownloadPattern.test(value));
+}
+
+function formatUpdateRetryTime(retryAt: number): string {
+  const retry = new Date(retryAt);
+  const time = retry.toLocaleTimeString('zh-CN', { hour12: false });
+  return retry.toDateString() === new Date().toDateString()
+    ? time
+    : `${retry.getMonth() + 1} 月 ${retry.getDate()} 日 ${time}`;
 }
 
 function createInitialReleaseDownloadState(partial: Partial<ReleaseDownloadState> = {}): ReleaseDownloadState {
@@ -901,8 +906,11 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   }), []);
   const [appVersion, setAppVersion] = useState('');
   const [updateSource, setUpdateSource] = useState<UpdateSource>(getStoredUpdateSource);
+  // 切换后即使又切回原渠道，之前尚未返回的检测结果也不能再覆盖当前状态。
+  const updateGeneration = useRef(0);
+  useEffect(() => () => { updateGeneration.current++; }, []);
   const [checkingLatestRelease, setCheckingLatestRelease] = useState(false);
-  const [updateCooldown, setUpdateCooldown] = useState<LatestReleaseInfo | null>(null);
+  const [updateCooldown, setUpdateCooldown] = useState<{ retryAt: number; version?: string } | null>(null);
   useEffect(() => {
     if (!updateCooldown?.retryAt) return;
     const timer = window.setTimeout(() => setUpdateCooldown(null), Math.max(0, updateCooldown.retryAt - Date.now()));
@@ -917,32 +925,47 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const [agnesNoticeOpen, setAgnesNoticeOpen] = useState(false);
   const [localModelHelpKind, setLocalModelHelpKind] = useState<LocalModelHelpKind | null>(null);
   const [releaseDownloadState, setReleaseDownloadState] = useState<ReleaseDownloadState>(() => createInitialReleaseDownloadState());
+  const releaseDownloading = releaseDownloadState.status === 'downloading';
+  const releaseInstalling = releaseDownloadState.status === 'installing';
   useEffect(() => {
     if (!updateDialogRequest || modelEditor) return;
+    onUpdateDialogRequestConsumed?.();
+    if (checkingLatestRelease || updateCooldown || releaseDownloading || releaseInstalling || latestRelease) return;
     setActiveTab('about');
     window.localStorage.setItem(SETTINGS_ACTIVE_TAB_KEY, 'about');
-    setLatestRelease(updateDialogRequest.release);
-    setReleaseDialogOpen(true);
-    onUpdateDialogRequestConsumed?.();
-  }, [updateDialogRequest?.id, modelEditor]);
+    if (updateSource === 'auto' || updateDialogRequest.release.source === updateSource) {
+      setLatestRelease(updateDialogRequest.release);
+      setReleaseDialogOpen(true);
+    } else {
+      // 启动提醒可能来自切换前的渠道，重新检测当前选项。
+      void checkLatestRelease();
+    }
+  }, [updateDialogRequest?.id, modelEditor, updateCooldown, updateSource, checkingLatestRelease, releaseDownloading, releaseInstalling, latestRelease]);
   const [usageStats, setUsageStats] = useState<UsageStatsSummary | null>(null);
   const [usageRange, setUsageRange] = useState<UsageTrendRange>('14d');
   const { showToast } = useToast();
   useEffect(() => {
     if (!releaseDialogOpen || uiAppearance !== 'modern' || !latestRelease?.version || !appVersion) return;
+    setSelectedReleaseVersion(latestRelease.version);
+    setReleaseHistoryError(false);
+    if (latestRelease.manifest) {
+      setReleaseHistory(latestRelease.history ?? []);
+      setReleaseHistoryLoading(false);
+      return;
+    }
     const bridge = window.yibiao;
     if (!bridge) return;
     let canceled = false;
-    setSelectedReleaseVersion(latestRelease.version);
+    const generation = updateGeneration.current;
+    const active = () => !canceled && generation === updateGeneration.current;
     setReleaseHistory([]);
-    setReleaseHistoryError(false);
     setReleaseHistoryLoading(true);
-    bridge.getReleaseHistory(latestRelease.source === 'gitcode' ? 'gitcode' : 'github')
-      .then((items) => { if (!canceled) setReleaseHistory(items); })
-      .catch(() => { if (!canceled) setReleaseHistoryError(true); })
-      .finally(() => { if (!canceled) setReleaseHistoryLoading(false); });
+    bridge.getReleaseHistory(updateSource === 'github' ? 'github' : latestRelease.source ?? 'github')
+      .then((items) => { if (active()) setReleaseHistory(items); })
+      .catch(() => { if (active()) setReleaseHistoryError(true); })
+      .finally(() => { if (active()) setReleaseHistoryLoading(false); });
     return () => { canceled = true; };
-  }, [releaseDialogOpen, uiAppearance, latestRelease?.version, latestRelease?.source, appVersion]);
+  }, [releaseDialogOpen, uiAppearance, latestRelease?.version, latestRelease?.source, latestRelease?.manifest, latestRelease?.history, appVersion, updateSource]);
 
   useEffect(() => {
     void loadTextConfig();
@@ -966,7 +989,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   useEffect(() => {
     const unsubscribe = window.yibiao?.onUpdateProgress?.((event: UpdateProgressEvent) => {
       setReleaseDownloadState((prev) => {
-        if (prev.status !== 'downloading') {
+        if (prev.status !== 'downloading' || (event.version && event.version !== prev.version)) {
           return prev;
         }
         const percent = Math.max(0, Math.min(100, Number(event.percent || 0)));
@@ -1083,18 +1106,46 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     };
   };
 
-  const checkLatestRelease = async () => {
-    if (checkingLatestRelease || updateCooldown) {
-      return;
+  const clearReleaseSelection = () => {
+    setReleaseDialogOpen(false);
+    setLatestRelease(null);
+    setReleaseHistory([]);
+    setSelectedReleaseVersion('');
+    setReleaseHistoryLoading(false);
+    setReleaseHistoryError(false);
+    setReleaseDownloadState(createInitialReleaseDownloadState());
+  };
+
+  const changeUpdateSource = (source: UpdateSource) => {
+    if (source === updateSource || releaseDownloading || releaseInstalling) return;
+    const recheck = checkingLatestRelease || updateCooldown || latestRelease;
+    updateGeneration.current++;
+    setStoredUpdateSource(source);
+    setUpdateSource(source);
+    setUpdateCooldown(null);
+    clearReleaseSelection();
+    if (recheck) void checkLatestRelease(source);
+  };
+
+  const showUpdateCooldown = (retryAt: number, version?: string) => {
+    setUpdateCooldown({ retryAt, version });
+    clearReleaseSelection();
+  };
+
+  const checkLatestRelease = async (source = updateSource) => {
+    if (releaseDownloading || releaseInstalling) return;
+    if (source === updateSource) {
+      if (checkingLatestRelease || updateCooldown) return;
+      dismissStartupUpdate();
     }
 
+    const generation = updateGeneration.current;
     try {
       setCheckingLatestRelease(true);
-      const release = await window.yibiao?.getLatestVersion(updateSource);
+      const release = await window.yibiao?.getLatestVersion(source);
+      if (generation !== updateGeneration.current) return;
       if (release?.retryAt && release.syncPending) {
-        setUpdateCooldown(release);
-        setReleaseDialogOpen(false);
-        showToast(release.syncMessage || '更新服务暂时受限，请稍后重试。', 'info');
+        showUpdateCooldown(release.retryAt, release.version);
         return;
       }
       if (!release?.version) {
@@ -1107,7 +1158,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         const sameDownloadedPackage = prev.status === 'downloaded'
           && !release.syncPending
           && prev.version === release.version
-          && Boolean(prev.filePath || prev.fileName);
+          && prev.fileName === release.download_name
+          && Boolean(prev.filePath);
         return createInitialReleaseDownloadState({
           status: sameDownloadedPackage ? 'downloaded' : 'idle',
           source: sameDownloadedPackage ? prev.source : undefined,
@@ -1125,7 +1177,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         return;
       }
       if (compareReleaseVersions(release.version, appVersion) > 0) {
-        if (!isDirectReleaseDownloadUrl(release.download_url)) {
+        if (!isDirectReleaseDownloadUrl(release.download_url, source)) {
           showToast(`发现新版本 ${release.version}，安装包仍在构建或上传，请稍后重新检测`, 'info');
           return;
         }
@@ -1135,40 +1187,29 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
 
       showToast('当前已是最新版本', 'success');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '检测版本失败', 'error');
+      if (generation === updateGeneration.current) showToast(error instanceof Error ? error.message : '检测版本失败', 'error');
     } finally {
-      setCheckingLatestRelease(false);
+      if (generation === updateGeneration.current) setCheckingLatestRelease(false);
     }
   };
 
-  const openLatestDownload = async (options: { accelerated?: boolean } = {}) => {
-    const downloadUrl = isDirectReleaseDownloadUrl(latestRelease?.download_url) ? latestRelease?.download_url : '';
-    if (!downloadUrl) {
-      showToast('当前系统安装包仍在构建或上传，请稍后重新检测版本。', 'info');
-      return;
-    }
-
-    const targetUrl = options.accelerated && githubReleaseDownloadPattern.test(downloadUrl)
-      ? `https://gh-proxy.com/${downloadUrl}`
-      : downloadUrl;
-
+  const openReleaseLink = async (url: string) => {
     try {
-      const result = await window.yibiao?.openExternal(targetUrl);
-      if (result && !result.success) {
-        showToast(result.message || '打开最新版下载链接失败', 'error');
-      }
+      const result = await window.yibiao?.openExternal(url);
+      if (!result?.success) showToast(result?.message || '打开下载页面失败', 'error');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '打开最新版下载链接失败', 'error');
+      showToast(error instanceof Error ? error.message : '打开下载页面失败', 'error');
     }
   };
 
   const downloadLatestRelease = async () => {
-    const downloadUrl = isDirectReleaseDownloadUrl(latestRelease?.download_url) ? latestRelease?.download_url : '';
-    if (!latestRelease?.version || !downloadUrl) {
+    if (checkingLatestRelease || updateCooldown || releaseDownloading || releaseInstalling) return;
+    if (!latestRelease?.version || !latestDownloadUrl) {
       showToast('当前系统安装包仍在构建或上传，请稍后重新检测版本。', 'info');
       return;
     }
 
+    const generation = updateGeneration.current;
     const size = findReleaseAssetSize(latestRelease);
     setReleaseDownloadState(createInitialReleaseDownloadState({
       status: 'downloading',
@@ -1179,7 +1220,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }));
 
     try {
-      const result = await window.yibiao?.downloadReleaseInstaller(updateSource);
+      const result = await window.yibiao?.downloadReleaseInstaller(updateSource, latestRelease.version);
+      if (generation !== updateGeneration.current) return;
       if (result?.canceled) {
         setReleaseDownloadState(createInitialReleaseDownloadState({
           fileName: latestRelease.download_name || '',
@@ -1189,6 +1231,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         return;
       }
       if (!result?.success) {
+        if (result?.retryAt) {
+          showUpdateCooldown(result.retryAt, result.version);
+          return;
+        }
         const message = result?.message || '下载安装包失败';
         setReleaseDownloadState((prev) => ({ ...prev, status: 'error', message }));
         showToast(message, 'error');
@@ -1207,6 +1253,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       }));
       showToast(`安装包已通过 ${result.source === 'gitcode' ? 'GitCode' : 'GitHub'} 下载完成，可立即安装`, 'success');
     } catch (error) {
+      if (generation !== updateGeneration.current) return;
       const message = error instanceof Error ? error.message : '下载安装包失败';
       setReleaseDownloadState((prev) => ({ ...prev, status: 'error', message }));
       showToast(message, 'error');
@@ -1218,8 +1265,10 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       return;
     }
 
+    const generation = updateGeneration.current;
     try {
       const result = await window.yibiao?.cancelReleaseInstallerDownload();
+      if (generation !== updateGeneration.current) return;
       if (result && !result.success) {
         showToast(result.message || '取消更新下载失败', 'error');
         return;
@@ -1228,22 +1277,28 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       if (!result?.canceled) return;
       showToast(result?.message || '已取消更新下载', 'info');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '取消更新下载失败', 'error');
+      if (generation === updateGeneration.current) showToast(error instanceof Error ? error.message : '取消更新下载失败', 'error');
     }
   };
 
   const installDownloadedRelease = async () => {
+    const generation = updateGeneration.current;
     setReleaseDownloadState((prev) => ({ ...prev, status: 'installing', message: window.yibiao?.platform === 'darwin' ? '正在打开安装镜像' : '正在启动安装程序' }));
     try {
       const result = await window.yibiao?.installDownloadedRelease();
+      if (generation !== updateGeneration.current) return;
       if (!result?.success) {
         const message = result?.message || '启动安装程序失败';
-        setReleaseDownloadState((prev) => ({ ...prev, status: 'downloaded', message }));
+        setReleaseDownloadState((prev) => result?.redownload ? createInitialReleaseDownloadState() : { ...prev, status: 'downloaded', message });
         showToast(message, 'error');
         return;
       }
+      if (window.yibiao?.platform === 'darwin' && releaseDownloadState.fileName.toLowerCase().endsWith('.zip')) {
+        setReleaseDownloadState((prev) => ({ ...prev, status: 'downloaded' }));
+      }
       showToast(result.message || '安装程序已启动', 'success');
     } catch (error) {
+      if (generation !== updateGeneration.current) return;
       const message = error instanceof Error ? error.message : '启动安装程序失败';
       setReleaseDownloadState((prev) => ({ ...prev, status: 'downloaded', message }));
       showToast(message, 'error');
@@ -1984,10 +2039,9 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       .sort((left, right) => compareReleaseVersions(left.version, right.version))
     : [];
   const displayedRelease = availableReleaseHistory.find((release) => release.version === selectedReleaseVersion) || latestRelease;
-  const latestDownloadUrl = isDirectReleaseDownloadUrl(latestRelease?.download_url) ? latestRelease?.download_url : '';
-  const releaseDownloading = releaseDownloadState.status === 'downloading';
+  const latestDownloadUrl = hasNewRelease && !latestRelease?.syncPending && latestRelease?.download_url
+    && isDirectReleaseDownloadUrl(latestRelease.download_url, updateSource) ? latestRelease.download_url : '';
   const releaseDownloaded = releaseDownloadState.status === 'downloaded' || releaseDownloadState.status === 'installing';
-  const releaseInstalling = releaseDownloadState.status === 'installing';
   const releaseProgressText = releaseDownloadState.total > 0
     ? `${formatBytes(releaseDownloadState.transferred)} / ${formatBytes(releaseDownloadState.total)}`
     : formatBytes(releaseDownloadState.transferred);
@@ -2767,14 +2821,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
             <select
               id="about-update-source"
               value={updateSource}
-              disabled={checkingLatestRelease || releaseDownloading || releaseInstalling}
-              onChange={(event) => {
-                const source = event.target.value as UpdateSource;
-                localStorage.setItem(UPDATE_SOURCE_KEY, source);
-                setUpdateSource(source);
-                setLatestRelease(null);
-                setReleaseDownloadState(createInitialReleaseDownloadState());
-              }}
+              disabled={releaseDownloading || releaseInstalling}
+              onChange={(event) => changeUpdateSource(event.target.value as UpdateSource)}
             >
               <option value="auto">自动</option>
               <option value="gitcode">GitCode</option>
@@ -2786,7 +2834,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               <button
                 type="button"
                 className="about-version-check"
-                disabled={checkingLatestRelease || !!updateCooldown}
+                disabled={checkingLatestRelease || !!updateCooldown || releaseDownloading || releaseInstalling}
                 onClick={() => { void checkLatestRelease(); }}
               >
                 {checkingLatestRelease ? '检测中...' : updateCooldown ? '稍后重试' : '检测版本'}
@@ -2805,7 +2853,14 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   </button>
                 )}
               </strong>
-              {updateCooldown && <small role="status">{updateCooldown.syncMessage}</small>}
+              {updateCooldown && (
+                <small className="about-update-cooldown" role="status">
+                  查询受限，{updateCooldown.version && `版本 ${updateCooldown.version} 待核验，`}{formatUpdateRetryTime(updateCooldown.retryAt)} 后可重试。
+                  <button type="button" className="settings-inline-link" onClick={() => { void openReleaseLink(officialReleasePage); }}>
+                    前往 GitHub 手动下载
+                  </button>
+                </small>
+              )}
               {!updateCooldown && latestRelease?.version && (
                 <small className={`about-version-state ${hasNewRelease ? 'has-update' : 'is-latest'}`}>
                   {latestRelease.syncPending ? (latestRelease.syncMessage || '更新渠道正在同步') : `${hasNewRelease ? `最新版本为：${latestRelease.version}` : '已是最新版'} · 来源：${latestRelease.source === 'gitcode' ? 'GitCode' : 'GitHub'}`}
@@ -2911,11 +2966,11 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   <button
                     type="button"
                     className="secondary-action"
-                    disabled={!latestDownloadUrl || releaseDownloading || releaseInstalling}
-                    title={latestDownloadUrl ? (latestRelease?.source === 'gitcode' ? '在浏览器中通过 GitCode 下载安装包' : '通过下载加速服务获取当前系统安装包') : '当前系统安装包仍在构建或上传'}
-                    onClick={() => { void openLatestDownload({ accelerated: true }); }}
+                    disabled={!latestDownloadUrl || checkingLatestRelease || releaseDownloading || releaseInstalling}
+                    title={latestDownloadUrl ? `在浏览器中通过 ${latestRelease?.source === 'gitcode' ? 'GitCode' : 'GitHub'} 下载安装包` : '当前系统安装包仍在构建或上传'}
+                    onClick={() => { void openReleaseLink(latestDownloadUrl); }}
                   >
-                    {latestRelease?.source === 'gitcode' ? '浏览器下载' : '加速更新下载'}
+                    浏览器下载
                   </button>
                   {releaseDownloading && (
                     <button
@@ -2930,7 +2985,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   <button
                     type="button"
                     className="primary-action"
-                    disabled={!latestDownloadUrl || releaseDownloading || releaseInstalling}
+                    disabled={!latestDownloadUrl || checkingLatestRelease || releaseDownloading || releaseInstalling}
                     title={latestDownloadUrl ? (releaseDownloaded && window.yibiao?.platform === 'darwin' ? '打开安装镜像并退出当前应用' : '下载并安装当前系统安装包') : '当前系统安装包仍在构建或上传'}
                     onClick={() => {
                       if (releaseDownloaded) {

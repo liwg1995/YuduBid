@@ -272,6 +272,21 @@
   user-select: text;
 }
 
+.about-version-card small.about-update-cooldown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--yb-text-soft);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.about-update-cooldown .settings-inline-link {
+  color: color-mix(in srgb, var(--yb-primary) 75%, var(--yb-text));
+  white-space: nowrap;
+}
+.about-update-cooldown .settings-inline-link:hover { color: var(--yb-text); }
+
 .modern-shell .settings-page .about-grid { gap: 10px; padding: 0 18px 12px; }
 .modern-shell .settings-page .about-grid > div { min-height: 82px; gap: 5px; border-radius: 9px; padding: 13px 16px; background: #1a293c; }
 .modern-shell .settings-page .about-grid > div > span:first-of-type { color: #8fa1ba; font-size: 10px; }
