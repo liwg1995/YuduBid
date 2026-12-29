@@ -860,7 +860,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
   }));
   ipcMain.handle('app:cancel-release-installer-download', () => cancelReleaseInstallerDownload({ mainWindow }));
 
-  ipcMain.handle('app:install-downloaded-release', () => installDownloadedRelease({ app, mainWindow }));
+  ipcMain.handle('app:install-downloaded-release', () => installDownloadedRelease({ app, mainWindow, logger: appLogger }));
 
   ipcMain.handle('app:show-downloaded-release', () => {
     const result = getDownloadedReleasePath();

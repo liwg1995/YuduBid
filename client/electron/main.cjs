@@ -245,6 +245,11 @@ if (gotSingleInstanceLock) {
     registerAssetProtocol();
     const orbitLaunch = process.platform === 'win32' && process.argv.includes('--yudubid-orbit-launch');
     mainWindow = createMainWindow(orbitLaunch);
+    if (process.platform === 'win32' && app.isPackaged) {
+      mainWindow.webContents.once('did-finish-load', () => {
+        void require('./services/windowsUpdateCache.cjs').cleanupWindowsUpdateCache(app, appLogger);
+      });
+    }
     registerIpcHandlers({ app, mainWindow, appLogger, downloadReleaseInstaller, cancelReleaseInstallerDownload, installDownloadedRelease, getDownloadedReleasePath });
 
     app.on('activate', () => {

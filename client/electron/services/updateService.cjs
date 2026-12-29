@@ -8,6 +8,8 @@ const { shouldIncludePrerelease } = require('./releaseMetadataService.cjs');
 const { fetchLatestReleaseInfo, normalizeUpdateSource } = require('./releaseCatalogService.cjs');
 const { normalizeVersion } = require('../../src/shared/utils/releaseChannel.mjs');
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { prepareWindowsLauncher } = require('./windowsUpdateCache.cjs');
 const { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile, fetchReleaseFile } = require('../utils/updateIntegrity.cjs');
 
 const updateState = {
@@ -311,16 +313,19 @@ async function installDownloadedRelease(options = {}) {
 
   if (process.platform === 'win32') {
     try {
-      const child = spawn(installerPath, [], {
+      const launchPath = await prepareWindowsLauncher(app, installerPath, options.logger);
+      const child = spawn(launchPath, [], {
         detached: true,
         stdio: 'ignore',
       });
+      await once(child, 'spawn');
       child.unref();
       setTimeout(() => {
         app?.quit?.();
       }, 800);
       return { success: true, message: '安装程序已启动' };
     } catch (error) {
+      options.logger?.warning('update-installer-launch-failed', { code: error.code });
       return { success: false, message: error?.message || '启动安装程序失败' };
     }
   }

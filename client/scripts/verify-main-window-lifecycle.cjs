@@ -11,6 +11,7 @@ async function verifyWindow(platform, argv, expectTransition, cachedTheme) {
   const windows = [];
   let quitCount = 0;
   let registeredIpc = false;
+  let cleanups = 0;
 
   class MockWindow extends EventEmitter {
     constructor(options) {
@@ -71,6 +72,12 @@ async function verifyWindow(platform, argv, expectTransition, cachedTheme) {
     electron,
     './ipc/index.cjs': { registerIpcHandlers: () => { registeredIpc = true; } },
     './services/updateService.cjs': {},
+    './services/windowsUpdateCache.cjs': {
+      cleanupWindowsUpdateCache(instance) {
+        assert.equal(instance, app);
+        cleanups++;
+      },
+    },
     './utils/paths.cjs': {},
     './utils/appLogger.cjs': require('../electron/utils/appLogger.cjs'),
   };
@@ -91,6 +98,10 @@ async function verifyWindow(platform, argv, expectTransition, cachedTheme) {
     assert.equal(registeredIpc, true, '主窗口应完成初始化');
     assert.equal(windows.length, 1);
     const mainWindow = windows[0];
+    assert.equal(cleanups, 0);
+    mainWindow.webContents.emit('did-finish-load');
+    mainWindow.webContents.emit('did-finish-load');
+    assert.equal(cleanups, platform === 'win32' ? 1 : 0, '仅 Windows 安装版首次加载后检查更新缓存');
     assert.equal(mainWindow.visible, !expectTransition);
     windows.push({ hidden: true }); // 导出或绘图服务保留的隐藏窗口
 
