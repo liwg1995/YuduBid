@@ -41,7 +41,13 @@ if [[ $1 == deb ]]; then
   apt-get install -y --no-install-recommends /tmp/yudubid.deb libgbm1 "libasound2$suffix" libxkbcommon0 libxdamage1 libxrandr2 libxfixes3 "libcups2$suffix" libdrm2 fontconfig passwd
   dpkg-query -W yudubid-client libx11-xcb1
 else
-  dnf --setopt=max_parallel_downloads=8 install -y /tmp/yudubid.rpm alsa-lib mesa-libgbm libxkbcommon libXdamage libXrandr libXfixes cups-libs libdrm libsecret libicu fontconfig shadow-utils
+  repos=()
+  if grep -qi "^ID=.*openeuler" /etc/os-release; then
+    # 容器预设还启用了源码和调试仓库。桌面包只需这三个二进制仓库。
+    repos=(--disablerepo='*' --enablerepo=OS --enablerepo=everything --enablerepo=update)
+  fi
+  dnf "${repos[@]}" --setopt=max_parallel_downloads=8 install -y /tmp/yudubid.rpm \
+    alsa-lib mesa-libgbm libxkbcommon libXdamage libXrandr libXfixes cups-libs libdrm libsecret libicu fontconfig shadow-utils glibc-common
   rpm -q yudubid-client
 fi
 useradd -m -o -u "$2" tester
@@ -49,13 +55,15 @@ fc-cache -f
 fc-match ':lang=zh-cn'
 test -n "$(fc-list :lang=zh-cn)"
 test -s /usr/share/applications/yudubid.desktop
-test -n "$(find /usr/share/icons -name yudubid.png -print -quit)"
+# openEuler 精简镜像不包含 findutils。使用 Bash 路径展开检查实际图标文件。
+icons=(/usr/share/icons/hicolor/*/apps/yudubid.png)
+test -s "${icons[0]}"
 test -x /usr/bin/yudubid
 root=$(dirname "$(readlink -f /usr/bin/yudubid)")
 test "$(cat "$root/resources/package-type")" = "$1"
 test -s "$root/resources/mermaid/mermaid.min.js"
 ldd "$root/yudubid"
-ldconfig -p | grep 'libX11-xcb.so.1' || echo '未检测到 X11/XCB 运行库'
+ldconfig -p | grep -F 'libX11-xcb.so.1' || echo '未检测到 X11/XCB 运行库'
 INSTALL
 touch "$RESULT/install.ok"
 

@@ -14,6 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout: |
+            .github/scripts/linux-test
+            client/package.json
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - id: matrix
         run: echo "tests=$(python3 .github/scripts/linux-test/report.py --matrix)" >> "$GITHUB_OUTPUT"
@@ -80,6 +84,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout: |
+            .github/scripts/linux-test
+            client/package.json
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - run: mkdir -p "$RESULT" && echo '获取测试包' > "$RESULT/stage"
       - uses: actions/download-artifact@v4
@@ -114,6 +122,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout: |
+            .github/scripts/linux-test
+            client/package.json
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
