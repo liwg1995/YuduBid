@@ -30,6 +30,16 @@ trap 'docker rm -f "$cid" >/dev/null' EXIT
 docker inspect -f '{{.Image}}' "$cid"
 docker exec "$cid" cat /etc/os-release
 
+if [[ "$LEGACY" == true ]]; then
+  stage 检查旧版系统的安装与运行条件
+  docker exec -i "$cid" bash -seu < .github/scripts/linux-test/centos-legacy.sh
+  if [[ -s "$RESULT/incompatible.txt" ]]; then
+    stage 系统库不兼容
+    echo "::warning::$(cat "$RESULT/incompatible.txt")"
+    exit 0
+  fi
+fi
+
 stage 安装与桌面入口
 docker exec -i "$cid" bash -seu -- "$FORMAT" "$(id -u)" <<'INSTALL'
 if [[ $1 == deb ]]; then
@@ -42,11 +52,23 @@ if [[ $1 == deb ]]; then
   dpkg-query -W yudubid-client libx11-xcb1
 else
   repos=()
-  if grep -qi "^ID=.*openeuler" /etc/os-release; then
+  . /etc/os-release
+  if [[ -d /tmp/centos-vault ]]; then
+    repos=(--setopt=reposdir=/tmp/centos-vault)
+  elif [[ "${ID,,}" == openeuler ]]; then
     # 容器预设还启用了源码和调试仓库。桌面包只需这三个二进制仓库。
     repos=(--disablerepo='*' --enablerepo=OS --enablerepo=everything --enablerepo=update)
+  elif [[ "${VERSION_ID%%.*}" == 10 ]]; then
+    # EL10 将 electron-builder 的 RPM 依赖 libXScrnSaver 移至 EPEL。
+    dnf install -y epel-release
+    dnf --enablerepo=epel install -y libXScrnSaver
+    rpm -q libXScrnSaver
+    echo '测试环境使用 EPEL 补充 libXScrnSaver。' > /output/extra-repo.txt
+    repos=(--disablerepo='epel*')
   fi
-  dnf "${repos[@]}" --setopt=max_parallel_downloads=8 install -y /tmp/yudubid.rpm \
+  manager=dnf
+  if [[ "$ID" == centos && "$VERSION_ID" == 7 ]]; then manager=yum; fi
+  "$manager" "${repos[@]}" --setopt=max_parallel_downloads=8 install -y /tmp/yudubid.rpm \
     alsa-lib mesa-libgbm libxkbcommon libXdamage libXrandr libXfixes cups-libs libdrm libsecret libicu fontconfig shadow-utils glibc-common
   rpm -q yudubid-client
 fi

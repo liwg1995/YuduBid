@@ -79,6 +79,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           FORMAT: ${{ matrix.format }}
           ARCH: ${{ matrix.arch }}
+          LEGACY: ${{ matrix.legacy }}
         run: |
           {
             echo '准备虚拟显示器' > "$RESULT/stage"
