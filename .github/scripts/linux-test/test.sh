@@ -39,9 +39,9 @@ if [[ $1 == deb ]]; then
   suffix=''
   if [[ $ID == ubuntu && $VERSION_ID == 24.04 ]]; then suffix=t64; fi
   apt-get install -y --no-install-recommends /tmp/yudubid.deb libgbm1 "libasound2$suffix" libxkbcommon0 libxdamage1 libxrandr2 libxfixes3 "libcups2$suffix" libdrm2 fontconfig passwd
-  dpkg-query -W yudubid-client
+  dpkg-query -W yudubid-client libx11-xcb1
 else
-  dnf install -y /tmp/yudubid.rpm alsa-lib mesa-libgbm libxkbcommon libXdamage libXrandr libXfixes cups-libs libdrm libsecret libicu fontconfig shadow-utils
+  dnf --setopt=max_parallel_downloads=8 install -y /tmp/yudubid.rpm alsa-lib mesa-libgbm libxkbcommon libXdamage libXrandr libXfixes cups-libs libdrm libsecret libicu fontconfig shadow-utils
   rpm -q yudubid-client
 fi
 useradd -m -o -u "$2" tester
@@ -55,6 +55,7 @@ root=$(dirname "$(readlink -f /usr/bin/yudubid)")
 test "$(cat "$root/resources/package-type")" = "$1"
 test -s "$root/resources/mermaid/mermaid.min.js"
 ldd "$root/yudubid"
+ldconfig -p | grep 'libX11-xcb.so.1' || echo '未检测到 X11/XCB 运行库'
 INSTALL
 touch "$RESULT/install.ok"
 
@@ -63,12 +64,15 @@ docker network disconnect bridge "$cid"
 # 以普通用户检查已安装的程序。即便一个引擎失败，也继续收集界面和其他引擎的证据。
 status=0
 timeout -k 10 150 docker exec -i -u tester -e HOME=/home/tester -e LANG=C.UTF-8 \
-  -e YIBIAO_USER_DATA_DIR=/home/tester/profile "$cid" bash -su -- "$ARCH" "$version" <<'RUN' || status=$?
+  -e ELECTRON_ENABLE_LOGGING=1 -e YIBIAO_USER_DATA_DIR=/home/tester/profile "$cid" bash -su -- "$ARCH" "$version" <<'RUN' || status=$?
 set -o pipefail
 resources="$(dirname "$(readlink -f /usr/bin/yudubid)")/resources"
-mkdir -p "$YIBIAO_USER_DATA_DIR" /home/tester/engine
+job=/home/tester/engine/openxml-jobs/smoke
+mkdir -p "$YIBIAO_USER_DATA_DIR" "$job"
 helper="$resources/openxmlhelper/linux-$1/openxmlhelper"
-timeout 20 "$helper" --workspace /home/tester/engine </dev/null && touch /output/helper.ok
+echo '{"action":"ping"}' > "$job/request.json"
+echo '{"v":1,"type":"run","job":"smoke"}' | timeout 20 "$helper" --workspace /home/tester/engine \
+  | tee /output/helper.log | grep -F '"ok":true' && grep -E '"action": *"ping"' "$job/result.json" && touch /output/helper.ok
 canvas="$resources/app.asar.unpacked/node_modules/@napi-rs/canvas-linux-$1-gnu/skia.linux-$1-gnu.node"
 ELECTRON_RUN_AS_NODE=1 /usr/bin/yudubid -e '
   const {CanvasElement} = require(process.argv[1]);
@@ -78,6 +82,14 @@ ELECTRON_RUN_AS_NODE=1 /usr/bin/yudubid -e '
 ELECTRON_RUN_AS_NODE=1 /usr/bin/yudubid /tmp/desktop.cjs /output "$2" 2>&1 | tee /output/desktop.log
 RUN
 
+# 运行时失败时仍执行卸载。卸载之前未建库与卸载删除数据库应区分记录。
+db=/home/tester/profile/workspace/yibiao.sqlite
+if docker exec "$cid" test -s "$db"; then
+  docker exec "$cid" sha256sum "$db" > "$RESULT/workspace.sha256"
+else
+  echo "::error::运行时未建立工作区数据库，无法验证数据保留"
+  status=1
+fi
 stage 卸载与数据保留
 if [[ "$FORMAT" == deb ]]; then
   docker exec "$cid" dpkg --remove yudubid-client
@@ -88,10 +100,13 @@ docker exec "$cid" bash -ec '
   test ! -L /usr/bin/yudubid
   test ! -e /usr/bin/yudubid
   test ! -e /usr/share/applications/yudubid.desktop
-  test -s /home/tester/profile/workspace/yibiao.sqlite
 '
 touch "$RESULT/uninstall.ok"
-stage 汇总检查
+if [[ -s "$RESULT/workspace.sha256" ]]; then
+  docker exec -i "$cid" sha256sum -c - < "$RESULT/workspace.sha256"
+  touch "$RESULT/retained.ok"
+fi
+stage 运行时检查
 for check in helper canvas startup sqlite settings; do
   if [[ ! -f "$RESULT/$check.ok" ]]; then
     echo "::error::未通过检查 $check"

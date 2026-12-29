@@ -20,7 +20,7 @@ TESTS = [
 ]
 CHECKS = {
     "checksum": "摘要", "install": "安装", "helper": "暗标引擎", "canvas": "Canvas",
-    "startup": "首页与 IPC", "sqlite": "SQLite", "settings": "设置", "uninstall": "卸载与数据保留",
+    "startup": "首页与 IPC", "sqlite": "SQLite", "settings": "设置", "uninstall": "卸载", "retained": "数据保留",
 }
 
 

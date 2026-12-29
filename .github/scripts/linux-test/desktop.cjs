@@ -20,7 +20,7 @@ const exceptions = [];
 
 async function until(label, check) {
   for (let i = 0; i < 100; i++) {
-    if (browser.exitCode !== null || browser.signalCode) throw new Error('客户端提前退出');
+    if (browser.exitCode !== null || browser.signalCode) throw new Error(`${label}时客户端退出，退出码 ${browser.exitCode}，信号 ${browser.signalCode}`);
     const result = await check();
     if (result) return result;
     await delay(250);
@@ -85,6 +85,7 @@ async function run() {
   // 仅在断网、无特权的 Docker 测试进程中使用，安装包和桌面入口不带这些参数。
   const flags = process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : ['--use-mock-keychain'];
   browser = spawn(process.execPath, [...flags, '--remote-debugging-port=' + port], { env, stdio: 'inherit' });
+  browser.once('exit', (code, signal) => console.log('客户端进程结束', { code, signal }));
   await connect();
   await until('等待首页', () => evaluate(`(() => {
     document.querySelector('.modern-welcome-start:not(:disabled)')?.click();
