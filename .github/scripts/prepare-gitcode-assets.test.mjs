@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { prepareAssets } from './prepare-gitcode-assets.mjs';
+import { downloadFiles, prepareAssets } from './prepare-gitcode-assets.mjs';
 
 const tag = 'v0.14.5';
 const names = ['linux-amd64.deb', 'mac-x64.dmg', 'macOS-sha256.txt', 'latest.json'];
@@ -49,11 +49,26 @@ test('等长但摘要不符时拒绝同步，拒绝错误标签及异常文件�
     for (const name of pending) await writeFile(join(dir, name), 'x'.repeat(name.length));
   };
   await assert.rejects(prepareAssets(dir, tag, release, badDownload, async () => {}), /校验失败/);
-  assert.equal(attempts, 3);
+  assert.equal(attempts, 5);
   await assert.rejects(prepareAssets(dir, 'v0.14.1', release, badDownload), /标签不符/);
   for (const name of ['../other', '*.dmg', 'mac[0].dmg']) {
     const bad = { ...release, assets: [{ ...release.assets[0], name }] };
     await assert.rejects(prepareAssets(dir, tag, bad, badDownload), /无效/);
   }
-  assert.equal(attempts, 3);
+  assert.equal(attempts, 5);
+});
+
+test('只对短文件续传，文件长度已足但摘要不符时重新下载', async t => {
+  const dir = await workspace(t);
+  const [linux, dmg, sums] = names;
+  await writeFile(join(dir, linux), linux.slice(0, 3));
+  await writeFile(join(dir, dmg), 'x'.repeat(dmg.length));
+  const calls = new Map();
+  await prepareAssets(dir, tag, release, pending =>
+    downloadFiles(dir, 'liwg1995/YuduBid', release, pending, async (cmd, args) => {
+      const name = args.at(-1).split('/').at(-1);
+      calls.set(name, args.includes('--continue-at'));
+      await writeFile(join(dir, name), name);
+    }), async () => {});
+  assert.deepEqual(calls, new Map([[linux, true], [dmg, false], [sums, false]]));
 });
