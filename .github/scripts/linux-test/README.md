@@ -12,7 +12,9 @@
 
 ## 验证范围
 
-Linux 测试包从锁定版本的 `better-sqlite3` 源码构建本机架构的 Node-API 模块，静态链接 C++ 运行库，兼容 openEuler 22.03 的旧版 libstdc++。构建时检查动态依赖，在 Electron 中实际读写 SQLite，并比对打包后的模块。该步骤只在独立测试工作流中运行。
+手动测试与正式发布共用 `.github/actions/build-linux/action.yml`。构建时从锁定版本的 `better-sqlite3` 源码编译本机架构的模块，静态链接 C++ 运行库，兼容 openEuler 22.03。随后在 Electron 中检查 SQLite，打包后再比对模块。两种流程都检查正式包名、包头、依赖和 RPM 摘要算法，并离线验证更新和双架构校验表合并。
+
+在 Linux 本机进入 `client/`，安装上述工作流使用的系统依赖、Node 22 和 .NET 10 SDK 后运行 `npm ci`。运行 `npm run dist:linux -- --test` 时，脚本在 `release/linux-test/` 完成检查，再将文件改为测试包名并生成 `SHA256SUMS`。运行 `npm run dist:linux` 时，脚本在 `release/` 保留正式包名。两条命令都只生成本机架构的文件，不上传。
 
 每种架构在原生 Linux 运行器构建一次。每个发行版使用独立容器，检查摘要、系统安装器、菜单图标、包类型、Mermaid 资源、暗标引擎 ping 请求和结果回写、Canvas 编码、桌面启动、IPC、SQLite 完整性、页面切换、卸载及卸载前后数据库摘要一致性。报告缺少预期结果或截图也会标记失败。
 

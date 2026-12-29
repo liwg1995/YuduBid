@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isPrerelease } from '../../client/src/shared/utils/releaseChannel.mjs';
+import { checksumPlatforms } from './update-manifest.mjs';
 
 export function gitcodeReleaseStatus(githubRelease, preserveStatus, previousStatus) {
   if (githubRelease.draft) throw new Error('不能同步尚未公开的 GitHub 草稿');
@@ -11,6 +13,7 @@ export function gitcodeReleaseStatus(githubRelease, preserveStatus, previousStat
 
 export function publishGithubRelease(tag, assets, run) {
   if (!tag || !assets.length) throw new Error('缺少发布标签或附件');
+  checksumPlatforms(tag, assets.map(file => basename(file)));
   let existing;
   try {
     existing = JSON.parse(run(['view', tag, '--json', 'isDraft,isPrerelease']));

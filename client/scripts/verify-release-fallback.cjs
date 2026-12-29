@@ -1,6 +1,6 @@
 'use strict';
 
-// 离线模拟 Windows 旧版升级。每个场景独立加载服务，避免沿用上一轮的限流缓存。
+// 离线模拟未提供签名清单的发布。每个场景独立加载服务，避免沿用上一轮的限流缓存。
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -13,9 +13,10 @@ const prefix = 'YuDuBid-0.14.0-';
 const installer = prefix + 'win-x64.exe';
 const windows = prefix + 'Windows-sha256.txt';
 const mac = prefix + 'macOS-sha256.txt';
+const linux = prefix + 'Linux-sha256.txt';
 const hash = data => createHash('sha256').update(data).digest('hex');
 
-function fixture(failure) {
+function fixture(failure, linuxInstaller) {
   const calls = [];
   const manifests = { [windows]: '', [mac]: '' };
   const assets = [];
@@ -31,7 +32,16 @@ function fixture(failure) {
     add(name, name);
     manifests[suffix.startsWith('win') ? windows : mac] += hash(name) + '  ' + name + '\n';
   }
-  // 这两种错误的清单字节与 GitHub 摘要一致，只有解析清单内容才能发现。
+  if (linuxInstaller) {
+    manifests[linux] = '';
+    for (const suffix of ['amd64.deb', 'arm64.deb', 'x86_64.rpm', 'aarch64.rpm']) {
+      const name = prefix + 'linux-' + suffix;
+      if (failure === 'linux-incomplete' && suffix === 'amd64.deb') continue;
+      add(name, name);
+      manifests[linux] += hash(failure === 'linux-hash' ? 'other' : name) + '  ' + name + '\n';
+    }
+  }
+  // 错误清单的字节与 GitHub 摘要一致，只有解析清单内容才能发现。
   if (failure === 'conflict') manifests[windows] = hash('other') + '  ' + installer + '\n' + manifests[windows];
   if (failure === 'package') manifests[mac] = manifests[mac].replace(/^[a-f0-9]{64}/, hash('other'));
   for (const [name, bytes] of Object.entries(manifests)) add(name, bytes);
@@ -64,7 +74,7 @@ function fixture(failure) {
     }
     if (url === github + installer) return new Response(installer);
     if (url.startsWith('https://api.gitcode.com/api/v5/repos/oleime/YuduBid/releases?')) {
-      if (failure === 'file-limit' || failure === 'behind') {
+      if (failure === 'file-limit' || failure === 'behind' || failure === 'ready') {
         const available = failure === 'behind' ? [JSON.parse(JSON.stringify(release).replaceAll('0.14.0', '0.13.0'))] : releases;
         return Response.json(available.map(item => ({
           ...item, assets: item.assets.map(asset => ({
@@ -78,17 +88,19 @@ function fixture(failure) {
     // latest 通常会跳转到官方 CDN，未知站点不应收到请求。
     const cdn = 'https://file-cdn.gitcode.com/release/windows';
     if (url === cdn) return new Response(manifests[windows]);
-    for (const name of [windows, mac]) {
-      if (method !== 'GET' || url !== mirror + 'latest/' + name) continue;
+    for (const name of Object.keys(manifests)) {
+      const ref = failure === 'ready' ? 'v0.14.0/' : 'latest/';
+      if (method !== 'GET' || url !== mirror + ref + name) continue;
       if (name === windows) return Response.redirect(failure === 'redirect' ? 'https://invalid.example/' : cdn, 302);
       if (failure === 'missing') return new Response(null, { status: 404 });
       if (failure === 'limited') return new Response(null, { status: 429 });
       return new Response(manifests[name], { headers: { 'Content-Length': String(manifests[name].length) } });
     }
-    if (method === 'HEAD' && url === mirror + 'v0.14.0/' + installer) {
+    const selected = process.platform === 'linux' ? linuxInstaller : installer;
+    if (method === 'HEAD' && url === mirror + 'v0.14.0/' + selected) {
       return new Response(null, {
         status: failure === 'head' ? 404 : 200,
-        headers: { 'Content-Length': String(failure === 'size' ? 1 : installer.length) },
+        headers: { 'Content-Length': String(failure === 'size' ? 1 : selected.length) },
       });
     }
     assert.fail('非预期请求 ' + method + ' ' + url);
@@ -182,6 +194,52 @@ async function checkGithubOnly() {
   }
 }
 
+async function checkLinux() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'Linux-选包-'));
+  const resources = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+  try {
+    Object.defineProperty(process, 'resourcesPath', { value: root, configurable: true });
+    const options = { currentVersion: '0.13.0' };
+    const rpm = prefix + 'linux-aarch64.rpm';
+    // 旧客户端无需获取 Linux 校验表，镜像上的 Linux 附件不能影响 Windows。
+    const win = fixture('linux-hash', rpm);
+    assert.equal((await win.fetchLatestReleaseInfo(options)).download_name, installer);
+    assert(!win.calls.some(url => url.endsWith(linux)));
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    Object.defineProperty(process, 'arch', { value: 'arm64' });
+    const githubOnly = fixture('ready', rpm);
+    const githubOptions = { ...options, source: 'github' };
+    assert((await githubOnly.fetchLatestReleaseInfo(githubOptions)).syncPending);
+    fs.writeFileSync(path.join(root, 'package-type'), 'rpm\n', 'utf8');
+    assert.equal((await githubOnly.fetchLatestReleaseInfo(githubOptions)).download_url, github + rpm);
+    assert(!githubOnly.calls.some(url => url.includes('gitcode.com')));
+    for (const scenario of ['ready', 'limited-api']) {
+      const api = fixture(scenario, rpm);
+      const result = await api.fetchLatestReleaseInfo(options);
+      assert.equal(result.download_url, mirror + 'v0.14.0/' + rpm);
+      assert.equal(result.backup.browser_download_url, github + rpm);
+      assert.equal(result.backup.digest, 'sha256:' + hash(rpm));
+      assert.equal(api.calls.filter(url => url.endsWith('.txt')).length, 3);
+    }
+    for (const failure of ['linux-hash', 'linux-incomplete', 'size']) {
+      const result = await fixture(failure, rpm).fetchLatestReleaseInfo(options);
+      assert(result.syncPending && !result.download_url, failure);
+    }
+    const legacy = await fixture().fetchLatestReleaseInfo(githubOptions);
+    assert(legacy.syncPending && !legacy.download_url);
+    const deb = prefix + 'linux-arm64.deb';
+    fs.writeFileSync(path.join(root, 'package-type'), 'deb', 'utf8');
+    const preview = await fixture('preview', deb).fetchLatestReleaseInfo({ ...githubOptions, includePrerelease: true });
+    assert.equal(preview.download_url, github + deb);
+    Object.defineProperty(process, 'arch', { value: 'ia32' });
+    assert((await githubOnly.fetchLatestReleaseInfo(githubOptions)).syncPending);
+  } finally {
+    if (resources) Object.defineProperty(process, 'resourcesPath', resources);
+    else delete process.resourcesPath;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const original = global.fetch;
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -191,7 +249,8 @@ async function main() {
     Object.defineProperty(process, 'arch', { value: 'x64' });
     await check();
     await checkGithubOnly();
-    console.log('[release-fallback] 限流时的双端校验、选包、版本筛选和历史记录通过');
+    await checkLinux();
+    console.log('[release-fallback] 限流时的双端校验、Windows 和 Linux 选包、版本筛选和历史记录通过');
   } finally {
     global.fetch = original;
     Object.defineProperty(process, 'platform', platform);

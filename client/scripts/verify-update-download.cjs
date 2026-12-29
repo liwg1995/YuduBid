@@ -9,7 +9,9 @@ const crypto = require('node:crypto');
 const { setImmediate: nextTurn } = require('node:timers/promises');
 const { pickReleaseDownloadAsset, fetchLatestReleaseInfo } = require('../electron/services/releaseCatalogService.cjs');
 const { createReleaseJsonFetcher } = require('../electron/services/releaseMetadataService.cjs');
-const { downloadReleaseInstaller, cancelReleaseInstallerDownload, getDownloadedReleasePath } = require('../electron/services/updateService.cjs');
+const {
+  downloadReleaseInstaller, cancelReleaseInstallerDownload, getDownloadedReleasePath, installDownloadedRelease,
+} = require('../electron/services/updateService.cjs');
 
 const data = Buffer.from('离线安装包校验样本');
 const sha = crypto.createHash('sha256').update(data).digest('hex');
@@ -166,21 +168,83 @@ async function checkDownload(root) {
   assert.equal(requests.length, 2);
 }
 
+async function checkLinuxInstall(root) {
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  Object.defineProperty(process, 'resourcesPath', { value: root, configurable: true });
+  const marker = path.join(root, 'package-type');
+  const app = { getPath: () => root, getVersion: () => '1.0.0', quit: () => assert.fail('Linux 不应自动退出') };
+  const requests = [];
+  const opened = [];
+  const shell = { openPath: async file => { opened.push(file); return ''; } };
+  global.fetch = async url => { requests.push(url); return new Response(data); };
+  const download = (fileName, url = asset(fileName).browser_download_url) => downloadReleaseInstaller({
+    app, version: 'v1.2.3', fileName, url, digest: 'sha256:' + sha, size: data.length,
+  });
+  const amd64 = prefix + 'linux-amd64.deb';
+  Object.defineProperty(process, 'arch', { value: 'x64' });
+  assert(!(await download(amd64)).success);
+  fs.writeFileSync(marker, 'unknown', 'utf8');
+  assert(!(await download(amd64)).success);
+  fs.writeFileSync(marker, 'deb\n', 'utf8');
+  for (const name of [mac, win, prefix + 'linux-x86_64.rpm', prefix + 'linux-arm64.deb',
+    prefix + 'test-linux-amd64.deb', amd64.replace('1.2.3', '2.0.0'), '../' + amd64]) {
+    assert.equal((await download(name)).success, false, name);
+  }
+  assert(!(await download(amd64, asset(win).browser_download_url)).success);
+  assert(!(await download(amd64, asset(amd64).browser_download_url.replace('/v1.2.3/', '/latest/'))).success);
+  assert.equal(requests.length, 0);
+
+  for (const [arch, type, suffix] of [
+    ['x64', 'deb', 'amd64.deb'], ['arm64', 'deb', 'arm64.deb'],
+    ['x64', 'rpm', 'x86_64.rpm'], ['arm64', 'rpm', 'aarch64.rpm'],
+  ]) {
+    Object.defineProperty(process, 'arch', { value: arch });
+    fs.writeFileSync(marker, type, 'utf8');
+    const name = prefix + 'linux-' + suffix;
+    const result = await download(name, asset(name, type === 'deb').browser_download_url);
+    assert(result.success, result.message);
+    assert.equal(path.basename(result.path), name);
+    assert((await installDownloadedRelease({ app, shell })).success);
+    assert.equal(opened.at(-1), result.path);
+  }
+  assert.equal(requests.length, 4);
+  const last = getDownloadedReleasePath();
+  for (const openPath of [async () => '未找到关联程序', async () => { throw Error('打开失败'); }]) {
+    const failed = await installDownloadedRelease({ app, shell: { openPath } });
+    assert(!failed.success && !failed.redownload);
+    assert.match(failed.message, /打开安装包位置/);
+    assert.equal(getDownloadedReleasePath().path, last.path);
+  }
+  fs.writeFileSync(marker, 'deb', 'utf8');
+  assert((await installDownloadedRelease({ app, shell })).redownload);
+  fs.writeFileSync(marker, 'rpm', 'utf8');
+  assert((await download(last.fileName)).success);
+  fs.appendFileSync(last.path, '已修改', 'utf8');
+  assert((await installDownloadedRelease({ app, shell })).redownload);
+  assert.equal(opened.length, 4);
+}
+
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), '更新回归-'));
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const arch = Object.getOwnPropertyDescriptor(process, 'arch');
+  const resources = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
   const savedFetch = global.fetch;
   const timeout = setTimeout(() => { throw Error('更新回归等待超时'); }, 15000);
   try {
     checkAssets();
     await checkSharedRequest();
-    // Linux 离线 CI 不发安装包，在当前测试进程中选择模拟 Mac 版本。
+    // 旧版清单只有 Windows 和 macOS，Linux CI 先用 macOS 覆盖旧版下载场景。
     if (process.platform === 'linux') Object.defineProperty(process, 'platform', { value: 'darwin' });
     await checkDownload(root);
-    console.log('[update-download] 选包、共享请求、五个取消时机、磁盘错误、摘要和长度、备用源、清理与重试通过');
+    await checkLinuxInstall(root);
+    console.log('[update-download] 选包、共享请求、取消、磁盘错误、摘要和长度、备用源、清理与重试及 Linux 安装器交接通过');
   } finally {
     clearTimeout(timeout);
     Object.defineProperty(process, 'platform', platform);
+    Object.defineProperty(process, 'arch', arch);
+    if (resources) Object.defineProperty(process, 'resourcesPath', resources);
+    else delete process.resourcesPath;
     global.fetch = savedFetch;
     fs.rmSync(root, { recursive: true, force: true });
   }

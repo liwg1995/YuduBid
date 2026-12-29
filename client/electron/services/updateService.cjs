@@ -11,6 +11,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { prepareWindowsLauncher } = require('./windowsUpdateCache.cjs');
 const { isOfficialReleaseDownloadUrl, parseSha256Digest, hashFile, fetchReleaseFile } = require('../utils/updateIntegrity.cjs');
+const { isLinuxPackageName, isLinuxPackageUrl } = require('../utils/linuxPackage.cjs');
 
 const updateState = {
   releaseDownloadPromise: null,
@@ -162,11 +163,16 @@ async function downloadAsset(options, signal) {
   if (!app?.getPath) return downloadFailure('客户端更新服务未初始化');
   if (!isOfficialReleaseDownloadUrl(url)) return downloadFailure('不支持的安装包下载链接');
   if (!expectedDigest) return downloadFailure('官方安装包缺少有效的 SHA-256 摘要，已停止下载');
+  if (process.platform === 'linux' && (options.fileName !== installerName
+    || !isLinuxPackageName(installerName, version) || !isLinuxPackageUrl(url, installerName, version))) {
+    return downloadFailure('安装包与当前 Linux 包类型、处理器架构或更新版本不匹配，请重新检查更新。');
+  }
   if ((process.platform === 'darwin' && !/\.(dmg|zip)$/i.test(installerName))
     || (process.platform === 'win32' && !/\.exe$/i.test(installerName))) return downloadFailure('当前系统安装包格式不匹配');
 
   const cached = updateState.releaseInstallerPath;
-  if (cached && updateState.releaseInstallerVersion === version && fs.existsSync(cached)) {
+  if (cached && updateState.releaseInstallerVersion === version && fs.existsSync(cached)
+    && (process.platform !== 'linux' || updateState.releaseInstallerName === installerName)) {
     if (updateState.releaseInstallerDigest === expectedDigest && await hashFile(cached, signal) === expectedDigest) {
       signal.throwIfAborted();
       updateState.releaseDownloadAbortController = null;
@@ -332,6 +338,24 @@ async function installDownloadedRelease(options = {}) {
 
   if (process.platform === 'darwin') {
     return openMacInstaller(installerPath, app);
+  }
+
+  if (process.platform === 'linux') {
+    if (!isLinuxPackageName(path.basename(installerPath), updateState.releaseInstallerVersion)) {
+      updateState.releaseInstallerPath = '';
+      updateState.releaseInstallerDigest = '';
+      return { success: false, redownload: true, message: '安装包与当前 Linux 环境不匹配，请重新下载。' };
+    }
+    // 桌面环境只负责打开关联程序。升级确认和授权由系统安装器处理。
+    try {
+      const shell = options.shell || require('electron').shell;
+      const error = await shell.openPath(installerPath);
+      if (!error) return { success: true, message: '已请求打开安装包，请退出应用后在系统安装器中确认升级。' };
+      options.logger?.warning('update-installer-launch-failed', { message: error });
+    } catch (error) {
+      options.logger?.warning('update-installer-launch-failed', { code: error.code });
+    }
+    return { success: false, message: '无法打开安装包，请点击“打开安装包位置”，再用系统软件安装器手动安装。' };
   }
 
   return { success: false, message: '当前系统暂不支持包内安装' };

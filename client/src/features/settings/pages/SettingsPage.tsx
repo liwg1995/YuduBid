@@ -1293,7 +1293,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         showToast(message, 'error');
         return;
       }
-      if (window.yibiao?.platform === 'darwin' && releaseDownloadState.fileName.toLowerCase().endsWith('.zip')) {
+      if (window.yibiao?.platform === 'linux'
+        || (window.yibiao?.platform === 'darwin' && releaseDownloadState.fileName.toLowerCase().endsWith('.zip'))) {
         setReleaseDownloadState((prev) => ({ ...prev, status: 'downloaded' }));
       }
       showToast(result.message || '安装程序已启动', 'success');
@@ -2042,6 +2043,9 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const latestDownloadUrl = hasNewRelease && !latestRelease?.syncPending && latestRelease?.download_url
     && isDirectReleaseDownloadUrl(latestRelease.download_url, updateSource) ? latestRelease.download_url : '';
   const releaseDownloaded = releaseDownloadState.status === 'downloaded' || releaseDownloadState.status === 'installing';
+  const openLinuxPackage = releaseDownloaded && window.yibiao?.platform === 'linux';
+  const installTitle = openLinuxPackage ? '交给系统安装器打开，应用不会自动退出'
+    : releaseDownloaded && window.yibiao?.platform === 'darwin' ? '打开安装镜像并退出当前应用' : '下载并安装当前系统安装包';
   const releaseProgressText = releaseDownloadState.total > 0
     ? `${formatBytes(releaseDownloadState.transferred)} / ${formatBytes(releaseDownloadState.total)}`
     : formatBytes(releaseDownloadState.transferred);
@@ -2950,6 +2954,9 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                     {releaseDownloaded && window.yibiao?.platform === 'darwin' && releaseDownloadState.fileName.toLowerCase().endsWith('.dmg') && (
                       <p>点击“立即安装”后应用将退出。打开安装镜像后，将应用拖入“应用程序”。</p>
                     )}
+                    {openLinuxPackage && (
+                      <p>请先保存工作。打开安装包后，退出本应用，再在系统安装器中确认升级。若未自动打开，可点击“打开安装包位置”手动安装。</p>
+                    )}
                   </div>
                 )}
                 <div className="release-detail-actions">
@@ -2986,7 +2993,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                     type="button"
                     className="primary-action"
                     disabled={!latestDownloadUrl || checkingLatestRelease || releaseDownloading || releaseInstalling}
-                    title={latestDownloadUrl ? (releaseDownloaded && window.yibiao?.platform === 'darwin' ? '打开安装镜像并退出当前应用' : '下载并安装当前系统安装包') : '当前系统安装包仍在构建或上传'}
+                    title={latestDownloadUrl ? installTitle : '当前系统安装包仍在构建或上传'}
                     onClick={() => {
                       if (releaseDownloaded) {
                         void installDownloadedRelease();
@@ -2995,7 +3002,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                       void downloadLatestRelease();
                     }}
                   >
-                    {releaseInstalling ? '启动中...' : releaseDownloaded ? '立即安装' : releaseDownloading ? '下载中...' : '下载更新'}
+                    {releaseInstalling ? '启动中...' : openLinuxPackage ? '打开安装包' : releaseDownloaded ? '立即安装' : releaseDownloading ? '下载中...' : '下载更新'}
                   </button>
                 </div>
               </Dialog.Content>

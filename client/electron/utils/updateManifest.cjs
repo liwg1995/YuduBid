@@ -4,6 +4,7 @@
 const { createPublicKey, verify } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { linuxPackageSuffixes } = require('./linuxPackage.cjs');
 
 const maxManifestBytes = 128 * 1024;
 const manifestUrls = {
@@ -28,19 +29,25 @@ function validNotes(item) {
     && typeof item.published_at === 'string' && Number.isFinite(Date.parse(item.published_at));
 }
 
-function validPayload(payload) {
-  if (!validNotes(payload) || payload.schema !== 1 || payload.product !== 'YuduBid'
-    || ![payload.version, 'v' + payload.version, 'V' + payload.version].includes(payload.tag)
-    || !Array.isArray(payload.history) || payload.history.length > 3 || !payload.history.every(validNotes)
-    || !Array.isArray(payload.assets) || payload.assets.length !== packageSuffixes.length) return false;
-  return packageSuffixes.every(suffix => {
+function validAssets(payload, assets, suffixes) {
+  if (!Array.isArray(assets) || assets.length !== suffixes.length) return false;
+  return suffixes.every(suffix => {
     const name = 'YuDuBid-' + payload.version + '-' + suffix;
-    const asset = payload.assets.find(item => item?.name === name);
+    const asset = assets.find(item => item?.name === name);
     const urls = packageUrls(payload.tag, name);
     return asset && asset.github === urls.github && asset.gitcode === urls.gitcode
       && Number.isSafeInteger(asset.size) && asset.size > 0
       && typeof asset.sha256 === 'string' && /^[a-f0-9]{64}$/.test(asset.sha256);
   });
+}
+
+function validPayload(payload) {
+  // 旧客户端要求 schema 1 的 assets 恰有三项。Linux 文件另存于同一签名覆盖的 linuxAssets。
+  return validNotes(payload) && payload.schema === 1 && payload.product === 'YuduBid'
+    && [payload.version, 'v' + payload.version, 'V' + payload.version].includes(payload.tag)
+    && Array.isArray(payload.history) && payload.history.length <= 3 && payload.history.every(validNotes)
+    && validAssets(payload, payload.assets, packageSuffixes)
+    && (!Object.hasOwn(payload, 'linuxAssets') || validAssets(payload, payload.linuxAssets, linuxPackageSuffixes));
 }
 
 function verifyManifest(bytes, key = publicKey) {
@@ -55,4 +62,4 @@ function verifyManifest(bytes, key = publicKey) {
   return payload;
 }
 
-module.exports = { manifestUrls, maxManifestBytes, packageSuffixes, packageUrls, verifyManifest };
+module.exports = { manifestUrls, maxManifestBytes, packageSuffixes, linuxPackageSuffixes, packageUrls, verifyManifest };

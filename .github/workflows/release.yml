@@ -298,9 +298,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-linux:
+    name: Build Linux / ${{ matrix.arch }}
+    needs: quality-check
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag_name || github.ref }}
+          persist-credentials: false
+      - id: linux
+        if: github.event_name != 'workflow_dispatch' || hashFiles('.github/actions/build-linux/action.yml') != ''
+        uses: ./.github/actions/build-linux
+        with:
+          arch: ${{ matrix.arch }}
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+      - uses: actions/upload-artifact@v4
+        if: steps.linux.outcome == 'success'
+        with:
+          name: release-Linux-${{ matrix.arch }}
+          path: |
+            client/release/*.deb
+            client/release/*.rpm
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      # 各架构的 SHA256SUMS 同名，单独传递，避免混入正式发布附件。
+      - uses: actions/upload-artifact@v4
+        if: steps.linux.outcome == 'success'
+        with:
+          name: linux-digest-${{ matrix.arch }}
+          path: client/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish complete release
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -315,6 +356,31 @@ jobs:
           pattern: release-*
           path: release-assets
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-digest-*
+          path: linux-digests
+      - name: Merge Linux checksums
+        id: checksums
+        env:
+          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          # 只允许手动重跑已存在的历史版本时缺少 Linux 构建，不能静默放过新标签。
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -f .github/actions/build-linux/action.yml ]] &&
+             git merge-base --is-ancestor HEAD refs/tags/v0.14.1; then
+            echo 'count=2' >> "$GITHUB_OUTPUT"
+          else
+            node .github/scripts/merge-linux-checksums.mjs
+            echo 'count=3' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.checksums.outputs.count == '3'
+        with:
+          name: release-Linux-checksums
+          path: release-assets/*-Linux-sha256.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Create release notes from commits
         env:
           TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
@@ -355,7 +421,7 @@ jobs:
         run: |
           test -n "$(find release-assets -maxdepth 1 -name '*.exe' -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -name '*.dmg' -print -quit)"
-          test "$(find release-assets -maxdepth 1 -name '*-sha256.txt' | wc -l)" -eq 2
+          test "$(find release-assets -maxdepth 1 -name '*-sha256.txt' | wc -l)" -eq "${{ steps.checksums.outputs.count }}"
           (cd release-assets && sha256sum -c *-sha256.txt)
           node .github/scripts/publish-release.mjs release-assets/*
 

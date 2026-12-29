@@ -68,7 +68,10 @@ async function checkChannels() {
 function checkPublication() {
   function simulate(tag, draft, failUpload = false) {
     const calls = [];
-    publishGithubRelease(tag, ['release-assets/setup.exe'], args => {
+    const linux = ['linux-amd64.deb', 'linux-arm64.deb', 'linux-x86_64.rpm', 'linux-aarch64.rpm', 'Linux-sha256.txt']
+      .map(file => 'release-assets/YuDuBid-' + tag.slice(1) + '-' + file);
+    const files = ['release-assets/setup.exe', ...linux];
+    publishGithubRelease(tag, files, args => {
       if (args[0] === 'view') {
         if (draft) return JSON.stringify(draft);
         throw Object.assign(Error(), { stderr: 'release not found' });
@@ -76,8 +79,10 @@ function checkPublication() {
       if (failUpload && args[0] === 'upload') throw Error('upload failed');
       calls.push(args);
     });
+    assert.deepEqual(calls[1], ['upload', tag, ...files, '--clobber']);
     return calls;
   }
+  assert.throws(() => publishGithubRelease('v1.0.0', ['setup.exe'], assert.fail), /Linux/);
   for (const existing of [undefined, { isDraft: true, isPrerelease: false }]) {
     const calls = simulate('v1.3.0-rc.10', existing);
     assert.deepEqual(calls.map(args => args[0]), [existing ? 'edit' : 'create', 'upload', 'edit']);

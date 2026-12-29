@@ -1,0 +1,49 @@
+name: Build Linux packages
+description: 在原生架构构建并校验 DEB 和 RPM，不发布
+inputs:
+  arch:
+    description: x64 或 arm64
+    required: true
+  tag_name:
+    description: 正式构建使用标签版本，留空时仅生成带 test 标记的测试包
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: client/package-lock.json
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - name: 安装构建依赖
+      shell: bash
+      working-directory: client
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        test "$(node -p process.arch)" = "$ARCH"
+        sudo apt-get update
+        sudo apt-get install -y build-essential python3 rpm fakeroot xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0
+        npm ci
+    - name: 验证更新和两种架构的校验表合并
+      shell: bash
+      working-directory: client
+      run: |
+        npm run verify:update-integrity
+        node scripts/verify-linux-checksums.cjs
+    - name: 检查图标及原生模块，生成 DEB、RPM 和校验表
+      shell: bash
+      working-directory: client
+      env:
+        TAG_NAME: ${{ inputs.tag_name }}
+      run: |
+        if [[ -n "$TAG_NAME" ]]; then
+          npm version "${TAG_NAME#[vV]}" --no-git-tag-version --allow-same-version
+          npm run dist:linux
+        else
+          npm run dist:linux -- --test
+        fi

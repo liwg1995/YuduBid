@@ -8,12 +8,17 @@ const {
 const { createChecksumVerifier } = require('./releaseChecksumService.cjs');
 const { createManifestReader } = require('./releaseManifestService.cjs');
 const { isOfficialReleaseDownloadUrl } = require('../utils/updateIntegrity.cjs');
+const { getLinuxPackageType, isLinuxPackageName, isLinuxPackageUrl, linuxPackageSuffixes } = require('../utils/linuxPackage.cjs');
 
 const releasesApiUrl = 'https://api.github.com/repos/liwg1995/YuduBid/releases?per_page=100';
 const gitcodeReleasesApiUrl = 'https://api.gitcode.com/api/v5/repos/oleime/YuduBid/releases?per_page=100&direction=desc';
 const gitcodeDownloads = 'https://gitcode.com/oleime/YuduBid/releases/download';
-const platforms = ['Windows', 'macOS'];
 const updateSources = new Set(['auto', 'github', 'gitcode']);
+
+// Windows 和 macOS 仍只依赖原有两份校验表，旧发布不要求提供 Linux 资源。
+function checksumPlatforms() {
+  return process.platform === 'linux' ? ['Windows', 'macOS', 'Linux'] : ['Windows', 'macOS'];
+}
 
 function releaseSyncPending(message) {
   const error = new Error(message);
@@ -40,11 +45,20 @@ function isMacZip(name) {
   return /\.zip$/i.test(name) && /(?:^|[-_.])(?:mac|macos|darwin|osx)(?:[-_.]|$)/i.test(name);
 }
 
-function pickReleaseDownloadAsset(assets = [], { platform, arch } = process) {
+function pickReleaseDownloadAsset(assets = [], { platform, arch, packageType } = process, tag) {
   const candidates = assets.filter(asset => asset.type !== 'source' && isOfficialReleaseDownloadUrl(asset.browser_download_url));
   if (platform === 'win32') {
     const installers = candidates.filter(asset => /\.exe$/i.test(asset.name));
     return installers.find(asset => /win[-_.]x64/i.test(asset.name)) || installers[0];
+  }
+  if (platform === 'linux') {
+    const type = packageType ?? getLinuxPackageType();
+    if (!type) return;
+    return candidates.find(asset => {
+      const version = tag ?? new URL(asset.browser_download_url).pathname.split('/').at(-2);
+      return parseReleaseVersion(version) && isLinuxPackageName(asset.name, version, arch, type)
+        && isLinuxPackageUrl(asset.browser_download_url, asset.name, version);
+    });
   }
   if (platform !== 'darwin') return;
   const cpu = {
@@ -70,7 +84,8 @@ function releaseAssets(release) {
 }
 
 function releasePackageAssets(release) {
-  return releaseAssets(release).filter((asset) => /\.(exe|msi|dmg|zip)$/i.test(asset.name)
+  const formats = process.platform === 'linux' ? /\.(exe|msi|dmg|zip|deb|rpm)$/i : /\.(exe|msi|dmg|zip)$/i;
+  return releaseAssets(release).filter((asset) => formats.test(asset.name)
     && isOfficialReleaseDownloadUrl(asset.browser_download_url));
 }
 
@@ -84,8 +99,10 @@ function packageDigests(release) {
   if (!packages.some(asset => /\.exe$/i.test(asset.name))
     || !packages.some(asset => /\.dmg$/i.test(asset.name) || isMacZip(asset.name))
     || packages.some(asset => !/^sha256:[a-f0-9]{64}$/i.test(asset.digest))
-    || platforms.some(platform => !checksumAsset(release, platform))) return null;
+    || checksumPlatforms().some(platform => !checksumAsset(release, platform))) return null;
   const digests = new Map(packages.map(asset => [asset.name, asset.digest]));
+  if (process.platform === 'linux' && linuxPackageSuffixes.some(suffix =>
+    !digests.has('YuDuBid-' + normalizeVersion(release.tag_name) + '-' + suffix))) return null;
   return digests.size === packages.length ? digests : null;
 }
 
@@ -99,7 +116,7 @@ function validGithubAsset(release, asset) {
 
 // 用户指定 GitHub 时仅信任该仓库发布的当前平台附件，不受镜像的状态和冷却影响。
 function githubReleaseInfo(release) {
-  const selected = pickReleaseDownloadAsset(releasePackageAssets(release));
+  const selected = pickReleaseDownloadAsset(releasePackageAssets(release), process, release.tag_name);
   if (!validGithubAsset(release, selected)) {
     return {
       version: normalizeVersion(release.tag_name), source: 'github', name: release.name || release.tag_name,
@@ -117,9 +134,9 @@ async function verifyPublicMirror(release, signal) {
   if (!digests) return;
   const tag = encodeURIComponent(release.tag_name);
   const packages = releasePackageAssets(release);
-  const files = platforms.map(platform => checksumAsset(release, platform));
+  const files = checksumPlatforms().map(platform => checksumAsset(release, platform));
   if (![...packages, ...files].every(asset => validGithubAsset(release, asset))) return;
-  const selected = pickReleaseDownloadAsset(packages);
+  const selected = pickReleaseDownloadAsset(packages, process, release.tag_name);
   if (!selected) return;
   const mirror = (asset, ref) => ({
     ...asset, browser_download_url: `${gitcodeDownloads}/${ref}/${encodeURIComponent(asset.name)}`,
@@ -130,7 +147,8 @@ async function verifyPublicMirror(release, signal) {
 }
 
 function manifestRelease({ payload, channel }, source) {
-  const { tag, name, body, published_at, history, assets } = payload;
+  const { tag, name, body, published_at, history } = payload;
+  const assets = process.platform === 'linux' ? (payload.linuxAssets ?? []) : payload.assets;
   const files = provider => assets.map(file => ({
     name: file.name, size: file.size, digest: 'sha256:' + file.sha256, browser_download_url: file[provider],
   }));
@@ -144,7 +162,14 @@ async function checkReleases({ source, currentVersion, includePrerelease, signal
   const validCurrent = parseReleaseVersion(currentVersion);
   if (!includePrerelease && validCurrent) {
     const manifest = await readManifest(source, signal, logger);
-    if (manifest) return manifestRelease(manifest, source);
+    if (manifest) {
+      const info = manifestRelease(manifest, source);
+      // 已经安装的版本可能早于 Linux 首次发行。无需为同版或旧版等待安装包。
+      if (process.platform === 'linux' && info.syncPending && compareReleaseVersions(info.version, currentVersion) <= 0) {
+        return { ...info, syncPending: false, syncMessage: '' };
+      }
+      return info;
+    }
     logger?.info('update-legacy-release-check', { source });
   }
   const github = fetchReleaseJson(releasesApiUrl, signal);
@@ -174,7 +199,7 @@ async function checkReleases({ source, currentVersion, includePrerelease, signal
       const digests = packageDigests(githubRelease);
       const mirror = new Set(releasePackageAssets(gitcodeRelease).map(asset => asset.name));
       if (!digests || [...digests.keys()].some(name => !mirror.has(name))) return null;
-      const files = platforms.map(platform => checksumAsset(gitcodeRelease, platform));
+      const files = checksumPlatforms().map(platform => checksumAsset(gitcodeRelease, platform));
       return files.every(Boolean) && await verifyChecksums(files, digests, signal) ? digests : null;
     },
   });
@@ -212,7 +237,8 @@ function releaseInfo(release, verifiedDigests, source, githubFallback) {
     if (verifiedDigests.has(asset.name)) asset.digest = verifiedDigests.get(asset.name);
   }
   // 镜像可能还保留其他附件，不能选中未经过双渠道核对的安装包。
-  const download = pickReleaseDownloadAsset(assets.filter(asset => verifiedDigests.has(asset.name)));
+  const eligible = assets.filter(asset => verifiedDigests.has(asset.name));
+  const download = pickReleaseDownloadAsset(eligible, process, release.tag_name);
   const backup = download && githubFallback && releaseAssets(githubFallback).find(asset =>
     asset.name === download.name && asset.digest === download.digest && validGithubAsset(githubFallback, asset));
   return {
@@ -230,7 +256,12 @@ function releaseInfo(release, verifiedDigests, source, githubFallback) {
     source,
     assets,
     ...(backup && { backup }),
-    ...(!download && { syncPending: true, syncMessage: '暂未找到适合当前系统和处理器架构的安装包，请稍后再检查。' }),
+    ...(!download && {
+      syncPending: true,
+      syncMessage: process.platform === 'linux' && !getLinuxPackageType()
+        ? '无法识别当前安装格式，请到官方发布页手动选择适合本机的 DEB 或 RPM 包。'
+        : '暂未找到适合当前系统和处理器架构的安装包，请稍后再检查。',
+    }),
   };
 }
 

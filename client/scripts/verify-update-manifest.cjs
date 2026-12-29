@@ -27,10 +27,7 @@ function add(name, bytes) {
     browser_download_url: packageUrls(tag, name).github,
   });
 }
-for (const [platform, files] of [
-  ['Windows', ['win-x64.exe', 'win-x64.zip']],
-  ['macOS', ['mac-arm64.dmg', 'mac-x64.dmg', 'mac-x64-manual-package.zip', 'mac-arm64-manual-package.zip']],
-]) {
+function addPackages(platform, files) {
   let text = '';
   for (const file of files) {
     const name = prefix + file;
@@ -41,6 +38,12 @@ for (const [platform, files] of [
   checksums.set(name, Buffer.from(text));
   add(name, checksums.get(name));
 }
+addPackages('Windows', ['win-x64.exe', 'win-x64.zip']);
+addPackages('macOS', ['mac-arm64.dmg', 'mac-x64.dmg', 'mac-x64-manual-package.zip', 'mac-arm64-manual-package.zip']);
+const legacy = buildPayload(release, checksums);
+const legacyBytes = signManifest(legacy, [], privateKey);
+const linuxFiles = ['linux-amd64.deb', 'linux-arm64.deb', 'linux-x86_64.rpm', 'linux-aarch64.rpm'];
+addPackages('Linux', linuxFiles);
 const payload = buildPayload(release, checksums);
 const bytes = signManifest(payload, [
   { ...release, tag_name: 'v1.2.0', published_at: '2026-01-01T00:00:00Z' },
@@ -49,6 +52,29 @@ const bytes = signManifest(payload, [
 ], privateKey);
 const corrupt = Buffer.from(bytes.toString().replace('新版说明', '已被篡改'));
 function checkSigning() {
+  assert(!Object.hasOwn(legacy, 'linuxAssets'));
+  assert.equal(legacy.assets.length, 3);
+  assert.deepEqual(payload.assets, legacy.assets);
+  assert.deepEqual(payload.linuxAssets.map(asset => asset.name), linuxFiles.map(file => prefix + file));
+  checkPublishedManifest(legacyBytes, legacy, publicKey);
+  assert.throws(() => checkPublishedManifest(legacyBytes, payload, publicKey), /不符/);
+  assert.throws(() => checkPublishedManifest(bytes, legacy, publicKey), /不符/);
+  const changed = structuredClone(payload);
+  changed.linuxAssets[0].size++;
+  assert.throws(() => checkPublishedManifest(bytes, changed, publicKey), /不符/);
+  for (const file of [...linuxFiles, 'Linux-sha256.txt']) {
+    const assets = release.assets.filter(asset => asset.name !== prefix + file);
+    assert.throws(() => buildPayload({ ...release, assets }, checksums), /Linux/);
+  }
+  const wrongLinuxHash = structuredClone(release);
+  wrongLinuxHash.assets.find(asset => asset.name.endsWith('.rpm')).digest = sha('mismatch');
+  assert.throws(() => buildPayload(wrongLinuxHash, checksums), /不一致/);
+  const tampered = JSON.parse(bytes);
+  delete tampered.payload.linuxAssets;
+  assert.throws(() => verifyManifest(Buffer.from(JSON.stringify(tampered)), publicKey), /签名/);
+  for (const linuxAssets of [null, [], payload.linuxAssets.slice(1), Array(4).fill(payload.linuxAssets[0])]) {
+    assert.throws(() => verifyManifest(signManifest({ ...payload, linuxAssets }, [], privateKey), publicKey), /无效/);
+  }
   assert.deepEqual(verifyManifest(bytes, publicKey).history.map(item => item.version), ['1.2.0']);
   checkPublishedManifest(bytes, payload, publicKey);
   assert.throws(() => verifyManifest(corrupt, publicKey), /签名/);
@@ -63,9 +89,11 @@ function checkSigning() {
   for (const change of [{ size: -1 }, { github: 'https://invalid.example/installer.exe' },
     { gitcode: payload.assets[0].gitcode.replace('v1.2.3', 'latest') }, { sha256: 'invalid' },
     { sha256: [payload.assets[0].sha256] }]) {
-    const invalid = structuredClone(payload);
-    Object.assign(invalid.assets[0], change);
-    assert.throws(() => verifyManifest(signManifest(invalid, [], privateKey), publicKey), /无效/);
+    for (const field of ['assets', 'linuxAssets']) {
+      const invalid = structuredClone(payload);
+      Object.assign(invalid[field][0], change);
+      assert.throws(() => verifyManifest(signManifest(invalid, [], privateKey), publicKey), /无效/);
+    }
   }
 }
 
@@ -95,10 +123,13 @@ async function checkClient() {
   };
   const client = loadServices();
   for (const [platform, arch, name] of [
+    ['linux', 'arm64', 'linux-aarch64.rpm'], ['linux', 'x64', 'linux-x86_64.rpm'],
+    ['linux', 'arm64', 'linux-arm64.deb'], ['linux', 'x64', 'linux-amd64.deb'],
     ['darwin', 'arm64', 'mac-arm64.dmg'], ['darwin', 'x64', 'mac-x64.dmg'], ['win32', 'x64', 'win-x64.exe'],
   ]) {
     Object.defineProperty(process, 'platform', { value: platform });
     Object.defineProperty(process, 'arch', { value: arch });
+    if (platform === 'linux') fs.writeFileSync(path.join(dir, 'package-type'), name.slice(-3) + '\n', 'utf8');
     const checks = await Promise.all(Array.from({ length: 5 }, () => client.fetchLatestReleaseInfo(options)));
     assert(checks.every(item => item.manifest && item.download_name === prefix + name && item.source === 'gitcode'));
   }
@@ -146,17 +177,30 @@ async function checkClient() {
   global.fetch = async url => { calls.push(url); return Response.redirect('https://invalid.example/update'); };
   await assert.rejects(require('../electron/utils/updateIntegrity.cjs').fetchReleaseFile(win.github, new AbortController().signal));
   assert.deepEqual(calls, [win.github]);
+
+  // 已签名但缺 Linux 包的历史版本不能退回 Release API，也不能误选其他平台附件。
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  calls.length = 0;
+  global.fetch = async url => { calls.push(url); return new Response(legacyBytes); };
+  const previous = loadServices();
+  const waiting = await previous.fetchLatestReleaseInfo(options);
+  assert(waiting.manifest && waiting.syncPending && !waiting.download_url && !waiting.backup);
+  const installed = await previous.fetchLatestReleaseInfo({ ...options, currentVersion: legacy.version });
+  assert(installed.manifest && !installed.syncPending && !installed.download_url);
+  assert.deepEqual(calls, [manifestUrls.gitcode]);
 }
 
 async function main() {
   const original = global.fetch;
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   const arch = Object.getOwnPropertyDescriptor(process, 'arch');
+  const resources = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
   const timeout = setTimeout(() => { throw new Error('签名清单测试超时'); }, 10000);
   try {
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: dir });
     checkSigning();
     await checkClient();
-    console.log('[update-manifest] 发布核验、验签、三种安装包、渠道隔离、429 回退、下载与安装前复核通过');
+    console.log('[update-manifest] 新旧清单、验签、七种安装包、渠道隔离、429 回退、下载与安装前复核通过');
   } finally {
     clearTimeout(timeout);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -164,6 +208,8 @@ async function main() {
     service.createManifestReader = createManifestReader;
     Object.defineProperty(process, 'platform', platform);
     Object.defineProperty(process, 'arch', arch);
+    if (resources) Object.defineProperty(process, 'resourcesPath', resources);
+    else delete process.resourcesPath;
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

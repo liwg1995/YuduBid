@@ -30,43 +30,20 @@ jobs:
         arch: [x64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-        working-directory: client
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/build-linux
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: 安装构建依赖
-        run: |
-          test "$(node -p process.arch)" = "${{ matrix.arch }}"
-          sudo apt-get update
-          sudo apt-get install -y build-essential python3 rpm fakeroot xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0
-          npm ci
-      - name: 从锁定的源码构建兼容 openEuler 22.03 的 SQLite 模块
-        run: bash ../.github/scripts/linux-test/build-sqlite.sh
-      - name: 检查图标及原生模块
-        run: |
-          npm run verify:asset-packaging
-          xvfb-run -a npm run smoke:electron-native
-      - name: 构建 DEB 和 RPM，校验包头并生成摘要
-        run: bash ../.github/scripts/linux-test/build.sh
+          arch: ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
           name: linux-packages-${{ matrix.arch }}
           path: |
-            client/release/*.deb
-            client/release/*.rpm
-            client/release/SHA256SUMS
+            client/release/linux-test/*.deb
+            client/release/linux-test/*.rpm
+            client/release/linux-test/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

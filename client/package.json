@@ -118,6 +118,7 @@
     "build:installer": "node scripts/build-orbit-installer.cjs",
     "verify:installer": "electron scripts/verify-orbit-ui.cjs",
     "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "bash scripts/build-linux.sh",
     "postinstall": "electron-builder install-app-deps",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "smoke:electron-native": "electron scripts/electron-native-smoke.cjs",
@@ -343,6 +344,13 @@
       ]
     },
     "linux": {
+      "target": ["deb", "rpm"],
+      "artifactName": "YuDuBid-${version}-linux-${arch}.${ext}",
+      "executableName": "yudubid",
+      "category": "Office",
+      "icon": "assets/icon_256.png",
+      "syncDesktopName": true,
+      "maintainer": "YuDuBid <liwg1995@users.noreply.github.com>",
       "files": [
         "assets/icon_256.png",
         "!node_modules/better-sqlite3/prebuilds/!(linux*-${arch}.node)"
@@ -353,6 +361,12 @@
           "to": "openxmlhelper/linux-${arch}"
         }
       ]
+    },
+    "deb": {
+      "fpm": ["-d", "libx11-xcb1"]
+    },
+    "rpm": {
+      "fpm": ["--rpm-digest", "sha256"]
     },
     "artifactName": "YuDuBid-${version}-${os}-${arch}.${ext}"
   },

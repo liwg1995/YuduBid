@@ -1,6 +1,6 @@
 import { gitcodeReleaseStatus } from './publish-release.mjs';
 import { readdir, stat, writeFile, appendFile } from 'node:fs/promises';
-import { buildPayload, checkPublishedManifest, signManifest } from './update-manifest.mjs';
+import { buildPayload, checkPublishedManifest, checksumPlatforms, signManifest } from './update-manifest.mjs';
 import { loadSigningKey } from './update-signing.mjs';
 import { basename, join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -128,7 +128,7 @@ async function publishManifest(release, checksums, uploaded) {
     throw new Error('签名清单仅适用于指定的官方发布仓库');
   }
   const payload = buildPayload(release, checksums);
-  for (const asset of payload.assets) {
+  for (const asset of [...payload.assets, ...(payload.linuxAssets || [])]) {
     if (!uploaded.has(asset.name)) throw new Error('GitCode 未返回安装包 ' + asset.name);
     await readPublicAsset(asset.name, async () => {
       const response = await fetch(asset.gitcode, { method: 'HEAD', signal: AbortSignal.timeout(20000) });
@@ -197,7 +197,8 @@ async function main() {
   // 清单只在两端附件核验通过后单独处理，不能混入原始安装包同步或单文件修复。
   assets.delete('latest.json');
   const version = tag.replace(/^[vV]/, '');
-  const checksums = ['Windows', 'macOS'].map((platform) => {
+  const platforms = checksumPlatforms(tag, assets.keys(), { allowLegacy: true });
+  const checksums = platforms.map((platform) => {
     const name = `YuDuBid-${version}-${platform}-sha256.txt`;
     const asset = assets.get(name);
     if (!asset || !/^sha256:[a-f0-9]{64}$/i.test(asset.digest || '')) {
