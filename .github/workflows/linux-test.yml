@@ -1,0 +1,132 @@
+name: Linux Build & Compatibility Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      tests: ${{ steps.matrix.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: matrix
+        run: echo "tests=$(python3 .github/scripts/linux-test/report.py --matrix)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Linux / ${{ matrix.arch }} / 构建测试包
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: 安装构建依赖
+        run: |
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y rpm fakeroot xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0
+          npm ci
+      - name: 检查图标及原生模块
+        run: |
+          npm run verify:asset-packaging
+          xvfb-run -a npm run smoke:electron-native
+      - name: 构建 DEB 和 RPM，校验包头并生成摘要
+        run: bash ../.github/scripts/linux-test/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-${{ matrix.arch }}
+          path: |
+            client/release/*.deb
+            client/release/*.rpm
+            client/release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  desktop:
+    name: ${{ matrix.id }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    timeout-minutes: 25
+    env:
+      RESULT: results/${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: mkdir -p "$RESULT" && echo '获取测试包' > "$RESULT/stage"
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-${{ matrix.arch }}
+          path: packages
+      - name: 在目标发行版中安装、启动、截图并卸载
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          {
+            echo '准备虚拟显示器' > "$RESULT/stage"
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth fonts-noto-cjk
+            xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp -ac' bash .github/scripts/linux-test/test.sh
+          } 2>&1 | tee "$RESULT/test.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-result-${{ matrix.id }}
+          path: ${{ env.RESULT }}
+          retention-days: 7
+
+  report:
+    name: 汇总兼容性报告
+    needs: [plan, build, desktop]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-result-*
+          path: evidence
+      - name: 生成中文报告
+        if: always()
+        env:
+          BUILD_STATUS: ${{ needs.build.result }}
+        run: python3 .github/scripts/linux-test/report.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-compatibility-report
+          path: evidence/
+          retention-days: 7
