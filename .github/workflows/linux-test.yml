@@ -57,7 +57,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.tests) }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
-    timeout-minutes: 25
+    # openEuler 22.03 的 update 索引超过 100 MB，慢速镜像下载可能用完 25 分钟。
+    timeout-minutes: ${{ startsWith(matrix.id, 'openeuler-') && 50 || 25 }}
     env:
       RESULT: results/${{ matrix.id }}
     steps:
