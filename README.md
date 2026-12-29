@@ -22,7 +22,7 @@
   <img alt="Visio 绘图与 VSDX 导出" src="https://img.shields.io/badge/Visio-3955A3" title="Visio 绘图与 VSDX 导出" />
   <br />
   <a href="./LICENSE"><img alt="License AGPL v3.0" src="https://img.shields.io/badge/License-AGPL%20v3.0-65A30D" /></a>
-  <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 与 macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0284C7" /></a>
+  <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows、macOS 与 Linux" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0284C7" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="最新正式版本" src="https://img.shields.io/github/v/release/liwg1995/YuduBid?label=Version&amp;color=F97316&amp;logo=github" /></a>
   <a href="https://github.com/liwg1995/YuduBid/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/liwg1995/YuduBid?style=flat&amp;label=Stars&amp;logo=github&amp;color=EAB308" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases"><img alt="GitHub Releases 累计下载量" src="https://img.shields.io/github/downloads/liwg1995/YuduBid/total?label=Downloads&amp;logo=github&amp;color=16A34A" /></a>
@@ -41,7 +41,7 @@
 
 ## 下载与安装
 
-在[最新发布页](https://github.com/liwg1995/YuduBid/releases/latest)的 **Assets** 中选择适合你系统的文件。
+在 [GitHub 最新版本](https://github.com/liwg1995/YuduBid/releases/latest)的 **Assets** 或 [GitCode 发布页](https://gitcode.com/oleime/YuduBid/releases)选择适合你系统的文件。
 
 <table width="100%">
   <thead>
@@ -49,6 +49,7 @@
       <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 安装版" src="https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge" /></a></th>
       <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows 便携版" src="https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge" /></a></th>
       <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="macOS 安装版" src="https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&amp;logo=apple" /></a></th>
+      <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Linux 安装版" src="https://img.shields.io/badge/Linux-DEB%20%2F%20RPM-b45309?style=for-the-badge&amp;logo=linux" /></a></th>
     </tr>
   </thead>
   <tbody>
@@ -56,12 +57,32 @@
       <td width="500" align="center" valign="top"><strong>Windows x64 安装版</strong><br>双击 <code>.exe</code> 文件<br>按提示选择安装目录</td>
       <td width="500" align="center" valign="top"><strong>Windows x64 便携版</strong><br>完整解压后运行<br><code>禹都AI解决方案助手.exe</code></td>
       <td width="500" align="center" valign="top"><strong>macOS 安装版</strong><br>Apple 芯片选 <code>arm64</code><br>Intel 芯片选 <code>x64</code></td>
+      <td width="500" align="center" valign="top"><strong>Linux 桌面版</strong><br>Ubuntu、Debian 选 DEB<br>openEuler 等选 RPM</td>
     </tr>
   </tbody>
 </table>
 
 - **Windows 便携版**请保留解压目录中的其他文件。
 - **macOS** 双击打开 DMG，将「禹都AI解决方案助手」拖入「应用程序」。拷贝完成后，应用不会自动启动。需要使用时，从「应用程序」双击打开。如需随包说明，可下载同架构的 `*-manual-package.zip`。
+- **Linux** 支持 x86_64 和 ARM64。用系统软件安装器打开下载的包，按提示安装。升级时先保存工作并退出应用，再确认安装。
+
+<details>
+<summary><strong>Linux 选包、安装与兼容性</strong></summary>
+
+在终端运行 `uname -m` 查看架构，根据发行版和文件名后缀选包。
+
+| 发行版 | x86_64 | aarch64（ARM64） |
+|---|---|---|
+| Ubuntu、Debian | `linux-amd64.deb` | `linux-arm64.deb` |
+| Rocky Linux、AlmaLinux、CentOS Stream、openEuler | `linux-x86_64.rpm` | `linux-aarch64.rpm` |
+
+也可以在下载目录中用终端安装。将 `文件名` 替换为实际的包名，DEB 使用 `sudo apt install ./文件名.deb`，RPM 使用 `sudo dnf install ./文件名.rpm`。应用内更新会自动匹配原安装包的格式和架构。
+
+- [容器测试](./.github/scripts/linux-test/README.md)覆盖 Ubuntu 22.04/24.04、Debian 12、Rocky Linux 9/10、AlmaLinux 9/10、CentOS Stream 9/10 和 openEuler 22.03/24.03 的两种架构。
+- Rocky Linux 10、AlmaLinux 10 和 CentOS Stream 10 测试时通过 EPEL 补装了 `libXScrnSaver`。CentOS Linux 7/8 的 glibc 版本过低，暂不支持。
+- 麒麟、统信 UOS、方德等系统请按实际包格式和架构选包。上述系统及海光、鲲鹏、飞腾实体硬件尚未实测。
+
+</details>
 
 <details>
 <summary><strong>macOS 首次打开时出现安全提示怎么办？</strong></summary>

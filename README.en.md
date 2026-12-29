@@ -22,7 +22,7 @@
   <img alt="Visio diagrams and VSDX export" src="https://img.shields.io/badge/Visio-3955A3" title="Visio diagrams and VSDX export" />
   <br />
   <a href="./LICENSE"><img alt="License AGPL v3.0" src="https://img.shields.io/badge/License-AGPL%20v3.0-65A30D" /></a>
-  <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows and macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0284C7" /></a>
+  <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0284C7" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/liwg1995/YuduBid?label=Version&amp;color=F97316&amp;logo=github" /></a>
   <a href="https://github.com/liwg1995/YuduBid/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/liwg1995/YuduBid?style=flat&amp;label=Stars&amp;logo=github&amp;color=EAB308" /></a>
   <a href="https://github.com/liwg1995/YuduBid/releases"><img alt="Total GitHub release downloads" src="https://img.shields.io/github/downloads/liwg1995/YuduBid/total?label=Downloads&amp;logo=github&amp;color=16A34A" /></a>
@@ -41,7 +41,7 @@
 
 ## Installation
 
-Choose the file for your system under **Assets** on the [latest release page](https://github.com/liwg1995/YuduBid/releases/latest).
+Choose the file for your system under **Assets** on the [latest GitHub release](https://github.com/liwg1995/YuduBid/releases/latest) or on the [GitCode releases page](https://gitcode.com/oleime/YuduBid/releases).
 
 <table width="100%">
   <thead>
@@ -49,6 +49,7 @@ Choose the file for your system under **Assets** on the [latest release page](ht
       <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Windows installer" src="https://img.shields.io/badge/Windows-EXE-2563eb?style=for-the-badge" /></a></th>
       <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Portable Windows ZIP" src="https://img.shields.io/badge/Windows-ZIP-0d9488?style=for-the-badge" /></a></th>
       <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="macOS installer" src="https://img.shields.io/badge/macOS-DMG-6854c5?style=for-the-badge&amp;logo=apple" /></a></th>
+      <th width="500" align="center"><a href="https://github.com/liwg1995/YuduBid/releases/latest"><img alt="Linux packages" src="https://img.shields.io/badge/Linux-DEB%20%2F%20RPM-b45309?style=for-the-badge&amp;logo=linux" /></a></th>
     </tr>
   </thead>
   <tbody>
@@ -56,12 +57,32 @@ Choose the file for your system under **Assets** on the [latest release page](ht
       <td width="500" align="center" valign="top"><strong>Windows x64 installer</strong><br>Run the <code>.exe</code> file and select an installation folder.</td>
       <td width="500" align="center" valign="top"><strong>Windows x64 portable</strong><br>Extract the whole ZIP and run<br><code>禹都AI解决方案助手.exe</code></td>
       <td width="500" align="center" valign="top"><strong>macOS installer</strong><br>Apple silicon · <code>arm64</code><br>Intel · <code>x64</code></td>
+      <td width="500" align="center" valign="top"><strong>Linux desktop</strong><br>Ubuntu, Debian · DEB<br>openEuler and others · RPM</td>
     </tr>
   </tbody>
 </table>
 
 - **Windows portable** — Keep the other files in the extracted folder alongside the executable.
 - **macOS** — Open the DMG and drag **禹都AI解决方案助手** into **Applications**. The app is installed when the copy finishes. It won’t launch automatically. Double-click it in Applications whenever you’re ready. For bundled instructions, download the matching `*-manual-package.zip`.
+- **Linux** — Choose an x86_64 or ARM64 package and open it with your system’s software installer. When upgrading, save your work and quit the app before confirming installation.
+
+<details>
+<summary><strong>Linux package selection, installation and compatibility</strong></summary>
+
+Run `uname -m` in a terminal to check your architecture. Match your distribution and architecture to the filename ending below.
+
+| Distribution | x86_64 | aarch64 (ARM64) |
+|---|---|---|
+| Ubuntu, Debian | `linux-amd64.deb` | `linux-arm64.deb` |
+| Rocky Linux, AlmaLinux, CentOS Stream, openEuler | `linux-x86_64.rpm` | `linux-aarch64.rpm` |
+
+To install from a terminal, open the download directory and run `sudo apt install ./filename.deb` for DEB or `sudo dnf install ./filename.rpm` for RPM. Substitute the actual package filename. In-app updates automatically match the installed format and architecture.
+
+- [Container tests](./.github/scripts/linux-test/README.md) cover both architectures on Ubuntu 22.04/24.04, Debian 12, Rocky Linux 9/10, AlmaLinux 9/10, CentOS Stream 9/10 and openEuler 22.03/24.03.
+- Tests on Rocky Linux 10, AlmaLinux 10 and CentOS Stream 10 used EPEL to install `libXScrnSaver`. CentOS Linux 7 and 8 ship with incompatible glibc versions and are unsupported.
+- On Kylin, UnionTech UOS and NFS Linux, check your system’s package format and architecture before downloading. These distributions and physical Hygon, Kunpeng and Phytium machines remain untested.
+
+</details>
 
 <details>
 <summary><strong>What if macOS shows a security warning on first launch?</strong></summary>
