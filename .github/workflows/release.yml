@@ -442,10 +442,17 @@ jobs:
         with:
           node-version: 22
       - uses: actions/download-artifact@v4
+        # 优先复用构建产物，下载中断时下一步从已发布的同一标签补齐并逐项校验。
+        continue-on-error: true
         with:
           pattern: release-*
           path: release-assets
           merge-multiple: true
+      - name: Verify local assets and recover interrupted downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+        run: node .github/scripts/prepare-gitcode-assets.mjs
       - name: Verify and sync GitCode Release
         id: sync
         env:

@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { prepareAssets } from './prepare-gitcode-assets.mjs';
+
+const tag = 'v0.14.5';
+const names = ['linux-amd64.deb', 'mac-x64.dmg', 'macOS-sha256.txt', 'latest.json'];
+const release = {
+  tag_name: tag, draft: false,
+  assets: names.map(name => ({
+    name, state: 'uploaded', size: name.length,
+    digest: 'sha256:' + createHash('sha256').update(name).digest('hex'),
+  })),
+};
+
+async function workspace(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'gitcode-assets-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('补齐截断的 DMG 和缺失的校验表，重试时复用已验证的文件', async t => {
+  const dir = await workspace(t);
+  const [linux, dmg, sums] = names;
+  await writeFile(join(dir, linux), linux);
+  await writeFile(join(dir, dmg), 'partial');
+  const downloads = [];
+  await prepareAssets(dir, tag, release, async pending => {
+    downloads.push(pending);
+    if (downloads.length === 1) {
+      await writeFile(join(dir, sums), sums);
+      throw new Error('interrupted');
+    }
+    await writeFile(join(dir, dmg), dmg);
+  }, async () => {});
+  assert.deepEqual(downloads, [[dmg, sums], [dmg]]);
+  await prepareAssets(dir, tag, release, async pending => downloads.push(pending));
+  assert.equal(downloads.length, 2);
+});
+
+test('等长但摘要不符时拒绝同步，拒绝错误标签及异常文件名', async t => {
+  const dir = await workspace(t);
+  let attempts = 0;
+  const badDownload = async pending => {
+    attempts++;
+    for (const name of pending) await writeFile(join(dir, name), 'x'.repeat(name.length));
+  };
+  await assert.rejects(prepareAssets(dir, tag, release, badDownload, async () => {}), /校验失败/);
+  assert.equal(attempts, 3);
+  await assert.rejects(prepareAssets(dir, 'v0.14.1', release, badDownload), /标签不符/);
+  for (const name of ['../other', '*.dmg', 'mac[0].dmg']) {
+    const bad = { ...release, assets: [{ ...release.assets[0], name }] };
+    await assert.rejects(prepareAssets(dir, tag, bad, badDownload), /无效/);
+  }
+  assert.equal(attempts, 3);
+});

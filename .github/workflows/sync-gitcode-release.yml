@@ -43,7 +43,7 @@ jobs:
             if [ -n "$REPAIR_ASSET" ]; then args+=(--pattern "$REPAIR_ASSET"); fi
             gh release download "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber "${args[@]}"
           else
-            gh release download "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --dir release-assets
+            node .github/scripts/prepare-gitcode-assets.mjs
             (cd release-assets && shasum -a 256 -c *-sha256.txt)
           fi
       - name: Sync GitCode Release
