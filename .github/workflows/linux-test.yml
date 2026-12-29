@@ -50,8 +50,10 @@ jobs:
         run: |
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
           sudo apt-get update
-          sudo apt-get install -y rpm fakeroot xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0
+          sudo apt-get install -y build-essential python3 rpm fakeroot xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0
           npm ci
+      - name: 从锁定的源码构建兼容 openEuler 22.03 的 SQLite 模块
+        run: bash ../.github/scripts/linux-test/build-sqlite.sh
       - name: 检查图标及原生模块
         run: |
           npm run verify:asset-packaging

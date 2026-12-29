@@ -20,6 +20,8 @@ npm run build
   '-c.linux.maintainer=YuDuBid <liwg1995@users.noreply.github.com>' \
   '-c.linux.artifactName=YuDuBid-${version}-test-linux-${arch}.${ext}'
 
+native="node_modules/better-sqlite3/prebuilds/linux-$arch.node"
+cmp "$native" release/linux*-unpacked/resources/app.asar.unpacked/"$native"
 version=$(node -p 'require("./package.json").version')
 cd release
 deb="YuDuBid-$version-test-linux-$deb_arch.deb"
