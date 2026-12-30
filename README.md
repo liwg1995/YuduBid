@@ -177,7 +177,9 @@ https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-Windows x64 [主程序](./.github/signpath/windows-app.xml) 和 [NSIS 安装包](./.github/signpath/windows-release.xml)已通过测试签名。正式证书尚未启用，测试文件不作为正式版本分发。当前计划的正式签名范围仅限本仓库通过 GitHub Actions 从发布标签构建的 Windows x64 NSIS 安装包，不包括 ZIP 和 macOS 软件包。项目不使用该证书单独签署第三方二进制文件。
+**测试签名**　Windows x64 [主程序](./.github/signpath/windows-app.xml) 和 [NSIS 安装包](./.github/signpath/windows-release.xml) 均已通过测试签名。经 SHA-256 校验，安装后的主程序和从 ZIP 便携版解压出的主程序均与原始的已签名主程序一致。测试签名文件不作为正式版本分发。
+
+**正式签名**　正式证书尚未启用。计划签署由 GitHub Actions 从本仓库发布标签构建的 Windows x64 主程序和 NSIS 安装包，具体范围以 SignPath Foundation 最终审核结果为准。若主程序获批，安装版和 ZIP 便携版将共用同一份已签名的主程序。ZIP 压缩包本身不做 Authenticode 签名。macOS 和 Linux 软件包不在此次签名范围内。项目不使用该证书单独签署第三方二进制文件。
 
 项目维护者 [@liwg1995](https://github.com/liwg1995) 兼任开发、审核和签名审批三项职责。
 
