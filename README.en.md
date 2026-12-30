@@ -177,7 +177,9 @@ Use custom Word templates for new or expanded technical proposals and feasibilit
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-The Windows x64 [application](./.github/signpath/windows-app.xml) and [NSIS installer](./.github/signpath/windows-release.xml) have passed test signing. The release certificate is not yet active. Test-signed files are never distributed as official releases. Planned release signing covers only the Windows x64 NSIS installer built by GitHub Actions from release tags in this repository. ZIP and macOS packages are excluded. We do not use this certificate to sign individual third-party binaries.
+**Test Signature**　Windows x64 [Main Program](./.github/signpath/windows-app.xml) and [NSIS Installer Package](./.github/signpath/windows-release.xml) The signature has been tested. Following SHA-256 verification, the installed master program and the primary program that was depressed from the ZIP version are consistent with the original signed master program. The signature documents tested are not distributed as official versions.
+
+**Official signature**　Could not close temporary folder: %s Plans to sign the Windows x64 main program and NSIS installation package constructed by GitHub Actions to post labels from this repository, depending on the final audit of SignPath Foundation. If the master program is approved, the installation and the ZIP hand-held version will be shared with the same signed master program. The ZIP compression package does not itself do Authenticode signature. MacOS and Linux packages are outside the scope of this signature. The project does not sign a third-party binary document separately with the certificate.
 
 Project maintainer [@liwg1995](https://github.com/liwg1995) handles development, review and signing approval.
 
