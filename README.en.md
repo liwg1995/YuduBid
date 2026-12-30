@@ -177,9 +177,9 @@ Use custom Word templates for new or expanded technical proposals and feasibilit
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-**Test Signature**　Windows x64 [Main Program](./.github/signpath/windows-app.xml) and [NSIS Installer Package](./.github/signpath/windows-release.xml) The signature has been tested. Following SHA-256 verification, the installed master program and the primary program that was depressed from the ZIP version are consistent with the original signed master program. The signature documents tested are not distributed as official versions.
+**Test signing**　The Windows x64 [application executable](./.github/signpath/windows-app.xml) and [NSIS installer](./.github/signpath/windows-release.xml) have both passed test signing. The installed executable and the copy extracted from the portable ZIP had the same SHA-256 hash as the original test-signed executable. We do not distribute test-signed files as official releases.
 
-**Official signature**　Could not close temporary folder: %s Plans to sign the Windows x64 main program and NSIS installation package constructed by GitHub Actions to post labels from this repository, depending on the final audit of SignPath Foundation. If the master program is approved, the installation and the ZIP hand-held version will be shared with the same signed master program. The ZIP compression package does not itself do Authenticode signature. MacOS and Linux packages are outside the scope of this signature. The project does not sign a third-party binary document separately with the certificate.
+**Release signing**　The release certificate is not yet active. We plan to sign the Windows x64 application executable and NSIS installer built by GitHub Actions from release tags in this repository. The final scope is subject to review by the SignPath Foundation. If the Foundation approves signing the executable, the installer and portable ZIP will contain the same signed executable. The ZIP archive itself will not receive an Authenticode signature. This signing policy excludes macOS and Linux packages. We do not use this certificate to sign individual third-party binaries.
 
 Project maintainer [@liwg1995](https://github.com/liwg1995) handles development, review and signing approval.
 
