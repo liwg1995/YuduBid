@@ -1,34 +1,67 @@
-import { getSectionModuleId, isFeatureModuleEnabled } from '../../../app/menuConfig';
+import { getAppMenuGroups, getSectionModuleId } from '../../../app/menuConfig';
 import type { FeatureModuleId, FeatureModuleSettings } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 import { featureCards } from './HomePage';
-import { moduleNavigationIcons, navigationIcons } from '../../../components/Sidebar';
+import { navigationIcons } from '../../../components/Sidebar';
+import WorkspaceArtwork from './WorkspaceArtwork';
 
 interface Props {
   featureModuleSettings?: FeatureModuleSettings | null;
   onRevealModule: (moduleId: FeatureModuleId | 'factory', opener: HTMLButtonElement) => void;
+  onSectionChange: (section: SectionId) => void;
 }
 
-const cardDescriptions: Partial<Record<SectionId, string>> = {
-  'presales-projects': '客户需求分析、售前方案与可研报告',
-  'technical-plan': '方案生成、查重与废标检查',
-  'thesis-diagnosis': '选题开题、研究设计与论文写作',
-  'official-document-drafting': '智能起草、格式检查与润色改写',
-  'grant-diagnosis': '选题政策、申报书与评审优化',
-  'project-management': '项目规划、推进与成果交付',
-  'software-copyright': '代码材料、申请文件与手册',
-  'patent-projects': '技术挖掘、交底书、查新与修订',
+const workspaces: Record<FeatureModuleId, { description: string; shortcuts: SectionId[] }> = {
+  presales: {
+    description: '根据客户需求设计解决方案，\n编写可研报告和汇报材料。',
+    shortcuts: ['presales-projects', 'presales-workbench', 'feasibility-report'],
+  },
+  bid: {
+    description: '解析招标文件并编制标书，\n检查重复内容和废标风险。',
+    shortcuts: ['technical-plan', 'duplicate-check', 'rejection-check'],
+  },
+  factory: {
+    description: '通过对话明确开发需求，\n跟进任务并复核交付成果。',
+    shortcuts: ['factory-chat', 'factory-tasks', 'factory-review'],
+  },
+  'thesis-tutor': {
+    description: '确定研究方向，梳理文献，\n逐章撰写论文并准备答辩。',
+    shortcuts: ['thesis-topic', 'thesis-literature', 'thesis-writing'],
+  },
+  'official-document': {
+    description: '根据材料起草并润色公文，\n检查行文规范和排版格式。',
+    shortcuts: ['official-document-drafting', 'official-document-check', 'official-document-polish'],
+  },
+  'grant-application': {
+    description: '对照申报政策评估选题，\n撰写申报书并模拟评审。',
+    shortcuts: ['grant-projects', 'grant-topic-policy', 'grant-proposal'],
+  },
+  'project-management': {
+    description: '制定计划，跟踪进度与风险，\n汇总并复盘各阶段成果。',
+    shortcuts: ['project-management', 'project-history', 'project-types'],
+  },
+  copyright: {
+    description: '筛选软著登记所需的源代码，\n准备申请表和操作手册。',
+    shortcuts: ['software-copyright'],
+  },
+  patent: {
+    description: '从技术资料中挖掘创新点，\n编写交底书，查新并修订。',
+    shortcuts: ['patent-projects', 'patent-mining', 'patent-disclosure'],
+  },
 };
 
-export default function ModernHomePage({ featureModuleSettings, onRevealModule }: Props) {
-  const entries = [...featureCards];
-  entries.splice(entries.findIndex(item => item.section === 'technical-plan') + 1, 0, {
-    title: '软件工厂', text: '先对话澄清需求，按需转为流程任务推进开发与交付',
-    section: 'factory-tasks', tone: 'violet', icon: 'code', tags: ['需求', '开发', '交付'],
+export default function ModernHomePage({ featureModuleSettings, onRevealModule, onSectionChange }: Props) {
+  const groups = getAppMenuGroups(false, featureModuleSettings, true);
+  const entries = featureCards.map(({ title, section }) => ({ title, section }));
+  entries.splice(entries.findIndex(item => item.section === 'technical-plan') + 1, 0, { title: '软件工厂', section: 'factory-tasks' });
+  const cards = entries.flatMap(item => {
+    const moduleId = getSectionModuleId(item.section);
+    const group = groups.find(group => group.id === moduleId);
+    if (!moduleId || !group) return [];
+    const { description, shortcuts } = workspaces[moduleId];
+    const actions = shortcuts.flatMap(id => group.items.filter(entry => entry.id === id));
+    return [{ ...item, moduleId, description, actions }];
   });
-  const cards = entries.map(item => ({ ...item, moduleId: getSectionModuleId(item.section) })).filter(item =>
-    item.moduleId && isFeatureModuleEnabled(featureModuleSettings, item.moduleId)
-  );
 
   return (
     <div className="modern-home">
@@ -36,7 +69,7 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule }
         <div className="modern-hero-copy">
           <span className="modern-eyebrow">工作台首页 <span aria-hidden="true">/</span> {cards.length} 个业务空间</span>
           <h1>从这里开始，<br /><em>继续手头的工作。</em></h1>
-          <p>选择业务空间，在左侧功能导航中继续操作。</p>
+          <p>{cards.length ? '点击卡片查看全部功能，或从卡片底部直达常用工具。' : '在设置的「功能管理」中开启需要的工作空间。'}</p>
         </div>
         <div className="modern-hero-art" aria-hidden="true">
           <div className="modern-hero-flow">
@@ -49,26 +82,38 @@ export default function ModernHomePage({ featureModuleSettings, onRevealModule }
       <section className="modern-workspaces" aria-labelledby="modern-workspaces-heading">
         <div className="modern-section-heading">
           <h2 id="modern-workspaces-heading">业务工作空间</h2>
-          <p>按工作内容选择对应模块</p>
         </div>
+        {!cards.length && (
+          <div className="modern-workspaces-empty">
+            <p>尚未启用业务模块</p>
+            <button type="button" className="primary-action" onClick={() => onSectionChange('settings')}>打开设置</button>
+          </div>
+        )}
         <div className="modern-card-grid">
-          {cards.map((item) => {
-            const Icon = (item.moduleId && moduleNavigationIcons[item.moduleId]) || navigationIcons[item.section];
-            return (
-              <button className={`modern-workspace-card is-${item.tone} module-${item.section}`} type="button" key={item.title} onClick={(event) => {if(item.moduleId)onRevealModule(item.moduleId, event.currentTarget);}}>
-                <span className="modern-card-background" aria-hidden="true"><Icon /></span>
+          {cards.map(item => (
+            <article key={item.moduleId} className="modern-workspace-card" data-space={item.moduleId} aria-label={item.title}>
+              <button className={`modern-card-open module-${item.section}`} type="button"
+                onClick={event => onRevealModule(item.moduleId, event.currentTarget)}>
                 <span className="modern-card-copy">
-                  <span className="modern-card-icon" aria-hidden="true"><Icon /></span>
-                  <strong>{item.title}</strong>
-                  <small>{cardDescriptions[item.section] || item.text}</small>
+                  <strong>{item.title}<span className="sr-only">，查看功能</span>
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+                  </strong>
+                  <small>{item.description}</small>
                 </span>
-                <span className="modern-card-tags">
-                  {item.tags.map((tag) => <span key={tag}>{tag}</span>)}
-                </span>
-                <span className="modern-card-footer">查看功能<span aria-hidden="true">‹</span></span>
+                <WorkspaceArtwork moduleId={item.moduleId} />
               </button>
-            );
-          })}
+              <div className="modern-card-shortcuts">
+                {item.actions.map(action => {
+                  const Icon = navigationIcons[action.id];
+                  return (
+                    <button key={action.id} type="button" data-section={action.id} onClick={() => onSectionChange(action.id)}>
+                      <Icon aria-hidden="true" />{action.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </article>
+          ))}
         </div>
       </section>
     </div>

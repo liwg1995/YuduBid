@@ -29,7 +29,7 @@
 .bid-section-evidence details { min-width: 0; padding: 10px 12px; overflow-wrap: anywhere; color: var(--yb-text); background: var(--yb-control-bg); border: 1px solid var(--yb-control-border); border-radius: 10px; }
 .bid-section-evidence summary { cursor: pointer; font-weight: 600; }
 .bid-section-evidence p { margin: 7px 0 0; font-size: 13px; }
-.bid-section-evidence blockquote { margin: 5px 0 9px; padding-left: 10px; border-left: 2px solid var(--yb-control-border); color: var(--yb-text-soft); white-space: pre-wrap; font-size: 12px; }
+.bid-section-evidence blockquote { margin: 5px 0 9px; padding-left: 10px; border-left: 2px solid var(--yb-control-border); color: var(--modern-reading, var(--yb-text-soft)); white-space: pre-wrap; font-size: 12px; }
 .bid-section-evidence small { display: block; margin-top: 8px; color: var(--yb-text-muted); }
 .bid-section-error { flex: 1 1 100%; margin: 0; color: var(--yb-text-soft); line-height: 1.4; }
 @media (max-width: 760px) {

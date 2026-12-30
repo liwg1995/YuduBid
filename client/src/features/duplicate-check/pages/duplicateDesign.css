@@ -1,11 +1,11 @@
 .duplicate-load-state { display:flex; height:100%; min-height:0; flex-direction:column; align-items:center; justify-content:center; gap:16px; color:var(--yb-text); font-size:14px; line-height:22px; }
 .duplicate-load-state p { max-width:640px; margin:0; overflow-wrap:anywhere; }
 .duplicate-operation-error { display:flex; flex:0 0 auto; flex-wrap:wrap; gap:8px 16px; max-height:140px; padding:12px 16px; overflow:auto; border:1px solid currentColor; border-radius:6px; color:#b42318; font-size:14px; line-height:22px; overflow-wrap:anywhere; }
-:root[data-ui-theme='dark'] .duplicate-operation-error,.modern-duplicate-page .duplicate-operation-error { color:#ffa39e; }
+:root[data-ui-theme='dark'] .duplicate-operation-error,.modern-duplicate-page .duplicate-operation-error { color:var(--day-danger, #ffa39e); }
 .duplicate-dimension-feedback { margin-bottom:16px; padding:16px; border:1px solid var(--yb-border-soft); border-radius:6px; color:var(--yb-text); background:var(--yb-surface); font-size:14px; line-height:22px; }
 .duplicate-dimension-feedback > .yb-task-progress-summary { max-width:440px; }
-.duplicate-dimension-feedback.is-error { border-color:currentColor; color:#b42318; }
-:root[data-ui-theme='dark'] .duplicate-dimension-feedback.is-error,.modern-duplicate-page .duplicate-dimension-feedback.is-error { color:#ffa39e; }
+.duplicate-dimension-feedback.is-error { border-color:currentColor; color:var(--day-danger, #b42318); }
+:root[data-ui-theme='dark'] .duplicate-dimension-feedback.is-error,.modern-duplicate-page .duplicate-dimension-feedback.is-error { color:var(--day-danger, #ffa39e); }
 .duplicate-dimension-feedback p { margin:8px 0 0; color:inherit; font-size:14px; line-height:22px; overflow-wrap:anywhere; }
 .duplicate-dimension-feedback details { margin-top:8px; }
 .duplicate-dimension-feedback summary { cursor:pointer; }

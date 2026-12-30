@@ -8,6 +8,7 @@ import AssistantWidget from '../features/plugin-host/components/AssistantWidget'
 import { moduleNavigationIcons, navigationIcons } from './Sidebar';
 import { PRODUCT_NAME } from '../shared/productName';
 import AppIcon from '../shared/ui/AppIcon';
+import { ModernThemeToggle } from '../shared/ui/ModernThemeControls';
 
 interface Props {
   activeSection: SectionId;
@@ -64,6 +65,7 @@ export default function ModernShell({ activeSection, children, developerMode, fe
   const navigationHidden = !navigationOpen;
   const showCompactNavigation = navigationHidden && !compactNavigation && activeSection !== 'settings' && !(activeSection === 'home' && selectedGroup.id === 'workspace');
   const descriptor = getSectionDescriptor(activeSection, developerMode, featureModuleSettings, true);
+  const showGroupLabel = activeGroup && activeGroup.id !== 'workspace' && activeGroup.label !== descriptor.label;
   const SettingsIcon = navigationIcons.settings;
   const assistantNavigationGroups = [
     ...groups.filter((group) => group.id !== 'developer').map((group) => ({
@@ -100,8 +102,8 @@ export default function ModernShell({ activeSection, children, developerMode, fe
 
   return (
     <Dialog.Root open={compactNavigation && navigationOpen} onOpenChange={(open) => { if (compactNavigation) setNavigationOpen(open); }}>
-    <div className="app-shell modern-shell">
-      <aside className="modern-rail" aria-label="工作区分类">
+    <div className="app-shell modern-shell" data-platform={window.yibiao?.platform}>
+      <aside className="modern-rail" data-platform={window.yibiao?.platform} aria-label="工作区分类">
         <div className="modern-rail-brand" aria-label={PRODUCT_NAME}><AppIcon /></div>
         <div className="modern-rail-items">
           {groups.map((group) => {
@@ -156,10 +158,11 @@ export default function ModernShell({ activeSection, children, developerMode, fe
           {activeSection !== 'settings' && (activeSection !== 'home' || selectedGroup.id !== 'workspace') && <button type="button" ref={navigationToggleRef} className="modern-navigation-toggle" aria-label={navigationOpen ? '收窄功能导航' : '展开功能导航'} aria-controls="modern-function-navigation" aria-expanded={navigationOpen} onClick={(event) => { navigationOpenerRef.current = event.currentTarget; setNavigationOpen((open) => { window.localStorage.setItem('yudubid-modern-navigation-open', String(!open)); return !open; }); }}>{navigationOpen ? '☷' : '☰'}</button>}
           <nav className="modern-breadcrumb" aria-label="当前位置">
             <button type="button" onClick={() => onSectionChange('home')}>工作空间</button><span aria-hidden="true">›</span>
-            {activeGroup && activeGroup.id !== 'workspace' && <><span>{activeGroup.label}</span><span aria-hidden="true">›</span></>}
+            {showGroupLabel && <><span>{activeGroup.label}</span><span aria-hidden="true">›</span></>}
             <strong aria-current="page">{descriptor.label}</strong>
           </nav>
           <TaskMonitor />
+          <ModernThemeToggle />
         </header>
         {showCompactNavigation && (
           <nav className="modern-compact-navigation" aria-label={`${selectedGroup.label}功能导航`}>

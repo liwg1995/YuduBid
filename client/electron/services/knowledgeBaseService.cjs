@@ -370,17 +370,13 @@ function renderBlocksForPrompt(blocks) {
 
 function normalizeCandidateItems(parsed) {
   const items = Array.isArray(parsed) ? parsed : parsed?.items;
-  if (!Array.isArray(items)) return [];
-  return items.map((item) => ({
-    title: String(item?.title || '').trim(),
-    summary: String(item?.summary || item?.resume || '').trim(),
-  })).filter((item) => item.title && item.summary);
-}
-
-function validateCandidateItems(value) {
-  if (!Array.isArray(value?.items)) {
-    throw new Error('AI 返回结果缺少 items 数组');
-  }
+  if (!Array.isArray(items)) throw new Error('知识条目结果缺少 items 数组');
+  return items.map((item, index) => {
+    const title = typeof item?.title === 'string' ? item.title.trim() : '';
+    const summary = [item?.summary, item?.resume].find(text => typeof text === 'string' && text.trim());
+    if (!title || !summary) throw new Error(`第 ${index + 1} 个知识条目缺少有效标题或摘要`);
+    return { title, summary: summary.trim() };
+  });
 }
 
 function mergeCandidateItems(firstItems, supplementItems) {
@@ -807,11 +803,12 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
         response_format: { type: 'json_object' },
         logTitle: `知识库条目提取-${document.file_name}`,
         normalizer: (value) => ({ items: normalizeCandidateItems(value) }),
-        validator: validateCandidateItems,
-        failureMessage: '知识库条目提取失败，AI 未返回有效 JSON',
+        repairMessagesBuilder: () => firstMessages,
+        fail_on_truncated_output: true,
+        failureMessage: '知识库条目提取结果不完整，请重试',
         progressLabel: '知识库条目提取',
       });
-      const firstItems = Array.isArray(first?.items) ? first.items : [];
+      const firstItems = first.items;
       debugLog(documentId, 'ai:first-items:done', {
         item_count: firstItems.length,
         sample: getItemSample(firstItems),
@@ -829,11 +826,12 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
         response_format: { type: 'json_object' },
         logTitle: `知识库条目补充-${document.file_name}`,
         normalizer: (value) => ({ items: normalizeCandidateItems(value) }),
-        validator: validateCandidateItems,
-        failureMessage: '知识库条目补充失败，AI 未返回有效 JSON',
+        repairMessagesBuilder: () => supplementMessages,
+        fail_on_truncated_output: true,
+        failureMessage: '知识库补充条目结果不完整，请重试',
         progressLabel: '知识库条目补充',
       });
-      const supplementItems = Array.isArray(supplement?.items) ? supplement.items : [];
+      const supplementItems = supplement.items;
       debugLog(documentId, 'ai:supplement-items:done', {
         item_count: supplementItems.length,
         sample: getItemSample(supplementItems),

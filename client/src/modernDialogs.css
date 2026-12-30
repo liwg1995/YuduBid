@@ -16,11 +16,11 @@
   .knowledge-source-viewer
 )) {
   box-sizing: border-box;
-  border-color: #465673;
+  border-color: var(--modern-control-border, #465673);
   border-radius: 12px;
-  color: #e9edf8;
-  background: #172437;
-  box-shadow: 0 30px 86px #020817b8, inset 0 1px #ffffff0c;
+  color: var(--day-text, #e9edf8);
+  background: var(--modern-panel, #172437);
+  box-shadow: 0 30px 86px var(--day-shadow, #020817b8), inset 0 1px #ffffff0c;
 }
 
 :root[data-ui-appearance="modern"] body :is(
@@ -31,7 +31,7 @@
   .content-generation-config-modal,
   .export-progress-modal
 ) {
-  background: #040a16bd;
+  background: var(--day-overlay, #040a16bd);
   backdrop-filter: blur(6px);
 }
 
@@ -55,8 +55,8 @@
   .presales-ppt-export-head
 ) {
   padding: 24px 24px 16px;
-  border-bottom: 1px solid #3d4b63;
-  background: linear-gradient(110deg, #263451, #1f2b42 82%);
+  border-bottom: 1px solid var(--modern-control-border, #3d4b63);
+  background: var(--day-banner, linear-gradient(110deg, #263451, #1f2b42 82%));
 }
 
 /* 未拆成 head/body 的确认弹窗保留内边距，标题与说明以文本节奏区分。 */
@@ -89,7 +89,7 @@
   .opportunity-confirm-dialog
 ) > h2 {
   margin: 0;
-  color: #f4f1ff;
+  color: var(--day-text, #f4f1ff);
   font-size: 16px;
   line-height: 1.4;
 }
@@ -107,7 +107,7 @@
   .opportunity-confirm-dialog
 ) > p {
   margin: 0;
-  color: #b9c7db;
+  color: var(--modern-reading, #b9c7db);
   font-size: 14px;
   line-height: 1.65;
 }
@@ -137,7 +137,7 @@
   .app-action-dialog-card
 ) :is(h2, h3) {
   margin: 0;
-  color: #f4f1ff;
+  color: var(--day-text, #f4f1ff);
   font-size: 16px;
   line-height: 1.35;
 }
@@ -150,7 +150,7 @@
 ) {
   min-width: 0;
   padding: 16px 24px;
-  color: #bfcbdd;
+  color: var(--modern-reading, #bfcbdd);
   font-size: 14px;
   line-height: 1.65;
 }
@@ -163,8 +163,8 @@
 ) {
   gap: 8px;
   padding: 16px 24px;
-  border-top: 1px solid #36455c;
-  background: #19283b;
+  border-top: 1px solid var(--modern-divider, #36455c);
+  background: var(--modern-control, #19283b);
 }
 
 :root[data-ui-appearance="modern"] body :is(
@@ -194,7 +194,7 @@
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #536687 transparent;
+  scrollbar-color: var(--day-switch, #536687) transparent;
 }
 
 :root[data-ui-appearance="modern"] body :is(
@@ -214,16 +214,16 @@
   .software-copyright-ai-preview-dialog,
   .knowledge-source-viewer
 )) :is(input, select, textarea):not(:where(.ant-input, .ant-select input, .ant-input-number input, .ant-picker input)) {
-  border-color: #42536d;
+  border-color: var(--modern-control-border, #42536d);
   border-radius: 7px;
-  color: #e9edf8;
-  background: #202e43;
+  color: var(--day-text, #e9edf8);
+  background-color: var(--modern-panel, #202e43);
   box-shadow: none;
   font-size: 14px;
 }
 
 :root[data-ui-appearance="modern"] body [role="dialog"] :is(input, select, textarea):not(:where(.ant-input, .ant-select input, .ant-input-number input, .ant-picker input)):focus-visible {
-  outline: 2px solid #aa9cf4;
+  outline: 2px solid var(--day-primary, #aa9cf4);
   outline-offset: 1px;
 }
 
@@ -243,7 +243,7 @@
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #536687 transparent;
+  scrollbar-color: var(--day-switch, #536687) transparent;
 }
 
 :root[data-ui-appearance="modern"] body :is(
@@ -253,20 +253,20 @@
   .knowledge-migration-lead,
   .knowledge-migration-warning
 ) {
-  border-color: #3c4d67;
+  border-color: var(--modern-border, #3c4d67);
   border-radius: 8px;
-  color: #c5d0e1;
-  background: #202f44;
+  color: var(--modern-reading, #c5d0e1);
+  background: var(--modern-subtle, #202f44);
 }
 
 :root[data-ui-appearance="modern"] body .thesis-tutor-help-card :is(h2, h3, strong),
 :root[data-ui-appearance="modern"] body .knowledge-migration-card :is(h2, h3, strong) {
-  color: #f0edff;
+  color: var(--day-text, #f0edff);
 }
 
 :root[data-ui-appearance="modern"] body .thesis-tutor-help-card :is(p, li),
 :root[data-ui-appearance="modern"] body .knowledge-migration-card :is(p, li) {
-  color: #bdc9dc;
+  color: var(--modern-reading, #bdc9dc);
 }
 
 /* 生成配置和导出选择需要展示较多选项，用分区代替层层嵌套的大圆角卡。 */
@@ -290,7 +290,7 @@
 ) > .content-regenerate-card-head {
   gap: 5px;
   padding-bottom: 14px;
-  border-bottom: 1px solid #3a4961;
+  border-bottom: 1px solid var(--modern-border, #3a4961);
 }
 
 :root[data-ui-appearance="modern"] body :is(
@@ -300,7 +300,7 @@
   .export-progress-card,
   .bid-export-choice-card
 ) .content-regenerate-card-head h2 {
-  color: #f1edff;
+  color: var(--day-text, #f1edff);
   font-size: 16px;
   line-height: 1.35;
 }
@@ -312,7 +312,7 @@
   .export-progress-card,
   .bid-export-choice-card
 ) .content-regenerate-card-head p {
-  color: #b3c0d4;
+  color: var(--modern-reading, #b3c0d4);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -326,21 +326,21 @@
 ) > .content-regenerate-actions {
   gap: 8px;
   padding-top: 13px;
-  border-top: 1px solid #3a4961;
+  border-top: 1px solid var(--modern-border, #3a4961);
 }
 
 :root[data-ui-appearance="modern"] body .bid-export-choice-list { gap: 7px; margin: 1px 0; }
 :root[data-ui-appearance="modern"] body .bid-export-choice {
   align-items: center;
-  border-color: #42536d;
+  border-color: var(--modern-control-border, #42536d);
   border-radius: 8px;
   padding: 11px 12px;
-  background: #202f44;
+  background: var(--modern-subtle, #202f44);
 }
 :root[data-ui-appearance="modern"] body .bid-export-choice:has(input:checked) {
-  border-color: #9b8cf6;
-  background: #303654;
-  box-shadow: inset 3px 0 #aa9cf4;
+  border-color: var(--day-focus, #9b8cf6);
+  background: var(--modern-selected, #303654);
+  box-shadow: inset 3px 0 var(--day-glow, #aa9cf4);
 }
 
 :root[data-ui-appearance="modern"] body .image-edit-dialog {
@@ -353,14 +353,14 @@
 :root[data-ui-appearance="modern"] body .image-edit-dialog h2 {
   margin: 0 0 14px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #3a4961;
-  color: #f1edff;
+  border-bottom: 1px solid var(--modern-border, #3a4961);
+  color: var(--day-text, #f1edff);
   font-size: 16px;
 }
 :root[data-ui-appearance="modern"] body .image-edit-dialog img {
   max-height: min(220px, 30dvh);
-  border: 1px solid #3a4961;
-  background: #111c2c;
+  border: 1px solid var(--modern-border, #3a4961);
+  background: var(--modern-panel, #111c2c);
 }
 :root[data-ui-appearance="modern"] body .image-edit-dialog .image-edit-actions {
   display: flex;
@@ -368,11 +368,12 @@
   gap: 8px;
   margin-top: 16px;
   padding-top: 13px;
-  border-top: 1px solid #3a4961;
+  border-top: 1px solid var(--modern-border, #3a4961);
 }
 
 @media (max-width: 680px) {
-  :root[data-ui-appearance="modern"] body [role="dialog"]:not(:is(.export-template-fullscreen-dialog, .project-management-select-menu)) {
+  /* 后台任务面板从顶栏下方展开，保留 Radix 按锚点计算的可用高度。 */
+  :root[data-ui-appearance="modern"] body [role="dialog"]:not(:is(.export-template-fullscreen-dialog, .project-management-select-menu, .task-monitor-panel)) {
     max-width: calc(100vw - 20px);
     max-height: calc(100dvh - 20px);
   }

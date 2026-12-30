@@ -54,6 +54,13 @@ async function main() {
     assert.match(firstLot, /通用投标须知/);
     assert.match(firstLot, /一标段评分要求/);
     assert.doesNotMatch(firstLot, /二标段施工范围|二标段评分要求/);
+    await assert.rejects(runBidSectionExtractionTask({
+      workspaceStore: store,
+      aiService: { collectJsonResponse: async () => ({ section: extracted.bidSections }) },
+      updateTask: () => {},
+    }), /第 1\/1 段/);
+    assert.deepEqual(store.loadTechnicalPlan().bidSections, extracted.bidSections);
+    assert.equal(store.readTenderMarkdownForGeneration(), firstLot, '失败后仍使用原选定标段');
 
     store.saveSelectedBidSection(extracted.bidSections[1].id);
     const secondLot = store.readTenderMarkdownForGeneration();

@@ -67,7 +67,7 @@
   border: 1px solid rgba(37, 99, 235, 0.18);
   border-radius: 999px;
   background: var(--yb-control-bg);
-  color: #1d4ed8;
+  color: var(--day-info, #1d4ed8);
   font-size: 12px;
   font-weight: 900;
 }
@@ -210,7 +210,7 @@
 }
 
 .grant-application-profile-grid span {
-  color: #536179;
+  color: var(--modern-label, #536179);
   font-size: 12px;
   font-weight: 800;
 }
@@ -277,7 +277,7 @@
 }
 
 .grant-application-profile-readonly span {
-  color: #536179;
+  color: var(--modern-label, #536179);
   font-size: 12px;
   font-weight: 800;
 }
@@ -461,7 +461,7 @@
 }
 
 .grant-application-ai-progress em {
-  color: #1d4ed8;
+  color: var(--day-info, #1d4ed8);
   font-size: 13px;
   font-style: normal;
   font-weight: 900;
@@ -526,6 +526,8 @@
   font-weight: 800;
 }
 
+.grant-application-visual-options label:where(:has(input:enabled)) { color: var(--modern-label, #536179); }
+
 .grant-application-visual-options input {
   width: 14px;
   height: 14px;
@@ -534,6 +536,7 @@
 
 .grant-application-module-list {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 8px;
   align-content: start;
   max-height: 520px;
@@ -592,7 +595,7 @@
 }
 
 .grant-application-module-list em {
-  color: #7b879a;
+  color: var(--modern-muted, #7b879a);
   font-size: 12px;
   font-style: normal;
   line-height: 1.45;
@@ -646,6 +649,7 @@
 
 .grant-application-quality-card {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 4px;
   padding: 10px 12px;
   border: 1px solid rgba(37, 99, 235, 0.16);
@@ -659,7 +663,7 @@
 }
 
 .grant-application-quality-card span {
-  color: #627089;
+  color: var(--modern-reading, #627089);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -688,7 +692,7 @@
 
 .grant-application-quality-report summary {
   cursor: pointer;
-  color: #1d4ed8;
+  color: var(--day-info, #1d4ed8);
   font-size: 13px;
   font-weight: 900;
 }
@@ -703,14 +707,16 @@
   border: 1px solid rgba(37, 99, 235, 0.16);
   border-radius: 999px;
   background: var(--yb-card-bg);
-  color: #1d4ed8;
+  color: var(--day-link, var(--yb-primary-deep));
   font-size: 13px;
   font-weight: 900;
 }
 
 .grant-application-report-link:hover {
-  background: #e3eeff;
+  background: color-mix(in srgb, var(--yb-primary) 10%, var(--yb-card-bg));
 }
+
+:root[data-ui-theme="dark"] .grant-application-report-link { color: var(--yb-primary); }
 
 .grant-application-report-dialog {
   max-width: 820px;
@@ -736,6 +742,7 @@
 
 .grant-application-field-mapping-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
@@ -751,6 +758,7 @@
 
 .grant-application-field-mapping-head div {
   display: grid;
+  flex: 1 1 156px;
   gap: 4px;
   min-width: 0;
 }
@@ -771,7 +779,7 @@
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--yb-control-bg);
-  color: var(--yb-primary);
+  color: var(--day-link, var(--yb-primary));
   font-size: 12px;
   font-weight: 500;
   line-height: 20px;
@@ -823,14 +831,14 @@
 }
 
 .grant-application-field-item summary span {
-  color: #627089;
+  color: var(--modern-label, #627089);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .grant-application-field-item p {
   margin: 8px 0;
-  color: #627089;
+  color: var(--modern-reading, #627089);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -909,7 +917,7 @@
   padding: 22px;
   border: 1px dashed rgba(37, 99, 235, 0.24);
   border-radius: 12px;
-  color: #7b879a;
+  color: var(--modern-muted, #7b879a);
   background: var(--yb-card-bg);
   font-size: 13px;
   line-height: 1.65;
@@ -917,14 +925,13 @@
 }
 
 .grant-application-action-list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 10px;
 }
 
 .grant-application-action-list .primary-action,
 .grant-application-action-list .secondary-action {
-  flex: 1 1 136px;
   min-width: 0;
   min-height: 40px;
   padding: 0 12px;
@@ -932,6 +939,7 @@
 }
 
 .grant-application-side-guide {
+  align-self: start;
   gap: 12px;
 }
 
@@ -974,7 +982,7 @@
 .grant-application-help-content p,
 .grant-application-help-note {
   margin: 0;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
   font-size: 13px;
   line-height: 1.6;
 }
@@ -986,6 +994,8 @@
   color: var(--yb-primary-deep);
   font-weight: 800;
 }
+
+.grant-application-action-list + .grant-application-delivery-note { color: var(--modern-label, #627089); }
 
 .grant-application-delivery-note {
   padding: 8px 10px;
@@ -1009,7 +1019,7 @@
 }
 
 .grant-application-dialog-field span {
-  color: #536179;
+  color: var(--modern-label, #536179);
   font-size: 12px;
   font-weight: 800;
 }
@@ -1051,7 +1061,7 @@
 }
 
 .grant-application-create-profile-grid span {
-  color: #536179;
+  color: var(--modern-label, #536179);
   font-size: 12px;
   font-weight: 800;
 }
@@ -1112,13 +1122,13 @@
 }
 
 .grant-application-task span {
-  color: #627089;
+  color: var(--modern-label, #627089);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .grant-application-task em {
-  color: #1d4ed8;
+  color: var(--day-info, #1d4ed8);
   font-size: 13px;
   font-style: normal;
   font-weight: 900;
@@ -1157,7 +1167,7 @@
 }
 
 .grant-application-export-progress em {
-  color: #1d4ed8;
+  color: var(--day-info, #1d4ed8);
   font-size: 13px;
   font-style: normal;
   font-weight: 900;
@@ -1210,7 +1220,7 @@
   place-items: center;
   border-radius: 10px;
   background: color-mix(in srgb, var(--yb-primary) 13%, var(--yb-surface));
-  color: var(--yb-primary-deep);
+  color: light-dark(var(--yb-primary-deep), var(--yb-primary-hover));
   font-size: 12px;
   font-weight: 900;
 }
@@ -1232,7 +1242,7 @@
 .grant-application-check-list li {
   position: relative;
   padding-left: 18px;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
   font-size: 13px;
   line-height: 1.55;
 }

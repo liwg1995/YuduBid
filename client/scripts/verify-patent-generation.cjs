@@ -342,6 +342,15 @@ async function main() {
   assert.equal((await stoppingRun).task.status, 'stopped');
   report.push('任务控制：暂停、继续发起和停止均已验证');
 
+  const failedService = createPatentGenerationService({
+    app: controlApp,
+    aiService: { async collectJsonResponse() { throw new Error('模拟挖掘中断'); } },
+  });
+  await assert.rejects(failedService.startMining(), /模拟挖掘中断/);
+  const interrupted = failedService.loadState().task;
+  assert.equal(interrupted.status, 'error');
+  assert.ok(interrupted.progress > 0 && interrupted.progress < 100, '失败后保留中断时的进度');
+
   const repairApp = createMockApp(path.join(tempRoot, 'repair-userData'));
   let repairCalls = 0;
   const repairService = createPatentGenerationService({

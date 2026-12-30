@@ -8,10 +8,10 @@ import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AgentHostStatus, AgentRunResult, WordExportProgressEvent } from '../../../shared/types/ipc';
 import type { SectionId } from '../../../shared/types/navigation';
-import { MarkdownEditor, MarkdownRenderer } from '../../../shared/ui';
+import { MarkdownEditor, MarkdownPreview, MarkdownRenderer } from '../../../shared/ui';
 import AgentFloatingPanel from '../../../shared/ui/AgentFloatingPanel';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import type { GrantApplicationPanel, GrantApplicationPanelInput, GrantApplicationProfile, GrantApplicationProjectList, GrantApplicationTaskState, GrantFormFieldMapping, GrantProposalFinalReview, GrantProposalModuleKey, GrantProposalModuleQuality, GrantProposalTemplateMapping, GrantProposalVisualSettings, GrantTemplateFillReport } from '../types';
@@ -294,7 +294,11 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
   const [createProjectProfileDraft, setCreateProjectProfileDraft] = useState<GrantApplicationProfile>(defaultProfile);
   const [profileEditDraft, setProfileEditDraft] = useState<GrantApplicationProfile>(defaultProfile);
   const [projectBusy, setProjectBusy] = useState(false);
-  const loadedRef = useRef(false);
+  const pendingSave = useRef<{
+    timer: number;
+    projectId: string;
+    payload: { panel: GrantApplicationPanel; profile: GrantApplicationProfile; input: GrantApplicationPanelInput; output?: string };
+  } | null>(null);
   const copy = panelCopy[initialPanel] || panelCopy.diagnosis;
   const currentInput = inputs[initialPanel] || { taskText: '', materialText: '' };
   const outputText = outputs[initialPanel] || '';
@@ -342,7 +346,6 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
       .catch((error) => { setLoadError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '读取课题申报工作区失败', 'error'); })
       .finally(() => {
         if (!mounted) return;
-        loadedRef.current = true;
         setLoading(false);
       });
 
@@ -409,9 +412,17 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
   }) {
     setAgentRun(null);
     setAgentConfirmOpen(false);
-    setProfile(state.profile || defaultProfile);
-    setInputs({ ...createDefaultInputs(), ...(state.inputs || {}) });
-    setOutputs({ ...createDefaultOutputs(), ...(state.outputs || {}) });
+    if (state.projectId && pendingSave.current && pendingSave.current.projectId !== state.projectId) cancelPendingSave();
+    const pending = pendingSave.current?.payload;
+    const nextInputs = { ...createDefaultInputs(), ...state.inputs };
+    const nextOutputs = { ...createDefaultOutputs(), ...state.outputs };
+    if (pending) {
+      nextInputs[pending.panel] = pending.input;
+      if (pending.output !== undefined) nextOutputs[pending.panel] = pending.output;
+    }
+    setProfile(pending?.profile || state.profile || defaultProfile);
+    setInputs(nextInputs);
+    setOutputs(nextOutputs);
     setProposalModules({ ...createDefaultProposalModules(), ...(state.proposalModules || {}) });
     setProposalVisualSettings({ ...defaultProposalVisualSettings, ...(state.proposalVisualSettings || {}) });
     setProposalModuleQualityChecks({ ...createDefaultProposalModuleQualityChecks(), ...(state.proposalModuleQualityChecks || {}) });
@@ -431,21 +442,34 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
     return projects;
   }
 
-  useEffect(() => {
-    if (!loadedRef.current || loading) return undefined;
-    const timer = window.setTimeout(() => {
-      const panel = initialPanel;
-      void window.yibiao?.grantApplication.saveWorkspace({
-        panel,
-        profile,
-        input: inputs[panel] || { taskText: '', materialText: '' },
-        output: outputs[panel] || '',
-      }).catch((error) => {
-        console.warn('保存课题申报工作区失败', error);
-      });
-    }, 450);
-    return () => window.clearTimeout(timer);
-  }, [initialPanel, inputs, loading, outputs, profile]);
+  // 只有本地编辑才排队保存。读取、进度通知和保存回执都经过 applyState，不能由它们再次发起写入。
+  function cancelPendingSave() {
+    if (pendingSave.current) window.clearTimeout(pendingSave.current.timer);
+    pendingSave.current = null;
+  }
+
+  function flushPendingSave() {
+    const pending = pendingSave.current;
+    if (!pending) return;
+    cancelPendingSave();
+    void window.yibiao?.grantApplication.saveWorkspace(pending.payload).catch((error) => {
+      console.warn('保存课题申报工作区失败', error);
+      showToast('自动保存失败，请重新保存课题内容', 'error');
+    });
+  }
+
+  function queueSave(change: { profile?: GrantApplicationProfile; input?: GrantApplicationPanelInput; output?: string }) {
+    const previous = pendingSave.current?.payload;
+    cancelPendingSave();
+    pendingSave.current = {
+      projectId: projectList.activeProjectId,
+      payload: { panel: initialPanel, profile, input: currentInput, ...previous, ...change },
+      timer: window.setTimeout(flushPendingSave, 450),
+    };
+  }
+
+  // 离开前提交最后一次键入，使下一页读取到最新内容。
+  useLayoutEffect(() => flushPendingSave, [initialPanel]);
 
   function openProfileEditor() {
     setProfileEditDraft(profile);
@@ -453,23 +477,21 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
   }
 
   function saveProfileEditor() {
+    queueSave({ profile: profileEditDraft });
     setProfile(profileEditDraft);
     setProfileEditOpen(false);
     showToast('课题档案已更新', 'success');
   }
 
   function updateCurrentInput(field: keyof GrantApplicationPanelInput, value: string) {
-    setInputs((prev) => ({
-      ...prev,
-      [initialPanel]: {
-        ...(prev[initialPanel] || { taskText: '', materialText: '' }),
-        [field]: value,
-      },
-    }));
+    const input = { ...currentInput, [field]: value };
+    setInputs((prev) => ({ ...prev, [initialPanel]: input }));
+    queueSave({ input });
   }
 
   function updateCurrentOutput(value: string) {
     setOutputs((prev) => ({ ...prev, [initialPanel]: value }));
+    queueSave({ output: value });
   }
 
   function startAiProgress(title: string, message: string, moduleKey?: GrantProposalModuleKey, moduleAction?: GrantApplicationAiProgress['moduleAction']) {
@@ -514,6 +536,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
       showToast('当前已经是最后一个入口。', 'info');
       return;
     }
+    flushPendingSave();
     if (visibleOutputText.trim()) {
       const nextInput = inputs[nextPanel] || { taskText: '', materialText: '' };
       const nextMaterial = [
@@ -567,8 +590,12 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
 
   async function saveCurrentOutput() {
     try {
+      // 手动保存覆盖尚未执行的自动保存，一次提交最新档案、输入和正文。
+      cancelPendingSave();
       setSavingOutput(true);
-      const state = await window.yibiao?.grantApplication.saveOutput({ panel: initialPanel, output: visibleOutputText });
+      const state = await window.yibiao?.grantApplication.saveWorkspace({
+        panel: initialPanel, profile, input: currentInput, output: visibleOutputText,
+      });
       if (state) {
         applyState(state);
       }
@@ -582,6 +609,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
 
   async function generateWithAi() {
     try {
+      flushPendingSave();
       setGenerating(true);
       startAiProgress(generateDraftLabel, `正在生成“${copy.label}”阶段工作稿。`);
       const state = await window.yibiao?.grantApplication.generate({
@@ -1012,6 +1040,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
 
   async function importMaterial() {
     try {
+      flushPendingSave();
       setImporting(true);
       const result = await window.yibiao?.grantApplication.importMaterial({ panel: initialPanel });
       if (!result) return;
@@ -1370,6 +1399,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
 
   async function clearWorkspace() {
     try {
+      cancelPendingSave();
       setClearing(true);
       const result = await window.yibiao?.grantApplication.clear();
       const state = result?.state;
@@ -1394,6 +1424,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
   async function switchProject(projectId: string) {
     if (!projectId || projectId === projectList.activeProjectId) return;
     try {
+      flushPendingSave();
       setProjectBusy(true);
       const state = await window.yibiao?.grantApplication.switchProject(projectId);
       if (state) applyState(state);
@@ -1408,6 +1439,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
 
   async function createProject() {
     try {
+      flushPendingSave();
       setProjectBusy(true);
       const result = await window.yibiao?.grantApplication.createProject({
         projectName: projectNameDraft || createProjectProfileDraft.direction || '未命名课题',
@@ -1444,6 +1476,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
 
   async function deleteProject() {
     try {
+      cancelPendingSave();
       setProjectBusy(true);
       const result = await window.yibiao?.grantApplication.deleteProject(projectList.activeProjectId);
       if (result?.state) applyState(result.state);
@@ -1675,6 +1708,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
                       <button
                         type="button"
                         key={module.key}
+                        data-quality={isActiveAiModule ? 'running' : quality.status}
                         className={`${module.key === selectedProposalModule ? 'is-active' : ''} ${isActiveAiModule ? 'is-running' : ''}`}
                         aria-pressed={module.key === selectedProposalModule}
                         disabled={proposalBusy}
@@ -1764,7 +1798,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
               )}
               {visibleReviewDefenseReport ? (
                 <div className="grant-application-preview">
-                  <MarkdownRenderer allowRawHtml={false}>{visibleReviewDefenseReport}</MarkdownRenderer>
+                  <MarkdownPreview>{visibleReviewDefenseReport}</MarkdownPreview>
                 </div>
               ) : (
                 <div className="grant-application-empty">点击“生成八维检测报告”后，这里会显示独立的质量检测报告。</div>
@@ -1821,7 +1855,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
               <MarkdownEditor className="grant-application-output-editor" ariaLabel="课题工作稿" disabled={savingProposalModule || savingOutput || task?.status === 'running'} value={visibleOutputText} onChange={updateCurrentOutput} placeholder={copy.outputPlaceholder} />
             ) : visibleOutputText ? (
               <div className="grant-application-preview">
-                <MarkdownRenderer allowRawHtml={false}>{visibleOutputText}</MarkdownRenderer>
+                <MarkdownPreview key={initialPanel}>{visibleOutputText}</MarkdownPreview>
               </div>
             ) : (
               <div className="grant-application-empty">{copy.outputPlaceholder}</div>
@@ -1875,7 +1909,7 @@ function GrantApplicationPage({ initialPanel = 'diagnosis', onNavigate }: GrantA
               <button type="button" className="secondary-action" onClick={() => void exportWorkspaceJson()} disabled={exportingArtifact !== ''}>
                 {exportingArtifact === 'json' ? '导出中...' : '导出工作区 JSON'}
               </button>
-              <button type="button" className="secondary-action" onClick={() => setClearConfirmOpen(true)} disabled={clearing || task?.status === 'running' || exportProgress.running}>
+              <button type="button" className="secondary-action is-danger" onClick={() => setClearConfirmOpen(true)} disabled={clearing || task?.status === 'running' || exportProgress.running}>
                 {clearing ? '清空中...' : '清空工作区'}
               </button>
             </div>

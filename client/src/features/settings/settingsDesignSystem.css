@@ -343,6 +343,14 @@
 .settings-model-editor-footer { padding: 12px 20px; border-top: 1px solid var(--yb-border); }
 .settings-model-editor-footer p { margin: 0 0 8px; overflow-wrap: anywhere; color: var(--yb-text-soft); font-size: 12px; }
 .settings-model-editor-actions { justify-content: flex-end; }
+.settings-model-limit-warning { grid-column: 1 / -1; font-size: 12px; line-height: 18px; }
+.settings-model-editor :is(.settings-model-editor-footer [role="alert"], .settings-model-limit-warning, .comfy-workflow-foot.is-error) {
+  color: var(--yb-button-danger-text, #b12543);
+}
+:root[data-ui-theme="dark"] .settings-model-editor :is(.settings-model-editor-footer [role="alert"], .settings-model-limit-warning, .comfy-workflow-foot.is-error) {
+  color: var(--yb-button-danger-text, #ffa39e);
+}
+:root[data-ui-theme="dark"] .settings-model-editor .comfy-workflow-foot.is-valid { color: var(--yb-accent); }
 
 .settings-model-library button:focus-visible,
 .settings-model-editor :is(button, input, select, summary):focus-visible {
@@ -595,6 +603,10 @@
 .settings-model-name-dropdown li[data-highlighted] {
   background: color-mix(in srgb, var(--yb-primary) 11%, var(--yb-surface));
 }
+.settings-model-name-dropdown li[data-highlighted] {
+  outline: 2px solid var(--yb-primary);
+  outline-offset: -2px;
+}
 .settings-model-name-option-badge {
   flex: 0 0 auto;
   color: var(--yb-text-soft);
@@ -637,7 +649,7 @@
 .settings-routing-model label > input { position: absolute; width: 18px; height: 18px; opacity: 0; margin: 0; }
 .settings-routing-check { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1px solid var(--yb-text-soft); border-radius: 4px; flex-shrink: 0; }
 .settings-routing-check svg { width: 16px; height: 16px; }
-.settings-routing-model input:checked + .settings-routing-check { background: var(--yb-primary); border-color: var(--yb-primary); color: #fff; }
+.settings-routing-model input:checked + .settings-routing-check { background: var(--yb-button-primary-bg, var(--yb-primary)); border-color: var(--yb-button-primary-bg, var(--yb-primary)); color: #fff; }
 .settings-routing-model input:focus-visible + .settings-routing-check { outline: 2px solid var(--yb-primary); outline-offset: 3px; }
 .settings-routing-identity { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .settings-routing-identity strong { font-size: 13px; font-weight: 500; line-height: 20px; }
@@ -652,3 +664,96 @@
 .settings-routing-rules summary { cursor: pointer; width: fit-content; }
 .settings-routing-rules summary:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 3px; }
 @media (max-width: 680px) { .settings-routing-details { padding: 14px 16px; } .settings-routing-model { flex-wrap: wrap; } .settings-routing-order { margin-left: auto; } }
+
+/* 日间设置。模型编辑弹窗经 Portal 挂在 body 下，不能依赖 .modern-shell。 */
+:root[data-ui-appearance="modern"][data-ui-theme="light"] {
+  & .modern-settings-index nav button:hover:not(.is-active, :disabled) { background: var(--day-hover); }
+  & .settings-page .about-version-check { background: var(--yb-action-gradient); box-shadow: var(--yb-action-shadow); font-size: 12px; }
+  & .settings-page .about-version-check:hover:not(:disabled) { background: var(--yb-action-hover-gradient); }
+  & .settings-model-editor .settings-row :is(input, select):disabled {
+    color: var(--yb-text-muted);
+    background-color: var(--yb-bg);
+    border-color: var(--yb-border);
+    cursor: not-allowed;
+  }
+  & .settings-model-editor .settings-model-editor-actions .primary-action:disabled {
+    color: var(--yb-text-muted);
+    background: var(--yb-bg);
+    border-color: var(--yb-border);
+    box-shadow: none;
+    opacity: 1;
+  }
+}
+
+.settings-page .usage-trend-label {
+  fill: var(--yb-text-soft);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-page .usage-trend-tooltip text { font-size: 14px; }
+
+:root[data-ui-appearance="classic"] {
+  & .appearance-modern-columns { grid-template-columns: minmax(72px, 34%) minmax(0, 1fr); }
+  & .usage-kpi-card { container-type: inline-size; }
+  & .usage-kpi-card strong { font-size: clamp(16px, 12cqi, 24px); overflow-wrap: anywhere; }
+  & :is(.usage-kpi-card span, .usage-kpi-card small, .usage-range-control, .usage-trend-head span, .usage-thinking-note) { color: var(--yb-text-soft); }
+}
+:root[data-ui-appearance="classic"]:not([data-ui-theme="dark"]) .settings-model-editor {
+  & :is(.settings-notice-link, .settings-inline-link, .settings-model-editor-actions .secondary-action) { color: var(--yb-primary-deep); }
+  & :is(.settings-notice-link, .settings-inline-link):hover { color: var(--yb-text); }
+}
+
+:root[data-ui-appearance] {
+  /* 密钥输入和工作流编辑器会裁剪内部轮廓，输入聚焦时将轮廓画在容器上。 */
+  & .settings-model-editor :is(.input-with-action, .comfy-workflow-editor):focus-within {
+    border-color: var(--yb-control-border);
+    box-shadow: none;
+  }
+  & .settings-model-editor :is(.input-with-action, .comfy-workflow-editor):has(> :is(input, textarea):focus-visible) {
+    outline: 2px solid var(--yb-primary);
+    outline-offset: 1px;
+  }
+  & .settings-model-editor :is(.input-with-action > input, .comfy-workflow-editor > textarea):focus-visible { outline: none; }
+  & .settings-model-editor .input-with-action button:focus-visible { outline-offset: -3px; }
+
+  /* 保留完整的 Token 数值和单位，防止在窄弹窗里只看到前几位。 */
+  @media (max-width: 760px) {
+    & .settings-model-editor .settings-row:has(.settings-model-advanced-limits) { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+
+:root[data-ui-appearance="modern"] {
+  /* 外观页与其他分类对齐，分类换行时为下方的滚动区域保留空间。 */
+  @media (max-width: 840px) {
+    & .settings-page.is-appearance-page { padding: 0; }
+    & .modern-settings-index nav { flex-wrap: wrap; gap: 2px; }
+    & .modern-settings-index nav button { min-height: 32px; padding: 4px 8px; }
+    & .modern-settings-index nav button strong { font-size: 13px; }
+  }
+  /* 小窗口把生效说明放到标题旁，让主题选项完整显示在首屏。 */
+  @media (max-height: 790px) and (min-width: 900px) {
+    & .modern-settings-heading { padding-block: 8px; margin-bottom: 12px; }
+    & .is-appearance-page .modern-settings-body { padding-bottom: 0; }
+    & .modern-settings-body > .appearance-selection {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      & .settings-section-title { min-height: 48px; padding: 10px 16px; }
+      & .modern-settings-effect-note { align-content: center; padding: 8px 16px 8px 0; }
+      & .appearance-selection-content { grid-column: 1 / -1; padding: 14px 16px; }
+      & .appearance-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      & .appearance-preview { height: clamp(192px, 16vw, 240px); }
+      & .appearance-modern-columns { grid-template-columns: minmax(72px, 34%) minmax(0, 1fr); }
+      & .appearance-classic-workspace { gap: 7px; }
+      & .modern-theme-setting { margin-top: 12px; padding: 10px 14px; }
+    }
+  }
+  @media (max-height: 620px) {
+    & .settings-page .modern-settings-board { gap: 8px; }
+    & .modern-settings-heading { padding: 4px 0 8px; gap: 4px 12px; margin-bottom: 8px; }
+    & .modern-settings-heading > div:first-child { flex: 1 1 200px; }
+    & .modern-settings-heading h1 { margin: 0; font-size: 18px; line-height: 24px; }
+    & .modern-settings-heading p { font-size: 12px; line-height: 18px; }
+    & .settings-model-editor .settings-model-editor-header { padding: 10px 20px; }
+    & .settings-model-editor .settings-model-editor-footer { padding-block: 8px; }
+  }
+}

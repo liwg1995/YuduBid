@@ -823,12 +823,12 @@ function buildFormFields(state) {
   const fields = {};
 
   for (const definition of formFieldDefinitions) {
-    fields[definition.key] = findSectionText(sections, definition.aliases) || '需补充';
+    fields[definition.key] = findSectionText(sections, definition.aliases);
   }
 
-  if (fields.project_name === '需补充') {
+  if (!fields.project_name) {
     const titleMatch = /(?:课题名称|题目)[:：]\s*(.+)/.exec(proposal);
-    fields.project_name = normalizeString(titleMatch?.[1], 200) || profile.direction || '需补充';
+    fields.project_name = normalizeString(titleMatch?.[1], 200) || profile.direction;
   }
 
   return {
@@ -1067,12 +1067,12 @@ function fillDocxTemplateDocumentXml(documentXml, mapping) {
 function buildFormFieldMapping(state) {
   const payload = buildFormFields(state);
   const fields = formFieldDefinitions.map((definition) => {
-    const content = payload.fields[definition.key] || '需补充';
+    const content = payload.fields[definition.key];
     const status = getFormFieldStatus(content);
     return {
       key: definition.key,
       label: definition.label,
-      content,
+      content: content || '需补充',
       status,
       note: getFormFieldNote(status, content),
       length: stripMarkdown(content).length,

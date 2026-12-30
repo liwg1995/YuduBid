@@ -74,19 +74,21 @@ export function ProjectManagementModuleWorkspace<TInput extends object>({
             </button>
           </div>
         </div>
-        <WorkspaceFormSection title={inputKicker} className="project-management-input-section">
-          {fields.map((field) => (
-            <label key={String(field.key)}>
-              <span>{field.label}</span>
-              <textarea
-                value={String(input[field.key] ?? '')}
-                onChange={(event) => updateInputField(field.key, event.target.value)}
-                placeholder={field.placeholder}
-                disabled={isRunning}
-              />
-            </label>
-          ))}
-        </WorkspaceFormSection>
+        <div className="project-management-input-scroll">
+          <WorkspaceFormSection title={inputKicker} className="project-management-input-section">
+            {fields.map((field) => (
+              <label key={String(field.key)}>
+                <span>{field.label}</span>
+                <textarea
+                  value={String(input[field.key] ?? '')}
+                  onChange={(event) => updateInputField(field.key, event.target.value)}
+                  placeholder={field.placeholder}
+                  disabled={isRunning}
+                />
+              </label>
+            ))}
+          </WorkspaceFormSection>
+        </div>
       </section>
 
       <ProjectManagementTaskStatus task={task} />

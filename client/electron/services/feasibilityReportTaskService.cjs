@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { normalizeOutlineConfig } = require('./feasibilityReportStore.cjs');
 const { analysisMessages, outlineMessages, adjustmentMessages, parametersMessages, contentMessages, illustrationPlanMessages, humanWritingMessages } = require('./feasibilityReportPrompts.cjs');
 
 const TASK_FIELDS = {
@@ -129,13 +130,12 @@ function analysisToMarkdown(value) {
   return [`# 项目资料分析底稿`, `\n${String(data.summary || '暂无项目概况')}`, section('材料事实', data.facts), section('合理推导', data.inferences), section('待确认与缺失信息', data.missing_information), section('资料冲突', data.conflicts), section('政策与合规关注', data.policy_and_compliance), section('主要风险', data.risks), section('编制建议', data.recommendations)].join('\n\n');
 }
 
-function normalizeOutline(value) {
+function normalizeOutline(value, references = []) {
+  const allowedIds = new Set((references.items || references).map(item => String(item.id)));
   const seen = new Set();
-  let sequence = 0;
+  const missing = [];
   const visit = (items, level = 1) => (Array.isArray(items) ? items : []).map((item) => {
-    let id = String(item?.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
-    if (!id || seen.has(id)) id = `fr-node-${++sequence}`;
-    seen.add(id);
+    const id = String(item?.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
     const node = {
       id,
       title: String(item?.title || '').trim(),
@@ -143,12 +143,23 @@ function normalizeOutline(value) {
       knowledge_item_ids: [...new Set((Array.isArray(item?.knowledge_item_ids) ? item.knowledge_item_ids : []).map(String).filter(Boolean))],
     };
     if (!node.title) throw new Error('模型返回的目录包含空标题');
-    const children = level < 3 ? visit(item?.children, level + 1) : [];
+    if (id && !seen.has(id)) seen.add(id);
+    else missing.push(node);
+    if (node.knowledge_item_ids.some(key => !allowedIds.has(key))) throw new Error('报告目录引用了未选中的知识条目');
+    if (item.children != null && !Array.isArray(item.children)) throw new Error('报告子目录必须为数组');
+    if (level === 3 && item.children?.length) throw new Error('报告目录最多支持三级，请合并第四级目录');
+    const children = visit(item.children, level + 1);
     if (children.length) node.children = children;
     return node;
   });
   const outline = visit(value?.outline);
   if (!outline.length) throw new Error('模型未返回有效目录');
+  // 先保留整棵树中首次出现的有效编号，避免补号占用后续章节或子节点的编号。
+  let sequence = 0;
+  for (const node of missing) {
+    do { node.id = `fr-node-${++sequence}`; } while (seen.has(node.id));
+    seen.add(node.id);
+  }
   return { project_name: String(value?.project_name || ''), project_overview: String(value?.project_overview || ''), outline };
 }
 
@@ -284,19 +295,21 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
     },
 
     startOutline(payload = {}) {
+      const config = normalizeOutlineConfig(payload);
       return start('feasibility-outline', payload, async ({ update, projectId }) => {
         const state = feasibilityReportStore.loadState({ projectId });
         if (!state.analysisMarkdown.trim()) throw new Error('请先完成项目分析');
         update(10, '正在整理模板和知识库参考。');
-        const refs = references(state.referenceDocumentIds);
+        const refs = references(config.referenceDocumentIds);
+        const normalizer = value => normalizeOutline(value, refs);
         update(22, '正在生成最多三级的报告目录。');
         const result = await runWithEstimatedProgress(
-          () => collectJson({ messages: outlineMessages({ ...state, references: refs }), temperature: 0.5, normalizer: normalizeOutline, failureMessage: '目录结果格式无效' }),
+          () => collectJson({ messages: outlineMessages({ ...state, ...config, references: refs }), temperature: 0.5, normalizer, fail_on_truncated_output: true, failureMessage: '目录结果无效或不完整，请重试' }),
           { update, from: 22, to: 82 },
         );
         update(85, '目录生成完成，正在保存。');
-        feasibilityReportStore.saveOutline({ projectId, outlineData: normalizeOutline(result) });
-      }, () => feasibilityReportStore.saveOutlineConfig({ projectId: payload.projectId, outlineTemplate: payload.outlineTemplate, targetWords: payload.targetWords, referenceDocumentIds: payload.referenceDocumentIds || [] }));
+        feasibilityReportStore.saveOutline({ projectId, outlineData: normalizer(result) }, config);
+      });
     },
 
     startOutlineAdjustment(payload = {}) {
@@ -306,12 +319,14 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
         const instruction = String(payload.instruction || '').trim();
         if (!instruction) throw new Error('请输入目录调整要求');
         update(18, '正在按要求调整目录。');
+        const refs = references(state.referenceDocumentIds);
+        const normalizer = value => normalizeOutline(value, refs);
         const result = await runWithEstimatedProgress(
-          () => collectJson({ messages: adjustmentMessages({ outlineData: state.outlineData, instruction }), temperature: 0.4, normalizer: normalizeOutline, failureMessage: '调整后的目录格式无效' }),
+          () => collectJson({ messages: adjustmentMessages({ outlineData: state.outlineData, instruction }), temperature: 0.4, normalizer, fail_on_truncated_output: true, failureMessage: '调整后的目录无效或不完整，请重试' }),
           { update, from: 18, to: 82 },
         );
         update(85, '调整完成，正在保存新目录。');
-        feasibilityReportStore.saveOutline({ projectId, outlineData: normalizeOutline(result) });
+        feasibilityReportStore.saveOutline({ projectId, outlineData: normalizer(result) });
       });
     },
 

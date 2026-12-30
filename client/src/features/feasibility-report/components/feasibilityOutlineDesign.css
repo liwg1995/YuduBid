@@ -18,14 +18,14 @@
 .feasibility-outline-nav-tools { flex:0 0 auto; padding:12px; border-bottom:1px solid var(--yb-border-soft); }
 .feasibility-outline-nav-tools > input { width:100%; }
 .feasibility-outline-nav-tools > div { display:flex; justify-content:space-between; gap:8px; margin-top:8px; }
-.feasibility-outline-nav-tools span,.feasibility-outline-nav-tools summary { color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.feasibility-outline-nav-tools span,.feasibility-outline-nav-tools summary { color:var(--modern-label, var(--yb-text-soft)); font-size:12px; line-height:20px; }
 .feasibility-outline-nav-tools details { position:relative; }
 .feasibility-outline-nav-tools summary { cursor:pointer; }
 .feasibility-outline-nav-tools details > div { position:absolute; top:24px; right:0; z-index:5; display:flex; width:160px; flex-direction:column; padding:8px; background:var(--yb-card-bg); border:1px solid var(--yb-control-border); border-radius:6px; box-shadow:0 4px 16px #0002; }
 .feasibility-outline-nav-tools details button { border:0; color:var(--yb-text); background:transparent; text-align:left; }
 .feasibility-outline-tree-scroll { flex:1; min-height:0; overflow:auto; padding:8px; }
 .feasibility-outline-node-title { display:flex; min-width:0; align-items:baseline; gap:8px; font-size:14px; line-height:22px; }
-.feasibility-outline-node-title > span:first-child { flex:0 0 auto; color:var(--yb-text-soft); font-variant-numeric:tabular-nums; }
+.feasibility-outline-node-title > span:first-child { flex:0 0 auto; color:var(--modern-label, var(--yb-text-soft)); font-variant-numeric:tabular-nums; }
 .feasibility-outline-node-title > .feasibility-outline-node-name { white-space:normal; overflow-wrap:anywhere; }
 .feasibility-outline-tree-scroll .ant-tree { background:transparent; }
 .feasibility-outline-tree-scroll .ant-tree-treenode { padding:4px 0; }
@@ -62,7 +62,7 @@
 .feasibility-outline-reference-warning { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
 .feasibility-outline-reference-list { display:flex; max-height:280px; flex-direction:column; gap:16px; overflow:auto; }
 .feasibility-outline-reference-list fieldset { margin:0; padding:8px 12px; min-width:0; border:1px solid var(--yb-border-soft); border-radius:6px; }
-.feasibility-outline-reference-list legend { color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.feasibility-outline-reference-list legend { color:var(--modern-label, var(--yb-text-soft)); font-size:12px; line-height:20px; }
 .feasibility-outline-reference-list label { display:flex; align-items:flex-start; gap:8px; padding:8px 0; color:var(--yb-text); font-size:14px; line-height:22px; cursor:pointer; }
 .feasibility-outline-reference-list input { flex:0 0 auto; margin-top:4px; accent-color:var(--yb-primary); }
 .feasibility-outline-reference-list label span { flex:1; min-width:0; overflow-wrap:anywhere; }
@@ -73,6 +73,7 @@
   .feasibility-outline-columns { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
   .feasibility-outline-pane-switch { display:flex; gap:8px; padding:8px 12px; border-bottom:1px solid var(--yb-border-soft); }
   .feasibility-outline-pane-switch button { color:var(--yb-text-soft); background:transparent; border:1px solid var(--yb-control-border); border-radius:6px; }
+  .feasibility-outline-pane-switch button:where(:enabled) { color:var(--modern-label, var(--yb-text-soft)); }
   .feasibility-outline-pane-switch button[aria-pressed='true'] { color:var(--yb-text); border-color:var(--yb-primary); background:var(--yb-control-bg); }
   .feasibility-outline-columns.is-tree .feasibility-outline-detail,.feasibility-outline-columns.is-detail .feasibility-outline-nav { display:none; }
   .feasibility-outline-nav { border-right:0; }
@@ -84,7 +85,7 @@
   :root .modern-feasibility-stage:has(.feasibility-outline-panel) .feasibility-step-command-bar p { display:none; }
 }
 .feasibility-outline-reference-group-actions { display:flex; gap:8px; padding:4px 0; }
-.feasibility-outline-reference-selected { color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.feasibility-outline-reference-selected { color:var(--modern-label, var(--yb-text-soft)); font-size:12px; line-height:20px; }
 .feasibility-outline-reference-selected summary { cursor:pointer; }
 .feasibility-outline-reference-selected > div { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 0; }
 .feasibility-outline-reference-selected span { min-width:0; overflow-wrap:anywhere; }

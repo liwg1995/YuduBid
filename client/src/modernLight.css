@@ -1,0 +1,106 @@
+/* 启象 · 日间。变量放在根节点，供挂载到 body 的菜单、弹窗和提示共用。
+   仅此组合声明 --day-*。组件中 var() 的回退值是原有的夜间配色。 */
+:root[data-ui-appearance="modern"][data-ui-theme="light"] {
+  color-scheme: light;
+  --yb-primary: #6551ce;
+  --yb-primary-hover: #5140b5;
+  --yb-primary-deep: #48369e;
+  --yb-violet: #674bc4;
+  --yb-accent: #006452;
+  --yb-bg: #f5f6fb;
+  --yb-surface: #fff;
+  --yb-surface-rgb: 255, 255, 255;
+  --yb-border: #dce1ed;
+  --yb-border-soft: #e5e8f1;
+  --yb-text: #202638;
+  --yb-text-soft: #505e76;
+  --yb-text-muted: #58667e;
+  --yb-shell-bg: var(--yb-bg);
+  --yb-card-bg: var(--yb-surface);
+  --yb-control-bg: #f9faff;
+  --yb-control-border: #c6cfe0;
+  --yb-toolbar-bg: var(--yb-surface);
+  --yb-shadow: 0 12px 36px #222d5514;
+  --yb-toolbar-shadow: 0 8px 28px #222d551a;
+  --yb-action-gradient: linear-gradient(135deg, #6755d4, #5944be);
+  --yb-action-hover-gradient: linear-gradient(135deg, #5744c2, #48369e);
+  --yb-active-gradient: var(--yb-action-gradient);
+  --yb-active-shadow: 0 4px 10px #5541bc26;
+  --yb-action-shadow: var(--yb-active-shadow);
+  --yb-button-primary-bg: var(--yb-primary);
+  --yb-button-primary-hover-bg: var(--yb-primary-hover);
+  --yb-button-danger-text: #ad1136;
+  --yb-button-danger-bg: #fff2f4;
+  --yb-button-danger-border: #efb8c3;
+  --yb-button-danger-hover-text: #900c2a;
+  --yb-button-danger-hover-bg: #ffe4ea;
+  --yb-button-danger-hover-border: #d35b72;
+  --yb-danger: var(--yb-button-danger-text);
+  --yb-success: #005f43;
+
+  /* 文字、表面和边界 */
+  --day-text: var(--yb-text);
+  /* 正文与操作标签分别加深，说明、占位和禁用文字继续用原有灰阶。 */
+  --day-reading: #30394d;
+  --day-label: #354158;
+  --day-secondary: var(--yb-text-soft);
+  --day-muted: var(--yb-text-muted);
+  --day-canvas: var(--yb-bg);
+  --day-surface: var(--yb-surface);
+  --day-subtle: #f7f8fc;
+  --day-control: var(--yb-control-bg);
+  --day-border: var(--yb-border);
+  --day-divider: var(--yb-border-soft);
+  --day-control-border: var(--yb-control-border);
+  --day-track: #e3e7f2;
+  --day-switch: #a7b3c9;
+  --day-shadow: #2436591a;
+  --day-overlay: #19234161;
+  --day-glass: #ffffffeb;
+
+  /* 交互 */
+  --day-primary: var(--yb-primary);
+  --day-primary-hover: var(--yb-primary-hover);
+  --day-on-primary: white;
+  --day-link: #482eb5;
+  --day-selected: #edeaff;
+  --day-selected-border: #bcb1f5;
+  --day-tint: #f5f3ff;
+  --day-hover: #eff1fb;
+  --day-focus: #7964de;
+
+  /* 状态、图表和模块图标 */
+  --day-danger: var(--yb-danger);
+  --day-danger-bg: var(--yb-button-danger-bg);
+  --day-danger-border: var(--yb-button-danger-border);
+  --day-warning: #853d00;
+  --day-warning-bg: #fff6df;
+  --day-warning-border: #eac88c;
+  --day-success: var(--yb-success);
+  --day-success-bg: #e7f8f1;
+  --day-success-border: #a0dbc7;
+  --day-info: #0b4db5;
+  --day-info-border: #b6d1f1;
+  --day-teal: #005b78;
+  --day-plum: #76289c;
+  --day-green: #1f642f;
+  --day-total: #90206c;
+  --day-estimate: #685000;
+  --day-hero: linear-gradient(110deg, #f0f2ff, #edeaff 55%, #e0dcff);
+  --day-banner: linear-gradient(110deg, #f2f0ff, #f8faff 82%);
+  --day-welcome: radial-gradient(ellipse at 79% 43%, #e5e2ff, transparent 54%), linear-gradient(135deg, #fbfaff 3%, #f2f5ff 57%, #edf9fc);
+  --day-glow: #6655ce15;
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="light"] :where(input, textarea)::placeholder {
+  color: var(--yb-text-muted);
+  opacity: 1;
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="light"] :where(input, select, textarea) {
+  accent-color: var(--yb-primary);
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="light"] :where(button, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: var(--yb-primary);
+}

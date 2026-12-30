@@ -3979,6 +3979,7 @@ async function buildDocxResult(payload, options = {}) {
   if (feasibilityOptions?.includeAppendixTables) {
     const info = feasibilityOptions.project_info || {};
     const rows = [
+      ['项目要素', '当前资料'],
       ['项目名称', info.projectName || payload.project_name],
       ['建设单位', info.constructionUnit],
       ['建设地点', info.location],
@@ -3988,12 +3989,16 @@ async function buildDocxResult(payload, options = {}) {
       ['总投资', info.totalInvestment],
       ['资金来源', info.fundingSource],
     ];
-    const appendixRows = [['项目要素', '当前资料'], ...rows].map(([label, value], index) => new TableRow({
-      children: [label, String(value || '').trim() || '待补充'].map((cell) => new TableCell({
-        children: [paragraph([textRun(cell, { size: 20, bold: index === 0 })], { after: 40 })],
-        shading: index === 0 ? { type: ShadingType.CLEAR, fill: 'E9F1F5' } : undefined,
-      })),
-    }));
+    const appendixRows = rows.map(([label, value], index) => {
+      const header = index === 0;
+      const values = [label, String(value || '').trim() || '待补充'];
+      const cells = values.map(cell => new TableCell({
+        children: [paragraph([textRun(cell, { size: 20, bold: header })], { after: 40 })],
+        shading: header ? { type: ShadingType.CLEAR, fill: 'E9F1F5' } : undefined,
+      }));
+      const shortRow = values.every(cell => cell.length <= 240);
+      return createContentRow(cells, undefined, undefined, header, shortRow, rows.length);
+    });
     children.push(
       pageBreakParagraph(),
       paragraph([textRun('附表：项目基本情况', { bold: true, size: 28, font: '黑体' })], { after: 260 }),

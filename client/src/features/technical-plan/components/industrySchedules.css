@@ -18,7 +18,7 @@
 }
 .schedule-workspace nav { border-right: 1px solid var(--yb-border-soft); padding-right: 12px; }
 .schedule-workspace nav section + section { margin-top: 14px; }
-.schedule-workspace nav section > strong { display: block; padding: 4px 8px 7px; font-size: 13px; color: var(--yb-text-soft); }
+.schedule-workspace nav section > strong { display: block; padding: 4px 8px 7px; font-size: 13px; color: var(--modern-label, var(--yb-text-soft)); }
 .schedule-workspace nav section > div { display: flex; align-items: center; gap: 9px; padding-left: 8px; border-radius: 7px; }
 .schedule-workspace nav input { margin: 0; flex-shrink: 0; accent-color: var(--yb-primary); width: 15px; height: 15px; }
 .schedule-workspace nav button {

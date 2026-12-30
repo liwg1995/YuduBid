@@ -189,7 +189,7 @@
   border-radius: 5px;
   padding: 7px 4px;
   background: transparent;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font: inherit;
   cursor: pointer;
 }
@@ -319,7 +319,7 @@
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
   align-items: center;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font-variant-numeric: tabular-nums;
 }
 .svg-inspector .svg-original-text input { height: 36px; }

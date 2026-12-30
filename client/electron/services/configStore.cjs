@@ -36,7 +36,7 @@ function cloneConfig(config) {
 
 const textModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'volcengine', 'xiaomi', 'deepseek', 'longcat', '100milionseek', 'custom'];
 const imageModelProviders = ['agnes-ai-cn', 'agnes-ai-global', 'sensenova', 'ollama', 'comfyui', 'volcengine', 'google-ai-studio', 'custom'];
-const featureModuleIds = ['presales', 'bid', 'factory', 'official-document', 'project-management', 'thesis-tutor', 'copyright', 'patent'];
+const featureModuleIds = ['presales', 'bid', 'factory', 'official-document', 'grant-application', 'project-management', 'thesis-tutor', 'copyright', 'patent'];
 const oldXiaomiBaseUrl = 'https://api.xiaomimimo.com/v1';
 const agnesAiCnBaseUrl = 'https://api.agnes-ai.cn/v1';
 const agnesAiGlobalBaseUrl = 'https://apihub.agnes-ai.com/v1';

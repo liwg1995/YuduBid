@@ -62,7 +62,7 @@
 .revision-form label { flex-direction: column; align-items: stretch; }
 .revision-form textarea { resize: vertical; min-height: 104px; }
 .revision-modes { display: flex; gap: 4px; padding: 4px; background: var(--yb-control-bg); border-radius: 8px; }
-.revision-modes button { flex: 1; padding: 9px; font: inherit; border: 0; background: transparent; color: var(--yb-text-soft); border-radius: 6px; }
+.revision-modes button { flex: 1; padding: 9px; font: inherit; border: 0; background: transparent; color: var(--modern-label, var(--yb-text-soft)); border-radius: 6px; }
 .revision-notice { margin: 0; background: var(--yb-control-bg); border-left: 3px solid var(--yb-primary); padding: 10px 14px; line-height: 1.6; font-size: 13px; color: var(--yb-text-soft); overflow-wrap: anywhere; }
 .revision-progress, .revision-blank { padding: 42px 20px; color: var(--yb-text-soft); text-align: center; }
 .revision-detail > .revision-scroll { padding-right: 6px; }

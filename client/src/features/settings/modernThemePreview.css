@@ -1,0 +1,27 @@
+/* 界面模式卡片展示启象实际配色，守矩中的缩略图也保留上次的启象选择。 */
+:root[data-ui-appearance="modern"][data-ui-theme="light"] .appearance-preview.is-modern,
+:root[data-ui-system-theme="light"] .appearance-preview.is-modern[data-modern-preview="system"],
+.appearance-preview.is-modern[data-modern-preview="light"] {
+  --preview-background: #f5f6fb;
+  --preview-text: #202638;
+  --preview-hint: #546078;
+  --preview-accent: #5341ba;
+  --preview-selection: #eeebff;
+  --preview-border: #dce1ed;
+  --preview-surface: #fff;
+  color: var(--preview-text);
+  background: var(--preview-background);
+  border-color: var(--preview-border);
+
+  & .appearance-modern-rail img { content: url('../../assets/qixiang-light.png'); }
+  & :is(.appearance-modern-rail, .appearance-modern-nav, .appearance-modern-columns > span) {
+    background: var(--preview-surface);
+    border-color: var(--preview-border);
+  }
+  & :is(.appearance-modern-breadcrumb, .appearance-modern-hero i, .appearance-modern-nav small, .appearance-modern-rail i, .appearance-modern-nav i) { color: var(--preview-hint); }
+  & :is(.appearance-modern-rail, .appearance-modern-nav) i.is-active { color: var(--preview-accent); background: var(--preview-selection); }
+  & .appearance-modern-hero { background: linear-gradient(120deg, #f0f2ff, #e7e2ff); border-color: #dad5f7; }
+  & :is(.appearance-modern-hero, .appearance-modern-columns) small { color: var(--preview-accent); }
+  & .appearance-modern-columns b { color: var(--preview-text); }
+  & .appearance-modern-columns i { background: var(--preview-border); }
+}

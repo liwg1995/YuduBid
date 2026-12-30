@@ -163,7 +163,7 @@ export function ThesisTutorGenerationWorkspace({
           aria-label={panel.materialTitle}
           value={sourceText}
           onChange={(event) => setSourceText(event.target.value)}
-          placeholder={panel.sourcePlaceholder}
+          placeholder={sourceText ? undefined : panel.sourcePlaceholder}
           disabled={isRunning}
         />
       </div>

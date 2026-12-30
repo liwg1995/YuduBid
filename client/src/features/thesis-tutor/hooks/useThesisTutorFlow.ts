@@ -47,7 +47,7 @@ interface UseThesisTutorFlowOptions {
   setState: Dispatch<SetStateAction<ThesisTutorState | null>>;
   setProfile: Dispatch<SetStateAction<ThesisTutorProfile>>;
   setSourceText: Dispatch<SetStateAction<string>>;
-  setUserInput: Dispatch<SetStateAction<string>>;
+  setPanelInput: (panel: ThesisTutorPanel, input: string) => void;
   setSaving: Dispatch<SetStateAction<boolean>>;
   setChapters: Dispatch<SetStateAction<ThesisTutorChapter[]>>;
   setActiveChapterId: Dispatch<SetStateAction<string>>;
@@ -78,7 +78,7 @@ export function useThesisTutorFlow({
   setState,
   setProfile,
   setSourceText,
-  setUserInput,
+  setPanelInput,
   setSaving,
   setChapters,
   setActiveChapterId,
@@ -207,7 +207,7 @@ export function useThesisTutorFlow({
     if (!result.trim() || !nextPanel) return;
     const nextCopy = panelCopy[nextPanel];
     switchPanel(nextPanel);
-    setUserInput(`请基于上一阶段成果继续推进“${nextCopy.label}”。`);
+    setPanelInput(nextPanel, `请基于上一阶段成果继续推进“${nextCopy.label}”。`);
     setSourceText([`## 上一阶段：${panel.label}`, result].join('\n\n'));
     showToast(`已带着当前结果进入“${nextCopy.label}”`, 'success');
   }

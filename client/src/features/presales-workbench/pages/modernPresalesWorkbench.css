@@ -1,35 +1,59 @@
 .modern-presales-workbench { min-width:0; }
-.modern-presales-workspace { display:grid; width:100%; height:100%; min-height:0; grid-template-columns:170px minmax(0,1fr); grid-template-rows:auto auto auto minmax(0,1fr); gap:8px; overflow:hidden; color:#e9edf8; }
+.modern-presales-workspace { display:grid; width:100%; height:100%; min-height:0; grid-template-columns:170px minmax(0,1fr); grid-template-rows:auto auto auto minmax(0,1fr); gap:8px; overflow:hidden; color:var(--day-text, #e9edf8); }
 .modern-presales-workspace > .presales-workspace-head, .modern-presales-workspace > .presales-current-project-strip, .modern-presales-workspace > .presales-agent-panel { grid-column:1/-1; }
-.modern-presales-workspace > .presales-workspace-head { border:0; border-bottom:1px solid #34435a; border-radius:0; padding:1px 2px 9px; background:transparent; }
+.modern-presales-workspace > .presales-workspace-head { border:0; border-bottom:1px solid var(--modern-divider, #34435a); border-radius:0; padding:1px 2px 9px; background:transparent; }
 .modern-presales-workspace > .presales-workspace-head { grid-row:1; }
 .modern-presales-workspace > .presales-current-project-strip { grid-row:2; }
 .modern-presales-workspace > .presales-agent-panel { grid-row:3; }
-.modern-presales-workspace > .presales-workspace-head h2 { color:#f4f1ff; font-size:19px; }
-.modern-presales-workspace > .presales-workspace-head p { color:#93a5bb; font-size:12px; font-weight:400; }
+.modern-presales-workspace > .presales-workspace-head > div:first-child { flex: 1 1 0; min-width: 0; }
+.modern-presales-workspace > .presales-workspace-head h2 { overflow-wrap:anywhere; color:var(--day-text, #f4f1ff); font-size:19px; }
+.modern-presales-workspace > .presales-workspace-head p { color:var(--modern-secondary, #93a5bb); font-size:12px; font-weight:400; }
 .modern-shell .modern-presales-workspace :is(.presales-workspace-head-actions, .presales-section-actions) :is(.primary-action, .secondary-action) { min-height:35px; border-radius:7px; padding:7px 13px; font-size:14px; line-height:1.25; white-space:nowrap; }
 .modern-presales-workspace .presales-workspace-head-actions > div { gap:6px; }
 .modern-presales-workspace .presales-section-actions { gap:6px; }
-.modern-presales-workspace > .presales-current-project-strip { border:1px solid #3b4962; border-radius:7px; padding:9px 13px; background:#1b293c; }
-.modern-presales-flow { display:flex; grid-column:1; grid-row:4; min-height:0; flex-direction:column; overflow:hidden; border:1px solid #36465e; border-radius:8px; background:#172335; }
-.modern-presales-flow > div { display:flex; flex-direction:column; gap:4px; border-bottom:1px solid #34445b; padding:10px; }
-.modern-presales-flow > div > span { color:#a99bf0; font-size:12px; font-weight:800; letter-spacing:.1em; }
+.modern-presales-workspace > .presales-current-project-strip { border:1px solid var(--modern-border, #3b4962); border-radius:7px; padding:9px 13px; background:var(--modern-panel, #1b293c); }
+.modern-presales-flow { display:flex; grid-column:1; grid-row:4; min-height:0; flex-direction:column; overflow:hidden; border:1px solid var(--modern-border, #36465e); border-radius:8px; background:var(--modern-panel, #172335); }
+.modern-presales-flow > div { display:flex; flex-direction:column; gap:4px; border-bottom:1px solid var(--modern-divider, #34445b); padding:10px; }
+.modern-presales-flow > div > span { color:var(--modern-link, #a99bf0); font-size:12px; font-weight:800; letter-spacing:.1em; }
 .modern-presales-flow > div strong { font-size:14px; }
-.modern-presales-flow > div small { color:#8d9fb7; font-size:12px; }
+.modern-presales-flow > div small { color:var(--modern-label, #8d9fb7); font-size:12px; }
 .modern-presales-flow nav { display:flex; min-height:0; flex:1; flex-direction:column; gap:2px; overflow:auto; padding:6px; }
-.modern-presales-flow nav button { display:flex; align-items:center; gap:7px; min-height:44px; border:1px solid transparent; border-radius:6px; padding:5px 7px; color:#aebbd0; background:transparent; text-align:left; cursor:pointer; }
-.modern-presales-flow nav button:hover { background:#2b3952; }
-.modern-presales-flow nav button.is-active { border-color:#776db5; color:#f2edff; background:#343955; }
-.modern-presales-flow nav button b { color:#a99bf0; font-size:12px; }
+.modern-presales-flow nav button { display:flex; align-items:center; gap:7px; min-height:44px; border:1px solid transparent; border-radius:6px; padding:5px 7px; color:var(--modern-label, #aebbd0); background:transparent; text-align:left; cursor:pointer; }
+.modern-presales-flow nav button:hover { background:var(--modern-hover, #2b3952); }
+.modern-presales-flow nav button.is-active { border-color:var(--day-focus, #776db5); color:var(--day-link, #f2edff); background:var(--modern-selected, #343955); }
+.modern-presales-flow nav button b { color:var(--modern-link, #a99bf0); font-size:12px; }
 .modern-presales-flow nav button > span { display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; }
 .modern-presales-flow nav button strong { overflow:hidden; font-size:14px; text-overflow:ellipsis; white-space:nowrap; }
-.modern-presales-flow nav button small { overflow:hidden; color:#8f9fb5; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
-.modern-presales-flow nav button em { color:#a99bf0; font-size:12px; font-style:normal; }
-.modern-presales-workspace > .presales-step-panel { grid-column:2; grid-row:4; min-width:0; min-height:0; overflow:auto; margin:0; border:1px solid #36465e; border-radius:8px; background:#1b293c; }
-@container (max-width:1000px) { .modern-presales-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto auto minmax(420px,1fr); overflow:auto; } .modern-presales-flow { grid-column:1; grid-row:4; min-height:0; } .modern-presales-flow > div { display:none; } .modern-presales-flow nav { flex-direction:row; overflow-x:auto; } .modern-presales-flow nav button { flex:0 0 auto; max-width:170px; } .modern-presales-workspace > .presales-step-panel { grid-column:1; grid-row:5; min-height:420px; } }
+.modern-presales-flow nav button small { overflow:hidden; color:var(--modern-secondary, #8f9fb5); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.modern-presales-flow nav button em { color:var(--modern-link, #a99bf0); font-size:12px; font-style:normal; }
+.modern-presales-workspace > .presales-step-panel { grid-column:2; grid-row:4; min-width:0; min-height:0; overflow:auto; margin:0; border:1px solid var(--modern-border, #36465e); border-radius:8px; background:var(--modern-panel, #1b293c); }
 @container (max-width:580px) { .modern-presales-workspace > .presales-workspace-head { align-items:flex-start; flex-direction:column; } .modern-presales-workspace > .presales-current-project-strip { flex-wrap:wrap; } }
 
 .presales-input-sections { min-width: 0; margin-bottom: 24px; }
 .modern-shell .modern-presales-workspace .presales-input-sections { padding: 0; background: transparent; }
 .modern-shell .modern-presales-workspace .presales-input-sections .yb-workspace-form-section > legend { color: var(--yb-text); }
 .modern-shell .modern-presales-workspace > .presales-step-panel { border-color: var(--yb-border-soft); border-radius: var(--yb-radius-control, 8px); }
+
+/* 阶段按钮按内容撑开行高，小窗口滚动工作区，避免面板挤掉导航。 */
+@container (max-width: 1000px) {
+  .modern-presales-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto max-content minmax(260px, 1fr);
+    overflow: auto;
+  }
+  .modern-presales-flow { min-height: min-content; }
+  .modern-presales-flow > div, .modern-presales-flow nav button small { display: none; }
+  .modern-presales-flow nav { flex: none; flex-direction: row; gap: 4px; }
+  .modern-presales-flow nav button { flex: 1 0 100px; min-height: 40px; padding: 5px 6px; gap: 5px; }
+  .modern-presales-workspace > .presales-step-panel { grid-column: 1; grid-row: 5; }
+}
+@container (max-width: 810px) {
+  .modern-presales-workspace > .presales-workspace-head { align-items: stretch; flex-direction: column; gap: 10px; }
+  .modern-presales-workspace > .presales-workspace-head > div:first-child { flex: none; }
+  .modern-presales-workspace .presales-workspace-head-actions { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .modern-presales-flow nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .modern-presales-flow nav button { min-height: 34px; }
+}
+@container (max-width: 455px) {
+  .modern-presales-flow nav { grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr)); }
+}

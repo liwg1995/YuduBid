@@ -76,6 +76,12 @@ function resolveSection(section: SectionId): SectionId {
   return section;
 }
 
+// 同一工作区的阶段共用数据和订阅，外部刷新仍需重新加载整个工作区。
+function workspaceKey(section: SectionId, appearance: UiAppearance) {
+  if (appearance === 'modern' && section.startsWith('official-document-')) return 'official-document';
+  return section.startsWith('thesis-') ? 'thesis-tutor' : section;
+}
+
 function initialSectionFromUrl(): SectionId {
   const section = new URLSearchParams(window.location.search).get('section') as SectionId | null;
   const destination = section && resolveSection(section);
@@ -97,7 +103,8 @@ function App() {
   const [developerMode, setDeveloperMode] = useState(false);
   const [featureModuleSettings, setFeatureModuleSettings] = useState<FeatureModuleSettings | null>(null);
   const [assistantPluginEnabled, setAssistantPluginEnabled] = useState(false);
-  const [sectionRefreshKeys, setSectionRefreshKeys] = useState<Partial<Record<SectionId, number>>>({});
+  const [sectionRefreshKeys, setSectionRefreshKeys] = useState<Partial<Record<ReturnType<typeof workspaceKey>, number>>>({});
+  const activeWorkspace = workspaceKey(activeSection, uiAppearance);
   const [pluginNavigationTarget, setPluginNavigationTarget] = useState<PluginNavigationTarget | null>(null);
   const [startupProgress, setStartupProgress] = useState(6);
   const [startupMessage, setStartupMessage] = useState('正在初始化本地配置...');
@@ -254,7 +261,8 @@ function App() {
       if (event.type === 'workspace-changed' && event.sectionId) {
         const section = resolveSection(event.sectionId as SectionId);
         if (sectionIds.has(section)) {
-          setSectionRefreshKeys((current) => ({ ...current, [section]: (current[section] || 0) + 1 }));
+          const key = workspaceKey(section, getStoredUiAppearance());
+          setSectionRefreshKeys((current) => ({ ...current, [key]: (current[key] || 0) + 1 }));
         }
         return;
       }
@@ -329,7 +337,7 @@ function App() {
           onSectionChange={changeSection}
         >
           <AppRouter
-            key={`${uiAppearance}:${activeSection}:${sectionRefreshKeys[activeSection] || 0}:${pluginNavigationTarget?.requestId || 0}`}
+            key={`${uiAppearance}:${activeWorkspace}:${sectionRefreshKeys[activeWorkspace] || 0}:${pluginNavigationTarget?.requestId || 0}`}
             activeSection={activeSection}
             developerMode={developerMode}
             featureModuleSettings={featureModuleSettings}

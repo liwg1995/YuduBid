@@ -2,13 +2,13 @@
 
 /* 正文生成和扩写共用统计配色，字号和字重由各自的布局决定。 */
 :is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
-  --meter-done: #077256;
-  --meter-active: #245fc0;
-  --meter-error: #ba3045;
-  --meter-total: #923779;
-  --meter-estimate: #745e00;
+  --meter-done: var(--day-success, #077256);
+  --meter-active: var(--day-info, #245fc0);
+  --meter-error: var(--day-danger, #ba3045);
+  --meter-total: var(--day-total, #923779);
+  --meter-estimate: var(--day-estimate, #745e00);
 }
-:root:is([data-ui-theme="dark"], [data-ui-appearance="modern"]) :is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
+:root[data-ui-theme="dark"] :is(.bid-task-meter, .modern-content-overview, .content-generation-stats, [data-expansion-status], .expansion-word-summary) {
   --meter-done: #6fe0b4;
   --meter-active: #91bcff;
   --meter-error: #ff98a6;
@@ -16,7 +16,7 @@
   --meter-estimate: #e7dc85;
 }
 
-.bid-task-meter { display:block; color:var(--yb-text-soft); font-size:12px; line-height:1.45; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
+.bid-task-meter { display:block; color:var(--modern-label, var(--yb-text-soft)); font-size:12px; line-height:1.45; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
 .bid-task-meter .meter-tokens { color: var(--meter-token); }
 .bid-task-meter .meter-elapsed { color: var(--meter-time); }
 .bid-task-meter .meter-remaining { color: var(--meter-eta); }

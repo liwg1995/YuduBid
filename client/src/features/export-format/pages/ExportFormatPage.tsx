@@ -1,4 +1,5 @@
 import { contentArea, restoreTableDefaults, tableGeometry } from '../../../shared/utils/templateTable.mjs';
+import { isCurrentWordExportEvent, requireWordExportSuccess } from '../../../shared/utils/wordExportFeedback';
 import type { TableLength } from '../../../shared/types/exportFormat';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -717,7 +718,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
       });
 
       unsubscribe = window.yibiao?.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (event.requestId && event.requestId !== requestId) {
+        if (!isCurrentWordExportEvent(event, requestId)) {
           return;
         }
 
@@ -746,6 +747,7 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
         showToast('已取消导出', 'info');
         return;
       }
+      requireWordExportSuccess(result);
 
       setExportProgress((prev) => ({
         ...prev,
@@ -763,7 +765,6 @@ function ExportFormatPage({ mode = 'create', templateId = null, onBack }: Export
         ...prev,
         open: true,
         running: false,
-        progress: 100,
         message,
         error: message,
       }));

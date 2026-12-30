@@ -46,7 +46,7 @@
 .tender-files-operations button:hover { text-decoration: underline; }
 .tender-files-operations button:disabled { opacity: .6; cursor: default; }
 .tender-files-fields { display: grid; gap: 12px; grid-template-columns: minmax(120px, 1fr) 1.6fr; padding: 0 14px 14px; }
-.tender-files-fields label { display: grid; gap: 6px; font-size: 13px; color: var(--yb-text-soft); min-width: 0; }
+.tender-files-fields label { display: grid; gap: 6px; font-size: 13px; color: var(--modern-label, var(--yb-text-soft)); min-width: 0; }
 .tender-files-fields :is(select,input) { width: 100%; min-width: 0; height: 36px; padding: 0 10px; color: var(--yb-text); background-color: var(--yb-control-bg); border: 1px solid var(--yb-border); border-radius: var(--yb-radius-sm, 8px); font: inherit; }
 .tender-files-grid .tender-files-preview {
   flex: 1; min-height: 110px; min-width: 0; border-top: 1px solid var(--yb-border); padding: 16px;

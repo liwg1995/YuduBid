@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import useNearViewport from './useNearViewport';
 import './markdownEditor.css';
 
 export interface MarkdownEditorProps {
@@ -8,6 +9,7 @@ export interface MarkdownEditorProps {
   ariaLabel?: string;
   className?: string;
   disabled?: boolean;
+  deferLayout?: boolean;
   onRequestImage?: (insert: (markdown: string) => void) => void;
 }
 
@@ -20,8 +22,8 @@ const toolbarActions = [
   { id: 'ordered-list', label: '有序列表', title: '有序列表', prefix: '1. ', suffix: '', content: '1.' },
 ];
 
-function MarkdownEditor({ value, onChange, placeholder = '输入 Markdown 内容...', ariaLabel = 'Markdown 内容', className, disabled = false, onRequestImage }: MarkdownEditorProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+function MarkdownEditor({ value, onChange, placeholder = '输入 Markdown 内容...', ariaLabel = 'Markdown 内容', className, disabled = false, deferLayout = false, onRequestImage }: MarkdownEditorProps) {
+  const { ref: textareaRef, ready } = useNearViewport<HTMLTextAreaElement>(deferLayout && value.length >= 3600);
   const latestRef = useRef({ value, disabled, onChange });
   latestRef.current = { value, disabled, onChange };
 
@@ -96,6 +98,7 @@ function MarkdownEditor({ value, onChange, placeholder = '输入 Markdown 内容
       </div>
       <textarea
         ref={textareaRef}
+        data-waiting-layout={!ready || undefined}
         aria-label={ariaLabel}
         className="markdown-editor-textarea"
         value={value}

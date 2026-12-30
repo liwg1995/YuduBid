@@ -43,8 +43,8 @@ for (const platform of ['win32', 'darwin']) {
     assert.equal(file, path.join(clientDir, expected));
     const data = fs.readFileSync(file);
     if (platform === 'win32') {
-      const png = name === 'main' ? 'assets/icon_128.png' : `assets/icons/win/${name}.png`;
-      assert(icoPng(data, 128).equals(read(png)), `${name} 的 ICO 与界面图标不一致`);
+      const png = name === 'main' ? 'assets/icon_256.png' : `assets/icons/win/${name}.png`;
+      assert(icoPng(data, 256).equals(read(png)), `${name} 的 ICO 与界面图标不一致`);
     } else {
       assert.ok(!data.equals(read(`assets/icons/mac/${name}.png`)), '不能用界面图标替代带留白的 Dock 图标');
     }

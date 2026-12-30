@@ -11,7 +11,7 @@
 
 .code-generation-preview-card span,
 .code-generation-preview-card small {
-  color: #66758e;
+  color: var(--modern-muted, #66758e);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -194,7 +194,7 @@
   border: 1px solid rgba(27, 50, 92, 0.1);
   border-radius: 999px;
   padding: 8px 12px;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   background: var(--yb-control-bg);
   font-size: 13px;
   font-weight: 800;
@@ -670,7 +670,7 @@
 
 .code-generation-file-main small {
   margin-top: 4px;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 12px;
 }
 
@@ -692,7 +692,7 @@
 
 .code-generation-side p {
   margin: 14px 0 0;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 13px;
   line-height: 1.7;
 }

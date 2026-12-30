@@ -1,3 +1,4 @@
+import { isCurrentWordExportEvent, requireWordExportSuccess, lastWordExportPercent } from '../../../shared/utils/wordExportFeedback';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -257,15 +258,14 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
         mermaidCount,
       });
       unsubscribe = window.yibiao?.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (event.requestId && event.requestId !== requestId) return;
+        if (!isCurrentWordExportEvent(event, requestId) || event.phase !== 'running') return;
         setExportProgress((current) => ({
           ...current,
           open: true,
-          running: event.phase === 'running',
+          running: true,
           progress: event.progress,
           message: event.message,
           warnings: event.warnings || current.warnings,
-          error: event.phase === 'error' ? event.message : undefined,
         }));
       });
       const result = await window.yibiao?.export.exportWord({
@@ -291,7 +291,7 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
         showToast('已取消导出', 'info');
         return;
       }
-      if (!result.success) throw new Error(result.message || 'Word 导出未能完成');
+      requireWordExportSuccess(result);
       setExportProgress((current) => ({
         ...current,
         open: true,
@@ -304,7 +304,7 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
       showToast(result.message || '可行性研究报告 Word 已导出', result.warnings?.length ? 'info' : 'success');
     } catch (error) {
       const message = getErrorMessage(error);
-      setExportProgress((current) => ({ ...current, open: true, running: false, message, error: message }));
+      setExportProgress((current) => ({ ...current, open: true, running: false, progress: lastWordExportPercent(current.progress), message, error: message }));
       showToast(`导出失败：${message}`, 'error');
     } finally {
       unsubscribe?.(); exportRequestRef.current = false;

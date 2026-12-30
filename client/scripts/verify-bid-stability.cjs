@@ -7,6 +7,55 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { copyWorkspaceFile, copyWorkspaceFileSync } = require('../electron/utils/workspaceCopy.cjs');
 const { createRenderWindowQueue } = require('../electron/services/renderWindowQueue.cjs');
+const { runBidSectionExtractionTask, numberedSegments } = require('../electron/services/bidSectionExtractionTask.cjs');
+
+async function checkBidSections() {
+  const markdown = ['一标段', '二标段', ...Array(22).fill('甲'.repeat(1100)), '三标段'].join('\r\n');
+  assert.equal(numberedSegments(markdown).length, 2);
+  const lots = [1, 2, 25].map((line, i) => ({
+    title: '一二三'[i] + '标段', includeRanges: [{ startLine: line, endLine: line }],
+  }));
+  const updates = [];
+  const store = {
+    readTenderMarkdown: () => markdown, loadTechnicalPlan: () => ({}),
+    saveDetectedBidSections(sections, source) {
+      assert.equal(source, markdown);
+      this.saved = sections.map(item => item.title);
+      return {};
+    },
+  };
+  function run(second) {
+    store.saved = undefined;
+    updates.length = 0;
+    let calls = 0;
+    return runBidSectionExtractionTask({
+      workspaceStore: store, updateTask: task => updates.push(task),
+      aiService: { async collectJsonResponse(request) {
+        assert.equal(request.fail_on_truncated_output, true);
+        const value = calls++ ? second : { sections: lots.slice(0, 2) };
+        if (calls === 2) {
+          assert.throws(() => request.validator({ section: [] }), /第 2\/2 段/);
+          assert.match(request.repairMessagesBuilder()[1].content, /L000025/);
+        }
+        return value;
+      } },
+    });
+  }
+  const invalidRange = { startLine: 1, endLine: 25 };
+  for (const bad of [null, {}, { section: [lots[2]] }, { sections: {} }, { sections: [lots[2], null] },
+    { sections: [{ ...lots[2], title: ' ' }] }, { sections: [{ ...lots[2], includeRanges: [] }] },
+    { sections: [{ ...lots[2], includeRanges: [...lots[2].includeRanges, invalidRange] }] }]) {
+    await assert.rejects(run(bad), /第 2\/2 段/);
+    assert.equal(store.saved, undefined, '失败不得覆盖原标段');
+    assert(!updates.some(task => task.status === 'success' || task.progress === 100));
+  }
+  await run({ sections: [] });
+  assert.deepEqual(store.saved, ['一标段', '二标段']);
+  await run({ sections: [lots[2]] });
+  assert.deepEqual(store.saved, ['一标段', '二标段', '三标段']);
+  assert.equal(updates.at(-1).status, 'success');
+  console.log('跨段标段识别、合法空段、错字段、混合无效行号和失败时保留旧结果通过');
+}
 
 async function checkFiles() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '只读副本-'));
@@ -75,6 +124,7 @@ async function checkRendering() {
 }
 
 (async () => {
+  await checkBidSections();
   await checkFiles();
   await checkRendering();
   console.log('只读副本、渲染窗口复用、超时、崩溃恢复、取消和空闲释放测试通过');

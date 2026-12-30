@@ -86,7 +86,8 @@ export default function TaskMonitor() {
         {loadError && <div className="task-monitor-load-error" role="alert"><p>未能读取完整任务状态，已收到的任务更新仍会显示。</p><button type="button" onClick={() => { panelRef.current?.focus(); setRevision((value) => value + 1); }}>重新读取</button></div>}
         {tasks.map((task) => {
           const activity = aiActivityLabel(task, nowMs);
-          const showProgress = ['running', 'pausing', 'stopping', 'paused', 'error'].includes(task.status) && !task.needsConfirmation;
+          const showProgress = !task.needsConfirmation && (['running', 'pausing', 'stopping', 'paused'].includes(task.status)
+            || (task.status === 'error' && task.progress !== null && Math.round(task.progress) < 100));
           const projectName = task.projectId && task.workflowKind ? projectNames[`${task.workflowKind}:${task.projectId}`] : undefined;
           return <article className="task-monitor-item" key={task.id}>
             <div className="task-monitor-item-head"><strong>{task.label}</strong><span className={`task-monitor-state is-${task.reviewNotice ? 'notice' : task.needsConfirmation ? 'waiting' : task.status}`}>{task.reviewNotice ? '未提取到要求' : task.needsConfirmation ? '待确认' : statusLabel(task.status)}</span></div>

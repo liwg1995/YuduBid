@@ -50,7 +50,7 @@ function mergeCandidates(candidates, markdown) {
   const merged = new Map();
   for (const [index, candidate] of candidates.entries()) {
     const normalized = normalizeCandidate(candidate, index, markdown);
-    if (!normalized) continue;
+    if (!normalized) throw new Error('标段名称或原文范围无效，请重新识别');
     const key = normalized.title.replace(/\s+/g, '').replace(/^第/, '').toLowerCase();
     const previous = merged.get(key);
     if (!previous) {
@@ -81,16 +81,21 @@ function extractionMessages(segment, index, total) {
   ];
 }
 
-function candidateWithinSegment(candidate, segment) {
-  const availableLines = new Set([...segment.matchAll(/(?:^|\n)L(\d{6,})/g)].map((match) => Number(match[1])));
-  const includeRanges = (Array.isArray(candidate?.includeRanges) ? candidate.includeRanges : [])
-    .filter((range) => {
-      const start = Number(range?.startLine);
-      const end = Number(range?.endLine);
-      return Number.isInteger(start) && Number.isInteger(end) && start <= end
-        && availableLines.has(start) && availableLines.has(end);
-    });
-  return includeRanges.length ? { ...candidate, includeRanges } : null;
+function segmentLines(segment) {
+  return new Set([...segment.matchAll(/(?:^|\n)L(\d{6,})/g)].map((match) => Number(match[1])));
+}
+
+function candidateWithinSegment(candidate, segment, lines = segmentLines(segment)) {
+  if (typeof candidate?.title !== 'string' || !candidate.title.trim()) return null;
+  const ranges = candidate.includeRanges;
+  if (!Array.isArray(ranges) || !ranges.length) return null;
+  const lineNumber = value => typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  const valid = ranges.every(range => {
+    const start = lineNumber(range?.startLine);
+    const end = lineNumber(range?.endLine);
+    return lines.has(start) && lines.has(end) && start <= end;
+  });
+  return valid ? candidate : null;
 }
 
 async function runBidSectionExtractionTask({ aiService, workspaceStore, updateTask }) {
@@ -101,18 +106,33 @@ async function runBidSectionExtractionTask({ aiService, workspaceStore, updateTa
   const logs = ['开始按原文行号识别投标标段。'];
   updateTask({ status: 'running', progress: 5, logs }, workspaceStore.loadTechnicalPlan());
   for (const [index, segment] of segments.entries()) {
+    const label = `多标段识别第 ${index + 1}/${segments.length} 段`;
+    const messages = extractionMessages(segment, index, segments.length);
+    const lines = segmentLines(segment);
+    // 只有明确返回空数组才代表本段没有标段。部分范围无效时也不能提交其余结果。
+    const validator = value => {
+      if (!Array.isArray(value?.sections)) throw new Error(`${label}缺少有效的 sections 数组`);
+      value.sections.forEach((candidate, position) => {
+        if (!candidateWithinSegment(candidate, segment, lines)) {
+          throw new Error(`${label}第 ${position + 1} 项名称为空或原文行号无效`);
+        }
+      });
+    };
     const result = await aiService.collectJsonResponse({
-      messages: extractionMessages(segment, index, segments.length),
+      messages,
+      validator,
+      // 修复时重新读取当前段的原文，避免只凭残缺响应补出一个空数组。
+      repairMessagesBuilder: () => messages,
+      fail_on_truncated_output: true,
       temperature: 0.1,
       response_format: { type: 'json_object' },
       logTitle: `多标段识别-${index + 1}`,
-      progressLabel: `多标段识别第 ${index + 1} 段`,
-      failureMessage: '标段识别结果不是有效 JSON，请重试',
+      progressLabel: label,
+      failureMessage: `${label}未返回完整有效的标段范围，已保留原结果，请重试`,
     });
-    if (Array.isArray(result?.sections)) {
-      all.push(...result.sections.map((candidate) => candidateWithinSegment(candidate, segment)).filter(Boolean));
-    }
-    logs.push(`已完成第 ${index + 1}/${segments.length} 段识别。`);
+    validator(result);
+    all.push(...result.sections);
+    logs.push(`已完成第 ${index + 1}/${segments.length} 段识别，本段返回 ${result.sections.length} 项。`);
     updateTask({ status: 'running', progress: Math.min(90, Math.round(((index + 1) / segments.length) * 85) + 5), logs: logs.slice(-80) }, workspaceStore.loadTechnicalPlan());
   }
   const sections = mergeCandidates(all, markdown);

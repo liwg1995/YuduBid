@@ -71,7 +71,9 @@ async function verifyTables(root) {
   assert.equal(partial.tables[0].entries.length, 1);
   assert.match(partial.tables[0].notes[0], /技术应答表.docx v2 · 解析行/);
   assert.doesNotMatch(JSON.stringify(partial), /专用设备|64GB/);
-  const hardware = (await catalog({ basis, files, state: {}, signature: 'test' }, {})).forms.find(
+  const { forms, claims } = await catalog({ basis, files, state: {}, chapters: [], signature: 'test' }, {});
+  assert.deepEqual(claims, [], '没有方案正文时可读取招标附表，不应产生正文承诺');
+  const hardware = forms.find(
     (f) => f.type === 'hardware' && f.id.startsWith('original-'),
   );
   assert.match(hardware.notes[0], /设备.md v3/);

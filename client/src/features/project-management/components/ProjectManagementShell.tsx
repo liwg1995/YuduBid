@@ -156,7 +156,7 @@ export function ProjectManagementProjectBar({ profile, hasProject, isRunning, dr
       <button type="button" className="secondary-action" onClick={onBack} disabled={isRunning}>返回项目列表</button>
       <div>
         <span className="section-kicker">当前项目</span>
-        <strong>{profile.projectName || '未命名项目'}</strong>
+        <strong title={profile.projectName}>{profile.projectName || '未命名项目'}</strong>
         <small>{profile.clientName || '客户待确认'} · {profile.projectType || '项目类型待确认'}</small>
       </div>
       <div className="project-management-projectbar-actions">

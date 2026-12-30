@@ -4,6 +4,7 @@ import { ProjectListEmpty, ProjectListHeader, ProjectListToolbar, ProjectListTab
 import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
 import { Button, Empty } from 'antd';
 import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
+import { MixerHorizontalIcon } from '@radix-ui/react-icons';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../shared/ui/ToastProvider';
@@ -19,6 +20,10 @@ interface Props { onNavigate: (section: SectionId) => void }
 const stageLabel: Record<string, string> = {
   setup: '待准备', mining: '专利挖掘', disclosure: '交底书', 'prior-art': '查新增强', iteration: '修订迭代',
 };
+function filterIcon(label: string) {
+  return <><MixerHorizontalIcon aria-hidden="true" /><span className="sr-only">{label}</span></>;
+}
+
 const typeLabel: Record<PatentApplicationType, string> = {
   invention: '发明', 'utility-model': '实用新型', design: '外观设计', unknown: '待确认',
 };
@@ -141,17 +146,17 @@ function PatentProjectsPage({ onNavigate }: Props) {
         <div className="modern-patent-table">
           <ProjectListTable<PatentWorkspaceProject> rowKey="id" loading={loading} dataSource={visible}
             pagination={{ hideOnSinglePage: true, defaultPageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 个项目` }}
-            scroll={{ x: 1000 }} locale={{ emptyText: <ProjectListEmpty subject="专利项目" filtered={Boolean(keyword.trim())} disabled={Boolean(busy)} onReset={() => { setKeyword(''); requestAnimationFrame(() => projectSearchRef.current?.focus()); }} onCreate={() => { setOperationError(''); setName(''); setTopic(''); setApplicationType('invention'); dialogFocus.rememberTrigger(); setEditor({ mode: 'create' }); }} /> }}
+            scroll={{ x: 880 }} locale={{ emptyText: <ProjectListEmpty subject="专利项目" filtered={Boolean(keyword.trim())} disabled={Boolean(busy)} onReset={() => { setKeyword(''); requestAnimationFrame(() => projectSearchRef.current?.focus()); }} onCreate={() => { setOperationError(''); setName(''); setTopic(''); setApplicationType('invention'); dialogFocus.rememberTrigger(); setEditor({ mode: 'create' }); }} /> }}
             columns={[
               { title: '项目名称', dataIndex: 'name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name, 'zh-CN'), render: (_, project) => <div className="yb-project-list-name">{project.archived ? <strong>{project.name}</strong> : <button type="button" disabled={Boolean(busy)} onClick={() => void enter(project)}>{project.name}</button>}</div> },
-              { title: '类型', width: 100, dataIndex: 'applicationType', filters: Object.entries(typeLabel).map(([value, text]) => ({ value, text })), onFilter: (value, project) => project.applicationType === value, render: (value: PatentApplicationType) => typeLabel[value] },
-              { title: '阶段', width: 120, dataIndex: 'stage', filters: Object.entries(stageLabel).map(([value, text]) => ({ value, text })), onFilter: (value, project) => project.stage === value, render: (_, project) => project.archived ? '已归档' : stageLabel[project.stage] },
+              { title: '类型', width: 100, dataIndex: 'applicationType', filterIcon: filterIcon('筛选专利类型'), filters: Object.entries(typeLabel).map(([value, text]) => ({ value, text })), onFilter: (value, project) => project.applicationType === value, render: (value: PatentApplicationType) => typeLabel[value] },
+              { title: '阶段', width: 120, dataIndex: 'stage', filterIcon: filterIcon('筛选专利阶段'), filters: Object.entries(stageLabel).map(([value, text]) => ({ value, text })), onFilter: (value, project) => project.stage === value, render: (_, project) => project.archived ? '已归档' : stageLabel[project.stage] },
               { title: '交底书', width: 100, dataIndex: 'draftCount', align: 'right', sorter: (a, b) => a.draftCount - b.draftCount },
               { title: '更新时间', width: 180, dataIndex: 'updated_at', defaultSortOrder: 'descend', sorter: (a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at), render: formatProjectListTime },
               { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, project) => <ProjectListActions name={project.name} disabled={Boolean(busy)} onEnter={project.archived ? undefined : () => void enter(project)} items={[
                 { key: 'rename', label: '重命名', onClick: () => { setOperationError(''); setName(project.name); dialogFocus.rememberTrigger(); setEditor({ mode: 'rename', project }); } },
                 { key: 'archive', label: project.archived ? '恢复项目' : '归档项目', onClick: () => void toggleArchive(project) },
-                { key: 'delete', label: '删除项目', danger: true, onClick: () => setDeleteTarget(project) },
+                { key: 'delete', label: '删除项目', danger: true, onClick: () => { setOperationError(''); setDeleteTarget(project); } },
               ]} /> },
             ]} />
         </div>
@@ -189,12 +194,20 @@ function PatentProjectsPage({ onNavigate }: Props) {
       <Dialog.Description>{editor?.mode === 'rename' ? '项目内的案件资料不会改变。' : '先建立项目，再进入专利挖掘及后续步骤。'}</Dialog.Description>{operationError && <div className="yb-operation-error" role="alert">{operationError}</div>}
       <label>项目名称<input disabled={Boolean(busy)} autoFocus value={name} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} onChange={(event) => setName(event.target.value)} placeholder="例如：无限画布并行生成专利" /></label>
       {editor?.mode === 'create' && <><label>技术主题（可稍后填写）<input disabled={Boolean(busy)} value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="用一句话描述核心技术" /></label><label>申请类型<select disabled={Boolean(busy)} value={applicationType} onChange={(event) => setApplicationType(event.target.value as PatentApplicationType)}><option value="invention">发明</option><option value="utility-model">实用新型</option><option value="design">外观设计</option></select></label></>}
-      <div className="patent-project-dialog-actions"><Dialog.Close asChild><button type="button" disabled={Boolean(busy)}>取消</button></Dialog.Close><button className={`is-primary${editor?.mode === 'create' ? ' create-action' : ''}`} disabled={!name.trim() || Boolean(busy)} onClick={submit}>{busy ? (editor?.mode === 'rename' ? '保存中…' : '创建中…') : editor?.mode === 'rename' ? '保存名称' : '创建并进入'}</button></div>
+      <div className="patent-project-dialog-actions">
+        <Dialog.Close asChild><button type="button" className="secondary-action" disabled={Boolean(busy)}>取消</button></Dialog.Close>
+        <button className={`primary-action${editor?.mode === 'create' ? ' create-action' : ''}`} disabled={!name.trim() || Boolean(busy)} onClick={submit}>
+          {busy ? (editor?.mode === 'rename' ? '保存中…' : '创建中…') : editor?.mode === 'rename' ? '保存名称' : '创建并进入'}
+        </button>
+      </div>
     </Dialog.Content></Dialog.Portal></Dialog.Root>
 
     <Dialog.Root open={Boolean(deleteTarget)} onOpenChange={(open) => !open && !busy && setDeleteTarget(null)}><Dialog.Portal><Dialog.Overlay className="patent-project-dialog-overlay" /><Dialog.Content className="patent-project-dialog" aria-busy={Boolean(busy)} onEscapeKeyDown={Boolean(busy) ? event => event.preventDefault() : undefined} onPointerDownOutside={Boolean(busy) ? event => event.preventDefault() : undefined}>
       <Dialog.Title>删除专利项目？</Dialog.Title><Dialog.Description>“{deleteTarget?.name}”的案件资料、交底书和修订记录将一并删除，此操作无法撤销。</Dialog.Description>{operationError && <div className="yb-operation-error" role="alert">{operationError}</div>}
-      <div className="patent-project-dialog-actions"><Dialog.Close asChild><button type="button" disabled={Boolean(busy)}>取消</button></Dialog.Close><button className="is-danger" disabled={Boolean(busy)} onClick={removeProject}>{busy ? '删除中…' : '确认删除'}</button></div>
+      <div className="patent-project-dialog-actions">
+        <Dialog.Close asChild><button type="button" className="secondary-action" disabled={Boolean(busy)}>取消</button></Dialog.Close>
+        <button className="danger-action" disabled={Boolean(busy)} onClick={removeProject}>{busy ? '删除中…' : '确认删除'}</button>
+      </div>
     </Dialog.Content></Dialog.Portal></Dialog.Root>
   </main>;
 }

@@ -46,9 +46,9 @@ const projectTypes: Record<string, string> = { service: '服务', goods: '货物
 export function ProjectRecordsTable(props: BaseProps<CredentialProject>) {
   const columns: ColumnsType<CredentialProject> = [
     { title: '项目名称', key: 'name', sorter: (a, b) => a.projectName.localeCompare(b.projectName, 'zh-CN'), render: (_, item) => <div className="credential-record-title"><button type="button" disabled={props.disabled} onClick={() => props.onEdit(item)}>{item.projectName || '未命名项目'}</button><small>{item.projectNumber || '未填写项目编号'}</small></div> },
-    { title: '客户 / 类型', key: 'customer', width: 140, render: (_, item) => [item.customerName, projectTypes[item.projectType]].filter(Boolean).join(' / ') || '—' },
+    { title: '客户 / 类型', key: 'customer', width: 112, render: (_, item) => [item.customerName, projectTypes[item.projectType]].filter(Boolean).join(' / ') || '—' },
     { title: '负责人', dataIndex: 'projectManager', width: 90, render: (value: string) => value || '—' },
-    { title: '合同金额', dataIndex: 'contractAmount', width: 106, render: (value: string) => value || '—' },
+    { title: '合同金额', dataIndex: 'contractAmount', width: 134, render: (value: string) => value || '—' },
     { title: '状态', dataIndex: 'projectStatus', width: 78, render: (value: string) => value || '—' },
     { title: '操作', key: 'actions', width: 115, fixed: 'right', render: (_, item) =>
       <RecordActions record={item} actions={props} label={'业绩 ' + (item.projectName || '未命名项目')} /> },

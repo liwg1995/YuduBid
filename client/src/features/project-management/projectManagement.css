@@ -97,6 +97,7 @@
   display: grid;
   gap: 4px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .project-management-projectbar strong {
@@ -491,7 +492,7 @@
 .project-management-tabs button small {
   display: block;
   margin-top: 4px;
-  color: #8b9ab0;
+  color: var(--modern-muted, #8b9ab0);
   font-size: 10px;
   font-weight: 900;
   line-height: 1;
@@ -788,8 +789,12 @@
   line-height: 1;
 }
 
+:root[data-ui-appearance="modern"][data-ui-theme="dark"] .project-management-select-trigger:enabled b {
+  color: var(--yb-text-soft);
+}
+
 .project-management-select-trigger.is-placeholder {
-  color: #8b95a5;
+  color: var(--modern-muted, #8b95a5);
 }
 
 .project-management-select-menu {
@@ -856,7 +861,7 @@
 
 .project-management-select-options p {
   margin: 4px 2px;
-  color: #7f8da5;
+  color: var(--modern-muted, #7f8da5);
   font-size: 12px;
 }
 
@@ -972,6 +977,10 @@
 }
 
 .project-management-export {
+  flex: 0 0 auto;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -990,6 +999,10 @@
   color: #1d4ed8;
 }
 
+:root[data-ui-theme="dark"] .project-management-export { color: var(--yb-text); }
+:root[data-ui-theme="dark"] .project-management-export.is-error { color: #ffa39e; }
+:root[data-ui-theme="dark"] .project-management-export.is-success { color: #8bd8bd; }
+
 .project-management-export.is-error {
   border-color: rgba(220, 38, 38, 0.18);
   background: var(--yb-card-bg);
@@ -999,7 +1012,7 @@
 .project-management-export.is-success {
   border-color: rgba(16, 185, 129, 0.18);
   background: var(--yb-card-bg);
-  color: #047857;
+  color: var(--day-success, #047857);
 }
 
 .project-management-preview {
@@ -1019,6 +1032,7 @@
 
 .project-management-side {
   align-self: start;
+  overflow-wrap: anywhere;
   position: sticky;
   top: 12px;
 }
@@ -1040,7 +1054,7 @@
 }
 
 .project-management-next-card span {
-  color: #1d4ed8;
+  color: var(--day-info, var(--modern-link, #1d4ed8));
   font-size: 12px;
   font-weight: 900;
 }

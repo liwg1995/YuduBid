@@ -12,6 +12,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { PRODUCT_NAME, SOFTWARE_NAME } from '../../../shared/productName';
 import AppIcon from '../../../shared/ui/AppIcon';
+import { ModernThemeOptions } from '../../../shared/ui/ModernThemeControls';
 import brandProducerLogo from '../../../assets/brand-producer-logo.svg';
 import { configurableFeatureModules } from '../../../app/menuConfig';
 import { FloatingToolbar, InputWithAction, MarkdownRenderer, useToast } from '../../../shared/ui';
@@ -22,13 +23,14 @@ import type { SectionId } from '../../../shared/types/navigation';
 import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
 import type { ModelConnectionResult, ModelPreset, ModelPresets, SavedModelConnectionResult, TextModelPresetConfig } from '../../../shared/types/config';
 import type { ModelPresetDraft, SettingsPageState } from '../types';
-import { getStoredUiThemePreference, setStoredUiThemePreference, UI_THEME_CHANGE_EVENT, type UiThemePreference } from '../../../shared/uiTheme';
+import { getStoredModernThemePreference, getStoredUiThemePreference, setStoredUiThemePreference, UI_THEME_CHANGE_EVENT, type UiThemePreference } from '../../../shared/uiTheme';
 import { getStoredUiAppearance, setStoredUiAppearance, UI_APPEARANCE_CHANGE_EVENT, type UiAppearance } from '../../../shared/uiAppearance';
 import { getStoredReduceMotion, setStoredReduceMotion, REDUCE_MOTION_CHANGE_EVENT } from '../../../shared/motionPreference';
 import PluginManagementPanel from '../plugin-management/PluginManagementPanel';
 import SettingsLayout from '../components/SettingsLayout';
 import '../settingsAppearance.css';
 import '../settingsDesignSystem.css';
+import '../modernThemePreview.css';
 
 type SettingsTab = 'appearance' | 'general' | 'features' | 'text-model' | 'image-model' | 'file-parser' | 'skills' | 'plugins' | 'usage' | 'about';
 type ModelPresetCollection = 'textPresets' | 'imagePresets';
@@ -742,57 +744,72 @@ interface SettingsPageProps {
   onUpdateDialogRequestConsumed?: () => void;
 }
 
+const usageRangeLabels: Record<UsageTrendRange, string> = {
+  '1h': '近 1 小时', '6h': '近 6 小时', '1d': '近 1 天', '7d': '近 7 天', '14d': '近 14 天',
+};
+
+function usageTrendTime(date: string, compact = false) {
+  const [day, time] = date.split('T');
+  if (!time) return compact ? day.slice(5) || '—' : day;
+  const clock = time.length === 2 ? `${time}:00` : time;
+  return compact ? clock : `${day} ${clock}`;
+}
+
 function UsageTrendChart({ trend, range }: { trend: UsageStatsSummary['trend']; range: UsageTrendRange }) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const points = trend.length ? trend : Array.from({ length: 7 }, (_, index) => ({ date: `--${String(index + 1).padStart(2, '0')}`, requests: 0, prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, total_tokens: 0 }));
   const width = 760;
   const height = 230;
   const padding = { top: 18, right: 24, bottom: 34, left: 42 };
-  const maxValue = Math.max(1, ...points.map((item) => Number(item.total_tokens || 0)));
+  const title = `${usageRangeLabels[range]} Token 趋势`;
+  const maxValue = Math.max(0, ...points.map((item) => Number(item.total_tokens || 0)));
+  // 限制横轴标签密度，保留每个数据点的悬浮提示和键盘焦点。
+  const labelStep = Math.ceil(points.length / 9);
   const chartWidth = width - padding.left - padding.right;
   const chartHeight = height - padding.top - padding.bottom;
   const coordinate = (value: number, index: number) => ({
     x: padding.left + (points.length === 1 ? chartWidth / 2 : (index / (points.length - 1)) * chartWidth),
-    y: padding.top + chartHeight - (value / maxValue) * chartHeight,
+    y: padding.top + chartHeight - (value / (maxValue || 1)) * chartHeight,
   });
   const line = points.map((item, index) => coordinate(Number(item.total_tokens || 0), index)).map((point, index) => `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
   const hoveredItem = hoveredIndex === null ? null : points[hoveredIndex];
   const hoveredPoint = hoveredItem ? coordinate(Number(hoveredItem.total_tokens || 0), hoveredIndex as number) : null;
-  const tooltipWidth = 162;
+  const tooltipWidth = 220;
   const tooltipX = hoveredPoint ? Math.min(width - tooltipWidth - 4, Math.max(4, hoveredPoint.x - tooltipWidth / 2)) : 0;
   const tooltipY = hoveredPoint ? (hoveredPoint.y > 72 ? hoveredPoint.y - 58 : hoveredPoint.y + 14) : 0;
   return (
     <div className="usage-trend-card">
-      <div className="usage-trend-head"><div><strong>{({ '1h': '近 1 小时', '6h': '近 6 小时', '1d': '近 1 天', '7d': '近 7 天', '14d': '近 14 天' } as Record<UsageTrendRange, string>)[range]} Token 趋势</strong><span>{range === '1h' ? '按 5 分钟聚合' : range === '6h' || range === '1d' ? '按小时聚合' : '按每日聚合'}</span></div><em>峰值 {maxValue.toLocaleString()}</em></div>
-      <svg className="usage-trend-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="近十四天 Token 使用趋势">
+      <div className="usage-trend-head"><div><strong>{title}</strong><span>{range === '1h' ? '按 5 分钟聚合' : range === '6h' || range === '1d' ? '按小时聚合' : '按每日聚合'} · UTC</span></div><em>峰值 {maxValue.toLocaleString()}</em></div>
+      <svg className="usage-trend-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title}>
         {[0, 0.5, 1].map((ratio) => { const y = padding.top + chartHeight * ratio; return <line key={ratio} x1={padding.left} x2={width - padding.right} y1={y} y2={y} className="usage-trend-grid" />; })}
         <path d={line} className="usage-trend-line" />
         {points.map((item, index) => {
           const point = coordinate(Number(item.total_tokens || 0), index);
           const total = Number(item.total_tokens || 0);
+          const timestamp = usageTrendTime(item.date);
           return (
             <g
               key={item.date}
               className="usage-trend-point-group"
               tabIndex={0}
               role="img"
-              aria-label={`${item.date}，消耗 ${total.toLocaleString()} Token`}
+              aria-label={`${timestamp} UTC，消耗 ${total.toLocaleString()} Token`}
               onMouseEnter={() => setHoveredIndex(index)}
               onMouseLeave={() => setHoveredIndex(null)}
               onFocus={() => setHoveredIndex(index)}
               onBlur={() => setHoveredIndex(null)}
             >
-              <title>{item.date} · {total.toLocaleString()} Token</title>
+              <title>{timestamp} UTC · {total.toLocaleString()} Token</title>
               <circle cx={point.x} cy={point.y} r="13" className="usage-trend-hit" />
               <circle cx={point.x} cy={point.y} r={hoveredIndex === index ? 6 : 4} className="usage-trend-point" />
-              <text x={point.x} y={height - 10} textAnchor="middle" className="usage-trend-label">{item.date.slice(5)}</text>
+              {index % labelStep === 0 && <text x={point.x} y={height - 10} textAnchor="middle" className="usage-trend-label">{usageTrendTime(item.date, true)}</text>}
             </g>
           );
         })}
         {hoveredItem && hoveredPoint ? (
           <g className="usage-trend-tooltip" aria-hidden="true">
             <rect x={tooltipX} y={tooltipY} width={tooltipWidth} height="48" rx="9" />
-            <text x={tooltipX + 12} y={tooltipY + 19}>{hoveredItem.date}</text>
+            <text x={tooltipX + 12} y={tooltipY + 19}>{usageTrendTime(hoveredItem.date)} UTC</text>
             <text x={tooltipX + 12} y={tooltipY + 37} className="usage-trend-tooltip-value">消耗 {Number(hoveredItem.total_tokens || 0).toLocaleString()} Token</text>
           </g>
         ) : null}
@@ -854,6 +871,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const [savingConfig, setSavingConfig] = useState(false);
   const savingConfigRef = useRef(false);
   const [configSaveError, setConfigSaveError] = useState('');
+  const [showDuplicateError, setShowDuplicateError] = useState(false);
   const [savedConfig, setSavedConfig] = useState<ClientConfig | null>(null);
   const savedConfigRef = useRef(savedConfig);
   savedConfigRef.current = savedConfig;
@@ -1423,15 +1441,20 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     setModelEditor(null);
   };
 
+  const duplicatePreset = !modelEditor ? undefined : modelEditor.kind === 'textPresets'
+    ? findDuplicatePreset(textPreset, modelEditor.previous)
+    : findDuplicatePreset(imagePreset, modelEditor.previous);
+  const duplicateMessage = duplicatePreset
+    ? `已创建方案「${modelPresetName(duplicatePreset)}」，服务地址和 API Key 相同，请勿重复添加。`
+    : '';
+  const modelEditorError = showDuplicateError && duplicateMessage ? duplicateMessage : configSaveError;
+
   const saveModelEditor = async () => {
     if (!modelEditor) return false;
-    const duplicate = modelEditor.kind === 'textPresets'
-      ? findDuplicatePreset(textPreset, modelEditor.previous)
-      : findDuplicatePreset(imagePreset, modelEditor.previous);
-    if (duplicate) {
-      const message = `已创建方案「${modelPresetName(duplicate)}」，服务地址和 API Key 相同，请勿重复添加。`;
-      setConfigSaveError(message);
-      showToast(message, 'error');
+    if (duplicateMessage) {
+      setConfigSaveError('');
+      setShowDuplicateError(true);
+      showToast(duplicateMessage, 'error');
       return false;
     }
     const saved = await saveModelCatalog(modelEditor.kind === 'textPresets'
@@ -1462,6 +1485,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const openModelEditor = (kind: ModelPresetCollection, presetId?: string) => {
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConfigSaveError('');
+    setShowDuplicateError(false);
     setImageTestPreview(null);
     if (kind === 'textPresets') {
       const previous = state.textPresets;
@@ -2071,7 +2095,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       {activeTab === 'appearance' && (
         <section className="settings-page-section appearance-selection" aria-labelledby="appearance-selection-title">
           <div className="settings-section-title appearance-classic-title"><span /><strong id={uiAppearance === 'modern' ? 'appearance-selection-title' : undefined}>{uiAppearance === 'modern' ? '界面模式' : '界面与外观'}</strong></div>
-          {uiAppearance === 'modern' && <p className="modern-settings-effect-note">选择界面模式后立即生效，无需额外保存。</p>}
+          {uiAppearance === 'modern' && <p className="modern-settings-effect-note">界面模式和颜色主题立即生效，无需额外保存。</p>}
           <div className="appearance-selection-content">
             {uiAppearance !== 'modern' && <><h2 id="appearance-selection-title">选择界面模式</h2><p>切换后不影响已有项目、资料、后台任务和软件配置。守矩保留现有布局。</p></>}
             <div className="appearance-card-grid" role="radiogroup" aria-label="界面模式">
@@ -2084,7 +2108,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                   aria-checked={uiAppearance === appearance}
                   onClick={() => { setUiAppearance(appearance); setStoredUiAppearance(appearance); }}
                 >
-                  <span className={`appearance-preview is-${appearance}`} aria-hidden="true">
+                  <span className={`appearance-preview is-${appearance}`} data-modern-preview={appearance === 'modern' && uiAppearance === 'classic' ? getStoredModernThemePreference() : undefined} aria-hidden="true">
                     {appearance === 'classic' ? (
                       <>
                         <span className="appearance-classic-nav"><AppIcon variant="shouju" /><em>工作台</em><em className="is-active">技术方案</em><em>知识库</em><em>设置</em></span>
@@ -2114,7 +2138,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 </button>
               ))}
             </div>
-            {uiAppearance === 'classic' && (
+            {uiAppearance === 'modern' ? <ModernThemeOptions /> : (
               <div className="appearance-theme-setting">
                 <div>
                   <strong>守矩颜色主题</strong>
@@ -2237,7 +2261,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           name={textPreset.name}
           saving={savingConfig}
           canSave={activeTabDirty && !testingTextModel && !loadingTextModels && !loadingModelInfo}
-          error={configSaveError}
+          error={modelEditorError}
           returnFocus={modelEditor.returnFocus}
           onNameChange={(name) => setState((prev) => ({ ...prev, textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => ({ ...entry, name })) }))}
           onCancel={closeModelEditor}
@@ -2399,7 +2423,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           name={imagePreset.name}
           saving={savingConfig}
           canSave={activeTabDirty && !testingImageModel && !loadingImageModels}
-          error={configSaveError}
+          error={modelEditorError}
           returnFocus={modelEditor.returnFocus}
           onNameChange={(name) => setState((prev) => ({ ...prev, imagePresets: updatePreset(prev.imagePresets, imagePreset.id, (entry) => ({ ...entry, name })) }))}
           onCancel={closeModelEditor}
@@ -2504,13 +2528,16 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 <div className="comfy-workflow-editor">
                   <div className="comfy-workflow-editor-bar"><span>workflow.json</span><small>API FORMAT</small></div>
                   <textarea
+                    aria-label="工作流 JSON"
+                    aria-invalid={comfyUiWorkflowValidation.status === 'error'}
+                    aria-describedby="comfy-workflow-validation"
                     spellCheck={false}
                     value={imageModel.comfyui_workflow || ''}
                     placeholder={'{\n  "3": {\n    "class_type": "KSampler",\n    "inputs": { ... }\n  }\n}'}
                     onChange={(event) => updateImageModelConfig({ comfyui_workflow: event.target.value })}
                   />
                 </div>
-                <footer className={`comfy-workflow-foot is-${comfyUiWorkflowValidation.status}`}><span>{comfyUiWorkflowValidation.label}</span><small>{(imageModel.comfyui_workflow || '').length.toLocaleString()} 字符</small></footer>
+                <footer className={`comfy-workflow-foot is-${comfyUiWorkflowValidation.status}`}><span id="comfy-workflow-validation" role="status">{comfyUiWorkflowValidation.label}</span><small>{(imageModel.comfyui_workflow || '').length.toLocaleString()} 字符</small></footer>
               </div>
             </div></SettingsDisclosure> : null}
             <div className="settings-row">
@@ -2784,11 +2811,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               <div className="usage-range-control">
                 <label htmlFor="usage-trend-range">趋势范围</label>
                 <select id="usage-trend-range" value={usageRange} onChange={(event) => setUsageRange(event.target.value as UsageTrendRange)}>
-                  <option value="1h">近 1 小时</option>
-                  <option value="6h">近 6 小时</option>
-                  <option value="1d">近 1 天</option>
-                  <option value="7d">近 7 天</option>
-                  <option value="14d">近 14 天</option>
+                  {Object.entries(usageRangeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </div>
               <UsageTrendChart trend={usageStats?.trend || []} range={usageRange} />

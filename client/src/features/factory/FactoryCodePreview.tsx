@@ -10,6 +10,7 @@ import css from 'highlight.js/lib/languages/css';
 import json from 'highlight.js/lib/languages/json';
 import bash from 'highlight.js/lib/languages/bash';
 import 'highlight.js/styles/github-dark.css';
+import './factoryCodeLight.css';
 import AppDialog from '../../shared/ui/AppDialog';
 for(const [name,language] of Object.entries({python,go,yaml,javascript,typescript,xml,css,json,bash}))hljs.registerLanguage(name,language);
 export default function FactoryCodePreview({file,content,onClose,description='工作区当前文件内容（可能包含后续修改），只读预览。'}:{file:string;content:string;onClose:()=>void;description?:string}){

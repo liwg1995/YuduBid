@@ -49,12 +49,12 @@
 .chapter-issue label { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; line-height: 1.6; }
 .chapter-issue label:has(input), .chapter-evidence summary { cursor: pointer; }
 .chapter-issue input { margin: 0; flex: none; accent-color: var(--yb-primary); }
-.chapter-evidence { color: var(--yb-text-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.chapter-evidence { color: var(--modern-reading, var(--yb-text-soft)); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .chapter-evidence p { margin: 6px 0; white-space: pre-line; }
 .chapter-evidence b { display: block; font-weight: 600; color: var(--yb-text); }
 .chapter-evidence p + p { padding-left: 10px; border-left: 2px solid var(--yb-border); }
 .chapter-evidence summary { color: var(--yb-primary-deep); }
-:root:is([data-ui-theme=dark],[data-ui-appearance=modern]) :is(.chapter-issue-meta button,.chapter-evidence summary) {
+:root[data-ui-theme="dark"] :is(.chapter-issue-meta button,.chapter-evidence summary) {
   color: var(--yb-primary);
 }
 .chapter-direction {
@@ -64,7 +64,7 @@
   border-top: 1px solid var(--yb-border-soft);
   padding: 12px 18px;
   font-size: 13px;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
 }
 .chapter-direction textarea {
   width: 100%;

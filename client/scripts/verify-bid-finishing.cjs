@@ -240,6 +240,17 @@ async function checkFieldReview() {
   const table = rows => new Table({ rows: rows.map(values => new TableRow({
     children: values.map(value => new TableCell({ children: [new Paragraph(value)] })),
   })) });
+  for (const label of ['公 司 名 称：', '公　司　名　称：', '投 标 人：']) {
+    const name = label.replace(/[\s：]/g, '');
+    const source = await Packer.toBuffer(new Document({ sections: [{ children: [
+      table([[label, ''], [label, '已填写'], ['未 知 名 称：', '']]),
+    ] }] }));
+    const filled = fillTemplate(source, { [name]: '企业样例' });
+    assert.deepEqual(filled.fields, [name]);
+    const xml = new AdmZip(filled.toBuffer()).readAsText('word/document.xml');
+    assert.equal(xml.split('企业样例').length, 2);
+    assert(xml.includes(label) && xml.includes('已填写') && xml.includes('未 知 名 称：'));
+  }
   const original = await Packer.toBuffer(new Document({ sections: [{ children: [
     new Paragraph('投标函'),
     new Paragraph('投标总价（元）：100.00'),

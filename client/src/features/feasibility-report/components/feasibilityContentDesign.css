@@ -16,7 +16,7 @@
 .feasibility-content-reading { display:flex; flex-direction:column; gap:8px; min-height:0; min-width:0; }
 .feasibility-content-context { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:baseline; gap:8px 16px; max-height:96px; overflow:auto; }
 .feasibility-content-context strong { color:var(--yb-text); font-size:16px; line-height:24px; overflow-wrap:anywhere; }
-.feasibility-content-context span,.feasibility-content-context details { color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.feasibility-content-context span,.feasibility-content-context details { color:var(--modern-reading, var(--yb-text-soft)); font-size:12px; line-height:20px; }
 .feasibility-content-context details[open] { flex-basis:100%; }
 .feasibility-content-context summary { cursor:pointer; }
 .feasibility-content-completed { flex:0 0 auto; max-height:100px; overflow:auto; font-size:12px; line-height:20px; color:var(--yb-text-soft); }
@@ -28,7 +28,7 @@
   .feasibility-content-columns { grid-template-columns:minmax(0,1fr); }
   .feasibility-content-columns.show-nav .feasibility-content-reading,.feasibility-content-columns:not(.show-nav) .feasibility-content-nav { display:none; }
   .feasibility-content-pane-toggle { display:flex; flex:0 0 auto; align-items:center; gap:16px; }
-  .feasibility-content-pane-toggle span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:20px; color:var(--yb-text-soft); }
+  .feasibility-content-pane-toggle span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:20px; color:var(--modern-label, var(--yb-text-soft)); }
 }
 @container (max-width:850px) {
   :root .modern-feasibility-stage:has(.feasibility-content-design) .feasibility-step-command-bar p { display:none; }
@@ -38,4 +38,4 @@
 }
 
 .feasibility-content-context [data-content-heading] { display:flex; min-width:0; align-items:baseline; gap:8px; }
-.feasibility-content-context .feasibility-content-section-number { flex:0 0 auto; font-size:14px; line-height:22px; font-variant-numeric:tabular-nums; color:var(--yb-text-soft); }
+.feasibility-content-context .feasibility-content-section-number { flex:0 0 auto; font-size:14px; line-height:22px; font-variant-numeric:tabular-nums; color:var(--modern-label, var(--yb-text-soft)); }

@@ -1,5 +1,5 @@
 import WorkspaceLoading from '../shared/ui/WorkspaceLoading';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect } from 'react';
 import type { SectionId } from '../shared/types/navigation';
 import type { FeatureModuleId, FeatureModuleSettings } from '../shared/types';
 import type { LatestReleaseInfo } from '../shared/types';
@@ -56,7 +56,11 @@ interface AppRouterProps {
   onUpdateDialogRequestConsumed?: () => void;
 }
 
+// 首页是静态导入。其余入口仅在内容实际挂载后标记，不缓存页面、数据或订阅。
+const loadedSections = new Set<SectionId>(['home']);
+
 function AppRouteContent({ activeSection, developerMode, featureModuleSettings, pluginNavigationTarget, onSectionChange, onRevealModule, onDeveloperModeChange, onFeatureModuleSettingsChange, updateDialogRequest, onUpdateDialogRequestConsumed }: AppRouterProps) {
+  useEffect(() => { loadedSections.add(activeSection); }, [activeSection]);
   switch (activeSection) {
     case 'factory-resources':
       return getStoredUiAppearance() === 'modern' ? <FactoryResourcesPage /> : null;
@@ -76,7 +80,7 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
       return getStoredUiAppearance() === 'modern' ? <FactoryRequirementPage view={activeSection === 'factory-templates' ? 'templates' : activeSection === 'factory-review' ? 'review' : activeSection === 'factory-archive' ? 'archive' : 'tasks'} onNavigate={onSectionChange} /> : null;
     case 'home':
       return getStoredUiAppearance() === 'modern'
-        ? <ModernHomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />
+        ? <ModernHomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} onSectionChange={onSectionChange} />
         : <HomePage featureModuleSettings={featureModuleSettings} onRevealModule={onRevealModule} />;
     case 'presales-projects':
       return <PresalesProjectsPage onNavigate={onSectionChange} />;
@@ -121,7 +125,7 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
     case 'thesis-writing':
     case 'thesis-review':
     case 'thesis-format':
-      return <ThesisTutorPage initialPanel={activeSection.replace('thesis-', '') as ThesisTutorInitialPanel} onNavigate={onSectionChange} />;
+      return <ThesisTutorPage activePanel={activeSection.replace('thesis-', '') as ThesisTutorInitialPanel} onNavigate={onSectionChange} />;
     case 'code-generation':
       return <CodeGenerationPage onNavigate={onSectionChange} />;
     case 'software-copyright':
@@ -160,9 +164,12 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
 }
 
 function AppRouter(props: AppRouterProps) {
+  // 首次加载模块时先显示占位，避免 Suspense 提交回退界面后再等待一次切换。
+  const ready = useDeferredValue(true, loadedSections.has(props.activeSection));
+  const loading = <WorkspaceLoading title="正在加载功能模块" />;
   return (
-    <Suspense fallback={<WorkspaceLoading title="正在加载功能模块" />}>
-      <AppRouteContent {...props} />
+    <Suspense fallback={loading}>
+      {ready ? <AppRouteContent {...props} /> : loading}
     </Suspense>
   );
 }

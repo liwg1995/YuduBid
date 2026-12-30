@@ -26,6 +26,7 @@ interface ToastItem {
   message: string;
   type: ToastType;
   duration: number;
+  brief: boolean;
   persistent: boolean;
   actions?: ToastAction[];
 }
@@ -55,9 +56,18 @@ const toastTitleMap: Record<ToastType, string> = {
 };
 
 const defaultToastDuration = 8000;
+const briefSuccessDuration = 3000;
 const persistentToastDuration = 2147483647;
 
 const initialToastState: ToastState = { items: [], sessionId: 0 };
+
+// 启象的通知区可滚动，新增提示时仅滚动通知区，避免带动页面或弹窗。
+function revealModernToast(node: HTMLLIElement | null) {
+  const viewport = node?.parentElement;
+  if (viewport?.closest('[data-ui-appearance="modern"]')) {
+    viewport.scrollTop = viewport.scrollHeight;
+  }
+}
 
 function toastReducer(state: ToastState, action: ToastActionEvent): ToastState {
   if (action.type === 'add') {
@@ -81,6 +91,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string, type: ToastType = 'info', options: ToastOptions = {}) => {
     const id = ++toastId;
+    const brief = type === 'success' && !options.persistent && !options.title && !options.actions?.length
+      && message.length <= 20 && !message.includes('\n');
     dispatch({
       type: 'add',
       item: {
@@ -88,7 +100,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         title: options.title,
         message: type === 'error' ? toChineseErrorMessage(message) : message,
         type,
-        duration: options.persistent ? persistentToastDuration : options.duration ?? defaultToastDuration,
+        brief,
+        duration: options.persistent ? persistentToastDuration : options.duration ?? (brief ? briefSuccessDuration : defaultToastDuration),
         persistent: options.persistent === true,
         actions: options.actions,
       },
@@ -145,7 +158,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <Toast.Provider key={sessionId} swipeDirection="right">
         {toasts.map((item) => (
           <Toast.Root
-            className={`app-toast is-${item.type}${item.actions?.length ? ' has-actions' : ''}`}
+            ref={revealModernToast}
+            className={`app-toast is-${item.type}${item.actions?.length ? ' has-actions' : ''}${item.brief ? ' is-brief' : ''}`}
             duration={item.duration}
             type={item.type === 'error' ? 'foreground' : 'background'}
             key={item.id}

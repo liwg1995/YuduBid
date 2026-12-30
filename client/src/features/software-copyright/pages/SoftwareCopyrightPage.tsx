@@ -1896,9 +1896,8 @@ function SoftwareCopyrightWorkbench({ onBackToProjects }: SoftwareCopyrightWorkb
                 <span className="section-kicker">生成</span>
                 <h3>任务进度</h3>
               </div>
-              {task && <em className={`software-copyright-task-status is-${task.status}`}>{task.status === 'running' ? '运行中' : task.status === 'success' ? '完成' : '失败'}</em>}
             </div>
-            {task && <BusinessTaskProgress label="材料生成" percent={task.progress} status={task.status === 'error' ? 'exception' : task.status === 'success' ? 'success' : 'active'} />}
+            {task && <BusinessTaskProgress label={task.type === 'software-copyright-final-export' ? '正式资料导出' : '材料生成'} percent={task.progress} status={task.status === 'error' ? 'exception' : task.status === 'success' ? 'success' : 'active'} />}
             <div className="software-copyright-step-actions">
               <button type="button" className="primary-action" onClick={handleGenerateDraft} disabled={!canGenerateDraft}>
                 {isRunning && task?.type === 'software-copyright-draft-generation' ? '生成草稿中...' : '生成草稿'}

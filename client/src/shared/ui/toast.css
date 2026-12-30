@@ -3,7 +3,7 @@
 :root[data-ui-appearance='modern'] body .app-toast.app-toast::before { width: 20px; height: 22px; border: 0; border-radius: 0; background: transparent; font-size: 16px; }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast::after { display: none; }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-title { color: var(--yb-text); font-size: 14px; line-height: 22px; font-weight: 500; }
-:root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-description { color: var(--yb-text-soft); font-size: 14px; line-height: 22px; }
+:root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-description { color: var(--modern-reading, var(--yb-text-soft)); font-size: 14px; line-height: 22px; }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-actions { gap: 8px; padding-top: 8px; }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-action { height: auto; min-height: 32px; padding: 4px 12px; font-size: 14px; line-height: 22px; font-weight: 400; }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast :is(button):focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 2px; }
@@ -12,5 +12,60 @@
 :root[data-ui-appearance='modern'] body .app-toast.app-toast.app-toast::before { display: none; content: none; }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-status-icon { display: grid; grid-area: icon; width: 20px; height: 22px; align-items: center; color: var(--yb-primary); }
 :root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-status-icon svg { width: 18px; height: 18px; }
-:root[data-ui-appearance='modern'] body .app-toast.app-toast.is-success .app-toast-status-icon { color: #69c69f; }
-:root[data-ui-appearance='modern'] body .app-toast.app-toast.is-error .app-toast-status-icon { color: #ed93a0; }
+:root[data-ui-appearance='modern'] body .app-toast.app-toast.is-success .app-toast-status-icon { color: var(--day-success, #69c69f); }
+:root[data-ui-appearance='modern'] body .app-toast.app-toast.is-error .app-toast-status-icon { color: var(--day-danger, #ed93a0); }
+
+/* 通知停靠在工作区下方，避开顶部任务、页面操作和左侧导航。 */
+:root[data-ui-appearance='modern'] body .app-toast-viewport:has(> .app-toast) {
+  --toast-start: clamp(80px, 16vw, 160px);
+  --toast-stack-height: clamp(96px, 30vh, 220px);
+  inset: auto 16px 36px var(--toast-start);
+  margin-inline: auto;
+  max-width: calc(100vw - var(--toast-start) - 16px);
+  max-height: var(--toast-stack-height);
+  grid-auto-rows: max-content;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+/* 确认框打开时让已有通知退到遮罩下，避免看不见按钮却能点到。 */
+:root[data-ui-appearance='modern'] body:has(
+  .app-action-dialog-overlay, .app-dialog-card > .app-dialog-card-head + .app-dialog-actions
+) .app-toast-viewport {
+  z-index: 99;
+}
+/* 工作流底部按钮在窄窗可能换行。 */
+:root[data-ui-appearance='modern'] body:has(
+  .floating-toolbar, .modern-workflow-commandbar, .modern-rejection-footer,
+  .modern-duplicate-footer, .blind-modern-footer, .modern-generation-footer, .modern-expand-selection-footer
+) .app-toast-viewport:has(> .app-toast) {
+  /* 高倍缩放下优先保证关闭按钮不越出窗口或进入顶部任务栏。 */
+  --footer-clearance: clamp(108px, calc(300px - 15vw), 148px);
+  bottom: min(var(--footer-clearance), max(16px, 100vh - var(--toast-stack-height) - 56px));
+}
+:root[data-ui-appearance='modern'] body .app-toast-viewport:has(> .app-toast.is-brief:only-child) {
+  width: max-content;
+}
+/* 废标检查双栏导入页的操作在左栏下方，提示靠右侧预览区停放。 */
+@media (width > 850px) {
+  :root[data-ui-appearance='modern'] body:has(.modern-rejection-documents) .app-toast-viewport:has(> .app-toast) {
+    margin-inline-end: 16px;
+  }
+}
+:root[data-ui-appearance='modern'] body .app-toast.app-toast .app-toast-description {
+  max-height: min(15vh, 120px);
+  overflow-y: auto;
+}
+:root[data-ui-appearance='modern'] body .app-toast.is-brief {
+  grid-template-areas: 'icon description close';
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 10px 8px 14px;
+}
+:root[data-ui-appearance='modern'] body .app-toast.is-brief .app-toast-title { display: none; }
+:root[data-ui-appearance='modern'] body .app-toast.is-brief:only-child[data-state='open']:not([data-swipe]) {
+  animation-name: toast-brief-enter;
+}
+@keyframes toast-brief-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

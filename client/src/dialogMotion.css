@@ -1,6 +1,6 @@
 /* Radix Dialog 在关闭动画结束前保留 Portal 内容，入口和退出都由 data-state 驱动。 */
 body :where([role='dialog'], [role='alertdialog'])[data-state='open'] {
-  animation: dialog-surface-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: dialog-surface-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 body :where([role='dialog'], [role='alertdialog'])[data-state='closed'] {

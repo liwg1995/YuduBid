@@ -1,11 +1,10 @@
 .content-review-list {
-  --review-active: #5744b3;
-  --review-risk: #b12b3f;
-  --review-gap: #994700;
-  --review-check: #185ca7;
-  --review-found: #087050;
+  --review-active: var(--day-link, #5744b3);
+  --review-risk: var(--day-danger, #b12b3f);
+  --review-gap: var(--day-warning, #994700);
+  --review-check: var(--day-info, #185ca7);
+  --review-found: var(--day-success, #087050);
 }
-:root[data-ui-appearance='modern'] .content-review-list,
 :root[data-ui-theme='dark'] .content-review-list {
   --review-active: #b8adff;
   --review-risk: #ff979f;

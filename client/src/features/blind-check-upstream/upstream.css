@@ -533,7 +533,7 @@
 .blind-check-group-count {
   min-width: 64px;
   flex: 0 0 auto;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font-size: 13px;
   font-weight: 800;
   text-align: right;

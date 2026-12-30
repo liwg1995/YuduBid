@@ -329,7 +329,7 @@
 }
 
 .feasibility-save-state.is-dirty {
-  color: #a46612;
+  color: var(--day-warning, #a46612);
 }
 
 .feasibility-materials-grid {
@@ -601,7 +601,7 @@
 .feasibility-content-tree button strong, .feasibility-content-tree button small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feasibility-content-tree button small { margin-top: 4px; color: var(--yb-text-muted); font-size: 10px; }
 .feasibility-content-tree button i { border-radius: 999px; padding: 3px 7px; background: var(--yb-control-bg); color: var(--yb-text-muted); font-size: 10px; font-style: normal; }
-.feasibility-content-tree button i.is-success { color: #16845b; }
+.feasibility-content-tree button i.is-success { color: var(--day-success, #16845b); }
 .feasibility-content-tree button i.is-running { color: var(--yb-accent, #2563eb); }
 .feasibility-content-tree button i.is-error { color: #c2413b; }
 .feasibility-content-reader { min-width: 0; max-height: 680px; overflow: auto; padding: 20px; }
@@ -619,11 +619,11 @@
 .detail-help-card.feasibility-full-preview { width: min(1040px, calc(100vw - 48px)); max-width: 1040px; height: min(86vh, 900px); display: flex; grid-template-rows: none; flex-direction: column; }
 .feasibility-full-preview-body { min-height: 0; overflow: auto; padding: 22px; border: 1px solid var(--yb-border-soft); border-radius: 12px; background: var(--yb-surface, #fff); }
 
-:root[data-ui-theme="dark"] .app-shell :where(.feasibility-action-card, .feasibility-config-card, .feasibility-result-card, .feasibility-task-card) { background: rgba(17, 27, 45, 0.92); border-color: var(--yb-control-border); }
-:root[data-ui-theme="dark"] .app-shell .feasibility-content-workspace { background: rgba(17, 27, 45, 0.92); border-color: var(--yb-control-border); }
-:root[data-ui-theme="dark"] .app-shell :where(.feasibility-delivery-card, .feasibility-export-card, .feasibility-full-preview-body) { background: rgba(17, 27, 45, 0.92); border-color: var(--yb-control-border); }
+:root[data-ui-theme="dark"] .app-shell :where(.feasibility-action-card, .feasibility-config-card, .feasibility-result-card, .feasibility-task-card) { background: var(--modern-panel, rgba(17, 27, 45, 0.92)); border-color: var(--yb-control-border); }
+:root[data-ui-theme="dark"] .app-shell .feasibility-content-workspace { background: var(--modern-panel, rgba(17, 27, 45, 0.92)); border-color: var(--yb-control-border); }
+:root[data-ui-theme="dark"] .app-shell :where(.feasibility-delivery-card, .feasibility-export-card, .feasibility-full-preview-body) { background: var(--modern-panel, rgba(17, 27, 45, 0.92)); border-color: var(--yb-control-border); }
 :root[data-ui-theme="dark"] body .feasibility-full-preview-body.markdown-viewer :where(th, td) { border-color: var(--yb-border); }
-:root[data-ui-theme="dark"] body .feasibility-full-preview-body.markdown-viewer th { color: var(--yb-text); background: rgba(23, 34, 55, 0.82); }
+:root[data-ui-theme="dark"] body .feasibility-full-preview-body.markdown-viewer th { color: var(--yb-text); background: var(--modern-control, rgba(23, 34, 55, 0.82)); }
 
 :root[data-ui-theme="dark"] .app-shell :where(
   .feasibility-project-hero,
@@ -633,7 +633,7 @@
   .feasibility-stage-empty,
   .feasibility-step-loading
 ) {
-  background: rgba(17, 27, 45, 0.92);
+  background: var(--modern-panel, rgba(17, 27, 45, 0.92));
   border-color: var(--yb-control-border);
   box-shadow: none;
 }
@@ -643,7 +643,7 @@
   .feasibility-source-list,
   .feasibility-source-reader
 ) {
-  background: rgba(17, 27, 45, 0.92);
+  background: var(--modern-panel, rgba(17, 27, 45, 0.92));
   border-color: var(--yb-control-border);
 }
 
@@ -743,12 +743,12 @@
 .feasibility-task-card > header strong { color: var(--yb-text); font-size: 15px; }
 .feasibility-task-card > header span { color: var(--yb-text-muted); font-size: 11px; }
 .feasibility-task-progress-head { padding: 14px 16px 6px; }
-.feasibility-task-progress-head span { color: var(--yb-text-soft); font-size: 12px; font-weight: 700; }
+.feasibility-task-progress-head span { color: var(--modern-label, var(--yb-text-soft)); font-size: 12px; font-weight: 700; }
 .feasibility-task-progress-head strong { color: var(--yb-primary); font-size: 15px; }
 .feasibility-task-card progress, .feasibility-export-card progress { width: auto; height: 12px; margin: 0 16px 10px; overflow: hidden; accent-color: var(--yb-primary); border: 0; border-radius: 999px; }
 .feasibility-task-card progress::-webkit-progress-bar, .feasibility-export-card progress::-webkit-progress-bar { background: rgba(33, 116, 253, 0.1); border-radius: 999px; }
 .feasibility-task-card progress::-webkit-progress-value, .feasibility-export-card progress::-webkit-progress-value { background: linear-gradient(90deg, #2174fd, #6357d9); border-radius: 999px; }
-.feasibility-task-message { min-height: 34px; margin: 0; padding: 0 16px 12px; color: var(--yb-text-soft); font-size: 11px; line-height: 1.55; }
+.feasibility-task-message { min-height: 34px; margin: 0; padding: 0 16px 12px; color: var(--modern-reading, var(--yb-text-soft)); font-size: 11px; line-height: 1.55; }
 .feasibility-task-card ol { min-height: 0; overflow: auto; margin: 0; padding: 12px 12px 90px; border-top: 1px solid var(--yb-border-soft); list-style: none; }
 .feasibility-task-card ol li { margin-bottom: 8px; padding: 10px 11px; color: var(--yb-text-muted); font-size: 11px; line-height: 1.5; background: var(--yb-control-bg); border: 1px solid var(--yb-border-soft); border-radius: 10px; }
 .feasibility-task-card ol li.is-current { color: var(--yb-text); border-color: rgba(33, 116, 253, 0.28); }
@@ -851,8 +851,8 @@
 .feasibility-content-utility-actions button { flex: 0 0 auto; min-width: 0; padding: 7px 10px; white-space: nowrap; }
 .feasibility-content-layout > .feasibility-export-card { position: absolute; right: 18px; bottom: 18px; z-index: 20; width: min(520px, calc(100% - 36px)); box-shadow: var(--yb-shadow); }
 
-:root[data-ui-theme="dark"] .app-shell :where(.feasibility-step-action-row, .feasibility-three-pane-workspace) { background: rgba(15, 22, 36, 0.92); border-color: var(--yb-control-border); }
-:root[data-ui-theme="dark"] .app-shell .feasibility-task-card { background: rgba(17, 27, 45, 0.72); }
+:root[data-ui-theme="dark"] .app-shell :where(.feasibility-step-action-row, .feasibility-three-pane-workspace) { background: var(--modern-panel, rgba(15, 22, 36, 0.92)); border-color: var(--yb-control-border); }
+:root[data-ui-theme="dark"] .app-shell .feasibility-task-card { background: var(--modern-subtle, rgba(17, 27, 45, 0.72)); }
 
 @media (max-width: 1180px) {
   .feasibility-three-pane-workspace, .feasibility-outline-workspace { grid-template-columns: 220px minmax(320px, 1fr) minmax(280px, 0.85fr); }

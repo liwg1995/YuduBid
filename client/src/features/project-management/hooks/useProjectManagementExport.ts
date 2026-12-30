@@ -62,11 +62,11 @@ export function useProjectManagementExport({
         requestId,
         moduleId: params.moduleId,
         phase: 'running',
-        progress: 1,
+        progress: 0,
         message: '正在准备导出 Word',
       });
       unsubscribe = window.yibiao.export.onWordExportProgress((event) => {
-        if (!isCurrentWordExportEvent(event, requestId)) return;
+        if (!isCurrentWordExportEvent(event, requestId) || event.phase !== 'running') return;
         setExportProgress({ ...event, moduleId: params.moduleId });
       });
       const result = await window.yibiao.export.exportWord({
@@ -78,27 +78,19 @@ export function useProjectManagementExport({
         outline: exportableOutline,
       });
       if (result.canceled) {
-        setExportProgress({
-          requestId,
-          moduleId: params.moduleId,
-          phase: 'canceled',
-          progress: 0,
-          message: '已取消导出',
-        });
+        setExportProgress(null);
         showToast('已取消导出', 'info');
         return;
       }
       requireWordExportSuccess(result);
-      if (result.success) {
-        setExportProgress({
-          requestId,
-          moduleId: params.moduleId,
-          phase: 'success',
-          progress: 100,
-          message: result.message || 'Word 已导出，请打开文档核对图片、表格和版式。',
-        });
-        showToast(result.message || '项目管理文档已导出 Word', 'success');
-      }
+      setExportProgress({
+        requestId,
+        moduleId: params.moduleId,
+        phase: 'success',
+        progress: 100,
+        message: result.message || 'Word 已导出，请打开文档核对图片、表格和版式。',
+      });
+      showToast(result.message || '项目管理文档已导出 Word', 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : '导出 Word 失败';
       setExportProgress(previous => ({

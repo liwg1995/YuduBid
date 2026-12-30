@@ -133,7 +133,7 @@ async function importIcons(root) {
       files.set('../../docs/images/yudubid-icon.png', icoPng(ico, 256));
     } else {
       files.set(`icons/win/${name}.ico`, ico);
-      files.set(`icons/win/${name}.png`, icoPng(ico, 128));
+      files.set(`icons/win/${name}.png`, icoPng(ico, 256));
     }
   }
   for (const [file, data] of files) {

@@ -70,6 +70,7 @@ const stepLabels: Record<RejectionCheckStep, string> = {
 };
 
 const documentTabs: RejectionDocumentRole[] = ['tender', 'bid'];
+const scoringColumns = ['类别 / 评分项', '分值', '评分规则', '投标响应与证据', '响应状态', '补强与处理'];
 
 const resultTabs: Array<{ id: RejectionResultTab; label: string }> = [
   { id: 'analysis', label: '解析结果' },
@@ -1959,14 +1960,14 @@ function RejectionCheckPage() {
                     <CheckRunningCard taskStatus={checkTask?.status} fileName={bidDocument?.fileName} updates={checkTask?.logs} title="评分覆盖检查进行中" message={rejectionCheckResult.progressMessage || '正在对照招标评分规则和投标响应。'} description="检查将建立要求清单、检索全文证据，再逐项复核。" stages={['建立要求清单', '检索全文证据', '缺项复核与定稿']} activeStage={getRejectionCheckRound(rejectionCheckResult.progressMessage)} />
                   ) : filteredScoringMatrix.length ? (
                     <div className="rejection-scoring-table-wrap">
-                      <table className="rejection-scoring-table"><colgroup><col style={{ width: '18%' }} /><col style={{ width: '13%' }} /><col style={{ width: '21%' }} /><col style={{ width: '23%' }} /><col style={{ width: '9%' }} /><col style={{ width: '16%' }} /></colgroup>
-                        <thead><tr><th>类别 / 评分项</th><th>分值</th><th>评分规则</th><th>投标响应与证据</th><th>响应状态</th><th>补强与处理</th></tr></thead>
+                      <table className="rejection-scoring-table"><colgroup><col style={{ width: '17%' }} /><col style={{ width: '14%' }} /><col style={{ width: '18%' }} /><col style={{ width: '21%' }} /><col style={{ width: '14%' }} /><col style={{ width: '16%' }} /></colgroup>
+                        <thead><tr>{scoringColumns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
                         <tbody>{filteredScoringMatrix.map((item) => (
                           <tr key={item.id}>
                             <td>{requirementRisk({ ...item, kind: "format", requirement: `${item.scoringItem}\n${item.scoringRule}` }).rejectionRisk && <span className="rejection-star-risk is-risk">{requirementRisk({ ...item, kind: "format", requirement: `${item.scoringItem}\n${item.scoringRule}` }).label}</span>}<small>{item.category}</small><strong>{item.scoringItem}</strong></td>
                             <td>{item.estimatedScore !== undefined ? `可核算 ${item.estimatedScore}` : '待核算 / 评审'}<small>最高分：{item.maxScore ?? '待确认'}</small>{item.scoreBasis && <small className="rejection-cell-text">{item.scoreBasis}</small>}</td>
-                            <td><div className="rejection-cell-text">{item.scoringRule}</div></td>
-                            <td><div className="rejection-cell-text">{item.response === item.scoringRule ? '待确认招标依据后核验' : item.response || '未识别到明确响应'}</div>{item.evidence && item.evidence !== item.response && item.evidence !== item.scoringRule && <small className="rejection-cell-text">{item.evidence}</small>}</td>
+                            <td data-label={scoringColumns[2]}><div className="rejection-cell-text">{item.scoringRule}</div></td>
+                            <td data-label={scoringColumns[3]}><div className="rejection-cell-text">{item.response === item.scoringRule ? '待确认招标依据后核验' : item.response || '未识别到明确响应'}</div>{item.evidence && item.evidence !== item.response && item.evidence !== item.scoringRule && <small className="rejection-cell-text">{item.evidence}</small>}</td>
                             <td><span className={`rejection-scoring-status is-${item.status}`}>{({ covered: '材料已响应', partial: '部分覆盖', missing: '未覆盖', unclear: '待复核' } as const)[item.status]}</span></td>
                             <td><div className="rejection-score-actions"><span>{({ pending: '待处理', processing: '处理中', resolved: '已修改，需复查', accepted: '接受风险' } as const)[visibleResolutions[item.id]?.status || 'pending']}</span><CheckResolutionDialog title={item.scoringItem} fields={[{ label: '承诺逐字核验', text: item.commitmentCheck?.message }, { label: '招标承诺正文', text: item.commitmentCheck?.expected.join('\n\n') }, { label: '投标承诺正文', text: item.commitmentCheck?.actual.join('\n\n') }, { label: '风险提示', text: requirementRisk({ ...item, kind: 'format', requirement: `${item.scoringItem}\n${item.scoringRule}` }).label }, { label: '评分规则', text: item.scoringRule }, { label: '投标响应', text: item.response }, { label: '证据位置', text: item.evidence }, { label: '缺口', text: item.gap }, { label: '建议', text: item.suggestion }]} value={visibleResolutions[item.id] || { status: 'pending' }} onChange={patch => updateResolution(item.id, patch)} label="补强 / 处理" /></div></td>
                           </tr>

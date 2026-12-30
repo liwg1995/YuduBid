@@ -17,6 +17,9 @@ const release = {
 };
 
 async function workspace(t) {
+  // 将模拟下载的日志交给测试报告器，避免与 Node 22 测试子进程的结果数据混写。
+  t.mock.method(console, 'log', message => t.diagnostic(message));
+  t.mock.method(console, 'warn', message => t.diagnostic(message));
   const dir = await mkdtemp(join(tmpdir(), 'gitcode-assets-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;

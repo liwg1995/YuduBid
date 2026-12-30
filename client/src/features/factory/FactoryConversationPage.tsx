@@ -224,12 +224,13 @@ export default function FactoryConversationPage({ onNavigate }: { onNavigate: (s
 
   function quoteMessage(content:string){if(!session)return;const quote='> '+content.trim().split('\n').join('\n> ');const next=(text?text+'\n\n':'')+quote+'\n\n';if(next.length>8000){showToast('引用后超过8000字，请先选取需要的片段。','info');return;}setText(next);void api().conversationDraft({id:session.id,text:next}).catch(error=>showToast(String(error),'error'));document.querySelector<HTMLTextAreaElement>('textarea[aria-label=开发消息]')?.focus();}
   const displayedMessages=session?[...session.messages]:[];
+  const resultsVisible = resultsOpen && Boolean(session?.workspace);
   const latestAssistantId=displayedMessages.slice().reverse().find(message=>message.role==='assistant')?.id;
   if(session&&(session.status==='running'||session.live||session.messages.find(message=>message.id===session.activeMessageId)?.executionIntro)&&session.activeMessageId&&!session.messages.some(message=>message.replyToId===session.activeMessageId))displayedMessages.push({id:'pending-'+session.activeMessageId,replyToId:session.activeMessageId,role:'assistant',executionIntro:session.messages.find(message=>message.id===session.activeMessageId)?.executionIntro,content:session.phase==='workspace'||session.phase==='collaboration'?'':session.live?.content||'',reasoning:session.live?.reasoning,at:session.messages.find(message=>message.id===session.activeMessageId)?.at||session.updatedAt,pending:true});
   return <section className="factory-page factory-chat-page" data-conversation={Boolean(session)}>
     <header className="factory-header"><div><h1>开发对话</h1></div><div className="factory-actions"><FactoryMcpReviews/><FactoryUsage/><FactorySchedules onOpen={(kind,next)=>{if(kind==='conversation')void act(()=>select(next));else {localStorage.setItem('factory-active-requirement',next);onNavigate('factory-tasks');}}}/></div></header>
     {error && <p role="alert" className="factory-error">{error}</p>}
-    <div className="factory-chat-layout" data-results={Boolean(flowId)||resultsOpen&&Boolean(session?.workspace)} data-results-expanded={resultsExpanded&&!flowId}>
+    <div className="factory-chat-layout" data-results={Boolean(flowId) || resultsVisible} data-results-expanded={resultsVisible && resultsExpanded && !flowId}>
       {removingConversation&&<FactoryConversationRemove id={removingConversation.id} onClose={()=>setRemovingConversation(undefined)} onRemoved={async()=>removedConversation(removingConversation)}/>}
       <FactoryConversationSidebar items={items} projects={chatProjects} id={id} busy={busy} onCreate={projectId=>openCreate(false,projectId)} onProjectCreate={()=>setProjectDialog({})} onProjectEdit={project=>setProjectDialog({project})} onMove={item=>{setMoving(item);setMoveTarget(item.chatProjectId||'');}} onSelect={next=>void act(()=>select(next))} onRemove={item=>void removeConversation(item)}/>
       <div className="factory-chat-main">

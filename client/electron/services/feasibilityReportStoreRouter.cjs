@@ -294,8 +294,8 @@ function createFeasibilityReportStoreRouter({ app, fileService }) {
       return mutate(payload, 'saveOutlineConfig', payload);
     },
 
-    saveOutline(payload = {}) {
-      return mutate(payload, 'saveOutline', payload.outlineData);
+    saveOutline(payload = {}, config) {
+      return mutate(payload, 'saveOutline', payload.outlineData, config);
     },
 
     saveKeyParameters(payload = {}) {

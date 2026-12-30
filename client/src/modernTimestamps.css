@@ -2,11 +2,11 @@
 :root[data-ui-appearance='modern'] .modern-shell .modern-presales-workspace .modern-update-time {
   align-self: flex-end;
   min-height: 28px;
-  border: 1px solid #3e4e67;
+  border: 1px solid var(--modern-border, #3e4e67);
   border-radius: 6px;
   padding: 4px 9px;
-  color: #9fb0c6;
-  background: #1a283b;
+  color: var(--modern-secondary, #9fb0c6);
+  background: var(--modern-panel, #1a283b);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.35;
@@ -27,7 +27,7 @@
   .modern-credential-company-list article small,
   .modern-template-list-scroll article small
 ) {
-  color: #98a9bd;
+  color: var(--modern-secondary, #98a9bd);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.4;

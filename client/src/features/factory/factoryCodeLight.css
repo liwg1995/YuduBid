@@ -1,0 +1,21 @@
+/* 预览、文件差异和编辑器共用语法着色。编辑器的透明输入层只显示光标和选区。 */
+:root[data-ui-appearance="modern"][data-ui-theme="light"] .factory-highlight-editor,
+:root[data-ui-appearance="modern"][data-ui-theme="light"] .factory-highlight-editor > pre.hljs {
+  background: var(--yb-control-bg);
+  color: var(--yb-text);
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="light"] .factory-highlight-editor > textarea {
+  caret-color: var(--yb-text);
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="light"] :is(.factory-code-preview.hljs, .factory-highlight-editor > .hljs) {
+  :is(.hljs-doctag, .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-built_in, .hljs-variable.language_) { color: var(--day-plum); }
+  :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-tag, .hljs-meta, .hljs-operator, .hljs-variable, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-section) { color: var(--day-info); }
+  :is(.hljs-string, .hljs-regexp, .hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo) { color: var(--day-success); }
+  :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) { color: var(--day-warning); }
+  :is(.hljs-comment, .hljs-code, .hljs-formula) { color: var(--yb-text-soft); }
+  :is(.hljs-subst, .hljs-emphasis, .hljs-strong) { color: var(--yb-text); }
+  .hljs-addition { color: var(--day-success); background: var(--day-success-bg); }
+  .hljs-deletion { color: var(--day-danger); background: var(--day-danger-bg); }
+}

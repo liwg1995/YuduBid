@@ -3,6 +3,7 @@ import { LastWordExport, LayoutComparison } from '../components/BidWordRecheck';
 import type { BidOutputCheck, BidOutputIssue, ChapterPointer, LastBidExport, LayoutSummary } from '../../../shared/types/contracts/bidOutput';
 import { PAPER_DIMENSIONS } from '../../../shared/types/exportFormat';
 import { contentArea } from '../../../shared/utils/templateTable.mjs';
+import { isCurrentWordExportEvent, requireWordExportSuccess } from '../../../shared/utils/wordExportFeedback';
 import './planWorkspace.css';
 import { contentChapters, skipsOverview, isBookProtected } from '../../../shared/utils/planChapters.mjs';
 import { launchGeneration, type LaunchGeneration } from '../services/generationLaunch';
@@ -1273,7 +1274,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       });
 
       unsubscribe = window.yibiao?.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (event.requestId && event.requestId !== requestId) {
+        if (!isCurrentWordExportEvent(event, requestId)) {
           return;
         }
 
@@ -1318,6 +1319,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         showToast(result.message || '已取消导出', 'info');
         return;
       }
+      requireWordExportSuccess(result);
       setExportProgress((prev) => ({
         ...prev,
         open: true,
@@ -1339,7 +1341,6 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         ...prev,
         open: true,
         running: false,
-        progress: 100,
         message,
         error: message,
       }));
@@ -2215,9 +2216,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
               </Dialog.Description>
             </div>
             <div className="export-progress-body">
-              <div className="content-generation-progress-track" aria-label={`Word 导出进度 ${exportProgress.progress}%`}>
-                <span style={{ width: `${exportProgress.progress}%` }} />
-              </div>
+              <TaskProgressSummary label="Word 导出" percent={exportProgress.progress}
+                status={exportProgress.error ? 'exception' : exportProgress.running ? 'active' : 'success'} showInterruptedProgress />
               <p>{exportProgress.message || '正在处理导出任务，请稍候。'}</p>
               {!!exportProgress.issues?.length && <IssueRows issues={exportProgress.issues} locate={locateOutputIssue} />}
               {!exportProgress.running && exportProgress.filePath && (

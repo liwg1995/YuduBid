@@ -47,7 +47,10 @@ function templateParagraphs(zip) {
 }
 
 function normalizeLabel(label) {
-  return label.trim().replace(/[：:]$/, '').trim();
+  const name = label.trim().replace(/[：:]$/, '').trim();
+  // 仅为已知字段消除排版空格，保留自定义字段名和原表文字。
+  const compact = name.replace(/[ \u00a0\u3000]+/g, '');
+  return recognizedLabels.has(compact) ? compact : name;
 }
 
 const profileFields = new Map(Object.entries(profileAliases)

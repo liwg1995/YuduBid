@@ -1,31 +1,22 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { ToastType } from '../../../shared/ui/ToastProvider';
-import type { ThesisTutorHistoryItem, ThesisTutorPanel, ThesisTutorState } from '../types';
+import type { ThesisTutorHistoryItem, ThesisTutorState } from '../types';
 
 interface UseThesisTutorHistoryOptions {
   state: ThesisTutorState | null;
   setState: Dispatch<SetStateAction<ThesisTutorState | null>>;
-  setDraft: Dispatch<SetStateAction<string>>;
-  setActivePanel: Dispatch<SetStateAction<ThesisTutorPanel>>;
-  setUserInput: Dispatch<SetStateAction<string>>;
-  navigateToPanel: (panel: ThesisTutorPanel) => void;
+  restorePanel: (item: ThesisTutorHistoryItem) => void;
   showToast: (message: string, type?: ToastType) => number;
 }
 
 export function useThesisTutorHistory({
   state,
   setState,
-  setDraft,
-  setActivePanel,
-  setUserInput,
-  navigateToPanel,
+  restorePanel,
   showToast,
 }: UseThesisTutorHistoryOptions) {
   function restoreHistoryItem(item: ThesisTutorHistoryItem) {
-    setDraft(item.content);
-    setActivePanel(item.panel);
-    setUserInput(item.input || '');
-    navigateToPanel(item.panel);
+    restorePanel(item);
     showToast('已恢复历史版本到结果区，可继续编辑或导出', 'success');
   }
 

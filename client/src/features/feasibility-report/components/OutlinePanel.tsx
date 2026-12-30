@@ -135,13 +135,13 @@ export default function OutlinePanel({ projectId, state, disabled = false, onSta
     if (!validateConfig() || !begin(generate ? 'generate' : 'config')) return;
     try {
       if (!generate && !configDirty) { setSettingsOpen(false); return; }
-      if ((state.outlineData || dirty || instruction.trim() || state.keyParametersMarkdown) && !await confirm({ title: generate ? '重新生成报告目录' : '保存目录生成配置', description: `${dirty || instruction.trim() ? '未保存的目录草稿与调整要求会被放弃。' : ''}${generate ? '启动任务会' : '保存配置会'}清空已有报告目录、关键参数及正文。项目资料与分析底稿保留。`, confirmLabel: generate ? '确认重新生成' : '保存并清空产物', danger: true })) return;
+      if ((state.outlineData || dirty || instruction.trim() || state.keyParametersMarkdown) && !await confirm({ title: generate ? '重新生成报告目录' : '保存目录生成配置', description: `${dirty || instruction.trim() ? '未保存的目录草稿与调整要求会被放弃。' : ''}${generate ? '新目录保存成功后会替换旧目录，并清空关键参数及正文。生成失败时保留已保存的内容。' : '保存配置会清空已有报告目录、关键参数及正文。'}项目资料与分析底稿保留。`, confirmLabel: generate ? '确认重新生成' : '保存并清空产物', danger: true })) return;
       const bridge = window.yibiao?.feasibilityReport; if (!bridge) throw new Error('可研报告本地服务尚未就绪');
       const payload = { projectId, outlineTemplate: config.template, targetWords: Number(config.words), referenceDocumentIds: config.references };
       if (generate) {
         const nextTask = await bridge.startOutline(payload); setSubmittedTask(nextTask);
-        // 启动成功后再放弃本地草稿，并读取 Main 已清空/更新的权威产物。
-        setDraft(null); baselineRef.current = 'null'; setSelectedId(''); setInstruction('');
+        // 新目录保存前继续显示已保存版本，失败后仍能查看原章节。
+        setDraft(state.outlineData); setSelectedId(state.outlineData?.outline[0]?.id || ''); setInstruction('');
       } else { applyState(await bridge.saveOutlineConfig(payload)); setInstruction(''); }
       setSettingsOpen(false); setQuery(''); showToast(generate ? '报告目录生成已在后台启动' : '目录配置已保存，请重新生成报告目录', generate ? 'info' : 'success');
     } catch (error) { setConfigError(`${generate ? '启动目录生成' : '保存配置'}失败：${errorMessage(error)}`); showToast(errorMessage(error), 'error'); }
@@ -180,7 +180,7 @@ export default function OutlinePanel({ projectId, state, disabled = false, onSta
         </div></section>
       </div>
     </section>
-    <AppDialog open={settingsOpen} onOpenChange={open => { if (!open) void closeSettings(); }} preventClose={Boolean(busy)} title="报告目录生成设置" description="配置模板、目标全文字数和可选参考文档。保存配置会清空现有目录及后续产物。" cardClassName="feasibility-outline-config-dialog" actions={<><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={() => void closeSettings()}>取消</button><button type="button" className="secondary-action" disabled={locked || !configDirty} onClick={() => void runConfig(false)}>{busy === 'config' ? '保存中…' : '保存配置'}</button><button type="button" className="primary-action" disabled={locked || !state.analysisMarkdown.trim()} onClick={() => void runConfig(true)}>{busy === 'generate' ? '正在启动…' : state.outlineData ? '重新生成目录' : '开始生成目录'}</button></>}>
+    <AppDialog open={settingsOpen} onOpenChange={open => { if (!open) void closeSettings(); }} preventClose={Boolean(busy)} title="报告目录生成设置" description="单独保存配置会清空当前目录及后续产物。选择生成目录时，成功后才会替换。" cardClassName="feasibility-outline-config-dialog" actions={<><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={() => void closeSettings()}>取消</button><button type="button" className="secondary-action" disabled={locked || !configDirty} onClick={() => void runConfig(false)}>{busy === 'config' ? '保存中…' : '保存配置'}</button><button type="button" className="primary-action" disabled={locked || !state.analysisMarkdown.trim()} onClick={() => void runConfig(true)}>{busy === 'generate' ? '正在启动…' : state.outlineData ? '重新生成目录' : '开始生成目录'}</button></>}>
       <div className="feasibility-outline-config-scroll">{configError && !configError.startsWith('目标全文字数') && <div className="feasibility-operation-error" role="alert">{configError}</div>}<fieldset disabled={locked} className="feasibility-outline-config-fields"><label>适用模板<select value={config.template} onChange={event => setConfig(current => ({ ...current, template: event.target.value as FeasibilityOutlineTemplate }))}>{templates.map(template => <option key={template.value} value={template.value}>{template.label}</option>)}</select></label><label>目标全文字数<input ref={wordsRef} type="number" min={5000} max={200000} step={1000} value={config.words} aria-invalid={configError.startsWith('目标全文字数')} onChange={event => { const words = event.target.value; setConfig(current => ({ ...current, words })); if (Number.isInteger(Number(words)) && Number(words) >= 5000 && Number(words) <= 200000) setConfigError(current => current.startsWith('目标全文字数') ? '' : current); }} /><small>支持 5,000 至 200,000 字</small>{configError.startsWith('目标全文字数') && <small className="feasibility-outline-field-error" role="alert">{configError}</small>}</label></fieldset><OutlineReferencePicker selectedIds={config.references} onChange={references => setConfig(current => ({ ...current, references }))} disabled={locked} /></div>
     </AppDialog>
   </div>;

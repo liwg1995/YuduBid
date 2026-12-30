@@ -2,17 +2,14 @@ import { isCurrentWordExportEvent } from '../../../shared/utils/wordExportFeedba
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { WordExportProgressEvent } from '../../../shared/types/ipc';
 import type { ToastType } from '../../../shared/ui/ToastProvider';
-import type { ThesisTutorPanel, ThesisTutorProfile, ThesisTutorState } from '../types';
+import type { ThesisTutorProfile, ThesisTutorState } from '../types';
 import { defaultProfile, type ThesisTutorOperationProgress } from '../model/thesisTutorPageModel';
 
 interface UseThesisTutorLifecycleOptions {
-  initialPanel: ThesisTutorPanel;
   setState: Dispatch<SetStateAction<ThesisTutorState | null>>;
   setProfile: Dispatch<SetStateAction<ThesisTutorProfile>>;
-  setActivePanel: Dispatch<SetStateAction<ThesisTutorPanel>>;
   setSourceText: Dispatch<SetStateAction<string>>;
-  setDraft: Dispatch<SetStateAction<string>>;
-  setUserInput: Dispatch<SetStateAction<string>>;
+  resetPanelEdits: () => void;
   setSaving: Dispatch<SetStateAction<boolean>>;
   syncWorkspaces: (state: ThesisTutorState) => void;
   resetWorkspaces: () => void;
@@ -20,13 +17,10 @@ interface UseThesisTutorLifecycleOptions {
 }
 
 export function useThesisTutorLifecycle({
-  initialPanel,
   setState,
   setProfile,
-  setActivePanel,
   setSourceText,
-  setDraft,
-  setUserInput,
+  resetPanelEdits,
   setSaving,
   syncWorkspaces,
   resetWorkspaces,
@@ -90,10 +84,6 @@ export function useThesisTutorLifecycle({
   }
 
   useEffect(() => {
-    setActivePanel(initialPanel);
-  }, [initialPanel, setActivePanel]);
-
-  useEffect(() => {
     setLoadError(''); setLoading(true);
     let mounted = true;
     const bridge = window.yibiao?.thesisTutor;
@@ -104,27 +94,26 @@ export function useThesisTutorLifecycle({
       };
     }
 
+    function syncState(nextState: ThesisTutorState) {
+      if (!mounted) return;
+      setState(nextState);
+      setProfile({ ...defaultProfile, ...nextState.profile });
+      setSourceText(nextState.sourceText || '');
+      syncWorkspaces(nextState);
+    }
+
     bridge.loadState()
-      .then((nextState) => {
+      .then(syncState)
+      .catch((error) => {
         if (!mounted) return;
-        setState(nextState);
-        setProfile({ ...defaultProfile, ...nextState.profile });
-        setSourceText(nextState.sourceText || '');
-        setDraft(nextState.draft || nextState.latestResult || '');
-        syncWorkspaces(nextState);
+        setLoadError(error instanceof Error ? error.message : String(error));
+        showToast(error instanceof Error ? error.message : '读取论文导师状态失败', 'error');
       })
-      .catch((error) => { setLoadError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '读取论文导师状态失败', 'error'); })
       .finally(() => {
         if (mounted) setLoading(false);
       });
 
-    const unsubscribe = bridge.onEvent((nextState) => {
-      setState(nextState);
-      setProfile({ ...defaultProfile, ...nextState.profile });
-      setSourceText(nextState.sourceText || '');
-      setDraft(nextState.draft || nextState.latestResult || '');
-      syncWorkspaces(nextState);
-    });
+    const unsubscribe = bridge.onEvent(syncState);
     const unsubscribeExport = window.yibiao?.export.onWordExportProgress((event) => {
       setExportProgress(current => current?.requestId && isCurrentWordExportEvent(event, current.requestId) ? event : current);
     });
@@ -164,8 +153,7 @@ export function useThesisTutorLifecycle({
       setState(payload.state);
       setProfile({ ...defaultProfile, ...payload.state.profile });
       setSourceText('');
-      setDraft('');
-      setUserInput('');
+      resetPanelEdits();
       resetWorkspaces();
       showToast('论文导师工作区已清空', 'success');
     } catch (error) {

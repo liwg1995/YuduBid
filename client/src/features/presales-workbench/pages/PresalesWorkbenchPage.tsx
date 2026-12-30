@@ -1,9 +1,11 @@
 import PresalesPackagePreviewDialog from '../components/PresalesPackagePreviewDialog';
 import { AsyncDialogRoot, AsyncDialogContent, AsyncDialogClose } from '../../../shared/ui/AsyncDialog';
+import EmptyState from '../../../shared/ui/EmptyState';
 import WorkspaceLoading from '../../../shared/ui/WorkspaceLoading';
 import PresalesArchitectureForm from '../components/PresalesArchitectureForm';
 import PresalesResearchForm from '../components/PresalesResearchForm';
 import PresalesAnalysisForm from '../components/PresalesAnalysisForm';
+import { isCurrentWordExportEvent, requireWordExportSuccess, lastWordExportPercent } from '../../../shared/utils/wordExportFeedback';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -208,15 +210,6 @@ function getGenerationProgressMessage(type: PresalesGenerationStepId, progress: 
   };
   const index = progress < 24 ? 0 : progress < 52 ? 1 : progress < 82 ? 2 : 3;
   return labels[type][index];
-}
-
-function getPptExportProgressMessage(progress: number, visualEnabled: boolean) {
-  if (progress < 18) return '正在保存汇报设置';
-  if (progress < 34) return '正在检查页纲、样式和项目素材';
-  if (visualEnabled && progress < 54) return '正在生成 AI 视觉图';
-  if (progress < 70) return '正在组装 PPT 页面版式';
-  if (progress < 88) return '正在写入 PPTX 文件';
-  return '正在收尾并记录导出结果';
 }
 
 function isStepDone(state: PresalesProjectState | null, stepId: PresalesStepId) {
@@ -453,7 +446,7 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     ? materialPreview
     : { markdown: '', error: '', loading: Boolean(activeMaterialId) };
   const [localTaskProgress, setLocalTaskProgress] = useState<Partial<Record<PresalesGenerationStepId, LocalTaskProgress>>>({});
-  const [pptExportProgress, setPptExportProgress] = useState<LocalTaskProgress | null>(null);
+  const [pptExportProgress, setPptExportProgress] = useState<Omit<LocalTaskProgress, 'progress'> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadRevision, setLoadRevision] = useState(0);
@@ -1064,17 +1057,19 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     try {
       await getPresalesBridge().savePresentationInput(presentationDraft);
       const result = await getPresalesBridge().exportPresentationOutline();
+      if (result.canceled) {
+        setOutlineExportProgress({ message: '', error: '' });
+        showToast('已取消导出', 'info');
+        return;
+      }
+      if (!result.success) throw new Error(result.message || '导出页纲失败');
       setOutlineExportProgress({
-        message: result.message || (result.success ? '售前汇报页纲已导出，点击下方路径可打开导出目录。' : '已取消导出。'),
-        error: result.success ? '' : result.message || '',
+        message: result.message || '售前汇报页纲已导出，点击下方路径可打开导出目录。',
+        error: '',
         filePath: result.filePath || '',
       });
-      if (result.success) {
-        applyState(result.state);
-        showToast(result.message || '售前汇报页纲已导出', 'success');
-      } else if (!result.canceled) {
-        showToast(result.message || '导出页纲失败', 'error');
-      }
+      applyState(result.state);
+      showToast(result.message || '售前汇报页纲已导出', 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : '导出页纲失败';
       setOutlineExportProgress({ message, error: message });
@@ -1126,45 +1121,20 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
       showToast('请至少选择一种导出格式', 'info');
       return;
     }
-    const visualEnabled = useAiVisuals && imageModelAvailability.available;
     setIsExportingPptx(true);
-    setPptExportProgress({
-      progress: 6,
-      message: getPptExportProgressMessage(6, visualEnabled),
-      status: 'running',
-    });
-    const timer = window.setInterval(() => {
-      setPptExportProgress((current) => {
-        if (!current || current.status !== 'running') return current;
-        const step = current.progress < 30 ? 6 : current.progress < 62 ? 4 : current.progress < 84 ? 3 : 1;
-        const nextProgress = Math.min(94, current.progress + step);
-        return {
-          ...current,
-          progress: nextProgress,
-          message: getPptExportProgressMessage(nextProgress, visualEnabled),
-        };
-      });
-    }, 850);
+    setPptExportProgress({ message: '正在保存汇报设置', status: 'running' });
     try {
       await getPresalesBridge().savePresentationInput(presentationDraft);
-      setPptExportProgress((current) => current ? {
-        ...current,
-        progress: Math.max(current.progress, 22),
-        message: getPptExportProgressMessage(22, visualEnabled),
-      } : current);
+      setPptExportProgress({ message: '正在导出汇报材料', status: 'running' });
       const result = await getPresalesBridge().exportPresentationPptx({ useAiVisuals, formats });
-      if (!result.success) {
-        setPptExportProgress({
-          progress: 100,
-          message: result.message || '已取消导出',
-          status: 'error',
-        });
-        showToast(result.message || '已取消导出', 'info');
+      if (result.canceled) {
+        setPptExportProgress(null);
+        showToast('已取消导出', 'info');
         return;
       }
+      if (!result.success) throw new Error(result.message || '导出汇报材料失败');
       applyState(result.state);
       setPptExportProgress({
-        progress: 100,
         message: result.fileName ? `已导出 ${result.fileName}` : '汇报材料导出完成',
         status: 'success',
         outputs: result.outputs || (result.filePath && result.fileName ? [{ type: 'pptx', fileName: result.fileName, filePath: result.filePath }] : []),
@@ -1173,13 +1143,11 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
       showToast(result.message || '售前汇报材料已导出', 'success');
     } catch (error) {
       setPptExportProgress({
-        progress: 100,
         message: error instanceof Error ? error.message : '导出汇报材料失败',
         status: 'error',
       });
       showToast(error instanceof Error ? error.message : String(error), 'error', { title: '导出汇报材料失败' });
     } finally {
-      window.clearInterval(timer);
       setIsExportingPptx(false);
     }
   }
@@ -1211,19 +1179,17 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     try {
       setWordExportProgress({
         running: true,
-        progress: 2,
+        progress: 0,
         message: '正在准备导出售前方案 Word。',
         error: '',
         filePath: '',
       });
       unsubscribe = window.yibiao.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (event.requestId && event.requestId !== requestId) return;
+        if (!isCurrentWordExportEvent(event, requestId) || event.phase !== 'running') return;
         setWordExportProgress((current) => ({
-          running: event.phase === 'running',
+          ...current,
           progress: event.progress,
           message: event.message,
-          error: event.phase === 'error' ? event.message : '',
-          filePath: current.filePath,
         }));
       });
 
@@ -1243,43 +1209,45 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
         },
         outline: buildPresalesProposalWordOutline(nextState),
       });
-      setWordExportProgress({
-        running: false,
-        progress: result.success ? 100 : 0,
-        message: result.message || (result.success ? '售前方案 Word 已导出，点击下方路径可打开导出目录。' : '已取消导出。'),
-        error: result.success ? '' : result.message || '',
-        filePath: result.filePath || result.path || '',
-      });
-      if (result.success) {
-        const exportedFilePath = result.filePath || result.path || '';
-        if (exportedFilePath) {
-          try {
-            const recorded = await getPresalesBridge().recordExport({
-              type: 'word',
-              filePath: exportedFilePath,
-              pptStyle: presentationDraft.pptStyle,
-              deliveryMode: presentationDraft.deliveryMode,
-              useAiVisuals: false,
-              pageCount: 0,
-            });
-            applyState(recorded.state);
-          } catch (recordError) {
-            showToast(recordError instanceof Error ? recordError.message : 'Word 已导出，但导出记录写入失败', 'info');
-          }
-        }
-        showToast(result.message || '售前方案 Word 已导出', result.warnings?.length ? 'info' : 'success');
-      } else if (!result.canceled) {
-        showToast(result.message || '导出售前方案失败', 'error');
+      if (result.canceled) {
+        setWordExportProgress({ running: false, progress: 0, message: '', error: '', filePath: '' });
+        showToast('已取消导出', 'info');
+        return;
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '导出售前方案失败';
+      requireWordExportSuccess(result);
+      const exportedFilePath = result.filePath || result.path || '';
       setWordExportProgress({
         running: false,
         progress: 100,
+        message: result.message || '售前方案 Word 已导出，点击下方路径可打开导出目录。',
+        error: '',
+        filePath: exportedFilePath,
+      });
+      if (exportedFilePath) {
+        try {
+          const recorded = await getPresalesBridge().recordExport({
+            type: 'word',
+            filePath: exportedFilePath,
+            pptStyle: presentationDraft.pptStyle,
+            deliveryMode: presentationDraft.deliveryMode,
+            useAiVisuals: false,
+            pageCount: 0,
+          });
+          applyState(recorded.state);
+        } catch (recordError) {
+          showToast(recordError instanceof Error ? recordError.message : 'Word 已导出，但导出记录写入失败', 'info');
+        }
+      }
+      showToast(result.message || '售前方案 Word 已导出', result.warnings?.length ? 'info' : 'success');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '导出售前方案失败';
+      setWordExportProgress(previous => ({
+        running: false,
+        progress: lastWordExportPercent(previous.progress),
         message,
         error: message,
         filePath: '',
-      });
+      }));
       showToast(message, 'error', { title: '导出失败' });
     } finally {
       unsubscribe?.();
@@ -1385,7 +1353,6 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   }
 
   function renderPptExportProgressDialog() {
-    const progress = Math.max(0, Math.min(100, pptExportProgress?.progress || 0));
     return (
       <AsyncDialogRoot busy={isExportingPptx}
         open={Boolean(pptExportProgress)}
@@ -1398,17 +1365,17 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
           <AsyncDialogContent className="presales-ppt-export-dialog">
             <div className="presales-ppt-export-head">
               <div>
-                <Dialog.Title>正在导出售前汇报材料</Dialog.Title>
+                <Dialog.Title>{isExportingPptx ? '正在导出售前汇报材料' : pptExportProgress?.status === 'error' ? '汇报材料导出失败' : '汇报材料导出完成'}</Dialog.Title>
                 <Dialog.Description>
-                  系统正在保存设置、组装页面并写入所选格式，请稍候。
+                  {isExportingPptx ? '系统正在保存设置、组装页面并写入所选格式，请稍候。' : '售前汇报材料导出结果。'}
                 </Dialog.Description>
               </div>
               {!isExportingPptx ? (
                 <AsyncDialogClose className="detail-help-close" type="button" aria-label="关闭导出进度">×</AsyncDialogClose>
               ) : null}
             </div>
-            <div className={`presales-ppt-export-progress ${pptExportProgress?.status === 'error' ? 'is-error' : pptExportProgress?.status === 'success' ? 'is-success' : ''}`}>
-              <BusinessTaskProgress label={pptExportProgress?.message || '正在准备导出'} percent={progress} status={pptExportProgress?.status === 'error' ? 'exception' : pptExportProgress?.status === 'success' ? 'success' : 'active'} />
+            <div className="presales-export-feedback">
+              <BusinessTaskProgress label={pptExportProgress?.message || '正在准备导出'} status={pptExportProgress?.status === 'error' ? 'exception' : pptExportProgress?.status === 'success' ? 'success' : 'active'} />
               <p>
                 {pptExportProgress?.status === 'success'
                   ? '汇报材料已生成并记录到当前项目的导出记录中。'
@@ -1456,16 +1423,15 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
           <AsyncDialogContent className="presales-ppt-export-dialog">
             <div className="presales-ppt-export-head">
               <div>
-                <Dialog.Title>正在导出售前方案 Word</Dialog.Title>
-                <Dialog.Description>系统正在按 Word 优化规则整理正文、标题、编号和版式。</Dialog.Description>
+                <Dialog.Title>{wordExportProgress.running ? '正在导出售前方案 Word' : wordExportProgress.error ? '售前方案 Word 导出失败' : '售前方案 Word 导出完成'}</Dialog.Title>
+                <Dialog.Description>{wordExportProgress.running ? '系统正在整理正文、标题、编号和版式。' : wordExportProgress.error ? '请根据下方提示调整后重试。' : '可在 Word 或 WPS 中继续微调目录和页码。'}</Dialog.Description>
               </div>
               {!wordExportProgress.running ? (
                 <AsyncDialogClose className="detail-help-close" type="button" aria-label="关闭 Word 导出进度">×</AsyncDialogClose>
               ) : null}
             </div>
-            <div className={`presales-ppt-export-progress ${wordExportProgress.error ? 'is-error' : progress >= 100 ? 'is-success' : ''}`}>
+            <div className="presales-export-feedback">
               <BusinessTaskProgress label={wordExportProgress.message || '正在准备 Word 导出'} percent={progress} status={wordExportProgress.error ? 'exception' : wordExportProgress.running ? 'active' : 'success'} />
-              <p>{wordExportProgress.error ? '导出未完成，请根据提示调整后重试。' : '导出完成后可在 Word/WPS 中继续微调目录和页码。'}</p>
             </div>
             {!wordExportProgress.running && !wordExportProgress.error && wordExportProgress.filePath ? (
               <div className="presales-export-path-list">
@@ -1510,13 +1476,9 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
                 <Dialog.Close className="detail-help-close" type="button" aria-label="关闭页纲导出结果">×</Dialog.Close>
               ) : null}
             </div>
-            <div className={`presales-ppt-export-progress ${outlineExportProgress.error ? 'is-error' : outlineExportProgress.filePath ? 'is-success' : ''}`}>
-              <div>
-                <strong>{outlineExportProgress.message || '正在导出页纲'}</strong>
-                <span>{outlineExportProgress.filePath ? '100%' : '...'}</span>
-              </div>
-              <i><b style={{ width: outlineExportProgress.filePath ? '100%' : '42%' }} /></i>
-              <p>{outlineExportProgress.error ? '导出未完成，请根据提示调整后重试。' : '导出完成后点击路径可打开所在目录。'}</p>
+            <div className="presales-export-feedback">
+              <BusinessTaskProgress label={outlineExportProgress.message} status={outlineExportProgress.error ? 'exception' : isExportingOutline ? 'active' : 'success'} />
+              {outlineExportProgress.error && <p>导出未完成，请根据提示调整后重试。</p>}
             </div>
             {!isExportingOutline && !outlineExportProgress.error && outlineExportProgress.filePath ? (
               <div className="presales-export-path-list">
@@ -1760,6 +1722,17 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   if (loadError) return <WorkspaceLoadError message={loadError} onRetry={() => setLoadRevision(value => value + 1)} />;
   if (isLoading) return <WorkspaceLoading title="正在读取售前工作台" />;
 
+  const materials = state?.materials ?? [];
+  const showMaterialGuide = !materials.length && !manualMaterialOpen;
+  const materialActions = (
+    <div className="presales-section-actions">
+      <button type="button" className="secondary-action" aria-expanded={manualMaterialOpen} onClick={() => setManualMaterialOpen((value) => !value)}>
+        {manualMaterialOpen ? '收起录入' : '手动录入'}
+      </button>
+      <button type="button" className="primary-action" onClick={importMaterial} disabled={workspaceBusy}>{isImporting ? '解析中...' : '导入材料'}</button>
+    </div>
+  );
+
   return (
     <div className={`presales-workbench-page is-workbench-mode${getStoredUiAppearance() === 'modern' ? ' modern-presales-workbench' : ''}`}>
       <main className={getStoredUiAppearance() === 'modern' ? 'modern-presales-workspace' : 'presales-workspace'}>
@@ -1767,7 +1740,7 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
           <div>
             <span className="section-kicker">售前工作台</span>
             <h2>{isLoading ? '加载售前项目中...' : activeProjectName}</h2>
-            <p>当前显示最近进入或创建的售前项目。需要切换项目时，请先到“售前项目”点击目标项目卡片进入。</p>
+            <p>如需切换项目，请返回售前项目列表。</p>
           </div>
           <div className="presales-workspace-head-actions">
             <span className="demo-soft-pill modern-update-time">{state?.updated_at ? `更新于 ${formatDateTime(state.updated_at)}` : '本地项目'}</span>
@@ -1926,19 +1899,14 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
         ) : null}
 
         {activeStep === 'materials' ? (
-          <section className="presales-section presales-step-panel presales-presentation-panel">
+          <section className={`presales-section presales-step-panel presales-presentation-panel${showMaterialGuide ? ' has-material-guide' : ''}`}>
             <div className="presales-section-head">
               <div>
                 <span className="section-kicker">客户材料</span>
                 <h3>导入或补充客户信息</h3>
-                <p>客户给不出正式材料时，也可以把拜访纪要、口头需求和待确认问题先沉淀下来。</p>
+                <p>客户材料将用于下一步的客户分析。</p>
               </div>
-              <div className="presales-section-actions">
-                <button type="button" className="secondary-action" onClick={() => setManualMaterialOpen((value) => !value)}>
-                  {manualMaterialOpen ? '收起录入' : '手动录入'}
-                </button>
-                <button type="button" className="primary-action" onClick={importMaterial} disabled={workspaceBusy}>{isImporting ? '解析中...' : '导入材料'}</button>
-              </div>
+              {!showMaterialGuide && materialActions}
             </div>
             {manualMaterialOpen ? (
               <div className="presales-manual-material-form">
@@ -1992,47 +1960,49 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
                 </div>
               </div>
             ) : null}
-            <div className="presales-material-layout">
-              <div className="presales-material-list">
-                {state?.materials.length ? state.materials.map((material) => (
-                  <button
-                    type="button"
-                    className={material.id === activeMaterialId ? 'is-active' : ''}
-                    key={material.id}
-                    onClick={() => setActiveMaterialId(material.id)}
-                  >
-                    <strong>{material.name}</strong>
-                    <span>{material.type || '客户材料'} · {formatDateTime(material.importedAt)}</span>
-                  </button>
-                )) : (
-                  <div className="presales-empty-material">
-                    <strong>客户没有提供材料也没关系</strong>
-                    <span>可以导入文件，也可以点击“手动录入”记录沟通纪要和客户线索。</span>
-                  </div>
-                )}
+            {showMaterialGuide && (
+              <EmptyState className="presales-material-guide" title="还没有客户材料" hint="导入客户文件，或手动记录沟通纪要和待确认的问题。">
+                {materialActions}
+              </EmptyState>
+            )}
+            {materials.length > 0 && (
+              <div className="presales-material-layout">
+                <div className="presales-material-list">
+                  {materials.map((material) => (
+                    <button
+                      type="button"
+                      className={material.id === activeMaterialId ? 'is-active' : ''}
+                      key={material.id}
+                      onClick={() => setActiveMaterialId(material.id)}
+                    >
+                      <strong>{material.name}</strong>
+                      <span>{material.type || '客户材料'} · {formatDateTime(material.importedAt)}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="presales-material-preview">
+                  {currentMaterialPreview.loading ? (
+                    <div className="presales-empty-material" role="status">
+                      <strong>正在读取材料</strong>
+                      <span>读取完成后显示当前材料内容。</span>
+                    </div>
+                  ) : currentMaterialPreview.error ? (
+                    <div className="presales-empty-material" role="alert">
+                      <strong>材料预览读取失败</strong>
+                      <span>{currentMaterialPreview.error}</span>
+                      <button type="button" className="secondary-action" onClick={() => setMaterialPreviewRevision((value) => value + 1)}>重试读取材料</button>
+                    </div>
+                  ) : currentMaterialPreview.markdown.trim() ? (
+                    <MarkdownRenderer allowRawHtml={false}>{currentMaterialPreview.markdown}</MarkdownRenderer>
+                  ) : (
+                    <div className="presales-empty-material">
+                      <strong>暂无预览</strong>
+                      <span>选择左侧材料后，这里会显示解析后的 Markdown 内容。</span>
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="presales-material-preview">
-                {currentMaterialPreview.loading ? (
-                  <div className="presales-empty-material" role="status">
-                    <strong>正在读取材料</strong>
-                    <span>读取完成后显示当前材料内容。</span>
-                  </div>
-                ) : currentMaterialPreview.error ? (
-                  <div className="presales-empty-material" role="alert">
-                    <strong>材料预览读取失败</strong>
-                    <span>{currentMaterialPreview.error}</span>
-                    <button type="button" className="secondary-action" onClick={() => setMaterialPreviewRevision((value) => value + 1)}>重试读取材料</button>
-                  </div>
-                ) : currentMaterialPreview.markdown.trim() ? (
-                  <MarkdownRenderer allowRawHtml={false}>{currentMaterialPreview.markdown}</MarkdownRenderer>
-                ) : (
-                  <div className="presales-empty-material">
-                    <strong>暂无预览</strong>
-                    <span>选择左侧材料后，这里会显示解析后的 Markdown 内容。</span>
-                  </div>
-                )}
-              </div>
-            </div>
+            )}
             {renderStepFooter('materials')}
           </section>
         ) : null}

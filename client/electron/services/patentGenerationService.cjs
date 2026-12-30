@@ -1506,7 +1506,6 @@ function createPatentGenerationService({ app, aiService }) {
     } catch (error) {
       updateTask({
         status: 'error',
-        progress: 100,
         message: '查新分析生成失败',
         error: error.message || String(error),
         logs: [...(loadState().task?.logs || []), error.message || String(error)],
@@ -1642,7 +1641,6 @@ function createPatentGenerationService({ app, aiService }) {
       stopDisclosureProgressTimer();
       updateTask({
         status: 'error',
-        progress: 100,
         message: '技术交底书草稿生成失败',
         error: error.message || String(error),
         logs: [...(loadState().task?.logs || []), error.message || String(error)],
@@ -1740,7 +1738,6 @@ function createPatentGenerationService({ app, aiService }) {
     } catch (error) {
       updateTask({
         status: 'error',
-        progress: 100,
         message: '修订版本生成失败',
         error: error.message || String(error),
         logs: [...(loadState().task?.logs || []), error.message || String(error)],
@@ -1926,7 +1923,6 @@ function createPatentGenerationService({ app, aiService }) {
       }
       updateTask({
         status: 'error',
-        progress: 100,
         message: '专利点挖掘失败',
         error: error.message || String(error),
         logs: [...(loadState().task?.logs || []), error.message || String(error)],

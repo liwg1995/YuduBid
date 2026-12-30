@@ -13,5 +13,6 @@ export default function OfficialDocumentExportFeedback({ running, progress, mess
       <span>{message}</span>
     </div>
     {running && <BusinessTaskProgress label="Word 导出进度" percent={progress} status="active" />}
+    {error && progress > 0 && <div className="official-document-export-stopped">中止于 {Math.round(progress)}%</div>}
   </div>;
 }

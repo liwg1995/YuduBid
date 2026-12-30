@@ -1,4 +1,4 @@
-import { applyUiThemePreference, getStoredUiThemePreference } from './uiTheme';
+import { applyStoredUiTheme } from './uiTheme';
 
 export type UiAppearance = 'classic' | 'modern';
 export const UI_APPEARANCE_STORAGE_KEY = 'yudubid-ui-appearance';
@@ -10,7 +10,7 @@ export function getStoredUiAppearance(): UiAppearance {
 
 export function applyUiAppearance(appearance: UiAppearance) {
   document.documentElement.dataset.uiAppearance = appearance;
-  applyUiThemePreference(getStoredUiThemePreference());
+  applyStoredUiTheme();
 }
 
 export function setStoredUiAppearance(appearance: UiAppearance) {

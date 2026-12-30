@@ -10,7 +10,8 @@ export default function BusinessTaskProgress({ label, percent, status = 'normal'
   const stateLabel = taskProgressStatusLabels[status];
   const pending = value === undefined;
   const showProgress = !pending || status === 'active';
-  if (status === 'exception') return <div className="yb-business-progress is-exception yb-progress-complete" role="status"><span>{label}</span><span className="yb-progress-status">失败</span>{value !== undefined && <span>中止于 {value}%</span>}</div>;
+  // 部分旧任务以 100 标记流程结束，失败时它不能代表实际完成量。
+  if (status === 'exception') return <div className="yb-business-progress is-exception yb-progress-complete" role="status"><span>{label}</span><span className="yb-progress-status">失败</span>{value !== undefined && value < 100 && <span>中止于 {value}%</span>}</div>;
   if (status === 'success') return <div className="yb-business-progress is-success yb-progress-complete" role="status"><span>{label}</span><span className="yb-progress-status">已完成</span></div>;
   return (
     <div className={`yb-business-progress is-${status}`}>

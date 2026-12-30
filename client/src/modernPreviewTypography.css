@@ -50,8 +50,8 @@
   .content-expand-preview-body,
   .feasibility-full-preview-body
 ) {
-  --modern-preview-title: #f0edfc;
-  --modern-preview-text: #c6d0e1;
+  --modern-preview-title: var(--day-text, #f0edfc);
+  --modern-preview-text: var(--modern-reading, #c6d0e1);
 }
 
 :root[data-ui-appearance="modern"] .modern-shell :is(
@@ -126,7 +126,7 @@
   .feasibility-full-preview-body
 ) h2 {
   padding-bottom: 5px;
-  border-bottom: 1px solid #36455a;
+  border-bottom: 1px solid var(--modern-divider, #36455a);
   font-size: 17px;
 }
 

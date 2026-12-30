@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkSafeHtmlTables from '../utils/remarkSafeHtmlTables';
 import { mermaidAppearance, mermaidRenderCandidates } from '../utils/mermaidSource.mjs';
 import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import useResolvedUiPalette from './useResolvedUiPalette';
 
 interface MarkdownRendererProps {
   children: string;
@@ -71,6 +72,10 @@ function MermaidBlock({ code }: { code: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState('');
+  const palette = useResolvedUiPalette();
+  const appearance = useMemo(() => mermaidAppearance(code), [code]);
+  // 自定义配色的图稿固定使用白纸底色，只有随界面取色的图需要在切换时重绘。
+  const diagramPalette = appearance.theme ?? palette;
 
   useEffect(() => {
     let cancelled = false;
@@ -93,7 +98,7 @@ function MermaidBlock({ code }: { code: string }) {
       mermaid.initialize({
         startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict',
         htmlLabels: false, flowchart: { htmlLabels: false },
-        ...mermaidAppearance(code),
+        ...appearance,
       });
       for (const [index, source] of candidates.entries()) {
         const staging = container.appendChild(document.createElement('div'));
@@ -123,14 +128,14 @@ function MermaidBlock({ code }: { code: string }) {
       cancelled = true;
       if (container) container.innerHTML = '';
     };
-  }, [code]);
+  }, [code, appearance, diagramPalette]);
 
   return (
     <figure className={`mermaid-preview-card is-${status}`}>
       {status === 'loading' && <span>正在渲染 Mermaid 图...</span>}
       {status === 'error' && <div className="mermaid-preview-error"><strong>Mermaid 图渲染失败</strong><small>{errorMessage}</small><details><summary>查看 Mermaid 源码</summary><pre>{code}</pre></details></div>}
       <div ref={containerRef} className="mermaid-preview-canvas" aria-hidden={status !== 'success'}
-        style={mermaidAppearance(code).theme ? { backgroundColor:'#fff' } : undefined} />
+        style={appearance.theme ? { backgroundColor:'#fff' } : undefined} />
     </figure>
   );
 }

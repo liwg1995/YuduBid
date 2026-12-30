@@ -22,7 +22,7 @@ import {
 } from '../../../shared/prompts/officialDocument';
 import type { AgentHostStatus, AgentRunResult, WordExportProgressEvent } from '../../../shared/types/ipc';
 import type { SectionId } from '../../../shared/types/navigation';
-import { MarkdownEditor, MarkdownRenderer, useAppDialog } from '../../../shared/ui';
+import { MarkdownEditor, MarkdownPreview, useAppDialog } from '../../../shared/ui';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import {
   OfficialDocumentRevisionList,
@@ -148,7 +148,16 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
   useEffect(() => {
     if (getStoredUiAppearance() !== 'modern' || !hasUnsavedChanges) return undefined;
     const currentSection = `official-document-${initialPanel}`;
-    return registerNavigationBlocker((destination) => destination === currentSection ? Promise.resolve(true) : confirmDiscardEdits());
+    return registerNavigationBlocker(async (destination) => {
+      if (destination === currentSection) return true;
+      if (!await confirmDiscardEdits()) return false;
+      // 启象切换公文阶段时保留工作区，只有明确放弃后才恢复最近保存的值。
+      if (destination.startsWith('official-document-')) {
+        setInput(persistedInputRef.current);
+        setDraft(persistedDraftRef.current);
+      }
+      return true;
+    });
   }, [hasUnsavedChanges, initialPanel, confirmDiscardEdits]);
 
   const promptPreview = useMemo(() => state?.prompt || buildOfficialDocumentDraftPrompt(input), [input, state?.prompt]);
@@ -661,18 +670,18 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
     try {
       setExportProgress({
         running: true,
-        progress: 2,
+        progress: 0,
         message: '正在准备导出 Word。',
         error: '',
       });
 
       unsubscribe = window.yibiao.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (!isCurrentWordExportEvent(event, requestId)) return;
+        if (!isCurrentWordExportEvent(event, requestId) || event.phase !== 'running') return;
         setExportProgress({
-          running: event.phase === 'running',
+          running: true,
           progress: event.progress,
           message: event.message,
-          error: event.phase === 'error' ? event.message : '',
+          error: '',
         });
       });
 
@@ -1137,7 +1146,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
         </Dialog.Portal>
       </Dialog.Root>
 
-      <div className={`official-document-layout ${initialPanel === 'templates' ? 'is-templates' : ''} ${initialPanel === 'check' || initialPanel === 'polish' ? 'is-main-only' : ''}`}>
+      <div key={initialPanel} className={`official-document-layout ${initialPanel === 'templates' ? 'is-templates' : ''} ${initialPanel === 'check' || initialPanel === 'polish' ? 'is-main-only' : ''}`}>
         <main className={`official-document-main is-${initialPanel}`}>
           {getStoredUiAppearance() === 'modern' && (
             <header className="modern-official-work-header">
@@ -1222,7 +1231,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
                 <OfficialDocumentTaskStatus task={task} />
                 {draft.trim() ? (
                   <div className="markdown-viewer official-document-draft-preview is-readonly">
-                    <MarkdownRenderer allowRawHtml={false}>{draft}</MarkdownRenderer>
+                    <MarkdownPreview>{draft}</MarkdownPreview>
                   </div>
                 ) : (
                   <div className="official-document-review-empty">可通过顶部“导入草稿”，或先在智能起草中生成草稿后再进入格式检查。</div>
@@ -1239,7 +1248,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
                 </div>
                 {review.trim() ? (
                   <div className="markdown-viewer official-document-draft-preview">
-                    <MarkdownRenderer allowRawHtml={false}>{review}</MarkdownRenderer>
+                    <MarkdownPreview>{review}</MarkdownPreview>
                   </div>
                 ) : (
                   <div className="official-document-review-empty">点击“格式检查”后，会在这里显示文种匹配、格式问题、事实密度和润色建议。</div>
@@ -1290,7 +1299,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
                   />
                 ) : (
                   <div className="markdown-viewer official-document-draft-preview">
-                    <MarkdownRenderer allowRawHtml={false}>{draft || '草稿内容为空'}</MarkdownRenderer>
+                    <MarkdownPreview>{draft || '草稿内容为空'}</MarkdownPreview>
                   </div>
                 )}
               </section>

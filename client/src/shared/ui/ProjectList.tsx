@@ -5,6 +5,8 @@ import EnterpriseSearchInput from './EnterpriseSearchInput';
 import EnterpriseUiProvider from './EnterpriseUiProvider';
 import './projectList.css';
 
+export { default as ProjectListTheme } from './ProjectListTheme';
+
 export function ProjectListHeader({ title, description, actions }: { title: string; description: string; actions: ReactNode }) {
   return <header className="yb-project-list-header"><div><h1>{title}</h1><p>{description}</p></div><div className="yb-project-list-header-actions">{actions}</div></header>;
 }

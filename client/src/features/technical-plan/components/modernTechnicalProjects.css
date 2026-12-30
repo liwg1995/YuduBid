@@ -5,7 +5,7 @@
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-head :is(p, button) { font-size: 14px; line-height: 22px; }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview { flex-wrap: wrap; min-height: auto; padding: 0; border: 0; background: transparent; gap: 12px; }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview label { flex: 1 1 280px; max-width: 540px; }
-:root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview span { font-size: 14px; font-weight: 400; letter-spacing: 0; white-space: nowrap; color: var(--yb-text-soft); }
+:root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview span { font-size: 14px; font-weight: 400; letter-spacing: 0; white-space: nowrap; color: var(--modern-label, var(--yb-text-soft)); }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview input { width: 100%; font-size: 14px; min-height: 32px; }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview .technical-project-sort { flex: 0 0 auto; max-width: none; }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-overview select { min-height: 32px; padding: 4px 8px; border: 1px solid var(--yb-control-border); border-radius: 6px; background: var(--yb-control-bg); color: var(--yb-text); font-size: 14px; }
@@ -27,7 +27,6 @@
 .technical-project-create-form label { display: grid; gap: 8px; font-size: 14px; }
 .technical-project-create-form input { width: 100%; box-sizing: border-box; min-height: 32px; border: 1px solid var(--yb-control-border); border-radius: 6px; padding: 6px 10px; background: var(--yb-control-bg); color: var(--yb-text); font-size: 14px; }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-projects :is(button, input, select):focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 2px; }
-:root[data-ui-appearance='modern'] .modern-shell .modern-technical-projects button:disabled { opacity: .5; cursor: not-allowed; }
 :root[data-ui-appearance='modern'] .modern-shell .modern-technical-list .yb-empty-state { margin: 24px auto; max-width: 520px; padding: 32px 24px; font-size: 14px; line-height: 22px; }
 @media (max-width: 900px) {
   :root[data-ui-appearance='modern'] .modern-shell .modern-technical-list article { flex-wrap: wrap; }
@@ -39,5 +38,4 @@
 .modern-technical-projects .yb-project-list-name { min-width: 0; }
 :root .modern-technical-projects .technical-project-rename { display:flex; align-items:center; gap:8px; max-width:680px; }
 :root .modern-technical-projects .technical-project-rename input { box-sizing:border-box; min-height:34px; height:34px; padding:5px 10px; border:1px solid var(--yb-control-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-text); font:inherit; font-size:14px; line-height:22px; }
-:root .modern-technical-projects .technical-project-rename button { flex:0 0 auto; height:34px; min-width:52px; padding:5px 10px; border:1px solid var(--yb-border); border-radius:6px; background:var(--yb-control-bg); color:var(--yb-text); font:inherit; font-size:14px; line-height:22px; cursor:pointer; }
-:root .modern-technical-projects .technical-project-rename button.primary-action { background:var(--yb-primary); border-color:var(--yb-primary); color:#fff; }
+:root .modern-technical-projects .technical-project-rename button { flex: 0 0 auto; height: 34px; min-width: 52px; padding: 5px 10px; border-radius: 6px; }

@@ -30,7 +30,7 @@
 .plan-tools-menu h4 {
   grid-column: 1 / -1;
   margin: 2px 8px 4px;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font-size: 12px;
   font-weight: 500;
 }

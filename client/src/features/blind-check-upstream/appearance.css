@@ -48,7 +48,7 @@
   min-width: 0;
   min-height: 58px;
   padding: 10px 12px;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font: inherit;
   text-align: center;
   background: transparent;
@@ -74,7 +74,7 @@
 .blind-modern-title h1 { margin: 0; color: var(--yb-text); font-size: 21px; font-weight: 650; line-height: 1.4; }
 .blind-modern-title p { max-width: 260px; margin: 3px 0 0; overflow: hidden; color: var(--yb-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .blind-modern-steps { display: flex; flex-wrap: wrap; gap: 6px; }
-.blind-modern-steps button { display: flex; align-items: center; gap: 9px; padding: 8px 12px; color: var(--yb-text-soft); font: inherit; background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer; text-align: left; }
+.blind-modern-steps button { display: flex; align-items: center; gap: 9px; padding: 8px 12px; color: var(--modern-label, var(--yb-text-soft)); font: inherit; background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer; text-align: left; }
 .blind-modern-steps button:hover:not(:disabled) { background: var(--yb-surface); }
 .blind-modern-steps button[aria-current] { color: var(--yb-text); background: color-mix(in srgb, var(--yb-primary) 10%, var(--yb-surface)); border-color: color-mix(in srgb, var(--yb-primary) 35%, var(--yb-border)); }
 .blind-modern-step-index { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: 0 0 28px; border: 1px solid var(--yb-border); border-radius: 50%; color: var(--yb-primary); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -96,7 +96,7 @@
 .blind-check-page.is-modern.is-preset .blind-check-step-bar { grid-column: 1 / -1; }
 .blind-check-page.is-modern.is-preset .blind-check-step-tabs { flex-direction: column; gap: 6px; padding: 14px 10px; overflow-x: hidden; overflow-y: auto; border: 0; border-right: 1px solid var(--yb-border-soft); border-radius: 0; background: var(--yb-bg); }
 .blind-check-page.is-modern.is-preset .blind-check-step-tab { flex: 0 0 auto; align-items: flex-start; min-height: 64px; padding: 12px; text-align: left; border-radius: 7px; }
-.blind-check-page.is-modern.is-preset .blind-check-step-tab.is-active { border-color: transparent; background: color-mix(in srgb, var(--yb-primary) 12%, var(--yb-bg)); box-shadow: inset 3px 0 var(--yb-primary); }
+.blind-check-page.is-modern.is-preset .blind-check-step-tab.is-active { border-color: transparent; background: color-mix(in srgb, var(--yb-primary) 12%, var(--yb-bg)); box-shadow: none; }
 .blind-check-page.is-modern .blind-check-readonly-note { padding: 10px 12px; font-size: 12px; border-radius: 7px; }
 .blind-check-page.is-modern .blind-check-preset-editor { gap: 26px; }
 .blind-check-page.is-modern .blind-check-preset-section { gap: 10px; }
@@ -123,7 +123,7 @@
 .blind-modern-dropzone strong { color: var(--yb-text); font-size: 18px; }
 .blind-modern-dropzone p { margin: 8px 0 20px; color: var(--yb-text-soft); font-size: 13px; }
 .blind-modern-upload-detail { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 22px 10px; }
-.blind-modern-detail-label { color: var(--yb-text-muted); font-size: 11px; letter-spacing: .08em; }
+.blind-modern-detail-label { color: var(--modern-label, var(--yb-text-muted)); font-size: 11px; letter-spacing: .08em; }
 .blind-modern-upload-detail > strong { max-width: 100%; margin-top: 12px; overflow: hidden; color: var(--yb-text); font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
 .blind-modern-upload-detail > p { color: var(--yb-text-soft); font-size: 12px; }
 .blind-modern-upload-notes { width: 100%; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--yb-border-soft); }
@@ -138,7 +138,9 @@
 .blind-modern-footer-actions { display: flex; gap: 8px; }
 .blind-modern-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 16px; color: var(--yb-text); font: inherit; font-size: 12px; border: 1px solid var(--yb-control-border); border-radius: 7px; background: var(--yb-control-bg); cursor: pointer; }
 .blind-modern-action svg { width: 15px; height: 15px; }
-.blind-modern-action.is-primary { color: #fff; background: var(--yb-primary-deep); border-color: var(--yb-primary); }
+.blind-modern-action.is-primary { color: #fff; background: var(--yb-button-primary-bg); border-color: var(--yb-primary); }
+.blind-modern-action.is-primary:hover:not(:disabled) { background: var(--yb-button-primary-hover-bg); }
+.blind-check-page.is-modern .blind-check-result-note:not(.is-warning) { color: var(--day-link, var(--yb-primary-hover)); }
 .blind-modern-action.is-danger { color: var(--blind-danger-deep); background: transparent; border-color: transparent; }
 .blind-modern-action:disabled { opacity: .45; cursor: not-allowed; }
 .blind-modern-action:hover:not(:disabled) { border-color: var(--yb-primary); }
@@ -146,11 +148,11 @@
 .blind-check-running-copy { display: grid; gap: 10px; min-width: 0; }
 .blind-check-running-visual, .blind-check-running-stages { display: none; }
 .blind-check-running-icon { width: 22px; height: 22px; color: var(--yb-primary); }
-.blind-check-running-time { color: var(--yb-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.blind-check-running-time { color: var(--modern-label, var(--yb-text-muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
 .blind-check-review-failure { display: grid; align-items: start; gap: 3px; }
 .blind-check-review-failure strong { color: inherit; font-size: 13px; }
 .blind-check-review-failure span { min-width: 0; overflow-wrap: anywhere; }
-.blind-check-page.is-modern.is-results .blind-check-running { position: relative; display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: center; width: min(100%, 900px); max-width: none; gap: 24px 30px; padding: 32px; border: 1px solid var(--yb-border-soft); border-radius: 12px; background: color-mix(in srgb, var(--yb-primary) 4%, var(--yb-surface)); box-shadow: 0 18px 48px #0000001a; }
+.blind-check-page.is-modern.is-results .blind-check-running { position: relative; display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: center; width: min(100%, 900px); max-width: none; gap: 24px 30px; padding: 32px; border: 1px solid var(--yb-border-soft); border-radius: 12px; background: color-mix(in srgb, var(--yb-primary) 4%, var(--yb-surface)); box-shadow: 0 18px 48px var(--day-shadow, #0000001a); }
 .blind-check-page.is-modern.is-results .blind-check-running::before { position: absolute; top: 0; left: 24px; width: 92px; height: 2px; content: ''; background: var(--yb-primary); box-shadow: 0 0 18px var(--yb-primary); animation: blind-check-running-scan 2.4s ease-in-out infinite alternate; }
 .blind-check-page.is-modern.is-results .blind-check-running-icon { animation: blind-check-running-spin 2.4s linear infinite; }
 .blind-check-page.is-modern.is-results .blind-check-running .yb-progress-track { height: 7px; }
@@ -235,11 +237,11 @@
 }
 /* 上游语义色在本地没有同名 token，使用暗标专属变量，覆盖 Portal 弹窗。 */
 :root {
-  --blind-danger: #b42318; --blind-danger-deep: #b42318; --blind-danger-soft: #fef3f2; --blind-danger-border: #fecdca;
-  --blind-warning-deep: #875b0b; --blind-warning-soft: #fff8e8; --blind-warning-border: #ecd69d;
-  --blind-success: #167451; --blind-success-soft: #ecf9f2; --blind-success-border: #b6e4cf;
+  --blind-danger: var(--day-danger, #b42318); --blind-danger-deep: var(--day-danger, #b42318); --blind-danger-soft: #fef3f2; --blind-danger-border: #fecdca;
+  --blind-warning-deep: var(--day-warning, #875b0b); --blind-warning-soft: #fff8e8; --blind-warning-border: #ecd69d;
+  --blind-success: var(--day-success, #167451); --blind-success-soft: #ecf9f2; --blind-success-border: #b6e4cf;
 }
-:root[data-ui-theme='dark'], :root[data-ui-appearance='modern'] {
+:root[data-ui-theme='dark'] {
   --blind-danger: #fda29b; --blind-danger-deep: #fda29b; --blind-danger-soft: #35222d; --blind-danger-border: #6c3947;
   --blind-warning-deep: #eac580; --blind-warning-soft: #302b25; --blind-warning-border: #64543b;
   --blind-success: #83d6b1; --blind-success-soft: #1c302e; --blind-success-border: #32594e;

@@ -395,7 +395,7 @@
   place-items: center;
   border-radius: 12px;
   background: var(--yb-card-bg);
-  color: #2174fd;
+  color: var(--day-info, #2174fd);
   font-size: 13px;
   font-weight: 900;
 }
@@ -550,7 +550,7 @@
 
 .official-document-template-meta span {
   padding: 5px 9px;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font-size: 12px;
   font-weight: 700;
   background: var(--yb-control-bg);
@@ -578,7 +578,7 @@
   gap: 6px;
   margin: 0;
   padding-left: 18px;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
   font-size: 14px;
   line-height: 1.65;
 }
@@ -708,7 +708,7 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  color: #2174fd;
+  color: var(--day-info, #2174fd);
   content: counter(official-outline);
   background: var(--yb-card-bg);
   border-radius: 10px;
@@ -757,7 +757,7 @@
 }
 
 .official-document-revision-list small {
-  color: #909399;
+  color: var(--modern-muted, #909399);
 }
 
 .official-document-revision-list .secondary-action {
@@ -823,12 +823,12 @@
 }
 
 .official-document-task small {
-  color: #6b7a90;
+  color: var(--modern-muted, #6b7a90);
   font-size: 12px;
 }
 
 .official-document-task em {
-  color: #2174fd;
+  color: var(--day-info, #2174fd);
   font-size: 13px;
   font-style: normal;
   font-weight: 900;
@@ -900,7 +900,7 @@
 }
 
 .official-document-generate-row span {
-  color: #627089;
+  color: var(--yb-text-soft);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -1140,7 +1140,7 @@
 .official-document-agent-dialog-head { display: grid; gap: 7px; }
 .official-document-agent-dialog-head .section-kicker { font-size: 11px; }
 .official-document-agent-dialog-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.official-document-agent-dialog-steps span { border: 1px solid var(--yb-border); border-radius: 8px; padding: 9px; color: var(--yb-text-soft); background: var(--yb-surface); font-size: 12px; font-weight: 700; text-align: center; }
+.official-document-agent-dialog-steps span { border: 1px solid var(--yb-border); border-radius: 8px; padding: 9px; color: var(--modern-label, var(--yb-text-soft)); background: var(--yb-surface); font-size: 12px; font-weight: 700; text-align: center; }
 .official-document-agent-dialog-note { border-radius: 9px; padding: 10px 12px; background: color-mix(in srgb, var(--yb-primary) 7%, var(--yb-surface)); }
 
 @media (max-width: 760px) {

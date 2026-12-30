@@ -88,7 +88,7 @@
 }
 
 .duplicate-read-error {
-  color: light-dark(#b42318, #ffa39e);
+  color: var(--day-danger, light-dark(#b42318, #ffa39e));
   font-style: normal;
 }
 
@@ -385,12 +385,12 @@
 }
 
 .duplicate-analysis-tab.is-success em {
-  color: #14825b;
+  color: var(--day-success, #14825b);
   background: rgba(20, 130, 91, 0.1);
 }
 
 .duplicate-analysis-tab.is-error em {
-  color: #c33434;
+  color: var(--day-danger, #c33434);
   background: rgba(224, 72, 72, 0.1);
 }
 
@@ -506,7 +506,7 @@
 
 .duplicate-analysis-warning {
   margin: 0;
-  color: #c33434;
+  color: var(--day-danger, #c33434);
   font-size: 13px;
 }
 
@@ -729,7 +729,7 @@
 
 .duplicate-outline-node-tags em {
   padding: 3px 7px;
-  color: #b42318;
+  color: var(--day-danger, #b42318);
   font-size: 11px;
   font-style: normal;
   font-weight: 800;
@@ -776,7 +776,7 @@
 .duplicate-outline-groups article p {
   max-width: none;
   margin: 0;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -914,7 +914,7 @@
   margin-left: 10px;
   padding: 0 10px;
   vertical-align: 1px;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
   font-size: 12px;
   font-weight: 800;
   background: var(--yb-card-bg);
@@ -1076,7 +1076,7 @@
 .duplicate-analysis-content p {
   max-width: 620px;
   margin: 0;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
   line-height: 1.8;
 }
 

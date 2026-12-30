@@ -1,6 +1,6 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useEffect, useState, type ComponentType, type SVGProps } from 'react';
-import { applyUiThemePreference, getStoredUiThemePreference, setStoredUiThemePreference, UI_THEME_CHANGE_EVENT, type UiThemePreference } from '../shared/uiTheme';
+import { getStoredUiThemePreference, setStoredUiThemePreference, UI_THEME_CHANGE_EVENT, type UiThemePreference } from '../shared/uiTheme';
 
 type ThemeIconProps = { 'aria-hidden'?: boolean | 'true' | 'false' };
 
@@ -17,24 +17,13 @@ const themeOptions: Array<{
 ];
 
 function ThemeSwitcher() {
-  const [theme, setTheme] = useState<UiThemePreference>(() => {
-    const preference = getStoredUiThemePreference();
-    applyUiThemePreference(preference);
-    return preference;
-  });
+  const [theme, setTheme] = useState<UiThemePreference>(getStoredUiThemePreference);
 
   useEffect(() => {
-    applyUiThemePreference(theme);
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleSystemChange = () => { if (theme === 'system') applyUiThemePreference('system'); };
     const handlePreferenceChange = (event: Event) => setTheme((event as CustomEvent<UiThemePreference>).detail);
-    media.addEventListener('change', handleSystemChange);
     window.addEventListener(UI_THEME_CHANGE_EVENT, handlePreferenceChange);
-    return () => {
-      media.removeEventListener('change', handleSystemChange);
-      window.removeEventListener(UI_THEME_CHANGE_EVENT, handlePreferenceChange);
-    };
-  }, [theme]);
+    return () => window.removeEventListener(UI_THEME_CHANGE_EVENT, handlePreferenceChange);
+  }, []);
 
   return (
     <div className="theme-switcher" role="radiogroup" aria-label="页面风格切换">
@@ -44,7 +33,7 @@ function ThemeSwitcher() {
             <button
               type="button"
               className={`theme-switcher-button${theme === id ? ' is-active' : ''}`}
-              onClick={() => { setTheme(id); setStoredUiThemePreference(id); }}
+              onClick={() => setStoredUiThemePreference(id)}
               role="radio"
               aria-checked={theme === id}
               aria-label={label}

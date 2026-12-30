@@ -3,5 +3,7 @@
 :root body .markdown-editor .markdown-editor-toolbar { gap:4px; padding:8px 12px; background:var(--yb-control-bg); border-color:var(--yb-border-soft); }
 :root body .markdown-editor .markdown-editor-toolbar button { min-width:32px; min-height:32px; border-radius:4px; }
 :root body .markdown-editor .markdown-editor-textarea { box-sizing:border-box; color:var(--yb-text); background:var(--yb-surface); }
+/* 长稿仍完整绑定，键盘聚焦时无需等待观察器回调。 */
+.markdown-editor-textarea[data-waiting-layout]:not(:focus) { content-visibility:hidden; }
 :root body .markdown-editor .markdown-editor-textarea:disabled { color:var(--yb-text-muted); background:var(--yb-control-bg); }
 :root body .markdown-editor :is(button,textarea):focus-visible { outline:2px solid var(--yb-primary); outline-offset:-2px; }

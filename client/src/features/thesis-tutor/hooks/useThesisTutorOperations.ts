@@ -35,7 +35,6 @@ interface UseThesisTutorOperationsOptions {
   userInput: string;
   sourceText: string;
   draft: string;
-  result: string;
   panelResults: ThesisTutorState['panelResults'];
   completedPanels: ThesisTutorPanel[];
   draftingPreflight: ThesisTutorDraftingPreflight;
@@ -53,7 +52,7 @@ interface UseThesisTutorOperationsOptions {
   activeCheckId: string;
   activeCheck: ThesisTutorCheckItem | null;
   setState: Dispatch<SetStateAction<ThesisTutorState | null>>;
-  setDraft: Dispatch<SetStateAction<string>>;
+  setDraft: (draft: string) => void;
   setSourceText: Dispatch<SetStateAction<string>>;
   setSaving: Dispatch<SetStateAction<boolean>>;
   setExportProgress: Dispatch<SetStateAction<WordExportProgressEvent | null>>;
@@ -71,7 +70,6 @@ export function useThesisTutorOperations({
   userInput,
   sourceText,
   draft,
-  result,
   panelResults,
   completedPanels,
   draftingPreflight,
@@ -237,7 +235,7 @@ export function useThesisTutorOperations({
         id: `thesis-result-${activePanel}`,
         title: panel.resultTitle,
         description: panel.resultHelp,
-        content: result,
+        content: draft,
       },
     ];
 
@@ -280,7 +278,7 @@ export function useThesisTutorOperations({
 
   async function exportWord() {
     if (exportLock.current) return;
-    if (!result.trim()) {
+    if (!draft.trim()) {
       showToast('请先生成或填写结果内容', 'info');
       return;
     }
@@ -315,7 +313,7 @@ export function useThesisTutorOperations({
 
   async function copyResult() {
     try {
-      await navigator.clipboard.writeText(result);
+      await navigator.clipboard.writeText(draft);
       showToast('论文导师结果已复制', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '复制失败', 'error');

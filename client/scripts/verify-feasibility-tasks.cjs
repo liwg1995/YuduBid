@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { createFeasibilityReportTaskService, assertReviewPreservesProtectedContent } = require('../electron/services/feasibilityReportTaskService.cjs');
+const { createFeasibilityReportTaskService, normalizeOutline, assertReviewPreservesProtectedContent } = require('../electron/services/feasibilityReportTaskService.cjs');
 
 const projectId = 'fr-verification';
 let state = {
@@ -15,8 +15,7 @@ const store = {
   readCombinedSourceMarkdown: () => '# 资料：项目建议书\n\n建设验证设施。',
   saveTask: ({ type, task }) => { state = { ...state, [fields[type]]: structuredClone(task) }; return structuredClone(state); },
   saveAnalysis: ({ markdown }) => { state.analysisMarkdown = markdown; state.outlineData = null; state.keyParametersMarkdown = ''; return structuredClone(state); },
-  saveOutlineConfig: (payload) => { state.outlineTemplate = payload.outlineTemplate; state.targetWords = payload.targetWords; state.referenceDocumentIds = payload.referenceDocumentIds; state.outlineData = null; state.keyParametersMarkdown = ''; return structuredClone(state); },
-  saveOutline: ({ outlineData }) => { state.outlineData = structuredClone(outlineData); state.keyParametersMarkdown = ''; return structuredClone(state); },
+  saveOutline: ({ outlineData }, config) => { Object.assign(state, config); state.outlineData = structuredClone(outlineData); state.keyParametersMarkdown = ''; return structuredClone(state); },
   saveKeyParameters: ({ markdown }) => { state.keyParametersMarkdown = markdown; return structuredClone(state); },
   saveContentSection: ({ nodeId, status, error }) => { state.contentSections[nodeId] = { nodeId, status, error, updatedAt: new Date().toISOString() }; return structuredClone(state); },
   saveGeneratedChapterContent: ({ nodeId, content }) => {
@@ -76,10 +75,21 @@ async function waitFor(field) {
 (async () => {
   assert.doesNotThrow(() => assertReviewPreservesProtectedContent('投资 100 万元。\n\n```mermaid\nflowchart LR\nA-->B\n```', '项目投资为 100 万元。\n\n```mermaid\nflowchart LR\nA-->B\n```'));
   assert.throws(() => assertReviewPreservesProtectedContent('投资 100 万元。', '投资 120 万元。'), /数字参数/);
+  const refs = { items: [{ id: 'doc::1' }] };
+  const normalized = normalizeOutline({ outline: [
+    { id: 'fr-node-1', title: '总论', children: [{ title: '项目概况' }, { id: 'a.b', title: '目标' }] },
+    { id: 'fr-node-2', title: '实施方案', children: [{ id: 'a-b', title: '进度' }, { id: 'fr-node-1', title: '验收', knowledge_item_ids: ['doc::1'] }] },
+  ] }, refs);
+  const ids = normalized.outline.flatMap(node => [node.id, ...node.children.map(child => child.id)]);
+  assert.deepEqual(ids, ['fr-node-1', 'fr-node-3', 'a-b', 'fr-node-2', 'fr-node-4', 'fr-node-5']);
+  assert.deepEqual(normalizeOutline(normalized, refs), normalized);
+  assert.throws(() => normalizeOutline({ outline: [{ title: '总论', knowledge_item_ids: ['doc::2'] }] }, refs), /知识条目/);
+  assert.throws(() => normalizeOutline({ outline: [{ title: '一', children: [{ title: '二', children: [{ title: '三', children: [{ title: '四' }] }] }] }] }), /三级/);
   service.startAnalysis({ projectId }); await waitFor('analysisTask');
   assert.match(state.analysisMarkdown, /材料事实/);
   service.startOutline({ projectId, outlineTemplate: 'government', targetWords: 36000, referenceDocumentIds: [] }); await waitFor('outlineTask');
   assert.equal(state.outlineData.outline[0].children[0].title, '项目概况');
+  assert.equal(state.targetWords, 36000);
   service.startOutlineAdjustment({ projectId, instruction: '调整总论标题' }); await waitFor('outlineAdjustmentTask');
   assert.equal(state.outlineData.outline[0].title, '调整后的总论');
   service.startParameters({ projectId }); await waitFor('parametersTask');

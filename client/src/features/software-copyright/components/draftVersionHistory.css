@@ -17,10 +17,8 @@
 :root .software-copyright-version-diff > div > span,
 :root .software-copyright-version-note { border-color:var(--yb-border-soft); }
 :root .software-copyright-version-diff > div > span { color:var(--yb-text-soft); }
-:root[data-ui-theme="dark"] .software-copyright-version-diff > div.is-add,
-:root[data-ui-appearance="modern"] .software-copyright-version-diff > div.is-add { color:#adf0cb; background:#193d30; }
-:root[data-ui-theme="dark"] .software-copyright-version-diff > div.is-remove,
-:root[data-ui-appearance="modern"] .software-copyright-version-diff > div.is-remove { color:#ffc0c7; background:#492735; }
+:root[data-ui-theme="dark"] .software-copyright-version-diff > div.is-add { color:#adf0cb; background:#193d30; }
+:root[data-ui-theme="dark"] .software-copyright-version-diff > div.is-remove { color:#ffc0c7; background:#492735; }
 :root .software-copyright-version-dialog { color:var(--yb-text); background:var(--yb-surface); border-color:var(--yb-border); max-height:calc(100dvh - 40px); overflow-y:auto; }
 :root .software-copyright-version-dialog > p { color:var(--yb-text-soft); font-size:14px; line-height:22px; overflow-wrap:anywhere; }
 :root .software-copyright-version-dialog .software-copyright-dialog-actions { flex-wrap:wrap; }

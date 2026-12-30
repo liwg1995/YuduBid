@@ -6,7 +6,7 @@ export function isCurrentWordExportEvent(event: WordExportProgressEvent, request
 }
 
 /** 取消由调用方处理；未抛异常的失败返回也必须按失败展示。 */
-export function requireWordExportSuccess(result: WordExportResult) {
+export function requireWordExportSuccess(result: WordExportResult | undefined): asserts result is WordExportResult {
   if (!result?.success) throw new Error(result?.message || '导出未完成，请重试。');
 }
 

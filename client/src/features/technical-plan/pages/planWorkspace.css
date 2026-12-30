@@ -119,7 +119,7 @@
 .technical-workbench :is(.outline-count-summary,.outline-count-detail) {
   display: block;
   max-width: 100%;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font-variant-numeric: tabular-nums;
 }
 .technical-workbench .outline-count-summary { margin-top: 3px; font-size: 12px; line-height: 18px; }

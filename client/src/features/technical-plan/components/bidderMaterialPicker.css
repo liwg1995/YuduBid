@@ -27,5 +27,5 @@
 .bidder-material-list input { flex: none; margin-top: 4px; }
 .bidder-material-list small { display: block; color: var(--yb-text-muted, inherit); font-size: 13px; }
 .bidder-material-list em, .bidder-material-row [role=alert] { color: var(--yb-danger, #c74a42); font-style: normal; }
-:root[data-ui-appearance='modern'] .bidder-material-list em { color: #ffa39e; }
+:root[data-ui-appearance='modern'] .bidder-material-list em { color: var(--day-danger, #ffa39e); }
 .bidder-material-dialog .app-dialog-actions > :first-child { margin-right: auto; }

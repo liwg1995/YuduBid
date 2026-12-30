@@ -19,7 +19,7 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--yb-text-soft);
+  color: var(--modern-label, var(--yb-text-soft));
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -205,7 +205,7 @@ label.business-bid-form-option,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
-  color: var(--yb-text-soft);
+  color: var(--modern-reading, var(--yb-text-soft));
 }
 
 .business-bid-form-selection h3 { overflow-wrap: anywhere; }
@@ -215,7 +215,7 @@ label.business-bid-form-option,
 }
 
 .business-bid-draft-editor { display: grid; gap: 8px; margin-top: 16px; }
-.business-bid-draft-editor span { color: var(--yb-text-soft); }
+.business-bid-draft-editor span { color: var(--modern-label, var(--yb-text-soft)); }
 .business-bid-draft-editor textarea {
   width: 100%; min-height: 280px; resize: vertical; padding: 12px;
   color: var(--yb-text); background: var(--yb-control-bg);

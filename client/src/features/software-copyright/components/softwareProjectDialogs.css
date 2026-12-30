@@ -5,5 +5,5 @@
 :root body .software-copyright-project-editor .software-copyright-dialog-actions { flex-wrap:wrap; gap:8px; }
 :root body .software-copyright-project-editor .software-copyright-project-editor-fields { min-width:0; }
 :root body .software-copyright-project-editor .software-copyright-project-editor-fields input { box-sizing:border-box; min-width:0; color:var(--yb-text); background:var(--yb-control-bg); border-color:var(--yb-control-border); }
-:root body .software-copyright-project-editor .software-copyright-project-editor-fields :is(label,span) { color:var(--yb-text-soft); font-size:14px; line-height:22px; }
+:root body .software-copyright-project-editor .software-copyright-project-editor-fields :is(label,span) { color:var(--modern-label, var(--yb-text-soft)); font-size:14px; line-height:22px; }
 :root body .software-copyright-project-editor .software-copyright-delete-warning { color:var(--yb-text-soft); background:var(--yb-control-bg); border-color:var(--yb-border); overflow-wrap:anywhere; }

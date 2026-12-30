@@ -3,7 +3,7 @@ import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import * as Dialog from '@radix-ui/react-dialog';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { MarkdownEditor, MarkdownRenderer } from '../../../shared/ui';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import { toChineseErrorMessage } from '../../../shared/utils/userFacingError';
@@ -145,10 +145,10 @@ function PatentHintIcon({ label, hint }: { label: string; hint: string }) {
   );
 }
 
-function PatentFieldLabel({ label, hint }: { label: string; hint: string }) {
+function PatentFieldLabel({ label, hint, htmlFor }: { label: string; hint: string; htmlFor?: string }) {
   return (
     <span className="patent-field-label">
-      <span>{label}</span>
+      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
       <PatentHintIcon label={label} hint={hint} />
     </span>
   );
@@ -348,7 +348,7 @@ export function PatentHero({
         {showHeroProgress && (
           <div className={`patent-task-progress patent-hero-progress${task?.status === 'error' ? ' is-error' : task?.status === 'success' ? ' is-success' : ''}`} role="status" aria-live="polite">
             <BusinessTaskProgress label={heroProgressMessage} percent={isHeroTask ? task?.progress : undefined} status={heroTaskError ? 'exception' : heroTaskPaused ? 'paused' : heroTaskStopped ? 'stopped' : 'active'} />
-            {heroLatestLog && heroLatestLog !== heroProgressMessage && <p>{heroLatestLog}</p>}
+            {heroLatestLog && heroLatestLog !== heroProgressMessage && <p title={heroLatestLog}>{heroLatestLog}</p>}
             {enableMiningActions && isHeroTask && (
               <div className="patent-task-controls">
                 {heroTaskRunning && <button type="button" onClick={onPauseMining}>暂停</button>}
@@ -404,6 +404,7 @@ export function PatentCasePanel({
   onSelectProject,
   onStartMining,
 }: PatentCasePanelProps) {
+  const fieldId = useId();
   return (
     <section className="demo-panel patent-case-panel">
       <div className="demo-panel-head">
@@ -421,10 +422,11 @@ export function PatentCasePanel({
       </div>
       <div className="patent-case-form">
         <WorkspaceFormSection title="技术信息">
-          <label className="patent-case-name-field">
-            <PatentFieldLabel label="专利名称" hint="用于交底书标题和导出文件名。可以直接采用主专利点名称，也可以人工调整。" />
+          <div className="yb-workspace-form-field patent-case-name-field">
+            <PatentFieldLabel htmlFor={`${fieldId}-caseName`} label="专利名称" hint="用于交底书标题和导出文件名。可以直接采用主专利点名称，也可以人工调整。" />
             <span className="patent-case-name-control">
               <input
+                id={`${fieldId}-caseName`}
                 value={caseInfo.caseName}
                 onChange={(event) => onCaseInfoChange({ caseName: event.target.value })}
               />
@@ -435,21 +437,22 @@ export function PatentCasePanel({
               )}
             </span>
             <small>主专利点决定技术内容，专利名称用于成稿标题，两者可保持一致。</small>
-          </label>
-          <label className="is-wide">
-            <PatentFieldLabel label="技术主题" hint="例如：投标文件合规性自动检查" />
+          </div>
+          <div className="yb-workspace-form-field is-wide">
+            <PatentFieldLabel htmlFor={`${fieldId}-topic`} label="技术主题" hint="例如：投标文件合规性自动检查" />
             <span className="patent-case-name-control patent-topic-control">
-              <input value={caseInfo.topic} onChange={(event) => onCaseInfoChange({ topic: event.target.value })} />
+              <input id={`${fieldId}-topic`} value={caseInfo.topic} onChange={(event) => onCaseInfoChange({ topic: event.target.value })} />
               <button type="button" onClick={onGenerateTopic} disabled={generatingTopic || loading}>
                 {generatingTopic ? '生成中…' : 'AI 生成'}
               </button>
             </span>
-          </label>
+          </div>
         </WorkspaceFormSection>
         <WorkspaceFormSection title="申请与保护形式" className="patent-protection-section">
-          <label>
-            <PatentFieldLabel label="申请类型" hint="发明、实用新型和外观设计是申请类型；方法、系统、装置属于权利要求保护形态。" />
+          <div className="yb-workspace-form-field">
+            <PatentFieldLabel htmlFor={`${fieldId}-applicationType`} label="申请类型" hint="发明、实用新型和外观设计是申请类型；方法、系统、装置属于权利要求保护形态。" />
             <select
+              id={`${fieldId}-applicationType`}
               value={caseInfo.applicationType}
               onChange={(event) => onCaseInfoChange({ applicationType: event.target.value as PatentApplicationType })}
             >
@@ -458,7 +461,7 @@ export function PatentCasePanel({
               <option value="design">外观设计</option>
               <option value="unknown">暂不确定（按发明分析）</option>
             </select>
-          </label>
+          </div>
           <fieldset className="patent-claim-form-field">
             <legend><PatentFieldLabel label="权利要求形态" hint="可多选。发明通常可组合方法、系统和存储介质；实用新型通常选择装置。" /></legend>
             <div className="patent-claim-options">
@@ -483,27 +486,30 @@ export function PatentCasePanel({
           </fieldset>
         </WorkspaceFormSection>
         <WorkspaceFormSection title="联系信息" className="patent-contact-section" description="用于交底材料，保存在本机案件中。">
-          <label>
-            <PatentFieldLabel label="联系人" hint="填写技术联系人姓名，便于导出的交底书保留案件联系信息。" />
+          <div className="yb-workspace-form-field">
+            <PatentFieldLabel htmlFor={`${fieldId}-contact-name`} label="联系人" hint="填写技术联系人姓名，便于导出的交底书保留案件联系信息。" />
             <input
+              id={`${fieldId}-contact-name`}
               value={caseInfo.contact.name}
               onChange={(event) => onCaseInfoChange({ contact: { name: event.target.value } })}
             />
-          </label>
-          <label>
-            <PatentFieldLabel label="联系电话" hint="填写技术联系人的电话；仅保存到本机专利案件状态中。" />
+          </div>
+          <div className="yb-workspace-form-field">
+            <PatentFieldLabel htmlFor={`${fieldId}-contact-phone`} label="联系电话" hint="填写技术联系人的电话；仅保存到本机专利案件状态中。" />
             <input
+              id={`${fieldId}-contact-phone`}
               value={caseInfo.contact.phone}
               onChange={(event) => onCaseInfoChange({ contact: { phone: event.target.value } })}
             />
-          </label>
-          <label>
-            <PatentFieldLabel label="联系邮箱" hint="填写技术联系人邮箱；生成交底书时会作为联系人信息引用。" />
+          </div>
+          <div className="yb-workspace-form-field">
+            <PatentFieldLabel htmlFor={`${fieldId}-contact-email`} label="联系邮箱" hint="填写技术联系人邮箱；生成交底书时会作为联系人信息引用。" />
             <input
+              id={`${fieldId}-contact-email`}
               value={caseInfo.contact.email}
               onChange={(event) => onCaseInfoChange({ contact: { email: event.target.value } })}
             />
-          </label>
+          </div>
         </WorkspaceFormSection>
         <div className="patent-case-actions">
           <div className="patent-case-actions-left">
@@ -897,9 +903,10 @@ export function PatentDraftPanel({
   const showDraftProgress = !showExportProgress
     && task?.type === 'patent-disclosure'
     && (task.status === 'running' || task.status === 'error');
-  const draftProgress = Math.min(100, Math.max(0, Number(task?.progress || 0)));
   const latestDraftLog = task?.logs?.filter(Boolean).at(-1);
-  const wordExportProgress = Math.min(100, Math.max(0, Number(exportProgress.progress || 0)));
+  const draftMessage = task?.status === 'error'
+    ? toChineseErrorMessage(task.error || task.message || '交底书生成失败')
+    : task?.message || '正在生成技术交底书草稿...';
 
   return (
     <section className="demo-panel patent-draft-panel">
@@ -953,14 +960,12 @@ export function PatentDraftPanel({
       )}
       {exportMessage && !showExportProgress && <p className="patent-export-message">{exportMessage}</p>}
       {showExportProgress && (
-        <div className={`patent-task-progress patent-export-progress${exportProgress.error ? ' is-error' : ''}`} role="status" aria-live="polite">
-          <div className="patent-task-progress-head">
-            <strong>{exportProgress.error ? toChineseErrorMessage(exportProgress.error) : exportProgress.message || '正在导出 Word...'}</strong>
-            <span>{wordExportProgress}%</span>
-          </div>
-          <div className="patent-task-progress-track" aria-label="Word 导出进度">
-            <span style={{ width: `${wordExportProgress}%` }} />
-          </div>
+        <div className={`patent-task-progress patent-export-progress${exportProgress.error ? ' is-error' : exportingWord ? '' : ' is-success'}`} role="status" aria-live="polite">
+          <BusinessTaskProgress
+            label={exportProgress.error ? toChineseErrorMessage(exportProgress.error) : exportProgress.message || '正在导出 Word...'}
+            percent={exportProgress.progress}
+            status={exportProgress.error ? 'exception' : exportingWord ? 'active' : 'success'}
+          />
           {exportProgress.warnings.length > 0 && (
             <div className="patent-export-warnings">
               {exportProgress.warnings.slice(0, 3).map((warning) => <p key={warning}>{warning}</p>)}
@@ -978,15 +983,9 @@ export function PatentDraftPanel({
         </div>
       )}
       {showDraftProgress && (
-        <div className={`patent-task-progress${task?.status === 'error' ? ' is-error' : task?.status === 'success' ? ' is-success' : ''}`} role="status" aria-live="polite">
-          <div className="patent-task-progress-head">
-            <strong>{task?.message || '正在生成技术交底书草稿...'}</strong>
-            <span>{draftProgress}%</span>
-          </div>
-          <div className="patent-task-progress-track" aria-label="交底书生成进度">
-            <span style={{ width: `${draftProgress}%` }} />
-          </div>
-          {latestDraftLog && <p>{task?.status === 'error' ? toChineseErrorMessage(task.error || latestDraftLog) : latestDraftLog}</p>}
+        <div className={`patent-task-progress${task.status === 'error' ? ' is-error' : ''}`} role="status" aria-live="polite">
+          <BusinessTaskProgress label={draftMessage} percent={task.progress} status={task.status === 'error' ? 'exception' : 'active'} />
+          {latestDraftLog && latestDraftLog !== draftMessage && <p>{latestDraftLog}</p>}
         </div>
       )}
       {draftFile ? (

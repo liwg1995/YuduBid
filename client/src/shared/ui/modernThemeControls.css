@@ -1,0 +1,118 @@
+.modern-topbar > .modern-theme-toggle {
+  display: grid;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--yb-text);
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+.modern-topbar > .modern-theme-toggle:hover {
+  color: var(--yb-primary);
+}
+
+/* 只在手动切换启象日夜配色时分离图标，整页铺开时按钮仍能独立转动。 */
+:root:active-view-transition-type(modern-theme) {
+  &[data-revealing-theme] { view-transition-name: none; }
+  & .modern-topbar > .modern-theme-toggle svg { view-transition-name: modern-theme-icon; }
+  &::view-transition { pointer-events: none; }
+  &::view-transition-group(*) { animation: none; }
+  &::view-transition-old(root),
+  &::view-transition-old(modern-theme-icon),
+  &::view-transition-new(modern-theme-icon) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  &::view-transition-old(root) {
+    animation: modern-theme-reveal 340ms cubic-bezier(.32, 0, .24, 1) both;
+  }
+  &::view-transition-old(modern-theme-icon) {
+    animation: modern-theme-icon-out 120ms ease-in both;
+  }
+  &::view-transition-new(modern-theme-icon) {
+    animation: modern-theme-icon-in 250ms 80ms cubic-bezier(.2, .75, .25, 1) both;
+  }
+}
+
+@keyframes modern-theme-reveal {
+  /* 百分比半径以窗口对角线除以 √2 为基准，从右上角开始揭开旧配色。 */
+  from { clip-path: circle(142% at left bottom); }
+  to { clip-path: circle(0% at left bottom); }
+}
+
+@keyframes modern-theme-icon-out {
+  to { opacity: 0; transform: rotate(-55deg) scale(.55); }
+}
+
+@keyframes modern-theme-icon-in {
+  from { opacity: 0; transform: rotate(55deg) scale(.55); }
+  75% { opacity: 1; transform: rotate(-4deg) scale(1.06); }
+  to { opacity: 1; transform: none; }
+}
+
+.appearance-theme-setting.modern-theme-setting {
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+}
+
+.modern-theme-setting > .modern-theme-options {
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--yb-control-border);
+  border-radius: 8px;
+  background: var(--yb-bg);
+}
+
+.modern-theme-options label {
+  position: relative;
+  cursor: pointer;
+}
+
+.modern-theme-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.modern-theme-options label > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 5px;
+  color: var(--modern-label, var(--yb-text-soft));
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.modern-theme-options label:hover > span { color: var(--yb-text); }
+.modern-theme-options input:checked + span {
+  color: var(--yb-primary);
+  background: color-mix(in srgb, var(--yb-primary) 12%, var(--yb-surface));
+  font-weight: 600;
+}
+
+.modern-theme-options input:focus-visible + span,
+.modern-topbar > .modern-theme-toggle:focus-visible {
+  outline: 2px solid var(--yb-primary);
+  outline-offset: 2px;
+}
+
+@container modern-work-area (max-width: 470px) {
+  .modern-theme-options label > span { padding-inline: 7px; }
+  .modern-theme-options svg { display: none; }
+}

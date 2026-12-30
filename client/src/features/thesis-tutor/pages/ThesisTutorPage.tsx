@@ -1,7 +1,7 @@
 import WorkspaceLoading from '../../../shared/ui/WorkspaceLoading';
 import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
 import type { AgentHostStatus, AgentRunResult } from '../../../shared/types/ipc';
 import type { SectionId } from '../../../shared/types/navigation';
 import { useToast } from '../../../shared/ui/ToastProvider';
@@ -37,8 +37,8 @@ import type {
 export type ThesisTutorInitialPanel = ThesisTutorPanel;
 
 interface ThesisTutorPageProps {
-  initialPanel?: ThesisTutorInitialPanel;
-  onNavigate?: (section: SectionId) => void;
+  activePanel: ThesisTutorPanel;
+  onNavigate: (section: SectionId) => void;
 }
 
 import {
@@ -55,17 +55,28 @@ import {
   referenceEnabledPanels,
 } from '../model/thesisTutorPageModel';
 
-function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutorPageProps) {
+interface PanelEdit {
+  input?: string;
+  draft?: string;
+}
+
+function ThesisTutorPage({ activePanel, onNavigate }: ThesisTutorPageProps) {
   const { showToast } = useToast();
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const hasScrolled = useRef(false);
   const supportWorkspaceRef = useRef<HTMLDetailsElement | null>(null);
   const referenceWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<ThesisTutorState | null>(null);
   const [profile, setProfile] = useState<ThesisTutorProfile>(defaultProfile);
-  const [activePanel, setActivePanel] = useState<ThesisTutorPanel>(initialPanel);
-  const [userInput, setUserInput] = useState('');
+  // 左侧导航和页内阶段以同一路由为准，未保存的输入只在当前工作区内按阶段暂存。
+  const [panelEdits, setPanelEdits] = useState<Partial<Record<ThesisTutorPanel, PanelEdit>>>({});
+  function editPanel(id: ThesisTutorPanel, edit: PanelEdit) {
+    setPanelEdits(current => ({ ...current, [id]: { ...current[id], ...edit } }));
+  }
+  const setDraft = (draft: string) => editPanel(activePanel, { draft });
+  const setUserInput = (input: string) => editPanel(activePanel, { input });
+  const resetPanelEdits = () => setPanelEdits({});
   const [sourceText, setSourceText] = useState('');
-  const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [agentStatus, setAgentStatus] = useState<AgentHostStatus | null>(null);
   const [agentRun, setAgentRun] = useState<AgentRunResult | null>(null);
@@ -141,13 +152,10 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
     finishOperationProgress,
     clearAll,
   } = useThesisTutorLifecycle({
-    initialPanel,
     setState,
     setProfile,
-    setActivePanel,
     setSourceText,
-    setDraft,
-    setUserInput,
+    resetPanelEdits,
     setSaving,
     syncWorkspaces,
     resetWorkspaces,
@@ -163,8 +171,20 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
   const isRunning = task?.status === 'running';
   const profileLocked = Boolean(state?.profileLocked);
   const taskProgress = Math.max(0, Math.min(100, Number(task?.progress || 0)));
-  const result = draft || state?.latestResult || '';
   const panelResults = state?.panelResults || {};
+  const saved = panelResults[activePanel];
+  const userInput = panelEdits[activePanel]?.input ?? saved?.input ?? '';
+  // 老版本工作区可能只有一份工作稿。其他阶段不能套用最后一次生成的正文。
+  const legacyDraft = state?.activePanel === activePanel && !Object.keys(panelResults).length
+    ? state.draft || state.latestResult : '';
+  const chapterDraft = activePanel === 'drafting' || activePanel === 'writing' ? activeChapter?.draft : '';
+  const draft = panelEdits[activePanel]?.draft ?? (saved?.content || legacyDraft || chapterDraft || '');
+
+  useLayoutEffect(() => {
+    // 已在顶部时写 scrollTop 也会强制浏览器立即排版长稿。
+    if (hasScrolled.current && mainScrollRef.current) mainScrollRef.current.scrollTop = 0;
+    setProfilePanelExpanded(false);
+  }, [activePanel]);
   const completedPanels = panelOrder.filter((item) => Boolean(panelResults[item]?.content));
   const priorResultCount = panelOrder
     .filter((item) => item !== activePanel && Boolean(panelResults[item]?.content))
@@ -293,7 +313,6 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
     userInput,
     sourceText,
     draft,
-    result,
     panelResults,
     completedPanels,
     draftingPreflight,
@@ -435,7 +454,6 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
     }
     if (activePanel !== nextPanel) {
       switchPanel(nextPanel);
-      setAgentContinuousCycle((cycle) => cycle + 1);
       return;
     }
     agentContinuousLaunchingRef.current = true;
@@ -454,13 +472,11 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
   const { exportWorkspace, exportProjectPackage, importWorkspace } = useThesisTutorProjectIO({
     setState,
     setProfile,
-    setActivePanel,
     setSourceText,
-    setDraft,
-    setUserInput,
+    resetPanelEdits,
     setSaving,
     syncWorkspaces,
-    navigateToPanel: (nextPanel) => onNavigate?.(panelCopy[nextPanel].section),
+    navigateToPanel: switchPanel,
     startOperationProgress,
     finishOperationProgress,
     showToast,
@@ -469,10 +485,10 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
   const { restoreHistoryItem, renameHistoryItem, toggleHistoryImportant, removeHistoryItem } = useThesisTutorHistory({
     state,
     setState,
-    setDraft,
-    setActivePanel,
-    setUserInput,
-    navigateToPanel: (nextPanel) => onNavigate?.(panelCopy[nextPanel].section),
+    restorePanel: item => {
+      editPanel(item.panel, { draft: item.content, input: item.input || '' });
+      switchPanel(item.panel);
+    },
     showToast,
   });
 
@@ -504,7 +520,7 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
     profile,
     profileLocked,
     sourceText,
-    result,
+    result: draft,
     importedSourceFileName: state?.importedSourceFileName,
     chapters,
     activeChapter,
@@ -514,7 +530,7 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
     setState,
     setProfile,
     setSourceText,
-    setUserInput,
+    setPanelInput: (id, input) => editPanel(id, { input }),
     setSaving,
     setChapters,
     setActiveChapterId,
@@ -611,27 +627,13 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
   }
 
   function switchPanel(nextPanel: ThesisTutorPanel) {
-    setActivePanel(nextPanel);
-    setProfilePanelExpanded(false);
-    const nextResult = panelResults[nextPanel];
-    if (nextResult?.content) {
-      setDraft(nextResult.content);
-      setUserInput(nextResult.input || '');
-    } else if ((nextPanel === 'drafting' || nextPanel === 'writing') && activeChapter?.draft) {
-      setDraft(activeChapter.draft);
-      setUserInput('');
-    } else {
-      setDraft('');
-      setUserInput('');
-    }
-    onNavigate?.(panelCopy[nextPanel].section);
+    if (activePanel !== nextPanel) onNavigate(panelCopy[nextPanel].section);
   }
 
   function startDiagnosisTemplate() {
-    setActivePanel('diagnosis');
     setProfilePanelExpanded(false);
-    setUserInput('我是（学位/专业），目前处在（没方向/有方向/已定题/写作中）阶段，距离开题或答辩还有（时间），主要卡点是（选题/文献/方法/写作/格式）。请先帮我做启动诊断。');
-    onNavigate?.(panelCopy.diagnosis.section);
+    editPanel('diagnosis', { input: '我是（学位/专业），目前处在（没方向/有方向/已定题/写作中）阶段，距离开题或答辩还有（时间），主要卡点是（选题/文献/方法/写作/格式）。请先帮我做启动诊断。' });
+    switchPanel('diagnosis');
     showToast('已填入启动诊断模板，请按你的情况改一下再生成', 'success');
   }
 
@@ -649,21 +651,20 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
       showToast('请先选择至少一个图形模板', 'info');
       return;
     }
-    setActivePanel('charts');
     setProfilePanelExpanded(false);
-    setUserInput([
+    const input = [
       `请基于论文档案和下方 ${selectedTemplates.length} 个图形模板，生成一组论文图表。`,
       '要求每个图都输出 Mermaid 代码块、图名图注、适用章节、节点解释和可修改项；未核验关系请标注“待核验”。',
       '',
       selectedTemplates.map((template, index) => `${index + 1}. ${template.title}：${template.description}`).join('\n'),
-    ].join('\n'));
+    ].join('\n');
     setSourceText((current) => {
       const currentText = current.trim();
       const nextText = selectedTemplates.map((template) => `## ${template.title}\n${template.sourceText.trim()}`).join('\n\n---\n\n');
       return currentText ? `${currentText}\n\n---\n\n${nextText}` : nextText;
     });
-    setDraft(selectedTemplates.map((template) => template.draft).join('\n\n---\n\n'));
-    onNavigate?.(panelCopy.charts.section);
+    editPanel('charts', { input, draft: selectedTemplates.map((template) => template.draft).join('\n\n---\n\n') });
+    switchPanel('charts');
     showToast(`已填入 ${selectedTemplates.length} 个图形模板，可直接编辑 Mermaid 或点击生成优化`, 'success');
   }
 
@@ -674,7 +675,12 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
   }
 
   return (
-    <div className={`thesis-tutor-page${getStoredUiAppearance() === 'modern' ? ' modern-thesis-tutor' : ''}`} ref={mainScrollRef} onWheelCapture={handleMainWheelCapture}>
+    <div
+      className={`thesis-tutor-page${getStoredUiAppearance() === 'modern' ? ' modern-thesis-tutor' : ''}`}
+      ref={mainScrollRef}
+      onScroll={event => { hasScrolled.current = event.currentTarget.scrollTop > 0; }}
+      onWheelCapture={handleMainWheelCapture}
+    >
       <ThesisTutorHeader
         panel={panel}
         saving={saving}
@@ -726,7 +732,7 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
         isFirstRun={isFirstRun}
         saving={saving}
         isRunning={isRunning}
-        navigateToSettings={() => onNavigate?.('settings')}
+        navigateToSettings={() => onNavigate('settings')}
         startDiagnosisTemplate={startDiagnosisTemplate}
         importSource={importSource}
         generate={generate}
@@ -884,7 +890,6 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
             activePanel={activePanel}
             panel={panel}
             nextPanel={nextPanel}
-            result={result}
             draft={draft}
             references={references}
             nextActionLabel={nextActionLabel}
@@ -926,7 +931,7 @@ function ThesisTutorPage({ initialPanel = 'diagnosis', onNavigate }: ThesisTutor
           filteredHistory={filteredHistory}
           historyPanelFilter={historyPanelFilter}
           historyImportantOnly={historyImportantOnly}
-          navigateToDiagnosis={() => onNavigate?.('thesis-diagnosis')}
+          navigateToDiagnosis={() => switchPanel('diagnosis')}
           switchPanel={switchPanel}
           setHistoryPanelFilter={setHistoryPanelFilter}
           toggleHistoryImportantOnly={() => setHistoryImportantOnly((value) => !value)}

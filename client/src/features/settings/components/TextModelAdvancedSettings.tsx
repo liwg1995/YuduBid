@@ -2,10 +2,10 @@ import { ChevronDownIcon, ChevronRightIcon } from '@radix-ui/react-icons';
 import { useId, useState } from 'react';
 import AppSwitch from '../../../shared/ui/AppSwitch';
 import InlineSpinner from '../../../shared/ui/InlineSpinner';
-import type { TextModelConfig } from '../../../shared/types/config';
+import type { TextModelConfig, TextModelPresetConfig } from '../../../shared/types/config';
 
 interface Props {
-  model: TextModelConfig;
+  model: TextModelPresetConfig;
   reasoningEfforts: string[];
   loading: boolean;
   onFill: () => void;
@@ -15,13 +15,15 @@ interface Props {
 const numericParameters = [
   { key: 'context_length_limit', label: '上下文上限', unit: 'Token', min: 0 },
   { key: 'output_token_limit', label: '输出上限', unit: 'Token', min: 0 },
-  { key: 'concurrency_limit', label: '并发上限', unit: '', min: 1, max: 100 },
+  { key: 'concurrency_limit', label: '并发上限', unit: '', min: 1 },
 ] as const;
 
 export default function TextModelAdvancedSettings({ model, reasoningEfforts, loading, onFill, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const limitsHintId = useId();
+  const maxConcurrency = model.provider === '100milionseek' ? 5 : 100;
+  const exceedsConcurrency = (model.concurrency_limit ?? 0) > maxConcurrency;
 
   return (
     <div className="settings-model-advanced">
@@ -67,17 +69,19 @@ export default function TextModelAdvancedSettings({ model, reasoningEfforts, loa
             <span id={limitsHintId}>上下文上限填 0 时跳过检查，输出上限填 0 时使用服务商默认值。超出并发上限的请求会排队。</span>
           </div>
           <div className="settings-model-advanced-limits" role="group" aria-label="用量限制">
-            {numericParameters.map(({ key, label, unit, min, ...bounds }) => (
+            {numericParameters.map(({ key, label, unit, min }) => (
               <label key={key}>
                 <span>{label}</span>
                 <span className="settings-model-advanced-number" data-unit={unit || undefined}>
-                  <input type="number" aria-label={label} aria-describedby={unit ? `${limitsHintId}-${key} ${limitsHintId}` : limitsHintId} min={min} step="1" {...bounds}
+                  <input type="number" aria-label={label} aria-describedby={unit ? `${limitsHintId}-${key} ${limitsHintId}` : limitsHintId} min={min} step="1"
+                    max={key === 'concurrency_limit' ? maxConcurrency : undefined}
                     value={model[key] ?? ''}
                     onChange={(event) => onChange({ [key]: event.target.value === '' ? undefined : Math.max(min, event.target.valueAsNumber) })} />
                   {unit && <small id={`${limitsHintId}-${key}`}>{unit}</small>}
                 </span>
               </label>
             ))}
+            {exceedsConcurrency && <span className="settings-model-limit-warning" role="status">并发上限超过允许范围，保存时将使用 {maxConcurrency}。</span>}
           </div>
         </div>
         <label className="settings-row">

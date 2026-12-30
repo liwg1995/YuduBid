@@ -89,7 +89,7 @@
 .expansion-plan-editor label { display: flex; flex-direction: column; gap: 7px; color: var(--yb-text); font-size: 13px; min-width: 0; }
 .expansion-plan-direction { flex: 1; min-height: 160px; margin-top: 4px; }
 .expansion-plan-direction textarea { flex: 1; resize: none; line-height: 1.8; }
-.expansion-plan-total { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-inline-end: auto; color: var(--yb-text-soft); font-size: 13px; }
+.expansion-plan-total { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-inline-end: auto; color: var(--modern-label, var(--yb-text-soft)); font-size: 13px; }
 .expansion-plan-total b { color: var(--yb-primary); font-variant-numeric: tabular-nums; }
 .expansion-plan-total [role=alert] { color: var(--yb-text); }
 :root body .app-dialog-card.figure-retry-dialog.is-single { width: min(680px, calc(100vw - 40px)); }

@@ -40,13 +40,19 @@
 @media (max-width:800px) { .plan-expansion-title { align-items:flex-start; flex-direction:column; gap:8px; } }
 
 .plan-expansion-steps { display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0; padding-bottom:12px; border-bottom:1px solid var(--yb-border); }
-.plan-expansion-steps button { background:transparent; color:var(--yb-text-soft); border:1px solid transparent; border-radius:6px; padding:8px 12px; font:inherit; font-size:13px; cursor:pointer; }
+.plan-expansion-steps button { background:transparent; color:var(--modern-label, var(--yb-text-soft)); border:1px solid transparent; border-radius:6px; padding:8px 12px; font:inherit; font-size:13px; cursor:pointer; }
 .plan-expansion-steps button[aria-current="step"] { color:var(--yb-primary); background:color-mix(in srgb,var(--yb-primary) 10%,transparent); border-color:color-mix(in srgb,var(--yb-primary) 35%,transparent); }
 .plan-expansion-steps button:disabled { opacity:.45; cursor:default; }
 .plan-expansion-import-panel { display:flex; flex-direction:column; align-items:flex-start; gap:12px; min-height:0; flex:1; }
 .plan-expansion-import-panel h2 { font-size:18px; margin:0; }
 .plan-expansion-import-panel > p { margin:0; color:var(--yb-text-soft); font-size:13px; line-height:1.8; }
 .plan-expansion-source-preview { width:100%; min-height:160px; flex:1; overflow:auto; box-sizing:border-box; padding:18px; background:var(--yb-surface); border:1px solid var(--yb-border); border-radius:8px; }
+.modern-workflow-layout .plan-expansion-source-preview {
+  color: var(--modern-reading);
+  & table { border-collapse: collapse; }
+  & :is(th, td) { min-width: 120px; padding: 10px 12px; text-align: left; vertical-align: top; border: 1px solid var(--yb-border); }
+  & th { color: var(--yb-text); background: var(--yb-control-bg); }
+}
 .plan-expansion-section-options { display:grid; grid-template-columns:180px minmax(0,1fr); gap:16px; }
 .plan-expansion-section-options label { display:flex; flex-direction:column; gap:8px; font-size:13px; }
 .plan-expansion-section-options input,.plan-expansion-section-options textarea { box-sizing:border-box; width:100%; background:var(--yb-surface); color:var(--yb-text); font:inherit; padding:8px 10px; border:1px solid var(--yb-border); border-radius:6px; }
@@ -61,7 +67,7 @@
 .expansion-knowledge-search { position: relative; flex: 1 1 220px; }
 .expansion-knowledge-search svg { position: absolute; inset-inline-start: 11px; top: 50%; transform: translateY(-50%); color: var(--yb-text-soft); pointer-events: none; }
 .expansion-knowledge-search input { box-sizing: border-box; width: 100%; min-height: 36px; padding: 6px 10px 6px 34px; font: inherit; font-size: 14px; }
-.expansion-knowledge-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--yb-text-soft); font-size: 13px; }
+.expansion-knowledge-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--modern-label, var(--yb-text-soft)); font-size: 13px; }
 .expansion-knowledge-results { display: grid; gap: 12px; }
 .expansion-knowledge-results.has-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .expansion-knowledge-list,
@@ -151,7 +157,7 @@
 .plan-expansion-page .expansion-editor { color: var(--yb-text); }
 .expansion-editor :is(.modern-expand-panel-head, .modern-expand-select-tools, .modern-expand-selection-footer, .modern-expand-setting-group, .modern-expand-setting-group label + label) { border-color: var(--yb-border); }
 .expansion-editor :is(.modern-expand-panel-head > strong, .modern-expand-selection-footer strong, .modern-expand-setting-group h4, .modern-expand-setting-group label strong) { color: var(--yb-text); }
-.expansion-editor .modern-expand-selection-footer { color: var(--yb-text-soft); }
+.expansion-editor .modern-expand-selection-footer { color: var(--modern-label, var(--yb-text-soft)); }
 .expansion-editor :is(.modern-expand-controls, .modern-expand-select-tools, .expansion-task-strip) > button:not(.is-primary) { border-color: var(--yb-control-border); color: var(--yb-text); background: var(--yb-control-bg); }
 .expansion-editor :is(.modern-expand-controls, .modern-expand-select-tools, .expansion-task-strip) > button:not(.is-primary):hover:not(:disabled) { border-color: var(--yb-primary); background: color-mix(in srgb, var(--yb-primary) 10%, var(--yb-control-bg)); }
 .expansion-editor .modern-expand-controls .is-primary { border-color: transparent; background: var(--yb-action-gradient); }
@@ -161,7 +167,7 @@
 .expansion-direction textarea,
 .expansion-knowledge-search input,
 .plan-expansion-page .modern-facts-editor > label input { border: 1px solid var(--yb-control-border); border-radius: 6px; color: var(--yb-text); background: var(--yb-control-bg); }
-.plan-expansion-page .modern-facts-editor > label { color: var(--yb-text-soft); }
+.plan-expansion-page .modern-facts-editor > label { color: var(--modern-label, var(--yb-text-soft)); }
 .plan-expansion-page :is(.modern-bid-analysis-result, .modern-facts-detail) > header button:not(.is-primary, .is-danger),
 .plan-expansion-page .modern-facts-add { border-color: var(--yb-control-border); color: var(--yb-text); background: var(--yb-control-bg); }
 .plan-expansion-page :is(.modern-bid-analysis-result, .modern-facts-detail) > header button:not(.is-primary, .is-danger):hover:not(:disabled),
@@ -334,11 +340,11 @@
 .expansion-selection-summary { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .plan-expansion-page .expansion-selection-summary .expansion-selection-count {
   display: inline-flex; align-items: baseline; gap: 5px; padding-inline-start: 12px;
-  border-inline-start: 1px solid var(--yb-border); color: var(--yb-text-soft);
+  border-inline-start: 1px solid var(--yb-border); color: var(--modern-label, var(--yb-text-soft));
   font-size: 12px; font-weight: 400; line-height: 20px; letter-spacing: normal; white-space: nowrap;
 }
 .plan-expansion-page .expansion-selection-count strong { display: inline; color: var(--yb-primary); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.plan-expansion-page .expansion-selection-count > span { color: var(--yb-text-soft); font-size: inherit; font-weight: 400; letter-spacing: normal; }
+.plan-expansion-page .expansion-selection-count > span { color: var(--modern-label, var(--yb-text-soft)); font-size: inherit; font-weight: 400; letter-spacing: normal; }
 .plan-expansion-page .expansion-selection-head .modern-expand-select-tools { padding: 0; border: 0; gap: 6px; margin-inline-start: auto; }
 .plan-expansion-page .expansion-selection-head button { min-height: 28px; padding: 2px 8px; font-size: 12px; line-height: 20px; }
 .plan-expansion-page .expansion-editor .modern-expand-selection-footer { padding: 6px 12px; font-size: 12px; }
@@ -429,7 +435,7 @@
 .expansion-inline-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
 .expansion-review-body { max-height:55dvh; overflow:auto; overflow-wrap:anywhere; font-size:13px; line-height:1.6; }
 .expansion-review-body section { border-bottom:1px solid var(--yb-border); padding:10px 0; }
-.expansion-review-body p { margin:6px 0; color:var(--yb-text-soft); }
+.expansion-review-body p { margin:6px 0; color:var(--modern-reading, var(--yb-text-soft)); }
 .expansion-review-body summary { padding:12px 0; cursor:pointer; }
 .plan-expansion-page .expansion-descendants { color:var(--yb-primary); background:transparent; border:0; font:inherit; font-size:12px; cursor:pointer; white-space:nowrap; }
 .plan-expansion-page .expansion-descendants:disabled { opacity:.5; cursor:default; }

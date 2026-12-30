@@ -5,10 +5,16 @@ const path = require('node:path');
 const { app } = require('electron');
 const { createSqliteDatabase } = require('../electron/services/sqliteDatabase.cjs');
 const { createKnowledgeBaseStore } = require('../electron/services/knowledgeBaseStore.cjs');
-const { createKnowledgeBaseService } = require('../electron/services/knowledgeBaseService.cjs');
+const { createKnowledgeBaseService, _internals: { normalizeCandidateItems } } = require('../electron/services/knowledgeBaseService.cjs');
 const { getKnowledgeBaseDir, getImportedImagesDir } = require('../electron/utils/paths.cjs');
 
 function run() {
+  const item = { title: '可用条目', summary: '资料摘要' };
+  assert.deepEqual(normalizeCandidateItems({ items: [] }), []);
+  assert.deepEqual(normalizeCandidateItems([{ title: ' 可用条目 ', resume: '资料摘要' }]), [item]);
+  assert.throws(() => normalizeCandidateItems({ records: [item] }), /items/);
+  assert.throws(() => normalizeCandidateItems({ items: [item, { title: '缺少摘要' }] }), /第 2 个/);
+  assert.throws(() => normalizeCandidateItems({ items: [{ title: {}, summary: '摘要' }] }), /标题/);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-knowledge-lifecycle-'));
   const fakeApp = { getPath: () => path.join(root, '中文工作区'), once: () => {} };
   let database;

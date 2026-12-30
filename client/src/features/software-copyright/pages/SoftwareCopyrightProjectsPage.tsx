@@ -250,13 +250,13 @@ function SoftwareCopyrightProjectsPage({ onEnterProject }: SoftwareCopyrightProj
 ) }
 
         <div className="software-copyright-project-grid">
-          {getStoredUiAppearance() === 'modern' ? <ProjectListTable<SoftwareCopyrightCase> scroll={{ x: 1160 }} loading={loading} dataSource={pageItems} pagination={false} columns={[
+          {getStoredUiAppearance() === 'modern' ? <ProjectListTable<SoftwareCopyrightCase> scroll={{ x: 900 }} loading={loading} dataSource={pageItems} pagination={false} columns={[
             { title: '项目名称', render: (_, project) => <div className="yb-project-list-name">{project.archived ? <strong>{project.name}</strong> : <button type="button" disabled={Boolean(busyId)} onClick={() => void enterProject(project)}>{project.name}</button>}<small>{project.softwareName || '尚未填写软件全称'} · {project.version || 'V1.0'}{project.id === projectList.activeCaseId ? ' · 当前项目' : ''}</small></div> },
-            { title: '当前阶段', width: 130, render: (_, project) => project.archived ? '已归档' : project.draftConfirmed ? '材料已确认' : stepLabels[project.step] },
-            { title: '最近更新', dataIndex: 'updatedAt', width: 180, render: formatProjectListTime },
-            { title: '创建时间', dataIndex: 'createdAt', width: 180, render: formatProjectListTime },
-            { title: '源码目录', dataIndex: 'projectPath', width: 200, ellipsis: true, render: (value: string) => <span title={value}>{value || '尚未关联源码'}</span> },
-            { title: '操作', width: 180, fixed: 'right', render: (_, project) => <ProjectListActions name={project.name} disabled={Boolean(busyId)} onEnter={project.archived ? undefined : () => void enterProject(project)} items={[
+            { title: '当前阶段', width: 100, render: (_, project) => project.archived ? '已归档' : project.draftConfirmed ? '材料已确认' : stepLabels[project.step] },
+            { title: '最近更新', dataIndex: 'updatedAt', width: 150, render: formatProjectListTime },
+            { title: '创建时间', dataIndex: 'createdAt', width: 150, render: formatProjectListTime },
+            { title: '源码目录', dataIndex: 'projectPath', width: '14%', ellipsis: true, render: (value: string) => <span title={value}>{value || '尚未关联源码'}</span> },
+            { title: '操作', width: 166, fixed: 'right', render: (_, project) => <ProjectListActions name={project.name} disabled={Boolean(busyId)} onEnter={project.archived ? undefined : () => void enterProject(project)} items={[
               { key: 'rename', label: '重命名', onClick: () => openEditor('rename', project) },
               ...(!project.archived ? [{ key: 'duplicate', label: '复制项目', onClick: () => openEditor('duplicate', project) }] : []),
               { key: 'archive', label: project.archived ? '恢复项目' : '归档项目', disabled: !project.archived && project.id === projectList.activeCaseId, onClick: () => project.archived ? void changeArchive(project, false) : setArchiveTarget(project) },

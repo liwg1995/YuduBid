@@ -87,10 +87,20 @@ function normalizeContentGenerationOptions(value) {
   };
 }
 
-function flattenOutline(items, parentNodeId = null, level = 1, rows = []) {
+function normalizeOutlineConfig(payload = {}) {
+  const ids = Array.isArray(payload.referenceDocumentIds) ? payload.referenceDocumentIds : [];
+  return {
+    outlineTemplate: String(payload.outlineTemplate || 'government'),
+    targetWords: Math.max(5000, Math.min(200000, Number(payload.targetWords || 30000))),
+    referenceDocumentIds: [...new Set(ids.map(id => String(id || '').trim()).filter(Boolean))],
+  };
+}
+
+function flattenOutline(items, parentNodeId = null, level = 1, rows = [], ids = new Set()) {
   (Array.isArray(items) ? items : []).forEach((item, index) => {
     const nodeId = String(item?.id || '').trim();
-    if (!nodeId) return;
+    if (!nodeId || ids.has(nodeId)) throw new Error('报告目录节点编号缺失或重复，未替换原目录');
+    ids.add(nodeId);
     rows.push({
       node_id: nodeId,
       parent_node_id: parentNodeId,
@@ -102,7 +112,7 @@ function flattenOutline(items, parentNodeId = null, level = 1, rows = []) {
       content: String(item?.content || ''),
       content_source: String(item?.content_source || (String(item?.content || '').trim() ? 'ai' : 'none')),
     });
-    flattenOutline(item?.children, nodeId, level + 1, rows);
+    flattenOutline(item?.children, nodeId, level + 1, rows, ids);
   });
   return rows;
 }
@@ -415,26 +425,28 @@ function createFeasibilityReportStore({ app, db }) {
     return loadFeasibilityReport();
   }
 
-  function replaceReferences(documentIds) {
+  function applyOutlineConfig(config) {
+    updateMeta({ outline_template: config.outlineTemplate, target_words: config.targetWords });
     db.prepare('DELETE FROM feasibility_report_reference_docs').run();
     const insert = db.prepare('INSERT INTO feasibility_report_reference_docs (document_id, sort_order) VALUES (?, ?)');
-    [...new Set((Array.isArray(documentIds) ? documentIds : []).map((id) => String(id || '').trim()).filter(Boolean))]
-      .forEach((documentId, index) => insert.run(documentId, index));
+    config.referenceDocumentIds.forEach((documentId, index) => insert.run(documentId, index));
   }
 
   function saveOutlineConfig(payload = {}) {
-    const template = String(payload.outlineTemplate || 'government');
-    const targetWords = Math.max(5000, Math.min(200000, Number(payload.targetWords || 30000)));
-    updateMeta({ outline_template: template, target_words: targetWords });
-    replaceReferences(payload.referenceDocumentIds);
-    clearOutlineAndAfter();
+    db.transaction(() => {
+      applyOutlineConfig(normalizeOutlineConfig(payload));
+      clearOutlineAndAfter();
+    })();
     return loadFeasibilityReport();
   }
 
-  function saveOutline(outlineData) {
+  function saveOutline(outlineData, config) {
     const rows = flattenOutline(outlineData?.outline || []);
+    if (!rows.length) throw new Error('报告目录不能为空，未替换原目录');
     const timestamp = now();
     const replace = db.transaction(() => {
+      // 重新生成时配置与新目录一同提交。模型中断或写入失败不影响旧目录和正文。
+      if (config) applyOutlineConfig(config);
       db.prepare('DELETE FROM feasibility_report_content_sections').run();
       db.prepare('DELETE FROM feasibility_report_outline_nodes').run();
       const insert = db.prepare(`
@@ -444,17 +456,17 @@ function createFeasibilityReportStore({ app, db }) {
           (@node_id, @parent_node_id, @sort_order, @level, @title, @description, @knowledge_item_ids_json, @content, @content_source, @timestamp, @timestamp)
       `);
       rows.forEach((row) => insert.run({ ...row, timestamp }));
+      db.prepare(`DELETE FROM feasibility_report_tasks WHERE type IN ('feasibility-outline-adjustment','feasibility-parameters','feasibility-content','feasibility-human-writing')`).run();
+      updateMeta({
+        outline_project_name: String(outlineData?.project_name || ''),
+        outline_project_overview: String(outlineData?.project_overview || ''),
+        key_parameters_markdown_path: null,
+        key_parameters_markdown_hash: null,
+        key_parameters_markdown_chars: 0,
+      });
+      writeMarkdown(keyParametersPath, '');
     });
     replace();
-    writeMarkdown(keyParametersPath, '');
-    db.prepare(`DELETE FROM feasibility_report_tasks WHERE type IN ('feasibility-outline-adjustment','feasibility-parameters','feasibility-content','feasibility-human-writing')`).run();
-    updateMeta({
-      outline_project_name: String(outlineData?.project_name || ''),
-      outline_project_overview: String(outlineData?.project_overview || ''),
-      key_parameters_markdown_path: null,
-      key_parameters_markdown_hash: null,
-      key_parameters_markdown_chars: 0,
-    });
     return loadFeasibilityReport();
   }
 
@@ -576,4 +588,4 @@ function createFeasibilityReportStore({ app, db }) {
   };
 }
 
-module.exports = { createFeasibilityReportStore, DEFAULT_PROJECT_INFO, DEFAULT_CONTENT_GENERATION_OPTIONS };
+module.exports = { createFeasibilityReportStore, normalizeOutlineConfig, DEFAULT_PROJECT_INFO, DEFAULT_CONTENT_GENERATION_OPTIONS };

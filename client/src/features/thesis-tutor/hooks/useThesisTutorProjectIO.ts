@@ -7,10 +7,8 @@ import { defaultProfile } from '../model/thesisTutorPageModel';
 interface UseThesisTutorProjectIOOptions {
   setState: Dispatch<SetStateAction<ThesisTutorState | null>>;
   setProfile: Dispatch<SetStateAction<ThesisTutorProfile>>;
-  setActivePanel: Dispatch<SetStateAction<ThesisTutorPanel>>;
   setSourceText: Dispatch<SetStateAction<string>>;
-  setDraft: Dispatch<SetStateAction<string>>;
-  setUserInput: Dispatch<SetStateAction<string>>;
+  resetPanelEdits: () => void;
   setSaving: Dispatch<SetStateAction<boolean>>;
   syncWorkspaces: (state: ThesisTutorState) => void;
   navigateToPanel: (panel: ThesisTutorPanel) => void;
@@ -22,10 +20,8 @@ interface UseThesisTutorProjectIOOptions {
 export function useThesisTutorProjectIO({
   setState,
   setProfile,
-  setActivePanel,
   setSourceText,
-  setDraft,
-  setUserInput,
+  resetPanelEdits,
   setSaving,
   syncWorkspaces,
   navigateToPanel,
@@ -37,10 +33,8 @@ export function useThesisTutorProjectIO({
     const nextPanel = nextState.activePanel || 'diagnosis';
     setState(nextState);
     setProfile({ ...defaultProfile, ...nextState.profile });
-    setActivePanel(nextPanel);
     setSourceText(nextState.sourceText || '');
-    setDraft(nextState.draft || nextState.latestResult || '');
-    setUserInput(nextState.panelResults?.[nextPanel]?.input || '');
+    resetPanelEdits();
     syncWorkspaces(nextState);
     navigateToPanel(nextPanel);
   }

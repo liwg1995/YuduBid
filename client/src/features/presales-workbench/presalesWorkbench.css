@@ -513,11 +513,33 @@
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
+.presales-presentation-panel.has-material-guide {
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
+  gap: 14px;
+}
+
+.has-material-guide .presales-step-footer {
+  margin-top: 0;
+}
+
+.presales-material-guide.yb-empty-state {
+  min-height: 0;
+  padding: 20px 12px;
+  border: 1px dashed var(--yb-border-soft);
+  border-radius: 12px;
+  background: var(--yb-control-bg);
+}
+
+.presales-material-guide .presales-section-actions {
+  justify-content: center;
+  margin-top: 8px;
+}
+
 .presales-material-layout {
   display: grid;
   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
   gap: 14px;
-  min-height: 360px;
+  min-height: clamp(200px, 32vh, 360px);
 }
 
 .presales-material-list {
@@ -550,6 +572,7 @@
 
 .presales-material-list strong,
 .presales-empty-material strong {
+  overflow-wrap: anywhere;
   color: var(--yb-text);
   font-size: 14px;
   line-height: 1.35;
@@ -557,6 +580,7 @@
 
 .presales-material-list span,
 .presales-empty-material span {
+  overflow-wrap: anywhere;
   color: var(--yb-text-soft);
   font-size: 12px;
   font-weight: 700;
@@ -844,7 +868,7 @@
 .presales-workflow-tabs em {
   width: max-content;
   margin-top: 2px;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 10px;
   font-style: normal;
   font-weight: 900;
@@ -1000,13 +1024,13 @@
 }
 
 .presales-step-footer > span {
-  color: #64748b;
+  color: var(--presales-copy-soft, var(--modern-muted, #64748b));
   font-size: 12px;
   font-weight: 900;
 }
 
 .presales-step-footer > span.is-done {
-  color: #047857;
+  color: var(--day-success, var(--presales-success, #047857));
 }
 
 .presales-step-footer > div {
@@ -1159,7 +1183,7 @@
 }
 
 .presales-presentation-card-title span {
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 12px;
   font-weight: 700;
 }
@@ -1256,7 +1280,7 @@
 
 .presales-outline-preview-head small {
   max-width: 360px;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 12px;
   font-weight: 700;
   line-height: 1.6;
@@ -1308,17 +1332,17 @@
 }
 
 .presales-ppt-check-head strong.is-good {
-  color: #047857;
+  color: var(--day-success, #047857);
   background: #dcfce7;
 }
 
 .presales-ppt-check-head strong.is-warn {
-  color: #b45309;
+  color: var(--day-warning, #b45309);
   background: #fef3c7;
 }
 
 .presales-ppt-check-head strong.is-risk {
-  color: #b91c1c;
+  color: var(--day-danger, #b91c1c);
   background: #fee2e2;
 }
 
@@ -1346,7 +1370,7 @@
 }
 
 .presales-ppt-check-metrics b {
-  color: #1d4ed8;
+  color: var(--day-info, #1d4ed8);
 }
 
 .presales-ppt-page-preview span {
@@ -1356,7 +1380,7 @@
 
 .presales-ppt-page-preview b {
   margin-right: 6px;
-  color: #2563eb;
+  color: var(--day-info, #2563eb);
   font-family: Aptos, Inter, sans-serif;
 }
 
@@ -1367,7 +1391,7 @@
 }
 
 .presales-ppt-check-warnings.is-ok span {
-  color: #047857;
+  color: var(--day-success, #047857);
   background: var(--yb-card-bg);
   border-color: rgba(16, 185, 129, 0.18);
 }
@@ -1421,56 +1445,14 @@
   line-height: 1.6;
 }
 
-.presales-ppt-export-progress {
+.presales-export-feedback {
   display: grid;
-  gap: 12px;
-  padding: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 16px;
 }
 
-.presales-ppt-export-progress > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.presales-ppt-export-progress strong {
-  color: #172033;
-  font-size: 15px;
-  line-height: 1.4;
-}
-
-.presales-ppt-export-progress span {
-  color: #31527f;
-  font-size: 14px;
-  font-weight: 900;
-}
-
-.presales-ppt-export-progress i {
-  display: block;
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #e8f0ff;
-}
-
-.presales-ppt-export-progress b {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--yb-active-gradient);
-  transition: width 0.25s ease;
-}
-
-.presales-ppt-export-progress.is-success b {
-  background: linear-gradient(135deg, #10b981, #059669);
-}
-
-.presales-ppt-export-progress.is-error b {
-  background: linear-gradient(135deg, #f87171, #dc2626);
-}
-
-.presales-ppt-export-progress p {
+.presales-export-feedback p {
   margin: 0;
   color: var(--yb-text-soft);
   font-size: 12px;
@@ -1522,7 +1504,7 @@
   width: 34px;
   height: 34px;
   place-items: center;
-  color: #2563eb;
+  color: var(--day-info, #2563eb);
   font-family: Aptos, Inter, sans-serif;
   font-size: 12px;
   border-radius: 10px;
@@ -1594,7 +1576,7 @@
 .presales-export-records-head small {
   display: block;
   margin-top: 4px;
-  color: #94a3b8;
+  color: var(--modern-muted, #94a3b8);
   font-size: 11px;
   font-weight: 700;
 }
@@ -1607,7 +1589,7 @@
 }
 
 .presales-export-records-head-actions > span {
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 12px;
   font-weight: 900;
 }
@@ -1666,7 +1648,7 @@
 }
 
 .presales-export-record-list small {
-  color: #94a3b8;
+  color: var(--modern-muted, #94a3b8);
   font-size: 11px;
   font-weight: 700;
 }
@@ -1713,7 +1695,7 @@
 .presales-ppt-style-preview small {
   display: block;
   margin-top: 5px;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 12px;
   font-weight: 800;
 }
@@ -1743,7 +1725,7 @@
   height: 34px;
   flex: 0 0 34px;
   place-items: center;
-  color: #2563eb;
+  color: var(--day-info, #2563eb);
   font-family: Aptos, Inter, sans-serif;
   font-size: 12px;
   line-height: 1;
@@ -1768,7 +1750,7 @@
 .presales-ppt-structure-grid span {
   display: block;
   margin-top: 7px;
-  color: #64748b;
+  color: var(--modern-muted, #64748b);
   font-size: 12px;
   font-weight: 800;
   line-height: 1.45;
@@ -1777,7 +1759,7 @@
 .presales-ppt-structure-grid small {
   display: block;
   margin-top: 6px;
-  color: #94a3b8;
+  color: var(--modern-muted, #94a3b8);
   font-size: 11px;
   font-weight: 800;
   line-height: 1.4;
@@ -2139,17 +2121,26 @@
 :root[data-ui-theme="dark"] .app-shell .presales-projects-page,
 :root[data-ui-theme="dark"] .app-shell .presales-workbench-page {
   --presales-canvas: #0c1423;
-  --presales-surface: #111b2e;
-  --presales-surface-raised: #162238;
-  --presales-surface-active: #192a46;
+  --presales-surface: var(--modern-panel, #111b2e);
+  --presales-surface-raised: var(--modern-subtle, #162238);
+  --presales-surface-active: var(--modern-hover, #192a46);
   --presales-line: rgba(118, 145, 190, 0.24);
   --presales-line-strong: rgba(139, 182, 255, 0.42);
   --presales-copy: #edf3ff;
-  --presales-copy-soft: #aabbd3;
+  --presales-copy-soft: var(--modern-secondary, #aabbd3);
   --presales-accent: #8bb6ff;
   --presales-accent-soft: rgba(93, 142, 230, 0.16);
   --presales-success: #7ee2b8;
   --presales-success-soft: rgba(56, 189, 139, 0.14);
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="dark"] .app-shell .presales-workbench-page {
+  --presales-canvas: var(--yb-bg);
+}
+
+:root[data-ui-appearance="modern"][data-ui-theme="dark"] .presales-ppt-check-warnings:not(.is-ok) span {
+  color: #ffd591;
+  border-color: #87653e;
 }
 
 :root[data-ui-theme="dark"] .app-shell .presales-projects-hero,
@@ -2202,7 +2193,7 @@
 :root[data-ui-theme="dark"] .app-shell .presales-outline-page-list select {
   color: var(--presales-copy);
   border-color: var(--presales-line);
-  background: #0d1728;
+  background: var(--modern-control, #0d1728);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
 }
 
@@ -2211,7 +2202,7 @@
 :root[data-ui-theme="dark"] .app-shell .presales-form-grid textarea::placeholder,
 :root[data-ui-theme="dark"] .app-shell .presales-presentation-form input::placeholder,
 :root[data-ui-theme="dark"] .app-shell .presales-presentation-form textarea::placeholder {
-  color: #71829e;
+  color: var(--yb-text-muted);
 }
 
 :root[data-ui-theme="dark"] .app-shell .presales-projects-list-head input:focus,
@@ -2335,7 +2326,7 @@
   gap: 0;
   padding: 10px 20px;
   border-color: var(--presales-line);
-  background: #0f192a;
+  background: var(--modern-subtle, #0f192a);
   box-shadow: none;
 }
 
@@ -2433,7 +2424,7 @@
 
 :root[data-ui-theme="dark"] .app-shell .presales-presentation-quick-fields {
   border-color: var(--presales-line);
-  background: #0e1829;
+  background: var(--modern-subtle, #0e1829);
   box-shadow: none;
 }
 
@@ -2454,7 +2445,7 @@
 :root[data-ui-theme="dark"] .app-shell .presales-ppt-page-preview span {
   color: #bdcbe0;
   border-color: var(--presales-line);
-  background: #0f192a;
+  background: var(--modern-subtle, #0f192a);
 }
 
 :root[data-ui-theme="dark"] .app-shell .presales-ppt-check-metrics b,
@@ -2470,7 +2461,7 @@
 
 :root[data-ui-theme="dark"] .app-shell .presales-outline-page-list article {
   border-color: var(--presales-line);
-  background: #0f192a;
+  background: var(--modern-subtle, #0f192a);
   box-shadow: none;
 }
 
@@ -2482,14 +2473,14 @@
 :root[data-ui-theme="dark"] .app-shell .presales-diagram-picker label {
   color: #c8d8ee;
   border-color: var(--presales-line);
-  background: #142139;
+  background: var(--modern-control, #142139);
   box-shadow: none;
 }
 
 :root[data-ui-theme="dark"] .app-shell .presales-diagram-picker label:hover {
   color: var(--presales-copy);
   border-color: var(--presales-line-strong);
-  background: #192a46;
+  background: var(--modern-hover, #192a46);
 }
 
 @media (min-width: 1181px) and (max-width: 1380px) {
@@ -2518,13 +2509,13 @@
 
 :root[data-ui-theme="dark"] body .presales-ppt-structure-body {
   color: var(--yb-text);
-  background: #0d1626;
+  background: var(--modern-panel, #0d1626);
 }
 
 :root[data-ui-theme="dark"] body .presales-ppt-style-preview,
 :root[data-ui-theme="dark"] body .presales-ppt-structure-grid article {
   color: var(--yb-text);
-  background: #151f33;
+  background: var(--modern-subtle, #151f33);
   border-color: rgba(139, 182, 255, 0.24);
   box-shadow: none;
 }

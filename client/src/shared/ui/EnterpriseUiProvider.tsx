@@ -8,25 +8,77 @@ import useResolvedUiPalette from './useResolvedUiPalette';
 export default function EnterpriseUiProvider({ children }: { children: ReactNode }) {
   const palette = useResolvedUiPalette();
   const config = useMemo<ThemeConfig>(() => {
+    const css = getComputedStyle(document.documentElement);
+    const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    // 同一套启象配色共享变量作用域。按日夜分开，避免切换主题时复用旧颜色。
+    const cssVar = { key: `yb-enterprise-${palette}` };
     if (palette !== 'modern') {
-      const css = getComputedStyle(document.documentElement);
-      const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
       const surface = color('--yb-surface', '#ffffff');
-      const control = color('--yb-control-bg', surface);
-      return { algorithm: palette === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm, token: {
-        colorPrimary: color('--yb-primary', '#2174fd'), colorLink: color('--yb-primary', '#2174fd'),
+      const modernLight = palette === 'modern-light';
+      const control = color(modernLight ? '--yb-bg' : '--yb-control-bg', surface);
+      const primary = color('--yb-primary', '#2174fd');
+      return { ...(modernLight && { cssVar }), algorithm: palette === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm, token: {
+        colorPrimary: primary, colorLink: primary,
+        ...(modernLight && {
+          colorTextDisabled: color('--yb-text-muted', '#58667e'),
+          colorLinkHover: color('--yb-primary-hover', '#5140b5'),
+          colorLinkActive: color('--yb-primary-deep', '#48369e'),
+          colorIcon: color('--yb-text', '#202638'),
+          colorIconHover: color('--yb-primary-deep', '#48369e'),
+          colorError: color('--yb-danger', '#b12543'),
+          colorSuccess: color('--yb-success', '#076b52'),
+          colorWarning: color('--day-warning', '#895008'),
+          colorInfo: color('--day-info', '#205ca8'),
+        }),
         colorBgContainer: surface, colorBgElevated: surface, colorText: color('--yb-text', '#172033'),
         colorTextSecondary: color('--yb-text-soft', '#606266'), colorTextPlaceholder: color('--yb-text-muted', '#909399'),
         colorBorder: color('--yb-control-border', '#dcdfe6'), colorBorderSecondary: color('--yb-border-soft', '#e8edf6'),
         fontSize:14, lineHeight:22/14, borderRadius:8, controlHeight:32,
-      }, components: { Table: { headerBg:control, headerSortActiveBg:control, headerSortHoverBg:control, bodySortBg:surface, rowHoverBg:control, cellPaddingBlockMD:12, cellPaddingInlineMD:12 }, Progress: { defaultColor:color('--yb-primary', '#2174fd'), remainingColor:color('--yb-border', '#dcdfe6') } } };
+      }, components: {
+        Table: {
+          headerBg: control, headerSortActiveBg: control, headerSortHoverBg: control, bodySortBg: surface, rowHoverBg: control,
+          cellPaddingBlockMD: 12, cellPaddingInlineMD: 12,
+          ...(modernLight && {
+            colorText: color('--day-reading', '#30394d'),
+            headerColor: color('--yb-text', '#202638'),
+          }),
+        },
+        Progress: { defaultColor: primary, remainingColor: color('--yb-border', '#dcdfe6') },
+        ...(modernLight && {
+          Button: { colorPrimaryHover: color('--yb-primary-hover', '#5140b5') },
+          Form: { labelColor: color('--day-label', '#354158') },
+          Descriptions: { labelColor: color('--day-label', '#354158'), contentColor: color('--day-reading', '#30394d') },
+          Tree: { indentSize: 12, titleHeight: 32, nodeSelectedBg: color('--day-selected', '#edeaff'), nodeHoverBg: control },
+        }),
+      } };
     }
-    return { algorithm: theme.darkAlgorithm, token: {
-    colorPrimary: '#9b8cf6', colorLink: '#b9acff', colorLinkHover: '#d0c5ff',
-    colorBgContainer: '#161f30', colorBgElevated: '#1a2638', colorText: '#edf0fa',
-    colorTextSecondary: '#b1bad0', colorTextPlaceholder: '#94a3b8', colorTextDisabled: '#8491a9', colorBorder: '#354157', colorBorderSecondary: '#303a4d',
-    fontSize: 14, lineHeight: 22 / 14, borderRadius: 8, controlHeight: 32,
-  }, components: { Table: { headerBg: '#1b2638', headerSortActiveBg: '#1b2638', headerSortHoverBg: '#243149', bodySortBg: '#161f30', rowHoverBg: '#1a2638', cellPaddingBlockMD: 12, cellPaddingInlineMD: 12 }, Progress: { defaultColor: '#9b8cf6', remainingColor: '#303a4d' }, Tree: { indentSize: 12, titleHeight: 32, nodeSelectedBg: '#343955', nodeHoverBg: '#263247' } } };
+    const primary = color('--yb-primary', '#ada1ff');
+    const surface = color('--yb-surface', '#161f30');
+    const control = color('--yb-control-bg', '#1a2638');
+    const text = color('--yb-text', '#f0f4ff');
+    const label = color('--modern-label', '#d0dbee');
+    const hover = color('--modern-hover', '#26354c');
+    const divider = color('--yb-border-soft', '#263247');
+    return { cssVar, algorithm: theme.darkAlgorithm, token: {
+      colorPrimary: primary, colorLink: color('--modern-link', '#c7bcff'), colorLinkHover: '#ded6ff',
+      colorBgContainer: surface, colorBgElevated: control, colorText: text,
+      colorIcon: text, colorIconHover: primary,
+      colorTextSecondary: color('--yb-text-soft', '#bdcbe0'), colorTextPlaceholder: color('--yb-text-muted', '#aabbd2'), colorTextDisabled: '#94a3bb',
+      colorBorder: color('--yb-control-border', '#3e4d65'), colorBorderSecondary: divider,
+      fontSize: 14, lineHeight: 22 / 14, borderRadius: 8, controlHeight: 32,
+    }, components: {
+      // 筛选菜单的确认按钮使用实色，危险项悬停时切换到浅红底、深色字。
+      Button: { colorPrimary: color('--yb-button-primary-bg', '#7165ce'), colorPrimaryHover: color('--yb-button-primary-hover-bg', '#665ac0') },
+      Dropdown: { colorError: color('--yb-button-danger-text', '#ffa39e'), colorTextLightSolid: color('--yb-bg', '#0c1220') },
+      Table: {
+        headerBg: control, headerSortActiveBg: control, headerSortHoverBg: hover, bodySortBg: surface, rowHoverBg: hover,
+        colorText: color('--modern-reading', '#dce5f5'), headerColor: text, cellPaddingBlockMD: 12, cellPaddingInlineMD: 12,
+      },
+      Form: { labelColor: label },
+      Descriptions: { labelColor: label, contentColor: color('--modern-reading', '#dce5f5') },
+      Progress: { defaultColor: primary, remainingColor: color('--yb-border', '#303a4d') },
+      Tree: { indentSize: 12, titleHeight: 32, nodeSelectedBg: color('--modern-selected', '#343955'), nodeHoverBg: hover },
+    } };
   }, [palette]);
   return <ConfigProvider locale={zhCN} theme={config}>{children}</ConfigProvider>;
 }

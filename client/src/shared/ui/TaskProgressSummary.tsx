@@ -18,7 +18,7 @@ export default function TaskProgressSummary({ label, detail, percent, status = '
   const stateLabel = taskProgressStatusLabels[status];
   const detailText = typeof detail === 'string' ? detail.trim() : undefined;
   const displayDetail = typeof detail !== 'string' ? detail : detailText && !/%$/.test(detailText) && !/\/\s*0$/.test(detailText) ? detailText.replace(/\s*\/\s*/g, ' / ') : undefined;
-  if (status === 'exception' && !showInterruptedProgress) return <div className="yb-task-progress-summary is-exception yb-progress-complete" role="status"><span>{label}</span>{displayDetail && <span>{displayDetail}</span>}<span className="yb-progress-status">失败</span><span>中止于 {value}%</span></div>;
+  if (status === 'exception' && (!showInterruptedProgress || value === 100)) return <div className="yb-task-progress-summary is-exception yb-progress-complete" role="status"><span>{label}</span>{displayDetail && <span>{displayDetail}</span>}<span className="yb-progress-status">失败</span>{value < 100 && <span>中止于 {value}%</span>}</div>;
   if (status === 'success') return <div className="yb-task-progress-summary is-success yb-progress-complete" role="status"><span>{label}</span>{displayDetail && <span>{displayDetail}</span>}<span className="yb-progress-status">已完成</span></div>;
   return <EnterpriseUiProvider><div className={`yb-task-progress-summary is-${status}`} role="group" aria-label={`${label}进度`}>
     <div className="yb-task-progress-caption"><span title={label}>{label}</span><span className="yb-task-progress-meta">{displayDetail && <span title={typeof displayDetail === 'string' ? displayDetail : undefined}>{displayDetail}</span>}{stateLabel && <span className="yb-progress-status">{stateLabel}</span>}</span></div>

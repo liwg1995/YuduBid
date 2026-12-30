@@ -7,6 +7,11 @@
 .project-management-select-menu[data-side] .project-management-select-options { min-height: 32px; max-height: 220px; flex: 1 1 auto; overflow: auto; scrollbar-width: thin; }
 .project-management-select-menu[data-side] .project-management-select-options button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .project-management-select-menu[data-side] button:is(:hover,.is-active) { color: var(--yb-primary); background: var(--yb-control-bg); }
+:root[data-ui-appearance="modern"][data-ui-theme="light"] .project-management-select-menu[data-side] .project-management-select-options button.is-active {
+  color: var(--day-link);
+  background: var(--day-selected);
+  box-shadow: inset 3px 0 var(--yb-primary);
+}
 .project-management-select-menu[data-side] p { margin: 8px; color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
 .project-management-select-menu[data-side] :is(button,input):focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
 .project-management-select-menu[data-side] button:disabled { opacity: .5; cursor: not-allowed; }

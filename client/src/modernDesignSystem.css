@@ -16,11 +16,8 @@
   --yb-button-danger-hover-text: #ffccc7;
   --yb-button-danger-hover-bg: #4c2a34;
   --yb-button-danger-hover-border: #ff7875;
-  --yb-text-muted: #a1aec3;
 }
 .modern-shell { font-size: var(--yb-font-body); }
-.modern-shell .modern-rail button span { font-size: 12px; }
-.modern-shell .modern-rail button { width: 68px; }
 .modern-shell .modern-navigation-label,
 .modern-shell .modern-navigation-bottom,
 .modern-shell .modern-navigation-brand small,
@@ -34,15 +31,34 @@
 .modern-shell .modern-hero p { font-size: 13px; }
 .modern-shell .modern-hero h1 { font-size: clamp(22px, 2vw, 28px); }
 
-.modern-shell .modern-rail button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-.modern-navigation-search { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 16px; font-size: 12px; color: var(--yb-text-soft); }
+:root[data-ui-appearance="modern"] {
+  & .modern-rail button:focus-visible, & .modern-workspace-card button:focus-visible {
+    outline: 2px solid var(--yb-primary);
+    outline-offset: -3px;
+  }
+
+  & .modern-eyebrow, & .modern-hero-flow-step :is(span, small) { font-size: 11px; }
+
+  /* 常用小屏仍能一眼看到九个入口，较窄窗口保留原来的分列和内部滚动。 */
+  @media (max-height: 810px) {
+    & .modern-hero { min-height: 112px; padding: 12px 20px; }
+    & .modern-hero h1 br { display: none; }
+    & .modern-hero-flow-step { height: 76px; }
+    & .modern-workspaces { padding-top: 10px; }
+    & .modern-section-heading { margin-bottom: 8px; }
+    & .modern-section-heading h2 { font-size: 18px; }
+    & .modern-card-grid { row-gap: 9px; }
+  }
+}
+
+.modern-navigation-search { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 16px; font-size: 12px; color: var(--modern-label, var(--yb-text-soft)); }
 .modern-navigation-search > span { width: 100%; }
 .modern-navigation-search input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--yb-control-border); border-radius: var(--yb-radius-control); background: var(--yb-control-bg); color: var(--yb-text); font-size: 13px; }
 .modern-navigation-search button { border: 0; padding: 2px; background: transparent; color: var(--yb-primary); cursor: pointer; }
 .modern-navigation-empty { padding: 8px; font-size: 13px; color: var(--yb-text-soft); line-height: 1.6; }
 .modern-breadcrumb button { flex: 0 0 auto; border: 0; padding: 3px; background: transparent; color: var(--yb-text-soft); cursor: pointer; font: inherit; }
 .modern-breadcrumb button:hover { color: var(--yb-primary); }
-.modern-shell .task-monitor-detail, .modern-shell .task-monitor-guidance { margin: 8px 0; color: var(--yb-text-soft); font-size: 12px; line-height: 1.6; }
+.modern-shell .task-monitor-detail, .modern-shell .task-monitor-guidance { margin: 8px 0; color: var(--modern-reading, var(--yb-text-soft)); font-size: 12px; line-height: 1.6; }
 .modern-shell .task-monitor-guidance { padding: 8px; border: 1px solid var(--yb-border); border-radius: 6px; background: var(--yb-control-bg); }
 .task-monitor-progress.is-indeterminate { overflow: hidden; }
 .task-monitor-progress.is-indeterminate i { animation: yb-task-indeterminate 1.5s ease-in-out infinite alternate; }
@@ -54,22 +70,23 @@
 
 /* 窄窗口功能导航：遵循抽屉的焦点约束与原位返回行为。 */
 .modern-navigation-heading { position: relative; }
-.modern-navigation-overlay { position: fixed; z-index: 91; inset: 0; background: #02071199; }
+.modern-navigation-overlay { position: fixed; z-index: 91; inset: 0; background: var(--day-overlay, #02071199); }
 .modern-navigation.modern-navigation-dialog {
-  position: fixed; z-index: 92; inset: 0 auto 0 74px;
-  width: min(280px, calc(100vw - 90px)); box-sizing: border-box;
+  position: fixed; z-index: 92; inset: 0 auto 0 var(--modern-rail-width);
+  transform-origin: left center;
+  width: min(280px, calc(100vw - var(--modern-rail-width) - 16px)); box-sizing: border-box;
   padding: 24px 16px 16px; color: var(--yb-text); background: var(--yb-surface);
-  border-right: 1px solid var(--yb-border); box-shadow: 16px 0 32px #0005;
+  border-right: 1px solid var(--yb-border); box-shadow: 16px 0 32px var(--day-shadow, #0005);
 }
 .modern-navigation-dialog .modern-navigation-brand { padding-right: 32px; }
 .modern-navigation-close {
   position: absolute; top: -8px; right: -4px; width: 32px; height: 32px;
   display: inline-flex; align-items: center; justify-content: center;
   padding: 0; border: 0; border-radius: var(--yb-radius-control);
-  color: var(--yb-text-soft); background: transparent; font: inherit; font-size: 22px; cursor: pointer;
+  color: var(--modern-label, var(--yb-text-soft)); background: transparent; font: inherit; font-size: 22px; cursor: pointer;
 }
 .modern-navigation-close:hover { background: var(--yb-control-bg); color: var(--yb-text); }
-.modern-navigation-dialog nav button { min-height: 40px; color: var(--yb-text-soft); font-size: 14px; line-height: 22px; }
+.modern-navigation-dialog nav button { min-height: 40px; color: var(--modern-label, var(--yb-text-soft)); font-size: 14px; line-height: 22px; }
 .modern-navigation-dialog nav button:is(:hover, .is-active) { color: var(--yb-text); background: var(--yb-control-bg); }
 .modern-navigation-dialog :is(.modern-navigation-label, .modern-navigation-bottom, .modern-navigation-brand small) { color: var(--yb-text-muted); font-size: 12px; line-height: 20px; }
 .modern-navigation-dialog .modern-navigation-search input { font: inherit; font-size: 14px; line-height: 22px; }
@@ -140,7 +157,40 @@
   outline: 2px solid var(--yb-primary);
   outline-offset: 2px;
 }
-:root[data-ui-appearance='modern'] body :is(.primary-action, .secondary-action, .danger-action, .text-button):disabled {
+/* 禁用态保留清晰的文字，弱化填充和边线，避免两层透明度叠加。 */
+:root[data-ui-appearance='modern'] body :is(.primary-action, .secondary-action, .danger-action, .text-button, .blind-modern-action, .modern-docked-action):disabled,
+:root[data-ui-appearance='modern'] .markdown-editor-toolbar button:disabled,
+:root[data-ui-appearance='modern'] .settings-page .inline-action:disabled,
+:root[data-ui-appearance='modern'] :is(
+  .modern-template-library, .modern-knowledge-panel-head, .modern-opportunity-head-actions,
+  .opportunity-overview-primary-actions
+) button:disabled,
+:root[data-ui-appearance='modern'] :is(
+  .modern-workflow-layout, .modern-expand-page, .modern-duplicate-page, .modern-rejection-page, .blind-modern-steps
+) button:disabled:not([role="switch"], [aria-current]),
+:root[data-ui-appearance='modern'] :is(.modern-pm-list-toolbar, .modern-pm-flow-foot, .modern-software-navigation nav) button:disabled,
+:root[data-ui-appearance='modern'] .factory-page :is(.factory-primary, .factory-template-editor button):disabled {
   cursor: not-allowed;
-  opacity: .52;
+  opacity: 1;
+  color: var(--yb-text-muted);
+  border-color: var(--yb-border);
+  background: var(--yb-border-soft);
+  box-shadow: none;
+}
+:root[data-ui-appearance='modern'] body .text-button:disabled { background: transparent; border-color: transparent; }
+/* 保存或检查期间仍要看得出当前步骤、已选模板和项目名称。 */
+:root[data-ui-appearance='modern'] :is(
+  .modern-rejection-steps, .blind-modern-steps, .modern-settings-index, .modern-template-navigation,
+  .thesis-tutor-chart-template-grid
+) button:disabled { opacity: 1; cursor: not-allowed; }
+:root[data-ui-appearance='modern'] :is(.credential-company-table, .credential-record-table) button:disabled {
+  color: var(--yb-text-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+/* 不可用的步骤保留编号，避免使用与当前步骤相似的选中底色。 */
+:root[data-ui-appearance='modern'] :is(.modern-duplicate-stepbar, .modern-rejection-steps, .blind-modern-steps) button:disabled:not([aria-current]) {
+  background: transparent;
+  border-color: transparent;
+  & :is(span, strong, small) { color: inherit; }
 }

@@ -1,10 +1,10 @@
 import './thesisResultWorkspace.css';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import type { WordExportProgressEvent } from '../../../shared/types/ipc';
-import { MarkdownEditor, MarkdownRenderer } from '../../../shared/ui';
+import { MarkdownEditor, MarkdownPreview } from '../../../shared/ui';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import type { ThesisTutorPanel, ThesisTutorReference } from '../types';
 import { panelCopy, type ThesisTutorPanelCopy } from '../model/thesisTutorPageModel';
@@ -14,7 +14,6 @@ interface ThesisTutorResultWorkspaceProps {
   activePanel: ThesisTutorPanel;
   panel: ThesisTutorPanelCopy;
   nextPanel: ThesisTutorPanel | null;
-  result: string;
   draft: string;
   references: ThesisTutorReference[];
   nextActionLabel: string;
@@ -40,7 +39,6 @@ export function ThesisTutorResultWorkspace({
   activePanel,
   panel,
   nextPanel,
-  result,
   draft,
   references,
   nextActionLabel,
@@ -68,7 +66,7 @@ export function ThesisTutorResultWorkspace({
     const trigger = exportTriggerRef.current;
     if (trigger?.isConnected && trigger.getClientRects().length) { event.preventDefault(); trigger.focus({ preventScroll: true }); }
   };
-  const evidenceAudit = auditThesisEvidence(draft, references);
+  const evidenceAudit = useMemo(() => auditThesisEvidence(draft, references), [draft, references]);
   const showEvidenceAudit = ['literature', 'drafting', 'writing', 'review', 'format'].includes(activePanel) && Boolean(draft.trim());
   const needsExportReminder = showEvidenceAudit && (evidenceAudit.items.length > 0 || (['drafting', 'writing'].includes(activePanel) && evidenceAudit.markerCount === 0));
 
@@ -164,17 +162,19 @@ export function ThesisTutorResultWorkspace({
         {viewMode !== 'preview' && <div className="thesis-tutor-editor-zone">
           {getStoredUiAppearance() === 'modern' && <span className="modern-thesis-result-label">可编辑工作稿</span>}
           <MarkdownEditor
+            key={activePanel}
+            deferLayout
             ariaLabel="论文工作稿"
             value={draft}
             onChange={setDraft}
-          placeholder={`${panel.resultPlaceholder}\n\n也可以直接输入或粘贴内容；建议先补充“${panel.inputTitle}”和“${panel.materialTitle}”，再点击“${nextActionLabel}”。`}
-          disabled={isRunning || saving}
-        />
+            placeholder={`${panel.resultPlaceholder}\n\n也可以直接输入或粘贴内容；建议先补充“${panel.inputTitle}”和“${panel.materialTitle}”，再点击“${nextActionLabel}”。`}
+            disabled={isRunning || saving}
+          />
         </div>}
         {viewMode !== 'edit' && (draft.trim() ? (
           <div className="thesis-tutor-preview" role="region" aria-label="工作稿预览">
             {getStoredUiAppearance() === 'modern' && <span className="modern-thesis-result-label">工作稿预览</span>}
-            <MarkdownRenderer allowRawHtml={false}>{draft}</MarkdownRenderer>
+            <MarkdownPreview key={activePanel}>{draft}</MarkdownPreview>
           </div>
         ) : (
           <div className="thesis-tutor-result-hint">

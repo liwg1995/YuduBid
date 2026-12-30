@@ -7,6 +7,7 @@ import '../patentGeneration.css';
 import './modernPatentWorkflow.css';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import { useToast } from '../../../shared/ui/ToastProvider';
+import { isCurrentWordExportEvent, lastWordExportPercent, requireWordExportSuccess } from '../../../shared/utils/wordExportFeedback';
 import AgentFloatingPanel from '../../../shared/ui/AgentFloatingPanel';
 import type { AgentHostStatus, AgentRunResult, WordExportProgressEvent } from '../../../shared/types/ipc';
 import type { SectionId } from '../../../shared/types/navigation';
@@ -161,8 +162,10 @@ function PatentComingPage({
         setCaseInfo(hydrateCaseInfo(nextState));
       })
       .catch((error) => {
+        if (!mounted) return;
         const message = error instanceof Error ? error.message : '读取专利案件状态失败';
         if (message.includes('创建或进入一个专利项目')) {
+          showToast('请先创建或进入一个专利项目。', 'info');
           onNavigate?.('patent-projects');
           return;
         }
@@ -550,12 +553,13 @@ function PatentComingPage({
     });
 
     try {
-      unsubscribe = window.yibiao?.export.onWordExportProgress((event: WordExportProgressEvent) => {
-        if (event.requestId && event.requestId !== requestId) return;
+      if (!window.yibiao?.export) throw new Error('请在客户端中导出 Word。');
+      unsubscribe = window.yibiao.export.onWordExportProgress((event: WordExportProgressEvent) => {
+        if (!isCurrentWordExportEvent(event, requestId)) return;
         setExportMessage(event.message);
         setExportProgress((prev) => ({
           running: event.phase === 'running',
-          progress: event.progress,
+          progress: event.phase === 'error' ? prev.progress : event.progress,
           message: event.message,
           warnings: event.warnings || prev.warnings,
           error: event.phase === 'error' ? event.message : undefined,
@@ -563,7 +567,7 @@ function PatentComingPage({
       });
 
       const title = draftFile.title || caseInfo.caseName || selectedPatentPoint?.title || '技术交底书';
-      const result = await window.yibiao?.export.exportWord({
+      const result = await window.yibiao.export.exportWord({
         requestId,
         project_name: title,
         document_title: '专利技术交底书',
@@ -587,7 +591,8 @@ function PatentComingPage({
         return;
       }
 
-      setExportMessage(result?.message || 'Word 已导出，请打开文档核对版式。');
+      requireWordExportSuccess(result);
+      setExportMessage(result.message || 'Word 已导出，请打开文档核对版式。');
       setExportFilePath(result?.filePath || result?.path || '');
       setExportProgress((prev) => ({
         running: false,
@@ -603,7 +608,7 @@ function PatentComingPage({
       setExportProgress((prev) => ({
         ...prev,
         running: false,
-        progress: 100,
+        progress: lastWordExportPercent(prev.progress),
         message,
         error: message,
       }));
