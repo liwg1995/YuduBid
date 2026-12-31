@@ -34,6 +34,7 @@
   <a href="#sample-files">Samples</a>　·　
   <a href="https://bid.olei.me/">Website</a>　·　
   <a href="./guide/USE-CONFIG.md">Setup</a>　·　
+  <a href="./guide/USE-Bid.md">Bidding guide</a>　·
   <a href="https://github.com/liwg1995/YuduBid/issues">Issues</a>
 </p>
 
@@ -96,9 +97,9 @@ The macOS app currently lacks a Developer ID signature and Apple notarization.
 
 If the release notes say a Windows file is signed, check its certificate under Properties → Digital Signatures. If the signature is missing or invalid, stop installing and [report the problem](https://github.com/liwg1995/YuduBid/issues). See the [code signing policy](#code-signing-policy).
 
-**First launch**　In Settings, [configure a text model](./guide/USE-CONFIG.md), test the connection and save. Choose a workspace on the home screen. To follow the demo, [start a technical proposal](./guide/USE-Bid.md).
+**First launch**　In Settings, [configure a text model](./guide/USE-CONFIG.md#文本模型), test the connection and save. Choose a workspace on the home screen. To follow the demo, [start a technical proposal](./guide/bid/01-方案生成.md).
 
-[Illustrated guide](https://bid.olei.me/guide/use-bid.html) · To check for updates, open Settings → About → Check for updates.
+[Illustrated bidding guide (Chinese)](./guide/USE-Bid.md) · [Practice files](./guide/USE-Bid.md#练习材料) · To check for updates, open Settings → About → Check for updates.
 
 <details>
 <summary><strong>App icons by mode and theme</strong></summary>

@@ -34,6 +34,7 @@
   <a href="#成果样例">成果样例</a>　·　
   <a href="https://bid.olei.me/">官方网站</a>　·　
   <a href="./guide/USE-CONFIG.md">配置指南</a>　·　
+  <a href="./guide/USE-Bid.md">招投标指南</a>　·
   <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
 </p>
 
@@ -96,9 +97,9 @@
 
 若发布说明标明 Windows 文件已签名，请在「属性 → 数字签名」中核对证书。签名缺失或验证失败时请停止安装并[反馈问题](https://github.com/liwg1995/YuduBid/issues)。详见 [Code signing policy](#code-signing-policy)。
 
-**第一次使用**　在「设置」中[配置文本模型](./guide/USE-CONFIG.md)，测试连接并保存。回到首页选择工作空间。想跟着演示做一遍，可以从[新建技术方案](./guide/USE-Bid.md)开始。
+**第一次使用**　在「设置」中[配置文本模型](./guide/USE-CONFIG.md#文本模型)，测试连接并保存。回到首页选择工作空间。想跟着演示做一遍，可以从[新建技术方案](./guide/bid/01-方案生成.md)开始。
 
-[查看图文教程](https://bid.olei.me/guide/use-bid.html) · 检查更新请打开「设置 → 关于 → 检测版本」。
+[招投标图文教程](./guide/USE-Bid.md) · [下载练习材料](./guide/USE-Bid.md#练习材料) · 检查更新请打开「设置 → 关于 → 检测版本」。
 
 <details>
 <summary><strong>查看不同模式和主题的应用图标</strong></summary>
