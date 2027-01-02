@@ -1,12 +1,78 @@
 const assert = require('node:assert/strict');
 const { app } = require('electron');
 const AdmZip = require('adm-zip');
+const cheerio = require('cheerio');
 const { buildDocxResult } = require('../electron/services/exportService.cjs');
 const { cloneDefaultBidExportTemplate, normalizeBidExportTemplate } = require('../electron/services/bidTemplateFormat.cjs');
 
 function paragraphFor(xml, text) {
   return [...xml.matchAll(/<w:p>[\s\S]*?<\/w:p>/g)]
     .find(([paragraph]) => paragraph.includes(`<w:t xml:space="preserve">${text}</w:t>`))?.[0] || '';
+}
+
+async function verifyExplicitBreaks() {
+  const content = [
+    '1、**验收流程**与要求<br>测试说明<br>归档材料',
+    '1.2 **系统设计**补充部分<br>技术要求',
+    '2.50 元/套',
+    '2、**A.**实验室与**3、4**号库房<br>验收区域',
+    '项目名称：园区<br>工期：90天',
+    '第一行末尾  \n第二行开头',
+    '常规软换行\n仍是同一段',
+    '**设备接入<br/>设备验收**',
+    '<p><em>现场记录<br>核对结果</em></p>',
+    '- 实施人员<br>现场职责',
+    '<ol><li>进场要求<br>证件齐全</li></ol>',
+    '| 岗位 | 说明 |\n| --- | --- |\n| 值班员 | 故障响应<br>值班安排 |',
+    '<table><tr><td>核对数量<br>核对单价</td></tr></table>',
+  ].join('\n\n');
+  // 基础格式不受技能开关影响，自定义模板在技能关闭时也使用优化排版。
+  for (const [exportMode, enabled, splitParagraphs] of [
+    ['basic', false, false],
+    ['basic', true, false],
+    ['word-optimization', true, true],
+    ['custom-template', false, true],
+  ]) {
+    const { buffer } = await buildDocxResult({
+      documentScope: 'bid', workflowKind: 'technical-plan', exportMode,
+      exportFormat: exportMode === 'custom-template' ? cloneDefaultBidExportTemplate() : undefined,
+      outline: [{ id: '1', title: '检查换行', content }],
+    }, { config: { skill_settings: { skills: { 'word-optimization': { enabled } } } } });
+    const $ = cheerio.load(new AdmZip(buffer).readAsText('word/document.xml'), { xmlMode: true });
+    const paragraphs = $('w\\:p').toArray();
+    const find = text => {
+      const matches = paragraphs.filter(p => $(p).text().includes(text));
+      assert.equal(matches.length, 1, `${exportMode}（优化开关 ${enabled}）：${text}`);
+      return $(matches[0]);
+    };
+    assert.equal(find('验收流程').text(), '（1）验收流程与要求');
+    assert.equal(find('系统设计').text(), '1.2 系统设计补充部分');
+    assert.equal(find('元/套').text(), '2.50 元/套');
+    assert.equal(find('实验室').text(), '（2）A.实验室与3、4号库房');
+    assert.equal(find('常规软换行').text(), '常规软换行 仍是同一段');
+    for (const [first, second] of [
+      ['测试说明', '归档材料'], ['项目名称：园区', '工期：90天'], ['第一行末尾', '第二行开头'],
+      ['设备接入', '设备验收'], ['现场记录', '核对结果'],
+    ]) {
+      const start = find(first);
+      if (splitParagraphs) {
+        assert.equal(start.text(), first);
+        assert.equal(start.next('w\\:p').text(), second);
+      } else {
+        assert.equal(start.text(), first + second);
+        assert.equal(start.find('w\\:br').length, 1);
+      }
+    }
+    assert(find('设备验收').find('w\\:b').length > 0);
+    assert(find('核对结果').find('w\\:i').length > 0);
+    for (const item of ['实施人员现场职责', '进场要求证件齐全', '故障响应值班安排', '核对数量核对单价']) {
+      const row = find(item);
+      assert.equal(row.find('w\\:br').length, 1);
+      if (item.startsWith('实施') || item.startsWith('进场')) assert.equal(row.find('w\\:numPr').length, 1);
+      else assert.equal(row.closest('w\\:tc').length, 1);
+    }
+  }
+  console.log('基础、优化和自定义模板导出保留多节点编号标题、显式换行、行内样式和列表表格结构');
 }
 
 async function verifyDefaultTable() {
@@ -63,6 +129,7 @@ async function verifyDefaultTable() {
 }
 
 async function main() {
+  await verifyExplicitBreaks();
   await verifyDefaultTable();
   const config = cloneDefaultBidExportTemplate();
   assert.equal(config.table.first_column_enabled, false);

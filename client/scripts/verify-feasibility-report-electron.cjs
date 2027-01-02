@@ -114,11 +114,20 @@ async function run() {
     assert.equal(restored.step, 'analysis');
     assert.equal(restored.projectInfo.location, '中文路径测试区');
     assert.match(restored.analysisMarkdown, /中文内容可正常保存/);
-    assert.deepEqual(restored.contentGenerationOptions, { useAiImages: true, maxAiImages: 4, useMermaidImages: false, useTechnicalDiagrams: true, autoReview: false });
-    secondRouter.saveContentGenerationOptions({ projectId, contentGenerationOptions: { ...restored.contentGenerationOptions, autoReview: true } });
+    const retitled = secondRouter.saveProjectInfo({
+      projectId, projectInfo: { ...restored.projectInfo, projectName: '资料中修订项目名' },
+    });
+    console.log('[可研更名核对]', { matched: retitled.projectName === retitled.projectInfo.projectName,
+      analysisPreserved: retitled.analysisMarkdown === restored.analysisMarkdown });
+    assert.equal(secondRouter.listProjects().projects[0].name, retitled.projectInfo.projectName);
+    assert.equal(retitled.analysisMarkdown, restored.analysisMarkdown, '仅修订名称时保留分析成果');
+    assert.deepEqual(restored.contentGenerationOptions, { useAiImages: true, maxAiImages: 4, useMermaidImages: false, useTechnicalDiagrams: true, useSvgImages: false, useVisioImages: false, autoReview: false });
+    secondRouter.saveContentGenerationOptions({ projectId, contentGenerationOptions: { ...restored.contentGenerationOptions, useSvgImages: true, useVisioImages: true, autoReview: true } });
     const reviewRouter = restart();
     const reviewOptions = reviewRouter.loadState({ projectId }).contentGenerationOptions;
     assert.equal(reviewOptions.autoReview, true, '自动审校配置应在重新读取工作区后保留');
+    assert.equal(reviewOptions.useSvgImages, true);
+    assert.equal(reviewOptions.useVisioImages, true);
 
     await checkOutlineReplacement(reviewRouter, projectId);
     const renamed = reviewRouter.renameProject({ projectId, name: '重命名后的项目' });

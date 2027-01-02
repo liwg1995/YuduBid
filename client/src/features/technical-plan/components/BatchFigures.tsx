@@ -15,7 +15,7 @@ import type {
 import FigureStyleFields, { PaletteOptions } from './FigureStyleFields';
 import { allowReplacement, isLocalFigure } from './figureSync';
 import { AppDialog, useToast, useAppDialog } from '../../../shared/ui';
-import FigureLightbox, { type FigurePreview } from './FigureLightbox';
+import BidImageViewer, { type FigurePreview } from '../../../shared/ui/BidImageViewer';
 import FigureStudio, { isDirected } from './FigureStudio';
 import FigureOptions from './FigureOptions';
 import FigureDrawProgress from './FigureDrawProgress';
@@ -633,7 +633,7 @@ export default function BatchFigures({ items, projectId, workflowKind, disabled,
               ))}
             </div>
           </div>
-          {preview && <FigureLightbox {...preview} onClose={() => setPreview(null)} />}
+          {preview && <BidImageViewer {...preview} onClose={() => setPreview(null)} />}
         </div>
       </AppDialog>
       {editing && (

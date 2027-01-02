@@ -1,6 +1,9 @@
+import { bidDocumentComponents } from '../../../shared/ui/bidDocumentComponents';
+import { UploadIcon } from '@radix-ui/react-icons';
+import { BidEmptyArt } from '../../../shared/ui/BidVisuals';
 import { toChineseErrorMessage } from '../../../shared/utils/userFacingError';
 import { useEffect, useMemo, useState } from 'react';
-import { isLibreOfficeRequiredMessage, MarkdownRenderer, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { isLibreOfficeRequiredMessage, MarkdownPreview, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { FileParserProvider, OutlineItem } from '../../../shared/types';
 import type { BackgroundTaskState, TechnicalPlanState, TechnicalPlanTenderFile, TechnicalPlanWorkflowKind } from '../types';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
@@ -247,7 +250,7 @@ function DocumentAnalysisPage({
           <div className="modern-document-source-top"><span>{multiple ? '主文件' : '招标文件'}</span>
             <strong>{tenderFile ? '已导入' : '待导入'}</strong>
           </div>
-          <h3>{tenderFile?.fileName || tenderImportHint}</h3>
+          <h3>{!tenderFile && <UploadIcon aria-hidden="true" />}{tenderFile?.fileName || tenderImportHint}</h3>
           <p>{tenderFile ? `${tenderFile.parserLabel || parserLabel} · ${tenderFile.markdownChars} 字` : `当前解析方案：${parserLabel}`}</p>
           <div className="tender-files-actions">
             {tenderFile && !multiple && <button type="button" className="secondary-action" onClick={importDocument} disabled={busy || sectionExtractionRunning}>{busyAction === 'tender' ? '正在导入…' : '替换文件'}</button>}
@@ -264,7 +267,7 @@ function DocumentAnalysisPage({
       <section className="modern-document-preview" aria-label="招标文件内容预览">
         <header><div><h2>{multiple?'主文件内容':'招标文件内容'}</h2></div><small>{tenderFile ? `${tenderFile.markdownChars} 字` : '等待导入'}</small></header>
         {busy && <p className="modern-document-import-status" role="status">{busyAction === 'selection' ? '正在保存投标范围…' : busyAction === 'sections' ? '正在启动标段识别…' : busyAction === 'tender' ? '正在导入招标文件…' : '正在导入已有内容…'}</p>}
-        <div className="modern-document-preview-body">{tenderMarkdown ? <div className="markdown-viewer"><MarkdownRenderer allowRawHtml={false}>{tenderMarkdown}</MarkdownRenderer></div> : <div className="modern-document-empty"><strong>尚未导入招标文件</strong><p>选择招标文件后，解析内容会显示在这里。</p></div>}</div>
+        <div className="modern-document-preview-body">{tenderMarkdown ? <div className="markdown-viewer"><MarkdownPreview components={bidDocumentComponents}>{tenderMarkdown}</MarkdownPreview></div> : <div className="modern-document-empty"><BidEmptyArt kind="plan" /><strong>尚未导入招标文件</strong><p>选择招标文件后，解析内容会显示在这里。</p></div>}</div>
       </section>
     </div>;
   }
@@ -310,9 +313,9 @@ function DocumentAnalysisPage({
 
         {tenderMarkdown ? (
           <div className="markdown-viewer">
-            <MarkdownRenderer>
+            <MarkdownPreview components={bidDocumentComponents}>
               {tenderMarkdown}
-            </MarkdownRenderer>
+            </MarkdownPreview>
           </div>
         ) : (
           <div className="markdown-empty-state">

@@ -50,10 +50,23 @@ async function template() {
       ['甲', '2.5', '', ''],
     ].map((row) => new TableRow({ children: row.map((value) => new TableCell({ children: [new Paragraph(value)] })) })),
   });
+  const equipment = new Table({
+    rows: [['序号', '设备名称', '型号', '数量'], ['1', '', '', '']].map(row =>
+      new TableRow({ children: row.map(value => new TableCell({ children: [new Paragraph(value)] })) })),
+  });
+  const staff = new Table({
+    rows: [['序号', '姓名', '岗位', '职称'], ['1', '', '', '']].map(row =>
+      new TableRow({ children: row.map(value => new TableCell({ children: [new Paragraph(value)] })) })),
+  });
+  const projects = new Table({
+    rows: [['项目名称', '合同金额'], ['{{项目名称}}', '{{合同金额}}']].map(row =>
+      new TableRow({ children: row.map(value => new TableCell({ children: [new Paragraph(value)] })) })),
+  });
   return Packer.toBuffer(
     new Document({
       sections: [
-        { children: [new Paragraph('第一标段 第2包'), table, new Paragraph('{{投标总价}} {{投标总价（大写）}} {{最高限价}}')] },
+        { children: [new Paragraph('第一标段 第2包'), table, new Paragraph('{{投标总价}} {{投标总价（大写）}} {{最高限价}}'),
+          equipment, staff, new Paragraph('投标人：{{企业名称}}'), projects] },
       ],
     }),
   );
@@ -134,6 +147,8 @@ async function verify({ open, click, evaluate, until, send, scope }) {
       mobile: false,
     });
     await openSettings(mode, theme);
+    assert.equal(await evaluate('document.documentElement.dataset.uiAppearance'), mode);
+    assert.equal(await evaluate('document.documentElement.dataset.uiTheme'), theme);
     assert.equal(await evaluate('window.devicePixelRatio'), deviceScaleFactor);
     const hint = await evaluate('document.querySelector(".bid-blind-hint").innerText');
     assert(hint.includes(first ? '找到 2 条' : '已核对暗标要求'), hint);
@@ -185,8 +200,90 @@ async function verify({ open, click, evaluate, until, send, scope }) {
   await openQuote();
   await switchQuoteTab('商务模板');
   await click(tools + ' button', '选择 Word 模板');
-  await until('document.querySelectorAll(".business-bid-fields input").length===5');
+  await until('document.querySelectorAll(".business-bid-fields input").length===8');
   await checkToolsLayout('modern', '.business-bid-heading');
+  const companyA = await evaluate(`(async () => {
+    const library = window.yibiao.credentialLibrary;
+    const { companyId } = await library.createCompany({ companyName: '园区建设示例企业' });
+    await library.saveEmployee(companyId, { record: { name: '张明', position: '项目经理', professionalTitle: '工程师' } });
+    return companyId;
+  })()`);
+  const currentCompany = 'document.querySelector(".business-bid-credentials select")?.value';
+  const filledCompany = 'document.querySelectorAll(".business-bid-fields input")[3]?.value';
+  const companyButton = '.business-bid-credentials button';
+  const confirmButton = '.app-action-dialog-actions button';
+  const changeCompany = id => evaluate(`(() => {
+    const field = document.querySelector('.business-bid-credentials select');
+    field.value = ${JSON.stringify(id)};
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await click(companyButton, '从资信库选择企业');
+  await until(currentCompany + '===' + JSON.stringify(companyA));
+  await click(companyButton, '填入空白字段');
+  await until(filledCompany + '==="园区建设示例企业"');
+  const companyB = await evaluate('window.yibiao.credentialLibrary.createCompany({companyName:"第二示例企业"}).then(record=>record.companyId)');
+  await click(companyButton, '刷新资信库企业');
+  await changeCompany(companyB);
+  await until('document.querySelector(".app-action-dialog-description")?.innerText.includes("已填文字会保留")');
+  await click(confirmButton, '取消');
+  assert.equal(await evaluate(currentCompany), companyA);
+  await click(companyButton, '选择资信附件');
+  await click('.business-bid-attachments input');
+  await until('document.querySelector(".business-bid-footer").innerText.includes("已选 1 项附件")');
+  await changeCompany(companyB);
+  await click(confirmButton, '继续切换');
+  assert.equal(await evaluate(currentCompany), companyB);
+  assert.equal(await evaluate(filledCompany), '园区建设示例企业');
+  assert(await evaluate('document.querySelector(".business-bid-footer").innerText.includes("已选 0 项附件")'));
+  await changeCompany(companyA);
+  await click(confirmButton, '继续切换');
+  console.log('切换企业时普通字段触发确认，取消保留原企业，确认后保留文字并清空附件通过');
+  await click('.business-table-entry button', '批量填写');
+  await until(visible('.business-table-grid input'));
+  const editorVisible = `(() => {
+    const field = document.querySelector('.business-table-grid input');
+    const box = field.getBoundingClientRect();
+    const actions = document.querySelector('.business-table-dialog .app-dialog-actions').getBoundingClientRect();
+    return document.elementFromPoint(box.left + 10, box.top + 10) === field && actions.bottom <= innerHeight;
+  })()`;
+  await until(editorVisible);
+  await evaluate(String.raw`(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', '设备名称\t型号\t数量\r\n发电机\tA1\t2\r\n测距仪\tB2\t4');
+    document.querySelector('.business-table-grid input').dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  })()`);
+  await until('document.querySelector(".business-table-dialog").innerText.includes("新增 1 行")');
+  for (const type of ['keyDown', 'keyUp']) {
+    await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await until(`(() => {
+    const button = document.querySelector('.app-action-dialog-actions button');
+    if (!button || button.innerText !== '继续编辑') return false;
+    const box = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(box.left + box.width/2, box.top + box.height/2));
+  })()`);
+  await click(confirmButton, '继续编辑');
+  await until(editorVisible);
+  assert.equal(await evaluate('document.querySelector(".business-table-grid input").value'), '发电机');
+  if (process.env.BID_TABLE_SCREENSHOTS) {
+    await evaluate('document.activeElement.blur()');
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    require('node:fs').writeFileSync(require('node:path').join(process.env.BID_TABLE_SCREENSHOTS, 'business-table.png'), Buffer.from(data, 'base64'));
+  }
+  await click('.business-table-dialog button', '应用清单');
+  await until('document.querySelector(".business-table-list").innerText.includes("新增 1 行")');
+  await click('.business-table-entry button', '批量填写');
+  await click('.business-table-dialog button', '从资信库选取人员');
+  await click('.business-table-options input');
+  await click('.business-table-dialog button', '加入清单（1）');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".business-table-grid input")].map(input=>input.value)'),
+    ['张明', '项目经理', '工程师']);
+  await click('.business-table-dialog button', '应用清单');
+  await until('document.querySelectorAll(".business-table-list .business-table-entry button").length===5');
+  assert(await evaluate('document.querySelector(".business-bid-footer").innerText.includes("已选 0 项附件")'));
+  console.log('资信人员按列回填，附件选择保持独立通过');
   const focused = index => `document.activeElement===document.querySelectorAll(".business-bid-fields input")[${index}]`;
   const nextField = tools + ' .business-field-review button:first-of-type';
   await click(nextField);
@@ -199,23 +296,56 @@ async function verify({ open, click, evaluate, until, send, scope }) {
     field.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter',isComposing:true}));
   })()`);
   assert(await evaluate(focused(0)), '输入法选字时不应跳走');
-  await until('document.querySelector(".business-field-review").innerText.includes("下一待填（4）")');
+  await until('document.querySelector(".business-field-review").innerText.includes("下一待填（6）")');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await until(focused(1));
   await click(nextField);
   await until(focused(2));
-  await evaluate('document.querySelectorAll(".business-bid-fields input")[4].focus()');
+  await evaluate('document.querySelectorAll(".business-bid-fields input")[7].focus()');
   await click(nextField);
   await until(focused(1));
   assert.equal(await evaluate('document.querySelector(".business-bid-fields input").value'), '2.00', '待办切换时丢失了正在填写的金额');
   console.log('启象商务原表行定位、输入法保护、回车与按钮循环跳过已填项、保留当前输入通过');
-  await closeTools();
+  // 单个事件循环内发起真实 IPC、撤回修改并关闭。微任务让 React 提交输入，但不提前接收 IPC 响应。
+  await until('document.querySelector(".business-bid-session-status").innerText.includes("已保存到当前项目")');
+  const reverted = await evaluate(`(async () => {
+    const field = document.querySelector('.business-bid-fields input');
+    field.focus();
+    async function edit(value) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await Promise.resolve();
+    }
+    await edit('77.25');
+    document.querySelector('.business-bid-session-status button').click();
+    await Promise.resolve();
+    const saving = document.querySelector('.business-bid-session-status').innerText.includes('正在保存');
+    const editable = !field.matches(':disabled') && document.activeElement === field;
+    await edit('2.00');
+    document.querySelector('.bid-tools-dialog .detail-help-close').click();
+    return { saving, editable, value: field.value };
+  })()`);
+  assert.deepEqual(reverted, { saving: true, editable: true, value: '2.00' });
+  await until('!document.querySelector(".bid-tools-dialog")');
   await send('Emulation.setDeviceMetricsOverride', { width: 1040, height: 680, deviceScaleFactor: 1.75, mobile: false });
   await openSettings('classic', 'dark');
   await openQuote();
   await switchQuoteTab('商务模板');
   await until('document.querySelector(".business-bid-fields input")?.value==="2.00"');
+  await click('.business-table-entry button', '修改清单');
+  await until(editorVisible);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".business-table-grid input")].map(input=>input.value)'),
+    ['发电机', 'A1', '2', '测距仪', 'B2', '4'], '商务清单恢复失败');
+  await click('.business-table-dialog button', '添加一行');
+  await click('.business-table-dialog .app-dialog-close');
+  await click(confirmButton, '放弃修改');
+  await until('!document.querySelector(".business-table-dialog")');
+  await click('.business-table-entry button', '修改清单');
+  await until(editorVisible);
+  assert.equal(await evaluate('document.querySelectorAll(".business-table-grid tbody tr").length'), 2);
+  await click('.business-table-dialog button', '取消');
+  console.log('在途保存时可继续编辑，撤回后立即关闭和重开恢复通过。清单 Esc 保留、放弃修改、窄窗回填通过');
   await click(nextField);
   await until(focused(1));
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -241,7 +371,8 @@ async function verify({ open, click, evaluate, until, send, scope }) {
   await evaluate(`(() => {
     for(const field of document.querySelectorAll('.business-bid-fields label')) {
       const label=field.innerText,input=field.querySelector('input');
-      const value=label.includes('单价')?'0.8':label.includes('大写')?'贰元整':label.includes('限价')?'5.00':'2.00';
+      if (label.includes('企业名称')) continue;
+      const value=label.includes('项目名称')?'往期项目':label.includes('合同金额')?'9876':label.includes('单价')?'0.8':label.includes('大写')?'贰元整':label.includes('限价')?'5.00':'2.00';
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
       input.dispatchEvent(new Event('input',{bubbles:true}));
     }
@@ -253,8 +384,27 @@ async function verify({ open, click, evaluate, until, send, scope }) {
   await openQuote();
   await until('document.querySelector(".bid-quote-result")?.innerText.includes("2.00 元")');
   assert.equal(await evaluate('document.querySelectorAll(".bid-quote-table input").length'), 0);
+  assert(!await evaluate('document.querySelector(".bid-quote-table").innerText.includes("9876")'), '往期项目合同金额误入本次报价');
+  await switchQuoteTab('商务模板');
+  await click(companyButton, '选择资信附件');
+  await click('.business-bid-attachments input');
   await closeTools();
-  console.log('商务模板的只读数量、单价联动、分包比较与重开恢复通过');
+  console.log('商务模板的只读数量、单价联动、分包比较、历史合同金额隔离与重开恢复通过');
+  for (const id of [companyA, companyB]) await evaluate('window.yibiao.credentialLibrary.deleteCompany(' + JSON.stringify(id) + ')');
+  await openQuote();
+  await switchQuoteTab('商务模板');
+  await until(visible('.business-bid-missing-company'));
+  assert(await evaluate('document.querySelector(".business-bid-footer").innerText.includes("已选 1 项附件")'));
+  await click(companyButton, '解除企业关联');
+  await click(confirmButton, '确认解除');
+  await until('!document.querySelector(".business-bid-missing-company")');
+  assert.equal(await evaluate(filledCompany), '园区建设示例企业');
+  assert(await evaluate('document.querySelector(".business-table-list").innerText.includes("新增 1 行")'));
+  assert(await evaluate('document.querySelector(".business-bid-footer").innerText.includes("已选 0 项附件")'));
+  await click('.business-bid-footer button', '导出商务标 Word');
+  await until('[...document.querySelectorAll(".app-toast-description")].some(el=>el.innerText.includes("商务标已导出"))');
+  await closeTools();
+  console.log('原企业已删除且资信库为空时，解除失效关联，保留文字和明细后可继续导出通过');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await evaluate(`window.yibiao.technicalPlan.saveChapterContent({...${scope},nodeId:'2',content:'项目由施工小组实施。'})`);
   await openEditor('modern', 'dark');

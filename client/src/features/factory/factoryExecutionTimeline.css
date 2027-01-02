@@ -1,0 +1,64 @@
+.factory-page .factory-req-timeline {
+  flex: none;
+  min-width: 0;
+  padding: 4px 12px 6px;
+  border-bottom: 1px solid var(--yb-border-soft);
+  background: var(--yb-card-bg);
+  container: execution-timeline / inline-size;
+
+  & details { position: relative; }
+  & summary { display: flex; align-items: center; gap: 7px; height: 28px; padding-inline: 3px; cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 600; }
+  & details[open]:has(.factory-timeline-scroll) summary { margin-right: 62px; }
+  & summary > svg { flex: none; color: var(--yb-text-soft); }
+  & details:not([open]) summary > svg { transform: rotate(-90deg); }
+  & summary:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -1px; border-radius: 5px; }
+  & summary small { color: var(--yb-text-soft); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  & summary .factory-workflow-status-label { font-size: 11px; min-width: 0; overflow: hidden; }
+  & summary .factory-workflow-status-label span { overflow: hidden; text-overflow: ellipsis; color: var(--yb-text-soft); font-weight: 400; }
+  & ol { display: flex; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none; list-style: none; padding: 0; margin: 0; }
+  & li { position: relative; flex: 1 0 calc(100% / var(--timeline-columns, 12)); min-width: 0; }
+  & li:not(:last-child)::after {
+    content: ''; position: absolute; pointer-events: none; z-index: 1;
+    top: 21px; left: calc(50% + 22px); width: calc(100% - 44px); height: 1px;
+    background: var(--yb-border);
+  }
+  & li[data-state=done]::after { background: color-mix(in srgb, var(--yb-indicator-success, var(--yb-primary)) 55%, var(--yb-border)); }
+  & li > button {
+    width: 100%; height: 58px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 4px; gap: 4px; background: transparent; border: 0; border-radius: 8px; color: var(--yb-text-soft);
+  }
+  & li > button:hover, & li > button[aria-pressed=true] { background: color-mix(in srgb, var(--yb-primary) 8%, var(--yb-card-bg)); }
+  & li > button:focus-visible { outline-offset: -2px; }
+  & li strong { min-width: 0; max-width: 100%; font-size: 12px; line-height: 17px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  & li[data-state=done] strong { color: var(--yb-text); }
+  & li[data-state=current] strong, & li [aria-pressed=true] strong { font-weight: 650; color: var(--yb-text); }
+  & .factory-timeline-icon {
+    position: relative; box-sizing: border-box; display: flex; justify-content: center; align-items: center; flex: none;
+    width: 30px; height: 30px; border-radius: 50%; color: var(--factory-status-color);
+    background: color-mix(in srgb, currentColor 9%, var(--yb-card-bg));
+  }
+  & .factory-timeline-icon > svg:first-child { width: 16px; height: 16px; }
+  & .factory-timeline-icon > i { display: none; }
+  & .factory-timeline-icon > .factory-timeline-badge {
+    position: absolute; bottom: -2px; right: -3px; width: 13px; height: 13px; box-sizing: border-box;
+    border-radius: 50%; color: var(--yb-card-bg); background: var(--factory-status-color); box-shadow: 0 0 0 1px var(--yb-card-bg);
+    stroke: currentColor; stroke-width: 1;
+  }
+  & [aria-current=step] .factory-timeline-icon { background: color-mix(in srgb, currentColor 14%, var(--yb-card-bg)); box-shadow: 0 0 0 1.5px currentColor; }
+  & [aria-current=step] .factory-timeline-icon[data-state=neutral] { color: var(--yb-primary); }
+  & .factory-timeline-icon[data-state=running] { box-shadow: none; }
+  & .factory-timeline-icon[data-state=running] > i {
+    display: block; position: absolute; inset: -2px; width: auto; height: auto;
+    border: 2px solid currentColor; border-right-color: transparent; border-bottom-color: color-mix(in srgb, currentColor 35%, transparent);
+  }
+  & .factory-timeline-scroll { display: flex; gap: 4px; position: absolute; top: 0; right: 0; }
+  & .factory-timeline-scroll button { min-width: 28px; min-height: 28px; padding: 4px; display: grid; place-items: center; }
+  &[data-embedded=true] { padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion=true]) .factory-req-timeline .factory-timeline-icon[data-state=running] > i { animation: factory-loading-spin 1.3s linear infinite; }
+}
+:root[data-reduce-motion=true] .factory-req-timeline .factory-timeline-icon > i { animation: none; }
+@container execution-timeline (max-width: 420px) {
+  .factory-page .factory-req-timeline summary .factory-workflow-status-label span { display: none; }
+}

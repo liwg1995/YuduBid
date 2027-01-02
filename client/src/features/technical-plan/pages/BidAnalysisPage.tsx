@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { canContinuePlanExpansionAnalysis, getBidAnalysisTasks } from '../services/bidAnalysisWorkflow';
-import { MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
+import { MarkdownPreview, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { ActivityWaiting } from '../../../shared/ui/ActivityWaiting';
 import type { BackgroundTaskState, BidAnalysisMode, BidAnalysisTasks, BidAnalysisTaskState, TechnicalPlanWorkflowKind } from '../types';
@@ -349,7 +349,7 @@ function BidAnalysisPage({
         {!expansion && analysisProgress}
         <nav className="modern-bid-analysis-tasks" aria-label="解析任务列表">{taskGroups.map((group) => { const groupTasks = selectedTasks.filter((item) => group.ids.includes(item.id)); return groupTasks.length ? <div key={group.title}><h3>{group.title}</h3>{groupTasks.map((item) => { const status = tasks[item.id]?.status || 'idle'; return <button key={item.id} type="button" className={`${visibleSelectedTaskId === item.id ? 'is-active ' : ''}is-${status}`} aria-current={visibleSelectedTaskId === item.id ? 'true' : undefined} title={item.description} onClick={() => setSelectedTaskId(item.id)} disabled={running}><span><strong>{item.label}</strong><small>{tasks[item.id]?.content ? `${tasks[item.id]?.content.length} 字` : item.description}</small></span><em>{statusLabel[status]}</em></button>; })}</div> : null; })}</nav>
       </div>
-      <article className="modern-bid-analysis-result"><header><div><span>解析结果</span><h2>{activeTask?.label || '解析结果'}</h2><p>{activeTask?.description || '选择任务查看解析结果。'}</p></div><div><span className={`modern-bid-analysis-status is-${activeTaskStatus}`}>{statusLabel[activeTaskStatus]}</span>{!review && activeTaskStatus === 'error' && <button type="button" onClick={retryActiveTask} disabled={taskRunning || !hasTenderFile}>重新解析此项</button>}<button type="button" onClick={copyActiveResult} disabled={!activeTaskContent}>复制结果</button></div></header><div className="modern-bid-analysis-result-body" key={visibleSelectedTaskId}>{!review && activeTaskStatus === 'error' && <p className="modern-bid-analysis-error" role="alert">{activeTaskState?.error || '此项解析失败，可点击“重新解析此项”重试。'}{activeTaskContent ? ' 以下保留上次结果供核对。' : ''}</p>}{activeTaskStatus === 'running' ? <ActivityWaiting title={`正在解析${activeTask?.label || '招标文件'}`} description="模型正在提取并整理内容，完成后将在这里显示结果。" /> : activeTaskContent ? activeTask?.output === 'json' ? <JsonResultTable content={activeTaskContent} /> : <div className="markdown-viewer bid-analysis-output"><MarkdownRenderer>{activeTaskContent}</MarkdownRenderer></div> : <div className="modern-bid-analysis-empty"><strong>{activeTaskStatus === 'error' ? '此项尚未解析成功' : '等待解析结果'}</strong><p>{activeTaskStatus === 'error' ? '点击右上方“重新解析此项”重试。' : '开始解析后，选择左侧任务查看输出。'}</p></div>}</div></article>
+      <article className="modern-bid-analysis-result"><header><div><span>解析结果</span><h2>{activeTask?.label || '解析结果'}</h2><p>{activeTask?.description || '选择任务查看解析结果。'}</p></div><div><span className={`modern-bid-analysis-status is-${activeTaskStatus}`}>{statusLabel[activeTaskStatus]}</span>{!review && activeTaskStatus === 'error' && <button type="button" onClick={retryActiveTask} disabled={taskRunning || !hasTenderFile}>重新解析此项</button>}<button type="button" onClick={copyActiveResult} disabled={!activeTaskContent}>复制结果</button></div></header><div className="modern-bid-analysis-result-body" key={visibleSelectedTaskId}>{!review && activeTaskStatus === 'error' && <p className="modern-bid-analysis-error" role="alert">{activeTaskState?.error || '此项解析失败，可点击“重新解析此项”重试。'}{activeTaskContent ? ' 以下保留上次结果供核对。' : ''}</p>}{activeTaskStatus === 'running' ? <ActivityWaiting title={`正在解析${activeTask?.label || '招标文件'}`} description="模型正在提取并整理内容，完成后将在这里显示结果。" /> : activeTaskContent ? activeTask?.output === 'json' ? <JsonResultTable content={activeTaskContent} /> : <div className="markdown-viewer bid-analysis-output"><MarkdownPreview>{activeTaskContent}</MarkdownPreview></div> : <div className="modern-bid-analysis-empty"><strong>{activeTaskStatus === 'error' ? '此项尚未解析成功' : '等待解析结果'}</strong><p>{activeTaskStatus === 'error' ? '点击右上方“重新解析此项”重试。' : '开始解析后，选择左侧任务查看输出。'}</p></div>}</div></article>
     </div>;
   }
 
@@ -460,9 +460,9 @@ function BidAnalysisPage({
               <JsonResultTable content={activeTaskContent} />
             ) : (
               <div className="markdown-viewer bid-analysis-output">
-                <MarkdownRenderer>
+                <MarkdownPreview>
                   {activeTaskContent}
-                </MarkdownRenderer>
+                </MarkdownPreview>
               </div>
             )
           ) : (

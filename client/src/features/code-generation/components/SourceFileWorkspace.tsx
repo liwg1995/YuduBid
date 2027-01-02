@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { CodeGenerationAnalysis, CodeGenerationFile, CodeGenerationState } from '../types';
 
 interface SourceFileWorkspaceProps {
@@ -23,6 +23,8 @@ interface DirectoryAccumulator {
   files: CodeGenerationFile[];
 }
 
+const comparePath = new Intl.Collator('zh-CN').compare;
+
 function buildTree(files: CodeGenerationFile[]): DirectoryNode {
   const root: DirectoryAccumulator = { name: '项目根目录', path: '', directories: new Map(), files: [] };
   for (const file of files) {
@@ -41,8 +43,8 @@ function buildTree(files: CodeGenerationFile[]): DirectoryNode {
   const finalize = (node: DirectoryAccumulator): DirectoryNode => ({
     name: node.name,
     path: node.path,
-    directories: Array.from(node.directories.values()).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')).map(finalize),
-    files: [...node.files].sort((a, b) => a.path.localeCompare(b.path, 'zh-CN')),
+    directories: Array.from(node.directories.values()).sort((a, b) => comparePath(a.name, b.name)).map(finalize),
+    files: [...node.files].sort((a, b) => comparePath(a.path, b.path)),
   });
   return finalize(root);
 }
@@ -74,76 +76,58 @@ function TriStateCheckbox({ checked, mixed, label, disabled, onChange }: {
   return <input ref={ref} type="checkbox" checked={checked} aria-label={label} disabled={disabled} onChange={onChange} />;
 }
 
-function DirectoryTreeRow({ node, selected, expanded, searchActive, disabled, onToggleExpand, onToggleDirectory, onToggleFile }: {
-  node: DirectoryNode;
-  selected: ReadonlySet<string>;
-  expanded: ReadonlySet<string>;
-  searchActive: boolean;
-  disabled?: boolean;
-  onToggleExpand: (path: string) => void;
-  onToggleDirectory: (node: DirectoryNode) => void;
-  onToggleFile: (path: string) => void;
+type SourceRow = { depth: number } & ({ dir: DirectoryNode; files: CodeGenerationFile[] } | { file: CodeGenerationFile });
+
+function flattenTree(root: DirectoryNode | null, expanded: Set<string>, searching: boolean) {
+  const rows: SourceRow[] = [];
+  function visit(node: DirectoryNode, depth: number) {
+    for (const dir of node.directories) {
+      rows.push({ depth, dir, files: directoryFiles(dir) });
+      if (searching || expanded.has(dir.path)) visit(dir, depth + 1);
+    }
+    for (const file of node.files) rows.push({ depth, file });
+  }
+  if (root) visit(root, 0);
+  return rows;
+}
+
+// Bulk selection and searches can produce thousands of rows in either column.
+// Keep the native scroll range and mount only nearby rows.
+function FileRows<T>({ rows, height, className, label, render, empty }: {
+  rows: T[]; height: number; className: string; label: string; render: (row: T, index: number) => ReactNode; empty: string;
 }) {
-  const files = directoryFiles(node);
-  const selectedCount = files.filter((file) => selected.has(file.path)).length;
-  const isExpanded = searchActive || node.path === '' || expanded.has(node.path);
-  return (
-    <div className="code-source-tree-branch">
-      {node.path !== '' && (
-        <div className="code-source-tree-row is-directory">
-          <button type="button" className="code-source-tree-disclosure" onClick={() => onToggleExpand(node.path)} aria-expanded={isExpanded} aria-label={`${isExpanded ? '折叠' : '展开'}目录 ${node.path}`}>
-            {isExpanded ? '⌄' : '›'}
-          </button>
-          <TriStateCheckbox
-            checked={selectedCount === files.length && files.length > 0}
-            mixed={selectedCount > 0 && selectedCount < files.length}
-            label={`选择目录 ${node.path}`}
-            disabled={disabled}
-            onChange={() => onToggleDirectory(node)}
-          />
-          <button type="button" className="code-source-tree-name" title={node.path} onClick={() => onToggleExpand(node.path)}>{node.name}</button>
-          <span>{selectedCount}/{files.length}</span>
-        </div>
-      )}
-      {isExpanded && (
-        <div className={node.path ? 'code-source-tree-children' : ''}>
-          {node.directories.map((child) => (
-            <DirectoryTreeRow
-              key={child.path}
-              node={child}
-              selected={selected}
-              expanded={expanded}
-              searchActive={searchActive}
-              disabled={disabled}
-              onToggleExpand={onToggleExpand}
-              onToggleDirectory={onToggleDirectory}
-              onToggleFile={onToggleFile}
-            />
-          ))}
-          {node.files.map((file) => (
-            <label className="code-source-tree-row is-file" key={file.path} title={file.path}>
-              <span className="code-source-tree-spacer" />
-              <input type="checkbox" checked={selected.has(file.path)} disabled={disabled} onChange={() => onToggleFile(file.path)} />
-              <span className="code-source-language">{file.extension.replace('.', '').toUpperCase()}</span>
-              <strong>{file.path.split('/').pop()}</strong>
-              <small>{file.line_count} 行</small>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  const host = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(16);
+  const [top, setTop] = useState(0);
+  useEffect(() => {
+    const element = host.current!;
+    const observer = new ResizeObserver(() => setVisible(Math.ceil(element.clientHeight / height)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [height]);
+  const start = Math.max(0, Math.min(top, rows.length - visible) - 6);
+  const portion = rows.slice(start, start + visible + 12);
+  return <div className={className} role="region" aria-label={label} tabIndex={0} ref={host}
+    onScroll={event => setTop(Math.floor(event.currentTarget.scrollTop / height))}>
+    {rows.length ? <div style={{ height: rows.length * height, flex: 'none', paddingTop: start * height, boxSizing: 'border-box' }}>
+      {portion.map((item, index) => render(item, start + index))}
+    </div> : <div className="code-source-empty">{empty}</div>}
+  </div>;
 }
 
 export function SourceFileWorkspace({ analysis, selectedPaths, sortMode, disabled, onChange }: SourceFileWorkspaceProps) {
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const selected = useMemo(() => new Set(selectedPaths), [selectedPaths]);
   const byPath = useMemo(() => new Map(analysis.candidates.map((file) => [file.path, file])), [analysis.candidates]);
   const selectedFiles = useMemo(() => selectedPaths.map((filePath) => byPath.get(filePath)).filter(Boolean) as CodeGenerationFile[], [byPath, selectedPaths]);
   const tree = useMemo(() => buildTree(analysis.candidates), [analysis.candidates]);
-  const visibleTree = useMemo(() => filterTree(tree, query.trim()), [query, tree]);
+  const [expanded, setExpanded] = useState(() => new Set(tree.directories.length === 1 && !tree.files.length ? [tree.directories[0].path] : []));
+  const search = useDeferredValue(query.trim());
+  const visibleTree = useMemo(() => filterTree(tree, search), [search, tree]);
+  const rows = useMemo(() => flattenTree(visibleTree, expanded, Boolean(search)), [visibleTree, expanded, search]);
+  const matches = useMemo(() => search ? (visibleTree ? directoryFiles(visibleTree) : []) : analysis.candidates, [search, visibleTree, analysis.candidates]);
+  const bulkDisabled = disabled || !matches.length || search !== query.trim();
   const extensionStats = useMemo(() => {
     const stats = new Map<string, { extension: string; totalFiles: number; totalLines: number; selectedFiles: number; selectedLines: number; paths: string[] }>();
     analysis.candidates.forEach((file) => {
@@ -157,10 +141,18 @@ export function SourceFileWorkspace({ analysis, selectedPaths, sortMode, disable
       }
       stats.set(file.extension, current);
     });
-    return Array.from(stats.values()).sort((a, b) => b.selectedLines - a.selectedLines || b.totalLines - a.totalLines || a.extension.localeCompare(b.extension));
+    return Array.from(stats.values()).sort((a, b) => b.totalLines - a.totalLines || a.extension.localeCompare(b.extension));
   }, [analysis.candidates, selected]);
 
   const update = (next: Iterable<string>, nextSortMode = sortMode) => onChange(Array.from(new Set(next)), nextSortMode);
+  const changeMatching = (action: 'select' | 'remove' | 'toggle') => {
+    const next = new Set(selectedPaths);
+    for (const file of matches) {
+      if (action === 'remove' || (action === 'toggle' && selected.has(file.path))) next.delete(file.path);
+      else next.add(file.path);
+    }
+    update(next);
+  };
   const toggleFile = (filePath: string) => {
     const next = new Set(selectedPaths);
     if (next.has(filePath)) next.delete(filePath);
@@ -194,8 +186,8 @@ export function SourceFileWorkspace({ analysis, selectedPaths, sortMode, disable
     <div className="code-source-workspace">
       <section className="code-source-composition" aria-label="源码类型构成">
         <div className="code-source-composition-head">
-          <div><strong>类型构成</strong><span>点击后缀可整类纳入或排除</span></div>
-          <span>已选 {selectedFiles.length} 个文件，{selectedFiles.reduce((sum, file) => sum + file.line_count, 0).toLocaleString()} 行</span>
+          <div><strong>文件类型</strong><span>点击后缀可整类纳入或排除</span></div>
+          <span>已选 {selectedFiles.length.toLocaleString()} 个文件，{selectedFiles.reduce((sum, file) => sum + file.line_count, 0).toLocaleString()} 行</span>
         </div>
         <div className="code-source-extension-list">
           {extensionStats.map((item) => {
@@ -204,6 +196,8 @@ export function SourceFileWorkspace({ analysis, selectedPaths, sortMode, disable
               <button
                 type="button"
                 className={item.selectedFiles ? 'is-selected' : ''}
+                aria-pressed={allSelected || (item.selectedFiles ? 'mixed' : false)}
+                title={`${item.selectedLines.toLocaleString()} / ${item.totalLines.toLocaleString()} 行`}
                 disabled={disabled}
                 onClick={() => {
                   const next = new Set(selectedPaths);
@@ -224,46 +218,58 @@ export function SourceFileWorkspace({ analysis, selectedPaths, sortMode, disable
       <div className="code-source-columns">
         <section className="code-source-tree-panel">
           <div className="code-source-panel-head">
-            <div><strong>项目目录</strong><span>目录支持全选、部分选中和未选三种状态</span></div>
+            <div><strong>项目目录</strong></div>
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索路径、类型或后缀" aria-label="搜索源码文件" />
           </div>
           <div className="code-source-bulk-actions">
-            <button type="button" disabled={disabled} onClick={() => update(analysis.candidates.map((file) => file.path))}>全选</button>
-            <button type="button" disabled={disabled || !selectedPaths.length} onClick={() => update([])}>清空</button>
-            <button type="button" disabled={disabled} onClick={() => update(analysis.candidates.filter((file) => !selected.has(file.path)).map((file) => file.path))}>反选</button>
-            <span>{query && visibleTree ? '正在显示匹配文件及所在目录' : `共 ${analysis.candidates.length} 个源码文件`}</span>
+            <button type="button" disabled={bulkDisabled} onClick={() => changeMatching('select')}>{search ? '全选匹配' : '全选'}</button>
+            <button type="button" disabled={bulkDisabled || !selectedPaths.length} onClick={() => changeMatching('remove')}>{search ? '移除匹配' : '清空'}</button>
+            <button type="button" disabled={bulkDisabled} onClick={() => changeMatching('toggle')}>{search ? '反选匹配' : '反选'}</button>
+            <span>{search !== query.trim() ? '搜索中…' : `${search ? '匹配' : '共'} ${matches.length.toLocaleString()} 个文件`}</span>
           </div>
-          <div className="code-source-tree" role="tree" aria-label="项目源码目录树">
-            {visibleTree ? (
-              <DirectoryTreeRow
-                node={visibleTree}
-                selected={selected}
-                expanded={expanded}
-                searchActive={Boolean(query.trim())}
-                disabled={disabled}
-                onToggleExpand={toggleExpanded}
-                onToggleDirectory={toggleDirectory}
-                onToggleFile={toggleFile}
-              />
-            ) : <div className="software-copyright-empty">没有匹配的源码文件。</div>}
-          </div>
+          <FileRows key={search} className="code-source-tree" rows={rows} label="项目源码目录树" height={34} empty="没有匹配的源码文件"
+            render={row => {
+              const style = { height: 34, marginLeft: Math.min(row.depth, 6) * 12 };
+              if ('file' in row) {
+                const { file } = row;
+                return (
+                  <label style={style} className="code-source-tree-row is-file" key={file.path} title={file.path}>
+                    <span className="code-source-tree-spacer" />
+                    <input type="checkbox" aria-label={file.path} checked={selected.has(file.path)} disabled={disabled} onChange={() => toggleFile(file.path)} />
+                    <span className="code-source-language">{file.extension.replace('.', '').toUpperCase()}</span>
+                    <strong>{file.path.split('/').pop()}</strong>
+                    <small>{file.line_count} 行</small>
+                  </label>
+                );
+              }
+              const { dir, files } = row;
+              const count = files.reduce((n, file) => n + Number(selected.has(file.path)), 0);
+              const open = Boolean(search) || expanded.has(dir.path);
+              return <div className="code-source-tree-row is-directory" style={style} key={dir.path}>
+                <button type="button" className="code-source-tree-disclosure" onClick={() => toggleExpanded(dir.path)}
+                  disabled={Boolean(search)} aria-expanded={open} aria-label={`${open ? '折叠' : '展开'}目录 ${dir.path}`}>{open ? '⌄' : '›'}</button>
+                <TriStateCheckbox checked={count > 0 && count === files.length} mixed={count > 0 && count < files.length}
+                  label={`选择目录 ${dir.path}`} disabled={disabled} onChange={() => toggleDirectory(dir)} />
+                <button type="button" className="code-source-tree-name" title={dir.path} disabled={Boolean(search)} onClick={() => toggleExpanded(dir.path)}>{dir.name}</button>
+                <span>{count}/{files.length}</span>
+              </div>;
+            }} />
         </section>
-
         <section className="code-source-order-panel">
           <div className="code-source-panel-head">
-            <div><strong>已纳入顺序</strong><span>顺序决定首页起点、末页终点和前后段内容</span></div>
-            <div className="code-source-sort" role="tablist" aria-label="源码排序方式">
+            <div><strong>已选文件</strong></div>
+            <div className="code-source-sort" role="group" aria-label="源码排序方式">
               {([['smart', '入口优先'], ['path', '路径排序'], ['manual', '手动排序']] as Array<[CodeGenerationState['sortMode'], string]>).map(([value, label]) => (
-                <button type="button" className={sortMode === value ? 'is-active' : ''} disabled={disabled} onClick={() => update(selectedPaths, value)} key={value}>{label}</button>
+                <button type="button" aria-pressed={sortMode === value} className={sortMode === value ? 'is-active' : ''} disabled={disabled} onClick={() => update(selectedPaths, value)} key={value}>{label}</button>
               ))}
             </div>
           </div>
-          <div className="code-source-order-list">
-            {selectedFiles.map((file, index) => (
+          <FileRows className="code-source-order-list" rows={selectedFiles} height={62} label="已选文件顺序" empty="请先勾选源码文件"
+            render={(file, index) => (
               <div
-                className="code-source-order-row"
+                className="code-source-order-row" style={{ height: 58, marginBottom: 4, boxSizing: 'border-box' }}
                 draggable={!disabled}
-                onDragStart={() => setDragIndex(index)}
+                onDragStart={() => setDragIndex(index)} onDragEnd={() => setDragIndex(null)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => { if (dragIndex !== null) moveFile(dragIndex, index); setDragIndex(null); }}
                 key={file.path}
@@ -279,9 +285,7 @@ export function SourceFileWorkspace({ analysis, selectedPaths, sortMode, disable
                   <button type="button" aria-label={`移除 ${file.path}`} disabled={disabled} onClick={() => toggleFile(file.path)}>移除</button>
                 </div>
               </div>
-            ))}
-            {!selectedFiles.length && <div className="software-copyright-empty">请从左侧目录树选择源码文件。</div>}
-          </div>
+            )} />
         </section>
       </div>
     </div>

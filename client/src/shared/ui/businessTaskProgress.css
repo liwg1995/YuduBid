@@ -1,9 +1,57 @@
-.yb-business-progress { grid-column:1 / -1; width:100%; min-width:0; font-size:12px; line-height:20px; color:var(--modern-label, var(--yb-text-soft)); }
-.yb-business-progress-native { display:grid; grid-template-columns:minmax(0,1fr) 4.5ch; align-items:center; gap:4px 8px; }
-.yb-business-progress-caption { grid-column:1 / -1; display:flex; justify-content:space-between; align-items:baseline; gap:12px; min-width:0; }
-.yb-business-progress-caption > span:first-child { min-width:0; overflow-wrap:anywhere; }
-.yb-progress-status { flex:0 0 auto; font-size:12px; line-height:20px; white-space:nowrap; }
-.yb-business-progress-native progress { width:100%; height:6px; min-width:0; accent-color:var(--yb-primary); }
-.yb-business-progress-value { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.yb-business-progress.is-exception progress { accent-color:var(--yb-progress-error); }
-.yb-business-progress.is-success progress { accent-color:var(--yb-progress-success); }
+.yb-business-progress {
+  --progress-ink: var(--yb-indicator-accent);
+  --progress-bg: var(--yb-indicator-accent-bg);
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 20px;
+}
+.yb-business-progress:is(.is-stopped, .is-normal) {
+  --progress-ink: var(--yb-indicator-neutral);
+  --progress-bg: var(--yb-indicator-neutral-bg);
+}
+.yb-business-progress.is-paused {
+  --progress-ink: var(--yb-indicator-warning);
+  --progress-bg: var(--yb-indicator-warning-bg);
+}
+.yb-business-progress.is-exception {
+  --progress-ink: var(--yb-indicator-danger);
+  --progress-bg: var(--yb-indicator-danger-bg);
+}
+.yb-business-progress.is-success {
+  --progress-ink: var(--yb-indicator-success);
+  --progress-bg: var(--yb-indicator-success-bg);
+}
+.yb-business-progress-native { display: grid; grid-template-columns: minmax(0, 1fr) 5ch; align-items: center; gap: 4px 8px; }
+.yb-business-progress-caption { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-width: 0; }
+.yb-business-progress-caption > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+:root .yb-business-progress, .yb-business-progress .yb-task-progress-caption {
+  color: var(--yb-indicator-neutral);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+:root .yb-business-progress .yb-progress-status:not(:empty) {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--progress-bg);
+  color: var(--progress-ink);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+}
+:root .yb-business-progress :is(.ant-progress-indicator, .yb-business-progress-value, .yb-progress-status + span) {
+  color: var(--progress-ink);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 保留未知进度的原生动画，只给有明确百分比的进度条指定轨道和填充色。 */
+.yb-business-progress-native progress { width: 100%; height: 6px; min-width: 0; accent-color: var(--yb-indicator-active-bg); }
+.yb-business-progress-native progress[value] { appearance: none; border: 0; border-radius: 4px; overflow: hidden; }
+.yb-business-progress-native progress[value]::-webkit-progress-bar { background: var(--yb-indicator-track); }
+.yb-business-progress-native progress[value]::-webkit-progress-value { background: var(--yb-indicator-active-bg); border-radius: 4px; }
+:root .yb-business-progress .ant-progress .ant-progress-rail { background-color: var(--yb-indicator-track); }
+:root .yb-business-progress .ant-progress .ant-progress-track { background-color: var(--yb-indicator-active-bg); }

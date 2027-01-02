@@ -743,7 +743,7 @@ function normalizeExportRecord(record = {}) {
     pptStyle: normalizePptStyle(record.pptStyle),
     deliveryMode: normalizeDeliveryMode(record.deliveryMode),
     useAiVisuals: Boolean(record.useAiVisuals),
-    pageCount: Math.max(0, Math.min(200, Math.round(Number(record.pageCount) || 0))),
+    pageCount: Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.round(Number(record.pageCount) || 0))),
   };
 }
 
@@ -907,7 +907,7 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
   }
 
   function syncRegistryEntry(state) {
-    const registry = ensureDefaultProject();
+    const registry = readRegistry();
     const item = toProjectListItem(state);
     const projects = [item, ...registry.projects.filter((project) => project.id !== state.projectId)];
     writeRegistry({ ...registry, activeProjectId: state.projectId, projects });
@@ -952,7 +952,9 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
   }
 
   function listProjects() {
-    const registry = ensureDefaultProject();
+    // 仅从工作台直接开始工作时需要默认项目。浏览列表和创建首个项目都不应额外建档。
+    const registry = readRegistry();
+    if (!registry.projects.length) return { activeProjectId: '', projects: [] };
     const projects = registry.projects
       .map((project) => {
         try {
@@ -989,7 +991,7 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
 
   function switchProject(projectId) {
     const normalizedProjectId = normalizeProjectId(projectId);
-    const registry = ensureDefaultProject();
+    const registry = readRegistry();
     if (!registry.projects.some((project) => project.id === normalizedProjectId)) {
       throw new Error('售前项目不存在或已删除');
     }
@@ -999,13 +1001,14 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
 
   function deleteProject(projectId) {
     const normalizedProjectId = normalizeProjectId(projectId);
-    const registry = ensureDefaultProject();
+    const registry = readRegistry();
     const remaining = registry.projects.filter((project) => project.id !== normalizedProjectId);
+    if (remaining.length === registry.projects.length) throw new Error('售前项目不存在或已删除');
     fs.rmSync(statePath(normalizedProjectId), { force: true });
     if (!remaining.length) {
-      writeRegistry({ activeProjectId: '', projects: [] });
-      const nextRegistry = ensureDefaultProject();
-      return { success: true, state: loadState(nextRegistry.activeProjectId), projects: listProjects() };
+      const projects = { activeProjectId: '', projects: [] };
+      writeRegistry(projects);
+      return { success: true, state: null, projects };
     }
     const activeProjectId = registry.activeProjectId === normalizedProjectId ? remaining[0].id : registry.activeProjectId;
     writeRegistry({ activeProjectId, projects: remaining });
@@ -1300,7 +1303,7 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
 
   function stripPresentationPageTitle(line) {
     return cleanMarkdownContentLine(line)
-      .replace(/^(第\s*)?\d{1,2}\s*(页|P)?\s*[:：.\-、]?\s*/i, '')
+      .replace(/^(第\s*)?\d+\s*(页|P)?\s*[:：.\-、]?\s*/i, '')
       .replace(/^页面标题\s*[:：]\s*/, '')
       .trim();
   }
@@ -1331,8 +1334,8 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
     let current = null;
     lines.forEach((line) => {
       const trimmed = line.trim();
-      const headingMatch = trimmed.match(/^#{1,4}\s*((?:第\s*)?\d{1,2}\s*(?:页|P)?\s*[:：.\-、]\s*.+)$/i);
-      const listTitleMatch = trimmed.match(/^[-*+]\s*(?:页码\s*[:：]?\s*)?(?:第\s*)?(\d{1,2})\s*(?:页|P)?\s*[:：.\-、]\s*(.+)$/i);
+      const headingMatch = trimmed.match(/^#{1,4}\s*((?:第\s*)?\d+\s*(?:页|P)?\s*[:：.\-、]\s*.+)$/i);
+      const listTitleMatch = trimmed.match(/^[-*+]\s*(?:页码\s*[:：]?\s*)?(?:第\s*)?(\d+)\s*(?:页|P)?\s*[:：.\-、]\s*(.+)$/i);
       if (headingMatch || listTitleMatch) {
         if (current) chunks.push(current);
         current = { title: stripPresentationPageTitle(headingMatch ? headingMatch[1] : `${listTitleMatch[1]} ${listTitleMatch[2]}`), lines: [] };
@@ -1370,8 +1373,7 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
           gaps: clipText(cleanPresentationText(gaps, '待结合客户确认信息进一步补充。'), 100),
         };
       })
-      .filter((item) => item.title)
-      .slice(0, 20);
+      .filter((item) => item.title);
   }
 
   function enrichPresentationPage(page, state, index) {
@@ -2606,7 +2608,7 @@ function createPresalesWorkbenchService({ app, fileService, aiService }) {
 
   async function exportPresentationOutline() {
     const state = loadState();
-    const markdown = normalizeString(state.presentationResult?.markdown, maxInputChars);
+    const markdown = state.presentationResult.markdown;
     if (!markdown.trim()) {
       return { success: false, canceled: false, message: '请先生成汇报页纲，再导出。', state };
     }

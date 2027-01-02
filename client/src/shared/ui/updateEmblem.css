@@ -1,0 +1,33 @@
+.startup-update-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: clip;
+  overflow-clip-margin: 10px;
+  border: 1px solid color-mix(in srgb, var(--yb-primary) 22%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--yb-primary) 5%, transparent);
+}
+.startup-update-art img { width: 75%; filter: drop-shadow(0 4px 6px rgb(22 17 63 / 14%)); }
+.startup-update-orbit {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  overflow: visible;
+  color: var(--yb-primary);
+  transform: rotate(42deg);
+}
+.startup-update-star {
+  fill: light-dark(#f79b1a, #ffda8f);
+  filter: drop-shadow(0 0 3px var(--yb-primary));
+}
+@keyframes startup-update-revolve {
+  from { transform: rotate(42deg); }
+  to { transform: rotate(402deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .startup-update-orbit {
+    animation: startup-update-revolve var(--update-cycle, 7s) linear infinite;
+  }
+}

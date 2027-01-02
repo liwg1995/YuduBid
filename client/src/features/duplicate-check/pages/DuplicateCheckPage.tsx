@@ -1,3 +1,5 @@
+import BidImageViewer from '../../../shared/ui/BidImageViewer';
+import { BidMark } from '../../../shared/ui/BidVisuals';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../duplicateCheck.css';
 import './modernDuplicateCheck.css';
@@ -421,6 +423,7 @@ function DuplicateContentPane({ analysis, bidFiles }: { analysis?: DuplicateCont
 function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageAnalysisState; bidFiles: LocalFileSelection[] }) {
   const { showToast } = useToast();
   const [page, setPage] = useState(1);
+  const [previewIndex, setPreviewIndex] = useState(-1);
   const pageSize = 24;
   const labelMap = useMemo(() => buildFileLabelMap(bidFiles), [bidFiles]);
   const [viewTender, setViewTender] = useState(false);
@@ -429,9 +432,14 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
   const duplicateImages = viewingExcluded ? excluded : analysis?.duplicateImages || [];
   const totalPages = Math.max(1, Math.ceil(duplicateImages.length / pageSize));
   const currentPage = Math.min(page, totalPages);
+  const imageLabel = viewingExcluded ? '招标共有图片' : '重复图片';
+  const preview = duplicateImages[previewIndex];
   const pageItems = duplicateImages.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  useEffect(() => setPage(1), [duplicateImages.length, viewingExcluded]);
+  useEffect(() => {
+    setPage(1);
+    setPreviewIndex(-1);
+  }, [analysis?.started_at, duplicateImages.length, viewingExcluded]);
   useEffect(() => setViewTender(false), [analysis?.started_at]);
 
   async function handleCopyImageLocation(text: string) {
@@ -470,10 +478,11 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
               });
               return (
                 <article key={item.id}>
-                  <div className="duplicate-image-preview">
-                    <img src={item.preview_url} alt={`重复图片 ${(currentPage - 1) * pageSize + index + 1}`} loading="lazy" />
-                  </div>
-                  <strong>{viewingExcluded ? '招标共有图片' : '重复图片'} {(currentPage - 1) * pageSize + index + 1}</strong>
+                  <button type="button" className="duplicate-image-preview" title="放大查看"
+                    onClick={() => setPreviewIndex((currentPage - 1) * pageSize + index)}>
+                    <img src={item.preview_url} alt={`${imageLabel} ${(currentPage - 1) * pageSize + index + 1}`} loading="lazy" />
+                  </button>
+                  <strong>{imageLabel} {(currentPage - 1) * pageSize + index + 1}</strong>
                   <div className="duplicate-file-badges">
                     {item.file_ids.map((fileId) => (
                       <span key={fileId} title={bidFiles.find((file) => file.id === fileId)?.file_name || fileId}>
@@ -497,6 +506,12 @@ function DuplicateImagePane({ analysis, bidFiles }: { analysis?: DuplicateImageA
               );
             })}
           </div>
+          {preview && <BidImageViewer
+            title={`${imageLabel} ${previewIndex + 1}`}
+            src={preview.preview_url}
+            gallery={{ index: previewIndex, total: duplicateImages.length, onChange: setPreviewIndex }}
+            onClose={() => setPreviewIndex(-1)}
+          />}
           <PaginationControls page={currentPage} pageSize={pageSize} total={duplicateImages.length} onPageChange={setPage} />
         </section>
       ) : analysis.status !== 'success' || analysis.coverage?.comparable === false ? null : (
@@ -545,7 +560,7 @@ function DuplicateAnalysisPane({ activeTab, onTabChange, metadataAnalysis, outli
           ? <DuplicateContentPane analysis={contentAnalysis} bidFiles={bidFiles} />
           : <DuplicateImagePane analysis={imageAnalysis} bidFiles={bidFiles} />;
     return <div className="modern-duplicate-results">
-      <header className="modern-duplicate-result-header"><div><h2>查重结果</h2><p>{bidFiles.length === 1 ? '当前只有一份投标文件，添加第二份后才能跨文件比对。' : '从四个维度查看投标文件之间的重复线索。'}</p></div>{action}</header>
+      <header className="modern-duplicate-result-header"><div><h2><BidMark kind="duplicate" />查重结果</h2><p>{bidFiles.length === 1 ? '当前只有一份投标文件，添加第二份后才能跨文件比对。' : '从四个维度查看投标文件之间的重复线索。'}</p></div>{action}</header>
       <div className="modern-duplicate-result-workspace">
         <nav className="modern-duplicate-dimensions" role="tablist" aria-orientation="vertical" aria-label="查重维度" onKeyDown={handleTabListKeyDown}><div><span>检查维度</span></div>{analysisTabs.map((item) => {
           const analysis = analyses[item.id];
@@ -963,7 +978,7 @@ function DuplicateCheckPage() {
       <div className="modern-duplicate-page-content" id="modern-duplicate-page-content" role="tabpanel" aria-labelledby={`modern-duplicate-step-${step}`}>
         {step === 'upload' ? <div className="modern-duplicate-upload">
           <header className="modern-duplicate-upload-header">
-            <div><h2>选择标书</h2><p>可多选或分批拖入文件。招标文件用于排除共同引用。</p></div>
+            <div><h2><BidMark kind="duplicate" />选择标书</h2><p>可多选或分批拖入文件。招标文件用于排除共同引用。</p></div>
             <div><strong>{tenders.length}</strong><span>份招标文件</span><strong>{bidFiles.length}</strong><span>份投标文件</span><small>合计 {formatFileSize(totalSize)}</small></div>
           </header>
           <div className="modern-duplicate-upload-workspace">

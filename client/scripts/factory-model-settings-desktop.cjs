@@ -229,9 +229,14 @@ assert(await evaluate('document.querySelectorAll("[aria-label=任务步骤] li")
  await evaluate('window.yibiao.factory.requirementStop({id:'+JSON.stringify(recoveryId)+'})');
  await uiWait('document.querySelector("[aria-label=待你处理的流程] select")');
  assert(await evaluate('document.querySelector("[aria-label=待你处理的流程]").textContent.includes("重试当前阶段")'),'中断任务在对话中提供恢复操作');
- await evaluate('[...document.querySelectorAll("[aria-label=待你处理的流程] button")].find(b=>b.textContent==="重试当前阶段").click()');
- await uiWait('document.querySelector(".app-action-dialog-card")');
- await evaluate('[...document.querySelectorAll(".app-action-dialog-card button")].find(b=>b.textContent==="确认执行").click()');
+ const retrySelector='select[aria-label=对话任务重试起点]';
+ const retryCurrent=()=>evaluate('[...document.querySelectorAll("[aria-label=待你处理的流程] button")].find(b=>b.textContent==="重试当前阶段").click()');
+ assert.equal(await evaluate('document.querySelector("'+retrySelector+'").value'),'','默认从当前阶段继续');
+ const recoveryStatus='(async()=>(await window.yibiao.factory.requirementGet('+JSON.stringify(recoveryId)+')).status)()';
+ assert.equal(await evaluate(recoveryStatus),'stopped','已停止的任务等待手动重试');
+ await retryCurrent();
+ await uiWait('["running","waiting"].includes(await '+recoveryStatus+')');
+ assert(!await evaluate('document.querySelector(".app-action-dialog-card")'),'重试当前阶段直接启动，不再重复确认');
 
  await uiWait('[...document.querySelectorAll(".factory-workflow-docked button")].some(b=>b.textContent==="在对话中复核")');
  await uiWait('document.querySelector(".factory-workflow-run-receipt[data-tone=success]")');

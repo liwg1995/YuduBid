@@ -7,9 +7,9 @@ function deriveOfficialDocumentAction(workspace) {
   if (workspace.activeTask) return 'wait-active-task';
   if (!workspace.hasDraft && !workspace.inputReady) return 'complete-input';
   if (!workspace.hasDraft) return 'generate-draft';
-  if (!workspace.hasReview) return 'check-draft';
-  if (!workspace.hasPolishedRevision) return 'polish-draft';
-  return 'review-and-export';
+  // 润色会使原稿的检查意见失效，当前稿已经润色时交给用户决定是否复查。
+  if (workspace.hasPolishedRevision) return 'review-and-export';
+  return workspace.hasReview ? 'polish-draft' : 'check-draft';
 }
 
 function createOfficialDocumentPlanner() {
@@ -25,8 +25,8 @@ function createOfficialDocumentPlanner() {
       'complete-input': '请先补充材料要点，至少写清背景、事项或任务。',
       'generate-draft': '起草要素已经具备，建议下一步生成公文草稿。',
       'check-draft': '草稿已经就绪，建议下一步执行格式与内容检查。',
-      'polish-draft': '检查结果已经就绪，建议下一步在不新增事实的前提下降低 AI 味。',
-      'review-and-export': '起草、检查和润色已完成，建议人工复核后导出 Word。',
+      'polish-draft': '已完成检查，建议在保留事实和原意的基础上润色正文。',
+      'review-and-export': '当前稿已经润色或改写，请复核事实、格式和落款后导出 Word。',
     };
     return messages[deriveOfficialDocumentAction(workspace)];
   };

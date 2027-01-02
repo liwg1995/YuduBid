@@ -82,14 +82,10 @@ const button = async (label) => { await uiWait('Array.from(document.querySelecto
 async function openTask() {
   await uiWait('document.querySelector(".modern-welcome-start") || document.querySelector(".modern-shell")');
   await evaluate('document.querySelector(".modern-welcome-start")?.click()');
-  await evaluate('document.querySelector(".modern-rail button[aria-label=工作台]")?.click()');
-  await uiWait('document.querySelector(".modern-home .module-factory-tasks")');
-  await evaluate('document.querySelector(".modern-home .module-factory-tasks").click()');
-  await uiWait('Array.from(document.querySelectorAll("button")).some(button=>button.textContent.trim()==="任务工作台")');
-  await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="任务工作台").click()');
-  await uiWait('Array.from(document.querySelectorAll(".factory-page button")).some(button=>button.textContent.trim()==="历史文档任务")');
-  await evaluate('Array.from(document.querySelectorAll(".factory-page button")).find(button=>button.textContent.trim()==="历史文档任务").click()');
-  await uiWait('document.querySelector(".factory-page")');
+  await uiWait('document.querySelector(".modern-shell")');
+  // 文档草稿属于保留的历史任务路由，流程任务菜单已不提供文档入口。
+  await send('Page.navigate', { url: 'http://127.0.0.1:5184/?section=factory-documents' });
+  await uiWait('document.querySelector(".factory-document-nav")');
   await evaluate('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="稍后更新")?.click()');
 
 }

@@ -8,7 +8,7 @@ const { createKnowledgeBaseStore } = require('../electron/services/knowledgeBase
 const { createKnowledgeBaseService, _internals: { normalizeCandidateItems } } = require('../electron/services/knowledgeBaseService.cjs');
 const { getKnowledgeBaseDir, getImportedImagesDir } = require('../electron/utils/paths.cjs');
 
-function run() {
+async function run() {
   const item = { title: '可用条目', summary: '资料摘要' };
   assert.deepEqual(normalizeCandidateItems({ items: [] }), []);
   assert.deepEqual(normalizeCandidateItems([{ title: ' 可用条目 ', resume: '资料摘要' }]), [item]);
@@ -41,8 +41,11 @@ function run() {
       fs.writeFileSync(logPath, '{"fixture":true}\n', 'utf8');
       return { directory, imageBatch, logPath };
     };
-    const first = createDocument('document-one');
+    const first = createDocument('document');
     const second = createDocument('document-two');
+    // 旧版迁移记录允许 document_dir 为工作区内的绝对路径。删除、回滚须定位同一份原件。
+    database.db.prepare('UPDATE knowledge_documents SET document_dir = ? WHERE document_id = ?').run(first.directory, 'document');
+    database.db.prepare('UPDATE knowledge_documents SET document_dir = ? WHERE document_id = ?').run(second.directory, 'document-two');
     const unrelated = path.join(importedImages, 'unrelated-batch');
     fs.mkdirSync(unrelated, { recursive: true });
     fs.writeFileSync(path.join(unrelated, '保留.txt'), '不能删除其他功能资料', 'utf8');
@@ -51,43 +54,97 @@ function run() {
     store = createKnowledgeBaseStore({ app: fakeApp, db: database.db });
     assert.equal(store.list().documents.length, 2);
     assert.equal(store.readItems('document-two').length, 1);
-    const service = createKnowledgeBaseService({ app: fakeApp, knowledgeBaseStore: store, configStore: { load: () => ({ developer_mode: false }) }, aiService: {} });
-    const originalRemove = fs.rmSync;
+    const openService = () => createKnowledgeBaseService({ app: fakeApp, knowledgeBaseStore: store, configStore: { load: () => ({ developer_mode: false }) }, aiService: {} });
+    const service = openService();
+    const linkedFolder = store.createFolder('链接目录');
+    const link = path.join(baseDir, 'folders', linkedFolder.id);
+    fs.symlinkSync(unrelated, link, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.throws(() => service.deleteFolder(linkedFolder.id), /包含链接/);
+    assert.ok(fs.existsSync(path.join(unrelated, '保留.txt')));
+    fs.unlinkSync(link);
+    assert.equal(service.deleteFolder(linkedFolder.id).success, true);
+    const originalRename = fs.renameSync;
+    const verifyRollback = () => {
+      assert.equal(store.list().documents.length, 2);
+      for (const [id, files] of [['document', first], ['document-two', second]]) {
+        assert.equal(store.readItems(id).length, 1);
+        assert.equal(fs.readFileSync(path.join(baseDir, store.getDocument(id).source_path), 'utf8'), '# 原始资料\n中文内容');
+        assert.equal(fs.readFileSync(path.join(files.imageBatch, '中文图片.png'), 'utf8'), 'synthetic fixture');
+        assert.ok(fs.existsSync(files.logPath));
+      }
+    };
     try {
-      fs.rmSync = (file, options) => {
-        if (path.resolve(file) === path.resolve(first.imageBatch)) throw new Error('隔离验收图片目录被占用');
-        return originalRemove(file, options);
+      fs.renameSync = (file, target) => {
+        if (file === first.imageBatch) throw Object.assign(new Error('模拟图片目录占用'), { code: 'EBUSY' });
+        return originalRename(file, target);
       };
-      assert.throws(() => service.deleteDocument('document-one'), /隔离验收图片目录被占用/);
-    } finally { fs.rmSync = originalRemove; }
-    assert.equal(store.list().documents.length, 2);
-    assert.equal(store.readItems('document-one').length, 1);
-    assert.ok(fs.existsSync(first.directory));
-    assert.ok(fs.existsSync(first.imageBatch));
-    assert.ok(fs.existsSync(first.logPath));
-    const result = service.deleteDocument('document-one');
+      assert.throws(() => service.deleteDocument('document'), /占用/);
+      verifyRollback();
+      let moved = 0;
+      fs.renameSync = (file, target) => {
+        if (path.dirname(file) === importedImages && ++moved === 2) throw new Error('模拟第二批图片移动失败');
+        return originalRename(file, target);
+      };
+      assert.throws(() => service.deleteFolder(folder.id), /第二批图片移动失败/);
+      verifyRollback();
+    } finally { fs.renameSync = originalRename; }
+    database.db.exec("CREATE TRIGGER block_delete BEFORE DELETE ON knowledge_documents BEGIN SELECT RAISE(ABORT, '模拟索引删除失败'); END;");
+    assert.throws(() => service.deleteDocument('document'), /模拟索引删除失败/);
+    verifyRollback();
+    assert.throws(() => service.deleteFolder(folder.id), /模拟索引删除失败/);
+    verifyRollback();
+    database.db.exec('DROP TRIGGER block_delete');
+    const source = path.join(baseDir, store.getDocument('document').source_path);
+    fs.chmodSync(source, 0o444);
+    const result = service.deleteDocument('document');
     assert.equal(result.success, true);
-    assert.throws(() => store.getDocument('document-one'), /知识库文档不存在/);
+    assert.throws(() => store.getDocument('document'), /知识库文档不存在/);
     for (const table of ['knowledge_blocks', 'knowledge_items', 'knowledge_item_blocks']) {
-      assert.equal(database.db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE document_id = ?`).get('document-one').count, 0, `${table}应级联清理`);
+      assert.equal(database.db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE document_id = ?`).get('document').count, 0, `${table}应级联清理`);
     }
     for (const file of Object.values(first)) assert.equal(fs.existsSync(file), false);
     for (const file of Object.values(second)) assert.ok(fs.existsSync(file), '删除一个文档不能影响另一个文档');
     assert.ok(fs.existsSync(path.join(unrelated, '保留.txt')));
-    assert.throws(() => service.deleteDocument('document-one'), /知识库文档不存在/);
+    assert.throws(() => service.deleteDocument('document'), /知识库文档不存在/);
+    const pending = path.join(baseDir, '.pending-delete');
+    const interrupted = path.join(pending, 'doc-document-two');
+    fs.mkdirSync(interrupted);
+    fs.renameSync(second.directory, path.join(interrupted, 'source'));
+    fs.renameSync(second.imageBatch, path.join(interrupted, path.basename(second.imageBatch)));
+    fs.renameSync(second.logPath, path.join(interrupted, path.basename(second.logPath)));
     database.close();
     database = createSqliteDatabase(fakeApp);
     store = createKnowledgeBaseStore({ app: fakeApp, db: database.db });
     assert.deepEqual(store.list().documents.map(document => document.id), ['document-two']);
     assert.equal(store.readItems('document-two').length, 1);
-    console.log('[knowledge-library] 中文目录、重启持久化、首步文件失败保留、成功删除及关联清理、其他文档与功能图片隔离通过');
+    // 恢复时不能覆盖原位置的新内容。占用消除后下次启动可继续恢复。
+    fs.mkdirSync(second.directory);
+    const marker = path.join(second.directory, '新文件.txt');
+    fs.writeFileSync(marker, '保留新内容', 'utf8');
+    const blocked = openService();
+    assert.throws(() => blocked.deleteFolder(folder.id), /上次删除尚未恢复/);
+    assert.equal(fs.readFileSync(marker, 'utf8'), '保留新内容');
+    assert.ok(fs.existsSync(path.join(interrupted, 'source')));
+    fs.unlinkSync(marker);
+    fs.rmdirSync(second.directory);
+    const restarted = openService();
+    for (const file of Object.values(second)) assert.ok(fs.existsSync(file), '进程中断后应恢复索引仍在的资料');
+    assert.equal(restarted.deleteFolder(folder.id).success, true);
+    assert.deepEqual(store.list(), { folders: [], documents: [] });
+    for (const file of Object.values(second)) assert.equal(fs.existsSync(file), false);
+    assert.ok(fs.existsSync(path.join(unrelated, '保留.txt')));
+    for (let retry = 0; retry < 100 && fs.readdirSync(pending).length; retry++) {
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    assert.deepEqual(fs.readdirSync(pending), []);
+    console.log('[knowledge-library] 文档及目录删除、文件和索引失败回滚、进程中断恢复、只读原件与图片隔离通过');
   } finally {
     try { database?.close(); } finally { fs.rmSync(root, { recursive: true, force: true }); }
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   let exitCode = 0;
-  try { run(); } catch (error) { console.error(error); exitCode = 1; }
+  try { await run(); } catch (error) { console.error(error); exitCode = 1; }
   app.exit(exitCode);
 }).catch((error) => { console.error(error); app.exit(1); });

@@ -10,5 +10,20 @@ module.exports=async({evaluate,uiWait,send,delay,assert,fs,path,shots})=>{
  await click('.factory-skill-library-tools summary');await evaluate('[...document.querySelectorAll(".factory-skill-library-tools button")].find(b=>b.textContent.includes("安装 Design Taste")).click()');await uiWait('document.querySelectorAll(".factory-skill-card").length===1');await text('input[aria-label=搜索技能]','');await uiWait('document.querySelectorAll(".factory-skill-card").length===2');await evaluate('document.querySelector(".factory-resource-nav button").click()');
  await evaluate('document.querySelector(".modern-breadcrumb button").click()');await uiWait('document.querySelector(".module-factory-tasks")');await click('.module-factory-tasks');await uiWait('document.querySelector(".modern-navigation:not(.is-hidden) button")');await evaluate('[...document.querySelectorAll(".modern-navigation button")].find(b=>b.textContent.includes("开发对话")).click()');await uiWait('document.querySelector(".factory-start-request textarea")');await text('.factory-start-request textarea','读取默认技能并保存一份说明');await click('.factory-start-request button.factory-primary');await uiWait('document.querySelector("textarea[aria-label=开发消息]")');
  await uiWait('(async()=>{const x=(await window.yibiao.factory.conversationList())[0],v=await window.yibiao.factory.conversationGet(x.id);return ["idle","failed"].includes(v.status)&&v.executionTask;})()');const saved=await evaluate('(async()=>{const x=(await window.yibiao.factory.conversationList())[0];return window.yibiao.factory.conversationGet(x.id);})()');assert.equal(saved.status,'idle',saved.error);assert.equal(saved.executionTask.skills.length,2);assert.equal(saved.executionTask.status,'completed');
+ const run=saved.workspace.runs.find(item=>item.id===saved.executionTask.lastRunId);
+ assert(run,'应能定位完成本轮说明文件的执行记录');
+ assert.equal(run.loadedSkills.length,2);
+ assert.equal(run.skillUsage.length,2);
+ for(const [name,file] of [['Design Taste Frontend','upstream-skill.md'],['backend-development','backend-api-design.md']]){
+   const skill=run.loadedSkills.find(item=>item.name===name);
+   assert.equal(skill?.mode,'preload',name+' 应由系统预加载');
+   assert(skill.readFiles?.includes('references/'+file),name+' 应读取指定附件');
+   const usage=run.skillUsage.find(item=>item.id===skill.id&&item.revision===skill.revision);
+   assert(usage?.purpose?.trim()&&usage.evidence?.action==='write',name+' 应关联成功写入说明的回执');
+   assert.equal(usage.evidence.target,'source/skill-check.txt');
+ }
+ const output=fs.readFileSync(path.join(saved.workspace.root,'source','skill-check.txt'),'utf8');
+ assert.match(output,/前端：.*截图.*布局/);
+ assert.match(output,/后端：.*GET \/api\/v1\/users.*POST \/api\/v1\/users/);
  console.log('技能桌面通过：卡片与预览、三主题及宽窄布局、启停、卸载和重装、真实开发任务默认绑定与技能/参考文件读取。');
 };

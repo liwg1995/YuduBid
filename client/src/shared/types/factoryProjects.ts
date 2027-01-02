@@ -5,14 +5,28 @@ export interface FactoryCliDetection { executor: string; available: boolean; mcp
 export interface FactoryProjectSummary { id: string; name: string; root: string; managedWorkspace?: boolean }
 export interface FactoryExecutionFileDiff { file: string; before?: string; after?: string }
 export interface FactoryExecutionEvent {
+  waitSeconds?: number;
+  retry?: number;
+  skillLoadMode?: 'preload' | 'tool' | 'reuse';
+  reused?: boolean;
   failureCode?:string;sourceHashBefore?:string;sourceHashAfter?:string;
   deferredCheck?: boolean;fileChanges?:FactoryExecutionFileDiff[];estimatedTokens?:number;inputTokens?:number;skillName?:string;skillId?:string;skillRevision?:number;output?:string;truncated?:boolean;command?:string;exitCode?:number|null;commandRunId?:string;content?:string;turn:number;action:string;phase?:'started'|'completed';path?:string;script?:string;server?:string;tool?:string;success?:boolean;error?:string;at:string}
-export interface FactoryCommandRun {
+interface FactorySkillVersion { id: string; name: string; revision: number }
+export interface FactorySkillEvidence {
+  action: 'read' | 'read_many' | 'write' | 'command' | 'run' | 'mcp';
+  target?: string;
+  turn: number;
+}
+export interface FactorySkillTrace {
+  boundSkills?: FactorySkillVersion[];
+  injectedSkills?: FactorySkillVersion[];
+  loadedSkills?: (FactorySkillVersion & {mode?: 'preload' | 'tool'; included?: string[]; readFiles?: string[]})[];
+  skillUsage?: (FactorySkillVersion & {purpose: string; evidence?: FactorySkillEvidence})[];
+}
+export interface FactoryCommandRun extends FactorySkillTrace {
+  modelUsage?: { requests:number; promptTokens:number; cachedTokens:number; completionTokens?:number; totalTokens?:number };
+  modelPendingSince?: string;
   failureCode?:string;recovery?:FactoryRecoveryProposal;
-  skillUsage?: {id:string;name:string;revision:number;purpose:string}[];
-  loadedSkills?: {id:string;name:string;revision:number}[];
-  boundSkills?: {id:string;name:string;revision:number}[];
-  injectedSkills?: {id:string;name:string;revision:number}[];
   eventsTruncated?:boolean;eventCount?:number;
   question?:{kind?:'recovery';recovery?:FactoryRecoveryProposal;id:string;fingerprint:string;createdAt:string;questions:{id:string;question:string;options?:{label:string;value:string}[];recommendation?:{value:string;reason:string}}[]};
   completionTask?:{id:string;plan?:import('./factoryConversations').FactoryTaskPlan};deliveryValidation?:import('./factoryConversations').FactoryDeliveryValidation;

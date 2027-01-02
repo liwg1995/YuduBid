@@ -1,0 +1,250 @@
+/* 招投标页标题、空态与文件选择。色彩随当前主题切换。 */
+:root .modern-shell header > div:has(> :is(h1, h2) > .yb-bid-mark) {
+  position: relative;
+  min-width: 0;
+  padding-inline-start: 54px;
+}
+
+.yb-bid-mark, .yb-bid-empty-art {
+  --mark-color: var(--yb-indicator-accent);
+  color: var(--mark-color);
+}
+:is(.yb-bid-mark, .yb-bid-empty-art):is([data-kind="library"], [data-kind="image"], [data-kind="expansion"]) {
+  --mark-color: var(--yb-indicator-success);
+}
+:is(.yb-bid-mark, .yb-bid-empty-art):is([data-kind="opportunity"], [data-kind="rejection"]) {
+  --mark-color: var(--yb-indicator-warning);
+}
+:is(.yb-bid-mark, .yb-bid-empty-art):is([data-kind="company"], [data-kind="duplicate"]) {
+  --mark-color: var(--modern-link, var(--yb-indicator-accent));
+}
+.yb-bid-mark {
+  position: absolute;
+  inset: 50% auto auto 0;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 12px;
+}
+.yb-bid-mark > svg { width: 23px; height: 23px; }
+.yb-bid-empty-art { display: block; flex: none; margin: 0 auto 8px; }
+@media (max-width: 960px), (max-height: 560px) {
+  :root .modern-shell header > div:has(> :is(h1, h2) > .yb-bid-mark) { padding-inline-start: 0; }
+  .yb-bid-mark { display: none; }
+  .yb-bid-empty-art { width: 64px; height: 46px; margin-bottom: 4px; }
+}
+
+:root body button.yb-bid-file-target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  min-height: 92px;
+  padding: 14px 10px;
+  border: 1px dashed color-mix(in srgb, var(--yb-indicator-accent) 40%, var(--yb-border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--yb-indicator-accent-bg) 32%, var(--yb-surface));
+  color: var(--yb-indicator-accent);
+  font: inherit;
+  white-space: normal;
+  cursor: pointer;
+}
+.yb-bid-file-target > svg { flex: none; width: 21px; height: 21px; }
+.yb-bid-file-target > span { font-size: 14px; font-weight: 600; line-height: 21px; }
+.yb-bid-file-target > small { color: var(--yb-text-soft); font-size: 12px; line-height: 18px; }
+:root body button.yb-bid-file-target:is(:hover, :focus-visible):enabled,
+:root body .is-dragging-files .yb-bid-file-target {
+  color: var(--yb-indicator-accent);
+  border-color: currentColor;
+  background: var(--yb-indicator-accent-bg);
+}
+:root body button.yb-bid-file-target:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+:root body button.yb-bid-file-target:disabled { opacity: .6; cursor: not-allowed; }
+@media (prefers-reduced-motion: no-preference) {
+  .yb-bid-file-target { transition: border-color .16s, background-color .16s; }
+  .yb-bid-file-target > svg { transition: transform .18s ease-out; }
+  .yb-bid-file-target:hover:enabled > svg, .is-dragging-files .yb-bid-file-target > svg { transform: translateY(-2px); }
+}
+
+/* 查重、废标项检查的顺序导航与暗标检查共用编号视觉。 */
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) {
+  gap: 6px;
+  padding: 7px 14px;
+  overflow-x: auto;
+}
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) button > span {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--yb-indicator-neutral-bg);
+  color: var(--yb-indicator-neutral);
+  font-weight: 600;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) button.is-active {
+  color: var(--yb-indicator-accent);
+  background: var(--yb-indicator-accent-bg);
+  border-color: transparent;
+  font-weight: 600;
+}
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) button.is-active > span {
+  background: var(--yb-indicator-active-bg);
+  color: var(--yb-indicator-active-text);
+}
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) button:not(.is-active):hover:enabled { background: var(--modern-hover); }
+:root .modern-shell :is(.modern-duplicate-stepbar, .modern-rejection-steps) button:focus-visible { outline: 2px solid var(--yb-indicator-accent); outline-offset: 1px; }
+
+
+/* 每个收起的设置仍可由原生 summary 操作，箭头指示展开方向。 */
+:is(.modern-generation-advanced, .modern-expand-advanced, .svg-style-fold, .overview-settings,
+    .chapter-inline-details, .chapter-evidence, .bid-page-ranges, .bid-section-evidence details,
+    .document-outline-rule, .document-outline-unmatched, .modern-duplicate-guide details,
+    .duplicate-public-fields, .duplicate-dimension-feedback details, .modern-rejection-blockers,
+    .rejection-overview-details, .rejection-remediation-details, .opportunity-source-errors) {
+  & > summary {
+    position: relative;
+    min-height: 28px;
+    padding: 4px 8px 4px 24px;
+    border-radius: 5px;
+    line-height: 1.6;
+    list-style: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  & > summary::-webkit-details-marker { display: none; }
+  & > summary::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: calc(.8em + 1px);
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+  &[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+  & > summary:is(:hover, :focus-visible) { background-color: var(--yb-indicator-accent-bg); color: var(--yb-indicator-accent); }
+  & > summary:focus-visible { outline: 2px solid var(--yb-indicator-accent); outline-offset: -2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    & > summary::before { transition: transform .17s ease-out; }
+  }
+}
+:is(.modern-generation-advanced, .modern-expand-advanced, .svg-style-fold, .overview-settings)[open] > summary {
+  color: var(--yb-indicator-accent);
+  background: color-mix(in srgb, var(--yb-indicator-accent-bg) 48%, transparent);
+}
+
+/* 只调整阅读区，Word 版式预览和模板渲染保留原始字号及比例。 */
+:root[data-ui-appearance] body :is(.technical-workbench, .modern-document-preview-body, .modern-bid-analysis-result,
+    .modern-rejection-reader-content, .tender-files-dialog, .modern-facts-preview,
+    .plan-expansion-reading) .markdown-viewer {
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+  color: var(--modern-reading, var(--yb-text));
+  & > :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+  & :is(h1, h2, h3, h4) {
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--yb-text);
+    scroll-margin-top: 16px;
+  }
+  & h1 { font-size: 21px; }
+  & h2 { font-size: 18px; border-color: var(--yb-border-soft); padding-bottom: 7px; }
+  & h3 { font-size: 16px; color: var(--yb-indicator-accent); }
+  & h4 { font-size: 15px; }
+  & :is(ol, ul) > li::marker { color: var(--yb-indicator-accent); }
+  & blockquote {
+    border-color: var(--yb-indicator-active-bg);
+    border-radius: 0 7px 7px 0;
+    background: color-mix(in srgb, var(--yb-indicator-accent-bg) 40%, var(--yb-surface));
+    color: var(--modern-reading, var(--yb-text));
+  }
+  & blockquote > :last-child { margin-bottom: 0; }
+  & table { line-height: 1.65; font-size: 13px; font-variant-numeric: tabular-nums; scrollbar-width: thin; }
+  & .bid-document-table {
+    max-width: 100%;
+    margin-block: 0 16px;
+    overflow: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  & .bid-document-table > table { display: table; width: 100%; margin: 0; overflow: visible; }
+  & :is(th, td) { border-color: var(--yb-border); }
+  & th { background: var(--yb-indicator-neutral-bg); color: var(--yb-indicator-neutral); font-weight: 600; }
+  & tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--yb-indicator-neutral-bg) 22%, transparent); }
+  & tbody tr:hover td { background: color-mix(in srgb, var(--yb-indicator-accent-bg) 47%, transparent); }
+}
+.modern-shell .modern-document-preview-body > .markdown-viewer {
+  width: 100%;
+  max-width: 920px;
+  padding: 0;
+  margin-inline: auto;
+  background: transparent;
+}
+
+/* 招投标表单及挂到 body 的弹窗使用相同的焦点、数字和阅读规则。
+   保留 Ant 组件内部、Word 纸张和模板预览自己的排版。 */
+:where(.technical-workbench, .plan-expansion-page, .modern-workflow-layout,
+  .template-management-page, .export-template-editor, .knowledge-library-content,
+  .knowledge-page, .modern-knowledge-page, .modern-image-page, .image-library-page,
+  .credential-library-page, .credential-editor-dialog, .duplicate-check-page, .modern-duplicate-page,
+  .blind-check-page, .blind-check-name-field, .rejection-check-page, .modern-rejection-page,
+  .bid-opportunity-page, .opportunity-dialog, .opportunity-confirm-dialog, .opportunity-tools-popover,
+  .tender-files-dialog, .content-retry-dialog, .bid-output-dialog, .bid-tools-dialog,
+  .expansion-task-dialog, .expansion-word-export-dialog, .expansion-knowledge-dialog,
+  .rejection-compare-dialog, .rejection-resolution-dialog, .technical-volume-dialog) {
+  & :is(time, output, progress, [role="progressbar"], .yb-task-progress-summary,
+        .yb-indicator, input[type="number"], input[type="date"], input[type="datetime-local"]) {
+    font-variant-numeric: tabular-nums;
+  }
+  & :is(button, input, select, summary, textarea, [role="switch"], [tabindex="0"]) {
+    scroll-margin-block: 12px;
+  }
+  & :is(button, summary, select, textarea, input, [role="switch"]):focus-visible:not(
+      :where(.ant-input, .ant-select input, .ant-input-number input, .ant-picker input, .ant-checkbox input)) {
+    outline: 2px solid var(--yb-primary);
+    outline-offset: 1px;
+  }
+  & :is(select, input[type="date"], input[type="datetime-local"], input[type="number"]) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+  & :is(input[type="date"], input[type="datetime-local"])::-webkit-calendar-picker-indicator {
+    padding: 3px;
+    margin: 0;
+    border-radius: 4px;
+  }
+  & :is(input[type="date"], input[type="datetime-local"]):enabled:not([readonly])::-webkit-calendar-picker-indicator:hover {
+    cursor: pointer;
+    background-color: var(--yb-indicator-accent-bg);
+  }
+  & :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--yb-primary); }
+  & :is(select:enabled, summary, button:enabled, input[type="checkbox"]:enabled, input[type="radio"]:enabled) { cursor: pointer; }
+  & :is(select, textarea, input, button):disabled { cursor: not-allowed; }
+  & :is([role="alert"], [role="status"], label > small) { overflow-wrap: anywhere; }
+  & :is(select:not([multiple], [size]), input[type="number"]):enabled:not([readonly]):hover {
+    border-color: color-mix(in srgb, var(--yb-primary) 70%, var(--yb-control-border));
+  }
+}

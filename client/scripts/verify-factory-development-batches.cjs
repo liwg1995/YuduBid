@@ -61,6 +61,40 @@ const modules=[{id:'api',name:'后端接口',scope:'实现一个接口',acceptan
  assert.equal(batches.resumeForNode({...oldTask,resumeExecution:undefined,freshExecutionRound:5},'implement',file,'current',runs),undefined);
 
 }
+{
+ const file='source/src/http.js',shared=['implementation.md','source/package.json','source/test/api.test.js','source/dist/ui.js'];
+ const current={id:'ui',moduleIds:['ui'],status:'running'};
+ const passed=script=>({script,status:'passed',exitCode:0});
+ const api={id:'api',runId:'old',status:'completed',moduleIds:['api'],verification:[
+  ...['test:flow','test:flow','test:ui','test:removed','test:all','test:e2e','test:ci','test:full','build','test','test:global','test:alias'].map(passed),
+  {...passed('test:renamed'),runId:'renamed'}, {...passed('test:unrelated'),regressionFile:'source/src/elsewhere.js'},
+  {script:'test:failed',status:'failed'},
+ ]};
+ const unrelated={...api,id:'else',runId:'else',verification:[passed('test:unrelated')]};
+ const task={runtime:'native',attempts:[],developmentPlan:{modules,batches:[api,unrelated,current]}};
+ const scripts=api.verification.filter(check=>check.script!=='test:removed').map(({script:name})=>({
+  name,command:name==='test:global'?'node --test':name==='test:alias'?'npm test':'node --test '+name+'.js',
+ }));
+ const project={scripts,runs:[{id:'old',writtenFiles:[file,...shared]},{id:'else',writtenFiles:['source/src/elsewhere.js',...shared]},
+  {id:'renamed',command:'node --test previous.js'}]};
+ const checks={scripts:['test:ui'],deferred:['test','test:e2e']};
+ const select=run=>[...batches.regressionChecks(task,project,batches.implementationFiles(task,project,task.developmentPlan.batches.at(-1),run),checks)];
+ assert.deepEqual(select({id:'now',writtenFiles:[...shared,'source/frontend/http.js']}),[],'共同修改清单、报告和测试文件不触发其他模块的检查');
+ const rewrite={id:'now',events:[{action:'command',fileChanges:[{file,after:'改写接口'}]}]};
+ assert.deepEqual(select(rewrite),[['test:flow',file]],'仅补仍存在且通过的定向脚本，每项一次');
+ api.status='revision';
+ assert.deepEqual(select(rewrite),[],'未确认的批次不作为检查基线');
+ api.status='completed';
+ task.attempts.push({nodeId:'implement',batchId:current.id,runId:rewrite.id});
+ project.runs.push(rewrite);
+ task.developmentPlan.batches.push({id:'repair',revisionOf:current.id,status:'running',moduleIds:['ui']});
+ assert.deepEqual(select({id:'new',writtenFiles:['implementation.md']}),[['test:flow',file]],'返工只补报告仍需核对本批之前覆盖的实现');
+ api.execution={implementationFiles:[file]};
+ Object.defineProperty(project.runs[0],'events',{get:()=>assert.fail('有改动路径记录时不应重复加载旧执行详情')});
+ assert.deepEqual(select(rewrite),[['test:flow',file]]);
+ api.verification=[{...passed('test:flow'),parallelFiles:[file]},{...passed('test:unrelated'),parallelFiles:['source/src/other.js']}];
+ assert.deepEqual(select(rewrite),[['test:flow',file]],'只重跑确实涉及被改写文件的并行分支');
+}
 (async()=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'模块开发 中文-')),app={getPath:()=>root};try{
  const model={chat:async({messages})=>{const input=JSON.parse(messages[1].content);const missing=messages.at(-1).content.match(/请先用skill加载：(\[[^\n]+\])/);if(missing)return JSON.stringify({action:'skill',...JSON.parse(missing[1])[0]});
  const catalog=JSON.parse(messages[0].content.match(/本轮引用技能目录：(\[[^\n]*?\])。使用/)?.[1]||'[]');
@@ -118,6 +152,12 @@ const modules=[{id:'api',name:'后端接口',scope:'实现一个接口',acceptan
   const run=current.workspace.runs.find(item=>item.id===current.developmentPlan.batches.at(-1).runId);
   const loaded=run?.loadedSkills?.map(item=>item.name).sort()||[];
   assert.deepEqual(run?.skillUsage?.map(item=>item.name).sort()||[],loaded);
+  if(loaded.includes('backend-development')){
+   const backend=run.loadedSkills.find(item=>item.name==='backend-development');
+   assert.equal(backend.mode,'preload');
+   assert.deepEqual(backend.included,['references/upstream-skill.md']);
+   assert(run.skillUsage.find(item=>item.id===backend.id).evidence);
+  }
   return loaded;
  }
  assert.deepEqual(batchSkills(task),['backend-development']);
@@ -236,6 +276,79 @@ const modules=[{id:'api',name:'后端接口',scope:'实现一个接口',acceptan
  assert(!requirements.get(guarded).pendingDecision);
  assert(resumedWithEvidence, '无源码版本的旧失败仅作为历史定位依据，不能继续驱动当前修复');
  console.log('旧停滞恢复通过：直接执行真实构建脚本，失败和通过证据均停在本批复核，后续模块仍未启动。');
+
+ // 两个批次分别验收历史接口和首页。故意在第二批覆盖路由，单跑首页测试仍通过。
+ const {fixtureSkillUsage}=require('./factory-sop-model-fixture.cjs');
+ const scenario=requirements.create({title:'接口回归',description:'接入工单历史页面',sourceMode:'new',workflowId:'personal-full-delivery',executor:'model'});
+ const scenarioFile=path.join(root,'workspace/factory-requirements',scenario+'.json');
+ const scenarioTask=JSON.parse(fs.readFileSync(scenarioFile,'utf8'));
+ scenarioTask.workflow.nodes=scenarioTask.workflow.nodes.filter(node=>['implement','test'].includes(node.id));
+ scenarioTask.workflow.edges=[{source:'implement',target:'test',when:'success'}];
+ const scenarioWorkspace=await projects.sop.prepare(scenario);
+ const source=path.join(scenarioWorkspace.root,'source');
+ const plan=batches.parsePlan(JSON.stringify({modules:[
+  {...modules[0],checks:['test:flow']},{...modules[1],humanReview:true,checks:['test:ui']},
+ ]}));
+ Object.assign(scenarioTask,{projectId:scenarioWorkspace.id,status:'paused',developmentPlan:plan});
+ fs.writeFileSync(scenarioFile,JSON.stringify(scenarioTask),'utf8');
+ fs.writeFileSync(path.join(source,'package.json'),JSON.stringify({scripts:{
+  'test:flow':'node --test flow.test.js','test:ui':'node --test ui.test.js',test:'node -e "process.exit(2)"',
+ }}),'utf8');
+ for(const [name,url] of [['flow','/api/tickets/1/history'],['ui','/']]){
+  fs.writeFileSync(path.join(source,name+'.test.js'),[
+   'const http=require("node:http"),assert=require("node:assert/strict");',
+   'require("node:test")("检查 '+url+'",async t=>{',
+   ' const server=http.createServer(require("./src/http.js"));',
+   ' server.listen(0,"127.0.0.1"); await require("node:events").once(server,"listening");',
+   ' t.after(()=>server.close());',
+   ' const response=await fetch("http://127.0.0.1:"+server.address().port+"'+url+'");',
+   ' assert.equal(response.status,200);',
+   '});',
+  ].join('\n'),'utf8');
+ }
+ model.chat=({messages})=>{
+  const {task}=JSON.parse(messages[1].content);
+  const skillUsage=fixtureSkillUsage(messages[0].content);
+  const replies=messages.slice(2).map(message=>{try{return JSON.parse(message.content);}catch{return {};}});
+  const repairing=task.includes('【本批修复】'),api=task.includes('【本批模块】后端接口');
+  const routes=api?['/api/tickets/1/history']:repairing?['/','/api/tickets/1/history']:['/'];
+  const writes=[
+   ['source/src/http.js','module.exports=(req,res)=>{res.statusCode='+JSON.stringify(routes)+'.includes(req.url)?200:404;res.end();};'],
+   ['implementation.md','# 工单台\n已处理 '+routes.join('、')],
+  ];
+  for(const [path,content] of writes){
+   if(replies.some(item=>item.action==='write'&&item.path===path))continue;
+   if(replies.at(-2)?.action==='read'&&replies.at(-2).path===path)return JSON.stringify({action:'write',skillUsage,path,content,expectedHash:replies.at(-1).toolResult?.hash||null});
+   return JSON.stringify({action:'read',path});
+  }
+  if(repairing&&!replies.some(item=>item.action==='run'))return JSON.stringify({action:'run',script:'test:flow'});
+  return JSON.stringify({action:'finish',summary:'已更新路由'});
+ };
+ requirements.developmentUpdate({id:scenario,expectedRevision:plan.revision,action:'start',mode:'all'});
+ let result;
+ for(let i=0;i<1000;i++){
+  result=requirements.get(scenario);
+  if(result.status!=='running')break;
+  await new Promise(resolve=>setTimeout(resolve,20));
+ }
+ assert.equal(result.status,'paused',result.error);
+ const [backend,broken,fixed]=result.developmentPlan.batches;
+ assert.equal(backend.decision,'verified');
+ assert.deepEqual(backend.execution.implementationFiles,['source/src/http.js']);
+ assert.deepEqual(broken.verification.map(check=>[check.script,check.status]),[['test:ui','passed'],['test:flow','failed']]);
+ assert.equal(broken.verification[0].regressionFile,undefined);
+ assert.equal(broken.verification[1].regressionFile,'source/src/http.js');
+ assert.match(broken.verification[1].output,/404/);
+ assert.match(broken.report,/source\/src\/http\.js.*test:flow/);
+ assert.equal(broken.status,'revision');
+ assert(fixed.automaticRepair);
+ assert.equal(fixed.status,'review','修复通过仍保留页面确认');
+ assert.equal(fixed.verification[1].regressionFile,'source/src/http.js');
+ assert.deepEqual(fixed.verification.map(check=>[check.script,check.status]),[['test:ui','passed'],['test:flow','passed']]);
+ assert.deepEqual(result.developmentCheckFailures,[]);
+ assert.equal(result.workspace.runs.filter(item=>item.script==='test:flow').length,3,'修复编码时已通过的同版本脚本不重复执行');
+ assert(!result.workspace.runs.some(item=>item.script==='test'),'全量测试仅在测试阶段执行');
+ console.log('跨批次回归通过，首页通过时拦截历史接口 404，定向修复成功后保留人工确认。');
 
  console.log('分批开发通过：真实后台计划生成、逐模块、依赖检查、多选依赖排队、优先预览、预览确认门禁、返工、本轮产物、重启持久化与过期操作拦截。');
  }finally{fs.rmSync(root,{recursive:true,force:true});}})().catch(error=>{console.error(error);process.exitCode=1;});

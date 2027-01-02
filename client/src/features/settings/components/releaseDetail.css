@@ -1,0 +1,382 @@
+/* 只调整版本更新窗口，公告和本地模型说明仍使用共用的弹窗骨架。 */
+.release-detail-card.release-dialog {
+  --release-pad: 26px;
+  --release-accent: var(--yb-indicator-accent);
+  --release-version: light-dark(#1856b1, #8cbeff);
+  --release-date: var(--yb-indicator-warning);
+  --release-device: var(--yb-indicator-success);
+  --release-source: light-dark(#993677, #f6abe0);
+  --release-file: light-dark(#006782, #77dcf5);
+  --release-ink: var(--modern-reading, var(--yb-text-soft));
+  --release-tint: color-mix(in srgb, var(--yb-primary) 7%, var(--yb-surface));
+  --release-height: min(700px, calc(100dvh - 48px));
+  box-sizing: border-box;
+  width: min(748px, calc(100vw - 32px));
+  max-height: var(--release-height);
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--yb-border);
+  border-radius: 16px;
+  background: var(--yb-surface);
+  color: var(--yb-text);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-app-region: no-drag;
+}
+/* 切换长短不同的说明时固定版本栏的位置，正文按内容收起。 */
+.release-dialog:has(.release-history) {
+  top: calc((100dvh - var(--release-height)) / 2);
+  transform: translateX(-50%);
+}
+.release-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--yb-text-soft);
+  font: inherit;
+  line-height: 20px;
+  cursor: pointer;
+}
+.release-dialog button:disabled { cursor: default; opacity: .62; }
+.release-dialog button:focus-visible, .release-dialog a:focus-visible {
+  outline: 2px solid var(--yb-primary);
+  outline-offset: 2px;
+}
+.release-dialog .release-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  gap: 20px;
+  align-items: center;
+  overflow: hidden;
+  padding: 20px 58px 20px var(--release-pad);
+  border-bottom: 1px solid var(--yb-border);
+  background:
+    radial-gradient(ellipse at 100% 8%, color-mix(in srgb, var(--yb-primary) 16%, transparent), transparent 48%),
+    linear-gradient(108deg, color-mix(in srgb, var(--yb-primary) 11%, var(--yb-surface)), var(--yb-surface) 55%, var(--release-tint));
+}
+.release-banner::before, .release-banner::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+}
+.release-banner::before {
+  right: -95px;
+  bottom: 14px;
+  width: 325px;
+  height: 126px;
+  transform: rotate(-28deg);
+  border: 1px solid color-mix(in srgb, var(--yb-primary) 24%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 18px var(--release-tint), 0 0 0 19px color-mix(in srgb, var(--yb-primary) 15%, transparent);
+  opacity: .62;
+}
+.release-banner::after {
+  right: 113px;
+  top: 36px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--yb-primary);
+  box-shadow: 39px 17px 0 -1px var(--yb-primary), 67px 42px 0 1px var(--yb-primary), -29px 35px 0 -1px var(--yb-primary);
+  opacity: .62;
+}
+.release-banner .startup-update-art { flex: 0 0 64px; }
+.release-banner-info { min-width: 0; overflow-wrap: anywhere; }
+.release-banner h2 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin: 0; font-size: 20px; font-weight: 650; line-height: 1.4; }
+.release-dialog .release-banner h2 strong {
+  color: var(--release-accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  padding-inline: 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--yb-primary) 13%, transparent);
+}
+.release-dialog .release-banner p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 7px 0 0;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+}
+.release-banner p span { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+.release-banner p svg { flex: none; width: 14px; height: 14px; }
+.release-meta-current b { color: var(--release-version); font-weight: 650; font-variant-numeric: tabular-nums; }
+.release-meta-date, .release-note-title time { color: var(--release-date); }
+.release-meta-device { color: var(--release-device); }
+.release-meta-source { color: var(--release-source); }
+.release-dialog .release-banner .release-detail-close {
+  top: 14px;
+  right: 14px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--yb-text-soft);
+}
+.release-detail-close svg { width: 18px; height: 18px; }
+.release-dialog .release-banner .release-detail-close:hover { background: var(--yb-surface); color: var(--yb-text); }
+
+/* 记录选择与正文滚动相互独立。 */
+.release-history, .release-history-message {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 0 var(--release-pad);
+  border-bottom: 1px solid var(--yb-border-soft);
+}
+.release-history-message { padding-block: 9px; font-size: 12px; color: var(--yb-text-soft); }
+.release-version-route { display: flex; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.release-version-route button {
+  flex: none;
+  color: var(--release-version);
+  min-height: 42px;
+  padding: 0 5px;
+  border-bottom: 2px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+.release-version-route button:focus-visible { outline-offset: -3px; }
+.release-version-route button:hover, .release-version-route button[aria-pressed="true"] { color: var(--release-accent); }
+.release-version-route button[aria-pressed="true"] { font-weight: 650; border-bottom-color: var(--yb-primary); }
+.release-dialog .release-version-route small {
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 18px;
+  font-size: 11px;
+  color: var(--yb-indicator-success);
+  background: var(--yb-indicator-success-bg);
+}
+.release-history .yb-collection-pagination { border: 0; }
+.release-dialog .release-detail-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 120px;
+  background: transparent;
+  color: var(--release-ink);
+  padding: 0;
+}
+.release-note-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px var(--release-pad) 0;
+}
+.release-note-title h3 { margin: 0; font-size: 16px; font-weight: 620; line-height: 1.5; color: var(--yb-text); overflow-wrap: anywhere; }
+.release-note-title time { font-size: 12px; }
+.release-languages {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--yb-border-soft);
+  background: var(--yb-control-bg);
+  border-radius: 8px;
+}
+.release-languages button { min-height: 25px; padding-inline: 9px; border-radius: 5px; font-size: 12px; }
+.release-languages button:hover { color: var(--release-accent); }
+.release-languages button[aria-pressed="true"] { font-weight: 600; color: var(--release-accent); background: var(--yb-indicator-accent-bg); }
+.release-reading {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 20px var(--release-pad) 22px;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.release-note-title + .release-reading { padding-top: 12px; }
+.release-reading:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -3px; }
+.release-dialog .release-reading :is(h1, h2, h3, h4, h5, h6) {
+  margin: 22px 0 8px;
+  color: var(--yb-text);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 650;
+}
+.release-dialog .release-reading h1 { font-size: 16px; }
+.release-reading .release-note-icon { margin-right: 8px; width: 16px; height: 16px; vertical-align: -3px; color: var(--yb-primary); }
+.release-note-icon.is-warm { color: var(--yb-indicator-warning); }
+.release-note-icon.is-success { color: var(--yb-indicator-success); }
+.release-dialog .release-reading p { margin: 8px 0; color: inherit; }
+.release-reading :is(ul, ol) { margin: 6px 0 12px; padding-left: 1.55em; }
+.release-reading li { margin-block: 5px; padding-left: 3px; }
+.release-reading li::marker { color: var(--yb-primary); }
+.release-reading strong { color: var(--yb-text); font-weight: 600; }
+.release-reading a { color: var(--release-accent); text-underline-offset: 3px; }
+.release-reading blockquote {
+  margin: 14px 0;
+  padding: 4px 14px;
+  background: var(--release-tint);
+  border-left: 3px solid var(--yb-primary);
+  border-radius: 0 6px 6px 0;
+}
+.release-reading hr { margin: 20px 0; border: 0; border-top: 1px solid var(--yb-border); }
+.release-reading code, .release-reading pre { padding: 2px 5px; background: var(--yb-control-bg); border-radius: 5px; font: 12px/1.65 ui-monospace, monospace; }
+.release-reading pre { padding: 12px; overflow-x: auto; }
+.release-reading pre code { padding: 0; }
+.release-table { overflow-x: auto; margin-block: 14px; border: 1px solid var(--yb-border); border-radius: 8px; }
+.release-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.release-table :is(th, td) { min-width: 88px; padding: 7px 12px; border: 1px solid var(--yb-border-soft); }
+.release-table th { color: var(--yb-text); font-weight: 600; background: var(--yb-control-bg); }
+.release-table td { vertical-align: middle; }
+.release-reading img { display: block; max-width: 100%; max-height: 230px; margin: auto; object-fit: contain; border-radius: 5px; }
+.release-image-alt { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.release-image-alt svg { flex: none; }
+.release-dialog .release-reading > :first-child { margin-top: 0; }
+.release-dialog .release-reading > :last-child { margin-bottom: 0; }
+
+.release-footer {
+  flex: none;
+  padding: 15px var(--release-pad) 18px;
+  border-top: 1px solid var(--yb-border);
+  background: color-mix(in srgb, var(--yb-control-bg) 62%, var(--yb-surface));
+}
+.release-transfer { color: var(--yb-text-soft); font-size: 12px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.release-package, .release-detail-build-state, .release-failure { display: flex; align-items: center; gap: 11px; }
+.release-package > svg, .release-detail-build-state svg, .release-failure svg {
+  flex: none;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 10px;
+  color: var(--release-accent);
+  background: var(--yb-indicator-accent-bg);
+}
+.release-package > div, .release-failure > div { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.release-package strong, .release-failure strong, .release-progress-label strong { color: var(--yb-text); font-size: 13px; font-weight: 600; }
+.release-package:not(.is-ready) > svg {
+  color: var(--release-file);
+  background: color-mix(in srgb, var(--release-file) 11%, transparent);
+}
+.release-package-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--release-file);
+  font-weight: 500;
+}
+.release-package-size { flex: none; color: var(--yb-indicator-warning); font-weight: 650; font-size: 13px; }
+.release-dialog .release-package button { flex: none; color: var(--release-accent); }
+.release-package button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.release-package.is-ready > svg { color: var(--yb-indicator-success); background: var(--yb-indicator-success-bg); }
+.release-dialog .release-package.is-ready strong { color: var(--yb-indicator-success); }
+.release-transfer > p { margin: 8px 0 0; }
+.release-failure svg { color: var(--yb-indicator-danger); background: var(--yb-indicator-danger-bg); }
+.release-dialog .release-failure strong { color: var(--yb-indicator-danger); }
+.release-failure p { max-height: 70px; overflow-y: auto; margin: 0; }
+.release-progress-label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.release-progress-label b { color: var(--release-accent); font-size: 16px; line-height: 22px; }
+.release-progress-bytes { color: var(--yb-indicator-warning); font-weight: 550; }
+.release-progress-speed { color: var(--yb-indicator-success); font-weight: 600; }
+.release-progress-track { margin: 8px 0; height: 7px; border-radius: 10px; overflow: hidden; background: var(--yb-indicator-track); }
+.release-progress-track span {
+  display: block;
+  position: relative;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  background: linear-gradient(95deg, var(--yb-primary), light-dark(#1686ca, #80b9ff) 68%, light-dark(#07988d, #6ce6cc));
+}
+.release-progress-track:not([aria-valuenow]) span { width: 36%; margin-inline: auto; }
+
+.release-dialog .release-detail-actions { justify-content: flex-start; gap: 10px; margin-top: 14px; padding: 0; }
+.release-dialog .release-detail-actions button {
+  min-height: 34px;
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 8px;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.release-dialog .release-detail-actions .release-link { padding-inline: 4px; color: var(--yb-text-soft); font-weight: 450; }
+.release-dialog .release-detail-actions .release-link:hover:not(:disabled) { color: var(--release-accent); }
+.release-dialog .release-detail-actions .secondary-action {
+  margin-left: auto;
+  color: var(--yb-text);
+  background: var(--yb-surface);
+  border: 1px solid var(--yb-control-border);
+}
+.release-dialog .release-detail-actions .secondary-action:hover:not(:disabled) { border-color: var(--yb-primary); color: var(--release-accent); }
+.release-detail-card.release-dialog .release-detail-actions .primary-action {
+  color: var(--yb-indicator-active-text);
+  background: var(--yb-indicator-active-bg);
+  border: 1px solid transparent;
+}
+.release-detail-card.release-dialog .release-detail-actions .primary-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--yb-indicator-active-bg) 88%, var(--yb-text));
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--yb-primary) 24%, transparent);
+}
+/* 有无历史列表时弹窗的定位不同。动效只叠加位移，不覆盖定位用的 transform。 */
+@keyframes release-open {
+  from { opacity: 0; translate: 12px -10px; scale: .975; }
+}
+@keyframes release-dim { from { opacity: 0; } }
+@keyframes release-flow { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes release-search { from { transform: translateX(-90%); } to { transform: translateX(90%); } }
+@keyframes release-spin { to { transform: rotate(1turn); } }
+:is(.release-backdrop, .release-dialog)[data-state=open] { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .release-backdrop[data-state=open] { animation: release-dim 170ms ease-out; }
+  :root:not([data-reduce-motion="true"]) .release-dialog {
+    &[data-state=open] { animation: release-open 250ms cubic-bezier(.2,.75,.2,1); }
+    & .is-spinning { animation: release-spin .95s linear infinite; }
+    & button { transition: color .16s, background-color .16s, box-shadow .16s; }
+    & .release-progress-track[aria-valuenow] span { transition: width .24s ease-out; }
+    & .release-progress-track:not([aria-valuenow]) span { animation: release-search 1.4s ease-in-out infinite alternate; }
+    & .release-progress-track span::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 28%, #ffffff9c 50%, transparent 72%);
+      animation: release-flow 1.7s linear infinite;
+    }
+  }
+}
+@media (max-width: 680px) {
+  .release-detail-card.release-dialog { --release-pad: 16px; --release-height: calc(100dvh - 32px); }
+  .release-dialog .release-banner { padding: 16px 46px 16px var(--release-pad); gap: 14px; }
+  .release-banner .startup-update-art { flex-basis: 48px; }
+  .release-banner h2 { font-size: 17px; }
+  .release-dialog .release-banner p { gap: 3px 10px; margin-top: 4px; }
+  .release-banner::after, .release-banner::before { display: none; }
+  .release-dialog .release-banner .release-detail-close { right: 8px; top: 10px; }
+  .release-history { flex-wrap: wrap; gap: 0; }
+  .release-version-route { gap: 6px; }
+  .release-history .yb-collection-pagination { width: 100%; padding: 3px 0; }
+  .release-note-title { padding-top: 12px; align-items: start; }
+  .release-note-title h3 { font-size: 14px; }
+  .release-reading { padding-block: 14px; }
+  .release-footer { padding-block: 12px; }
+  .release-dialog .release-detail-actions { row-gap: 6px; margin-top: 10px; }
+  .release-dialog .release-detail-actions button { padding-inline: 10px; }
+}
+@media (max-width: 510px) {
+  .release-dialog .release-detail-actions:has(.primary-action) { display: grid; grid-template-columns: auto 1fr; }
+  .release-dialog .release-detail-actions .release-link { justify-self: start; font-size: 12px; min-height: 28px; padding: 2px 0; }
+  .release-dialog .release-detail-actions .secondary-action { margin-left: auto; }
+  .release-dialog .release-detail-actions:has(.primary-action) .secondary-action { margin: 0; }
+  .release-package.is-ready { flex-wrap: wrap; gap: 6px 10px; }
+  .release-package.is-ready button { padding: 2px; }
+}
+@media (max-height: 490px) {
+  .release-dialog .release-banner { padding-block: 10px; }
+  .release-banner .startup-update-art { flex-basis: 44px; }
+  .release-dialog .release-detail-body { flex: none; min-height: 0; }
+  .release-reading { max-height: 45vh; }
+}

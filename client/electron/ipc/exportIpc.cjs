@@ -22,7 +22,7 @@ function registerExportIpc({ exportService, getResponseStore, getCredentialLibra
   ipcMain.handle('export:read-tender-form-draft', ({ sender }, ids) => businessTemplates.readTenderFormDraft(sender, ids));
   ipcMain.handle('export:use-tender-forms', ({ sender }, ids, editedMarkdown, preserveNumbers) => businessTemplates.useTenderForms(sender, ids, editedMarkdown, preserveNumbers));
   ipcMain.handle('export:select-business-template', ({ sender }) => businessTemplates.select(sender));
-  ipcMain.handle('export:fill-business-template', ({ sender }, values, attachments, prepareKey) => businessTemplates.export(sender, values, attachments, typeof prepareKey === 'string' ? prepareKey : undefined));
+  ipcMain.handle('export:fill-business-template', ({ sender }, values, attachments, prepareKey, tableRows) => businessTemplates.export(sender, values, attachments, typeof prepareKey === 'string' ? prepareKey : undefined, tableRows));
   ipcMain.handle('export:prepared-business-status', (_event, key) => businessTemplates.getPreparedStatus(key));
   ipcMain.handle('export:business-draft-word', (_event, payload) => businessTemplates.saveDraftWord(payload, buildDocxBuffer));
   ipcMain.handle('export:preview-word', (_event, payload) => exportService.previewWord(payload));

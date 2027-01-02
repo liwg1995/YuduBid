@@ -1,0 +1,5 @@
+.git-platform-icon {
+  flex: none;
+  vertical-align: -.14em;
+}
+.git-platform-icon[data-platform=github] { color: light-dark(#24292f, #f0f6fc); }

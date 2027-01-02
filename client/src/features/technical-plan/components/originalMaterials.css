@@ -14,7 +14,7 @@
 .material-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 24% minmax(0,1fr) 27%; gap: 12px; }
 .material-columns > div { overflow: auto; overflow-wrap: anywhere; border: 1px solid var(--yb-border-soft); border-radius: 10px; }
 .material-list button { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; padding: 10px; border: 0; border-bottom: 1px solid var(--yb-border-soft); cursor: pointer; }
-.original-materials button[aria-pressed="true"] { background: color-mix(in srgb, var(--yb-primary, #6285eb) 15%, transparent); box-shadow: inset 3px 0 var(--yb-primary, #6285eb); }
+.original-materials button[aria-pressed="true"] { background: color-mix(in srgb, var(--yb-primary, #6285eb) 15%, transparent); }
 .material-source, .material-targets { padding: 12px; }
 .material-image-review { margin-top: 10px; padding: 10px; background: var(--yb-surface-soft); border-radius: 8px; }
 .material-image-review p { margin-top: 6px; white-space: pre-wrap; color: var(--yb-text); }

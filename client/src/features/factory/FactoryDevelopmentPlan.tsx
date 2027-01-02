@@ -1,4 +1,4 @@
-import { factorySkillDisplayName } from './factoryDisplayName';
+import FactorySkillEvidencePanel from './FactorySkillEvidence';
 import {useState} from 'react';
 import {ArrowRightIcon} from '@radix-ui/react-icons';
 import type {FactoryRequirement,FactoryDevelopmentUpdate,FactoryDevelopmentPlan as DevelopmentPlan} from '../../shared/types/factoryRequirements';
@@ -64,7 +64,7 @@ export default function FactoryDevelopmentPlan({task,onUpdated,entry='task'}:{en
   {(docked||nextBatch)&&<ArrowRightIcon aria-hidden="true"/>}
  </button>;
  return <>{docked?trigger:<section className="factory-development-summary" data-workflow-action={task.id} data-development-plan={plan.status} data-entry={entry} aria-label={revising?'本批待修复':nextBatch?'下一步开发':entry==='chat'?'本批开发成果':'分批开发计划'}><span className="factory-development-summary-title" title={summaryTitle}><strong>{summaryLabel}</strong><span>{summaryName}</span></span>{entry==='task'&&<small>{progress}</small>}{trigger}</section>}
- <AppDialog open={open} onOpenChange={setOpen} title={reviewing?'预览并确认本批成果':repairing?'继续修复本批':blocked?'继续受阻模块':selecting?'开发模块与执行方式':'开发模块进度'} description={description} cardClassName={'factory-page factory-req-dialog factory-development-dialog'+(reviewing?' factory-development-review-dialog':'')} preventClose={busy} actions={<>{selecting&&<small className="factory-development-selection-count">{mode==='selected'?'已选 '+selected.length+' / '+remaining.length+' 个未完成模块':mode==='all'?'选中剩余 '+remaining.length+' 个模块':'本批执行下一个模块'}</small>}<button type="button" disabled={busy} onClick={()=>setOpen(false)}>{entry==='task'&&!reviewing&&plan.status!=='ready'?'关闭':'返回对话'}</button>{selecting&&<button type="button" className="factory-primary" disabled={locked||mode==='selected'&&!selected.length} onClick={()=>void submit('start')}>{busy?'正在提交…':startLabel}</button>}{repairing&&<><button type="button" disabled={busy} onClick={()=>setChooseScope(true)}>选择开发范围</button><button type="button" className="factory-primary" disabled={locked} onClick={()=>void submit('retry-revision')}>{busy?'正在提交…':'开始修复本批'}</button></>}{reviewing&&<><button type="button" disabled={locked} onClick={()=>void submit(note.trim() ? 'revise-and-retry' : 'revise')}>{note.trim() ? '按意见开始修改' : '退回本批待修复'}</button><button type="button" className="factory-primary" disabled={locked||checksFailed||Boolean(batch?.previewError)||Boolean(note.trim())} onClick={()=>void submit('approve')}>{finalBatch?'确认本批，进入后续验收':queued?'确认并继续下一模块':'确认本批，选择下一步'}</button></>}</>}>
+ <AppDialog open={open} onOpenChange={setOpen} title={reviewing?'预览并确认本批成果':repairing?'继续修复本批':blocked?'继续受阻模块':selecting?'开发模块与执行方式':'开发模块进度'} description={description} cardClassName={'factory-page factory-req-dialog factory-development-dialog'+(reviewing?' factory-development-review-dialog':'')} preventClose={busy} actions={<>{selecting&&<small className="factory-development-selection-count">{mode==='selected'?'已选 '+selected.length+' / '+remaining.length+' 个未完成模块':mode==='all'?'选中剩余 '+remaining.length+' 个模块':'本批执行下一个模块'}</small>}<button type="button" disabled={busy} onClick={()=>setOpen(false)}>{entry==='task'?'返回任务':'返回对话'}</button>{selecting&&<button type="button" className="factory-primary" disabled={locked||mode==='selected'&&!selected.length} onClick={()=>void submit('start')}>{busy?'正在提交…':startLabel}</button>}{repairing&&<><button type="button" disabled={busy} onClick={()=>setChooseScope(true)}>选择开发范围</button><button type="button" className="factory-primary" disabled={locked} onClick={()=>void submit('retry-revision')}>{busy?'正在提交…':'开始修复本批'}</button></>}{reviewing&&<><button type="button" disabled={locked} onClick={()=>void submit(note.trim() ? 'revise-and-retry' : 'revise')}>{note.trim() ? '按意见开始修改' : '退回本批待修复'}</button><button type="button" className="factory-primary" disabled={locked||checksFailed||Boolean(batch?.previewError)||Boolean(note.trim())} onClick={()=>void submit('approve')}>{finalBatch?'确认本批，进入后续验收':queued?'确认并继续下一模块':'确认本批，选择下一步'}</button></>}</>}>
  <div className="factory-development-dialog-body">
  {repairing&&<section className="factory-development-repair" aria-label="待修复的开发模块">
   <strong>{current}</strong>
@@ -89,7 +89,7 @@ function BatchExecutionRecords({plan,onPreview}:{plan:DevelopmentPlan;onPreview:
  return <details><summary>批次执行记录</summary><ul>
   {records.map(item=>{
    const details=item.execution;
-   const {usage,recovery,loadedSkills,skillUsage,inputs,model}=details||{};
+   const {usage,recovery,inputs,model}=details||{};
    return <li key={item.id}>
     <strong>{plan.modules.filter(module=>item.moduleIds.includes(module.id)).map(module=>module.name).join('、')}</strong>
     {item.status==='parked'&&<p>当时受阻 · {item.blockedReason}</p>}
@@ -99,8 +99,7 @@ function BatchExecutionRecords({plan,onPreview}:{plan:DevelopmentPlan;onPreview:
     {model?.modelName&&<p>执行模型 · {model.modelName}</p>}
     {usage&&<p>请求 {usage.requests} 次 · 输入 {usage.promptTokens.toLocaleString()} Token · {usage.cacheReportedRequests===0?'服务商未报告缓存用量':'缓存命中 '+usage.cachedTokens.toLocaleString()+' Token'}</p>}
     {recovery&&<p>自动修复 {recovery.repairs} 次 · 诊断耗时 {Math.round((recovery.analysisMs||0)/1000)} 秒 · 限流等待 {recovery.waitSeconds} 秒</p>}
-    {loadedSkills?.length?<p>已加载 Skill · {loadedSkills.map(skill=>factorySkillDisplayName(skill.name)+' v'+skill.revision).join('、')}</p>:null}
-    {skillUsage?.map(skill=><p key={skill.id}>模型报告应用 {factorySkillDisplayName(skill.name)} · {skill.purpose}</p>)}
+    {details && <FactorySkillEvidencePanel trace={details} />}
     {item.deferredChecks?.length?<p>测试验证阶段执行 · {item.deferredChecks.join('、')}</p>:null}
     {item.verification?.length?<p>项目检查 · {item.verification.map(check=>check.script+(check.status==='passed'?' 通过':' 未通过')).join('、')}</p>:null}
     {inputs?.length?<details><summary>输入文件版本</summary><ul>

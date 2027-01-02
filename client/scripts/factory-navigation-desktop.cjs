@@ -14,12 +14,12 @@ module.exports=async({evaluate,uiWait,send,delay,assert,fs,path,shots})=>{
   await selectChat();await home();await evaluate('document.querySelector(".modern-rail button[aria-label=软件工厂]").click()');await opened();assert(await evaluate('Boolean(document.querySelector(".modern-home"))'),'左侧分类点击同样仅展示二级菜单');await selectChat();
  }
  const clickText = async (text) => {
-  const button = `[...document.querySelectorAll('button')].find(item=>item.textContent.trim()===${JSON.stringify(text)}&&item.getClientRects().length)`;
+  const button = `[...document.querySelectorAll('button')].find(item=>item.textContent.trim()===${JSON.stringify(text)}&&!item.disabled&&item.getClientRects().length)`;
   await uiWait(button);
   await evaluate(button+'.click()');
  };
- const settings=async()=>{await evaluate('document.querySelector("button[aria-label=设置]").click()');await clickText('功能管理');};
- const factorySwitch=`[...document.querySelectorAll('.feature-module-row')].find(row=>row.querySelector('strong')?.textContent==='软件工厂')?.querySelector('input')`;
+ const settings=async()=>{await evaluate('document.querySelector("button[aria-label=设置]").click()');await clickText('功能管理');await uiWait('document.querySelector(".feature-module-row input")');};
+ const factorySwitch=`document.querySelector('.feature-module-row input[aria-label="显示软件工厂"]')`;
  const rail='button[aria-label=软件工厂]';
  await send('Emulation.clearDeviceMetricsOverride');
  await settings();
@@ -34,13 +34,13 @@ module.exports=async({evaluate,uiWait,send,delay,assert,fs,path,shots})=>{
  await settings();
  await clickText('界面与外观');
  await uiWait('document.querySelector(".appearance-choice")');
- await evaluate('[...document.querySelectorAll(".appearance-choice")].find(item=>item.textContent.includes("守矩 Classic")).click()');
+ await evaluate('document.querySelector(".appearance-preview.is-classic").click()');
  await uiWait('document.documentElement.dataset.uiAppearance==="classic"');
  await settings();
- assert(await evaluate(factorySwitch+'===undefined'),'旧版功能管理没有软件工厂开关');
+ assert(await evaluate(factorySwitch+'===null'),'守矩功能管理没有软件工厂开关');
  await clickText('界面与外观');
  await uiWait('document.querySelector(".appearance-choice")');
- await evaluate('[...document.querySelectorAll(".appearance-choice")].find(item=>item.textContent.includes("启象 Modern")).click()');
+ await evaluate('document.querySelector(".appearance-preview.is-modern").click()');
  await uiWait('document.documentElement.dataset.uiAppearance==="modern"');
  await settings();
  await uiWait(factorySwitch+'?.checked===false');

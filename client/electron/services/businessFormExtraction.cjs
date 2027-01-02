@@ -1,5 +1,6 @@
 const AdmZip = require('adm-zip');
 const { wordParagraphStyles } = require('./wordParagraphStyles.cjs');
+const { hasWordSignature, signedWordError } = require('./wordNeutralText.cjs');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const textOf = (node) => Array.from(node.getElementsByTagNameNS(WORD, 't'), (item) => item.textContent).join('').trim();
@@ -161,6 +162,7 @@ function preserveHeadingNumbers({ zip, nodes, styles }, kept) {
 function extractBusinessForms(buffer, ids, preserveNumbers = true) {
   if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== 'string')) throw new Error('请选择需要提取的表单章节');
   const source = openDocument(buffer);
+  if (hasWordSignature(source.zip)) throw signedWordError('提取商务表单');
   const candidates = formCandidates(source);
   const selected = [...new Set(ids)].map((id) => candidates.find((entry) => entry.id === id));
   if (selected.some((entry) => !entry)) throw new Error('表单章节已变化，请重新读取招标文件');

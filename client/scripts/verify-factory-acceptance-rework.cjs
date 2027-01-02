@@ -1,19 +1,13 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
-const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs'),{createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs'),{factorySopModelReply}=require('./factory-sop-model-fixture.cjs');
+const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs'),{createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs'),{factorySopModelReply,advanceDevelopmentFixture}=require('./factory-sop-model-fixture.cjs');
 (async()=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'成果验收返工-')),callbacks=[];const app={getPath:()=>root,once:(_,fn)=>callbacks.push(fn)};let sawNote=false;
  const aiService={chat:async({messages})=>{const reply=factorySopModelReply(messages),task=JSON.parse(messages[1].content).task;if(task.includes('补充验收边界')){sawNote=true;if(reply?.action==='write'&&reply.path==='implementation.md')reply.content+='\n返工：补充验收边界及错误输入处理。';}return JSON.stringify(reply);}};
  const projects=createFactoryProjects({app,aiService}),req=createFactoryRequirements({app,projects});
  async function wait(id){for(let i=0;i<400;i++){const task=req.get(id);if(task.status!=='running')return task;await delay(20);}throw Error('等待流程超时');}
  async function waitForReview(id){
   let task=await wait(id);
-  if(task.developmentPlan?.status==='ready'&&task.status==='paused'){
-   req.developmentUpdate({id,expectedRevision:task.developmentPlan.revision,action:'start',mode:'all'});
-   task=await wait(id);
-   assert.equal(task.developmentPlan?.status,'review',task.error);
-   req.developmentUpdate({id,expectedRevision:task.developmentPlan.revision,action:'approve'});
-   task=await wait(id);
-  }
+  while(advanceDevelopmentFixture(req,task))task=await wait(id);
   return task;
  }
  try{const id=req.create({title:'真实验收返工',description:'实现加法并验证',workflowId:'generic-backend-delivery',sourceMode:'new'});req.start({id});let task=await waitForReview(id);assert.equal(task.status,'waiting',task.error);const first=task.reviewId,oldArtifacts=task.artifacts.map(item=>item.id),oldImplementation=task.artifacts.find(item=>item.path==='implementation.md');assert(first);

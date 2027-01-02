@@ -2,7 +2,7 @@ import OriginalMaterials from '../components/OriginalMaterials';
 import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { MarkdownEditor, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
+import { MarkdownEditor, MarkdownPreview, useAppDialog, useToast } from '../../../shared/ui';
 import { ActivityWaiting } from '../../../shared/ui/ActivityWaiting';
 import type { OutlineData } from '../../../shared/types';
 import type { BackgroundTaskState, GlobalFactGroupState, MissingFactPolicy, TechnicalPlanWorkflowKind } from '../types';
@@ -227,7 +227,7 @@ function GlobalFactsPage({ hasOriginalPlan, startPlanTask, projectId, workflowKi
         </aside>
         <section className="modern-facts-detail" role="tabpanel" id="modern-fact-panel" aria-labelledby={activeGroup ? `modern-fact-tab-${activeGroup.id}` : undefined}><header><div><h3>{newGroup ? '新增事实大项' : activeGroup?.title || '等待全局事实'}</h3><p>{activeGroup ? (expansion ? '保存后用于后续扩写。' : '保存后需重新生成正文。') : '生成完成后，可在这里查看和编辑。'}</p></div><div><button type="button" className="is-primary" onClick={saveActiveGroup} disabled={!activeGroup || !dirty || running || saving}>{saving ? '保存中…' : '保存修改'}</button><button type="button" onClick={copyActiveGroup} disabled={!activeGroup || !draftContent}>复制内容</button><button type="button" className="is-danger" onClick={deleteActiveGroup} disabled={!activeGroup || running || saving}>{newGroup ? '取消新增' : '删除大项'}</button></div></header>
           {activeGroup && <div className="modern-facts-viewbar"><WorkspaceViewControl label="事实内容视图" value={viewMode} onChange={setViewMode} options={[{ value: 'edit', label: '编辑' }, { value: 'preview', label: '预览' }, { value: 'compare', label: '对照' }]} /><span role="status">{saving ? '正在保存' : dirty ? '有未保存的修改' : '已保存'}</span></div>}
-          {activeGroup ? <div className="modern-facts-editor-layout"><div className="modern-facts-editor" hidden={viewMode === 'preview'}><label>大项标题<input placeholder="例如，项目团队" value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} /></label><MarkdownEditor ariaLabel="全局事实内容" value={draftContent} onChange={setDraftContent} disabled={running || saving} placeholder="填写后续正文需要统一使用的事实变量..." /></div><div className="modern-facts-preview" hidden={viewMode === 'edit'}><div>实时预览 <span>{dirty ? '尚未保存' : formatUpdatedAt(activeGroup.updated_at)}</span></div><div className="markdown-viewer">{draftContent.trim() ? <MarkdownRenderer allowRawHtml={false}>{draftContent}</MarkdownRenderer> : <p>暂无预览内容</p>}</div></div></div> : running ? <ActivityWaiting title="正在生成全局事实" description="正在整理正文需要统一使用的项目事实，完成后将在这里显示。" progress={progress} /> : <div className="modern-facts-empty"><strong>{noExtractedFacts ? '未提取到明确事实' : hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong><p>{hasOutline ? 'AI 会基于目录生成需要反复使用的事实变量。' : '目录生成完成后，本步骤会自动开始。'}</p></div>}
+          {activeGroup ? <div className="modern-facts-editor-layout"><div className="modern-facts-editor" hidden={viewMode === 'preview'}><label>大项标题<input placeholder="例如，项目团队" value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} disabled={running || saving} /></label><MarkdownEditor ariaLabel="全局事实内容" value={draftContent} onChange={setDraftContent} disabled={running || saving} placeholder="填写后续正文需要统一使用的事实变量..." /></div><div className="modern-facts-preview" hidden={viewMode === 'edit'}><div>实时预览 <span>{dirty ? '尚未保存' : formatUpdatedAt(activeGroup.updated_at)}</span></div><div className="markdown-viewer">{draftContent.trim() ? <MarkdownPreview>{draftContent}</MarkdownPreview> : <p>暂无预览内容</p>}</div></div></div> : running ? <ActivityWaiting title="正在生成全局事实" description="正在整理正文需要统一使用的项目事实，完成后将在这里显示。" progress={progress} /> : <div className="modern-facts-empty"><strong>{noExtractedFacts ? '未提取到明确事实' : hasOutline ? '等待全局事实生成' : '请先生成目录'}</strong><p>{hasOutline ? 'AI 会基于目录生成需要反复使用的事实变量。' : '目录生成完成后，本步骤会自动开始。'}</p></div>}
         </section>
       </div>
     </div>;
@@ -328,7 +328,7 @@ function GlobalFactsPage({ hasOriginalPlan, startPlanTask, projectId, workflowKi
               </div>
               <div className="global-facts-preview-pane markdown-viewer">
                 {draftContent.trim() ? (
-                  <MarkdownRenderer allowRawHtml={false}>{draftContent}</MarkdownRenderer>
+                  <MarkdownPreview>{draftContent}</MarkdownPreview>
                 ) : (
                   <p className="content-editor-empty">暂无预览内容</p>
                 )}

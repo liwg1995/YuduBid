@@ -18,6 +18,7 @@ function blockedRecovery(wait, policy, automaticRoutine) {
   let reason='自动排障后，这一步仍未完成。已保留文件和进度，可从当前阶段继续。';
   if(recovery.failureKind==='connection')reason=recovery.reason+'。连接恢复后可继续，已保留进度。';
   else if(recovery.failureKind==='output_limit')reason='模型多次没能完整返回结果。已保留进度，可从当前阶段继续。';
+  else if(recovery.diagnosticCode==='FACTORY_TOOL_PROTOCOL'&&recovery.reason)reason=recovery.reason;
   else if(recovery.diagnosticCode==='FACTORY_EDIT_BLOCKED')reason='文件修改未保存：'+(recovery.focusFile||'目标文件')+'。连续局部替换未匹配，已停止重复尝试；已有文件和进度已保留。';
   else if(recovery.diagnosticCode==='FACTORY_RUNNER_MISSING')reason='运行环境异常：命令找不到所需运行器。已保留文件和进度，请查看失败命令。';
   else if(recovery.pathRecovery)reason='工作区中的文件位置仍未核实。已保留进度，可从当前阶段继续。';
@@ -157,7 +158,7 @@ function stalledEvidence(events, previousFailure) {
     lastFailure:events.reduce(updateFailure, previousFailure),
   };
 }
-async function proposeRecovery({ aiService, request, error, events = [], previousFailure, signal, questionAnswers = [], automaticRoutine = false }) {
+async function proposeRecovery({ aiService, request, error, events = [], previousFailure, signal, questionAnswers = [], automaticRoutine = false, review = false }) {
   if (signal?.aborted) throw error;
   const reason = clean(error.message || String(error), 1200);
   const policy = executionPolicy(questionAnswers);
@@ -184,6 +185,16 @@ async function proposeRecovery({ aiService, request, error, events = [], previou
     proposal={reason:'本阶段的自动检查仍未通过。',analysis:'已有产物和核验记录已保存。',steps:(error.validation?.issues||[]).slice(0,5),
       impact:'只处理本阶段缺项，保留原验收条件。',modelGenerated:false,routineDecisionsDelegated:policy.routineDecisionsDelegated,
       autoContinue:allowRoutine,failureKind:'stalled',diagnosticCode:error.code,evidence};
+  }else if(error.code==='FACTORY_TOOL_PROTOCOL'&&review){
+    // 只读评审已要求模型纠正过两次。重启整轮会丢失本轮的格式反馈并重复读取源码。
+    proposal={
+      reason:'独立评审未返回有效的结构化结论，无法继续验收。请检查评审模型的输出格式后重试。',
+      analysis:'模型多次返回无效的工具请求或评审结论。',
+      steps:['重新核对代码，返回包含结论和问题列表的完整评审结果。'],
+      impact:'本次评审未通过，不能作为验收依据。',
+      modelGenerated:false,routineDecisionsDelegated:policy.routineDecisionsDelegated,
+      autoContinue:false,failureKind:'stalled',diagnosticCode:error.code,
+    };
   }else if(error.code==='FACTORY_TOOL_PROTOCOL'){
     proposal={reason,analysis:'格式不完整的响应未执行。',steps:['从检查点续接。每轮返回一个完整工具对象；只执行一个小操作，完整填写工具参数和完成说明。'],impact:'只有新收到并通过校验的操作才会执行。',modelGenerated:false,routineDecisionsDelegated:policy.routineDecisionsDelegated,autoContinue:allowRoutine,failureKind:'stalled',diagnosticCode:error.code};
   }else if(error.failedTest){

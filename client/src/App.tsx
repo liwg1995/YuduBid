@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRightIcon, ChevronRightIcon } from '@radix-ui/react-icons';
+import UpdateEmblem from './shared/ui/UpdateEmblem';
 import AppRouter from './app/AppRouter';
 import StartupSplash from './app/StartupSplash';
 import ModernWelcomePage from './app/ModernWelcomePage';
@@ -18,7 +20,7 @@ import './styles/startupUpdateNotice.css';
 const MODERN_WELCOME_STORAGE_KEY = 'yudubid-modern-welcome-v2';
 
 const sectionIds = new Set<SectionId>([
-  'factory-chat', 'factory-workspace',
+  'factory-chat', 'factory-workspace', 'factory-resources',
   'factory-documents',
   'factory-document-templates',
   'factory-document-review',
@@ -41,6 +43,7 @@ const sectionIds = new Set<SectionId>([
   'official-document-check',
   'official-document-polish',
   'official-document-templates',
+  'grant-projects',
   'grant-diagnosis',
   'grant-topic-policy',
   'grant-proposal',
@@ -57,6 +60,7 @@ const sectionIds = new Set<SectionId>([
   'thesis-format',
   'code-generation',
   'software-copyright',
+  'patent-projects',
   'patent-mining',
   'patent-disclosure',
   'patent-prior-art',
@@ -77,8 +81,11 @@ function resolveSection(section: SectionId): SectionId {
 }
 
 // 同一工作区的阶段共用数据和订阅，外部刷新仍需重新加载整个工作区。
-function workspaceKey(section: SectionId, appearance: UiAppearance) {
-  if (appearance === 'modern' && section.startsWith('official-document-')) return 'official-document';
+function workspaceKey(section: SectionId) {
+  if (section.startsWith('factory-document')) return 'factory-documents';
+  if (section.startsWith('patent-')) return 'patent-generation';
+  if (section.startsWith('official-document-')) return 'official-document';
+  if (section.startsWith('grant-') && section !== 'grant-projects') return 'grant-application';
   return section.startsWith('thesis-') ? 'thesis-tutor' : section;
 }
 
@@ -104,12 +111,13 @@ function App() {
   const [featureModuleSettings, setFeatureModuleSettings] = useState<FeatureModuleSettings | null>(null);
   const [assistantPluginEnabled, setAssistantPluginEnabled] = useState(false);
   const [sectionRefreshKeys, setSectionRefreshKeys] = useState<Partial<Record<ReturnType<typeof workspaceKey>, number>>>({});
-  const activeWorkspace = workspaceKey(activeSection, uiAppearance);
+  const activeWorkspace = workspaceKey(activeSection);
   const [pluginNavigationTarget, setPluginNavigationTarget] = useState<PluginNavigationTarget | null>(null);
   const [startupProgress, setStartupProgress] = useState(6);
   const [startupMessage, setStartupMessage] = useState('正在初始化本地配置...');
   const [startupDone, setStartupDone] = useState(false);
-  const [updateReminder, setUpdateReminder] = useState<LatestReleaseInfo | null>(null);
+  const [updateReminder, setUpdateReminder] = useState<{ currentVersion: string; release: LatestReleaseInfo } | null>(null);
+  const updateNotice = useRef<HTMLElement>(null);
   const startupUpdateSource = useRef<UpdateSource | null>(null);
   const [updateDialogRequest, setUpdateDialogRequest] = useState<{ id: number; release: LatestReleaseInfo } | null>(null);
   const sectionVisibilityRef = useRef({ developerMode, featureModuleSettings });
@@ -134,7 +142,7 @@ function App() {
       .then(([currentVersion, release]) => {
         if (canceled || startupUpdateSource.current !== source || getStoredUpdateSource() !== source) return;
         if (release?.version && !release.syncPending && compareReleaseVersions(release.version, currentVersion) > 0) {
-          setUpdateReminder(release);
+          setUpdateReminder({ currentVersion, release });
         }
       })
       .catch(() => undefined);
@@ -261,7 +269,7 @@ function App() {
       if (event.type === 'workspace-changed' && event.sectionId) {
         const section = resolveSection(event.sectionId as SectionId);
         if (sectionIds.has(section)) {
-          const key = workspaceKey(section, getStoredUiAppearance());
+          const key = workspaceKey(section);
           setSectionRefreshKeys((current) => ({ ...current, [key]: (current[key] || 0) + 1 }));
         }
         return;
@@ -274,24 +282,43 @@ function App() {
     };
   }, []);
 
-  const changeSection = useCallback((section: SectionId) => {
+  const changeSection = useCallback((section: SectionId, technicalProjectId?: string) => {
     const resolved = resolveSection(section);
     const destination = isSectionVisible(resolved, developerMode, featureModuleSettings) ? resolved : 'home';
     void canNavigateToSection(destination).then((allowed) => {
-      if (allowed) setActiveSection(destination);
+      if (!allowed) return;
+      setPluginNavigationTarget(destination === 'technical-plan' && technicalProjectId ? {
+        sectionId: destination, projectId: technicalProjectId, workflowKind: 'technical-plan', requestId: Date.now(),
+      } : null);
+      setActiveSection(destination);
     });
   }, [developerMode, featureModuleSettings]);
 
-  const openUpdateDialog = useCallback(() => {
-    if (!updateReminder) return;
-    void canNavigateToSection('settings').then((allowed) => {
-      if (!allowed || startupUpdateSource.current !== getStoredUpdateSource()) return;
-      startupUpdateSource.current = null;
-      setUpdateDialogRequest({ id: Date.now(), release: updateReminder });
-      setActiveSection('settings');
-      setUpdateReminder(null);
-    });
-  }, [updateReminder]);
+  const chooseUpdate = async (action: 'details' | 'later') => {
+    const card = updateNotice.current;
+    if (!updateReminder || !card || card.inert) return;
+    card.inert = true;
+    if (action === 'details' && !await canNavigateToSection('settings')) {
+      card.inert = false;
+      return;
+    }
+    if (card !== updateNotice.current) return;
+    if (!shouldReduceMotion()) {
+      // 只等待卡片本身的退出，星轨和扫光会无限循环。途中关闭动效也要完成操作。
+      card.dataset.exit = action;
+      const exit = card.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === 'startup-update-' + action);
+      await exit?.finished.catch(() => undefined);
+    }
+    if (card !== updateNotice.current || startupUpdateSource.current !== getStoredUpdateSource()) return;
+    if (action === 'later') {
+      dismissStartupUpdate();
+      return;
+    }
+    startupUpdateSource.current = null;
+    setUpdateDialogRequest({ id: Date.now(), release: updateReminder.release });
+    setActiveSection('settings');
+    setUpdateReminder(null);
+  };
 
   const startExploring = () => {
     if (modernWelcomeExiting) return;
@@ -352,15 +379,20 @@ function App() {
         </AppShell>
       )}
       {updateReminder && !showModernWelcome && (
-        <aside className={`startup-update-notice is-${uiAppearance}`} role="status" aria-label="发现新版本">
+        <aside ref={updateNotice} className="startup-update-notice" role="status" aria-label="发现新版本"
+          onKeyDown={event => { if (event.key === 'Escape') void chooseUpdate('later'); }}>
+          <UpdateEmblem />
           <div className="startup-update-notice-copy">
-            <span>版本更新</span>
-            <strong>发现新版本 {updateReminder.version}</strong>
-            <p>可前往更新详情，确认后手动下载并安装。</p>
-          </div>
-          <div className="startup-update-notice-actions">
-            <button type="button" className="is-later" onClick={dismissStartupUpdate}>稍后更新</button>
-            <button type="button" className="is-now" onClick={openUpdateDialog}>立刻更新</button>
+            <strong>新版本已发布</strong>
+            <div className="startup-update-versions">
+              <span title="当前版本">v{updateReminder.currentVersion.trim().replace(/^v/i, '')}</span>
+              <ArrowRightIcon aria-label="升级至" />
+              <b title="最新版本">v{updateReminder.release.version.trim().replace(/^v/i, '')}</b>
+            </div>
+            <div className="startup-update-notice-actions">
+              <button type="button" className="is-now" onClick={() => void chooseUpdate('details')}>查看详情<ChevronRightIcon /></button>
+              <button type="button" className="is-later" onClick={() => void chooseUpdate('later')}>稍后更新</button>
+            </div>
           </div>
         </aside>
       )}

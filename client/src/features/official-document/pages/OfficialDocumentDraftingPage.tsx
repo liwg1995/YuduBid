@@ -1,37 +1,29 @@
-import OfficialDocumentExportFeedback from '../components/OfficialDocumentExportFeedback';
-import { isCurrentWordExportEvent, requireWordExportSuccess, lastWordExportPercent } from '../../../shared/utils/wordExportFeedback';
-import '../../../shared/ui/readingDialog.css';
-import WorkspaceLoading from '../../../shared/ui/WorkspaceLoading';
-import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
-import OfficialDocumentInputForm from '../components/OfficialDocumentInputForm';
-import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
-import * as Dialog from '@radix-ui/react-dialog';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import AgentFloatingPanel from '../../../shared/ui/AgentFloatingPanel';
-import '../officialDocument.css';
-import './modernOfficialDocument.css';
-import { getStoredUiAppearance } from '../../../shared/uiAppearance';
-import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  buildOfficialDocumentDraftPrompt,
-  officialDocumentTemplates,
-  officialDocumentTypeNotes,
-  type OfficialDocumentTemplate,
+  CheckCircledIcon, DownloadIcon, FileTextIcon, GridIcon, MixerHorizontalIcon, Pencil2Icon,
+  ClockIcon, UploadIcon, ArrowRightIcon, Cross2Icon, InfoCircledIcon,
+} from '@radix-ui/react-icons';
+import { AppDialog, MarkdownPreview, useAppDialog } from '../../../shared/ui';
+import AgentFloatingPanel from '../../../shared/ui/AgentFloatingPanel';
+import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
+import WorkspaceLoading from '../../../shared/ui/WorkspaceLoading';
+import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
+import { useToast } from '../../../shared/ui/ToastProvider';
+import { countReadableWords } from '../../../shared/utils/wordCount';
+import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
+import { isCurrentWordExportEvent, requireWordExportSuccess, lastWordExportPercent } from '../../../shared/utils/wordExportFeedback';
+import {
+  buildOfficialDocumentDraftPrompt, officialDocumentTemplates, type OfficialDocumentTemplate,
   type OfficialDocumentPromptInput,
-  type OfficialDocumentType,
 } from '../../../shared/prompts/officialDocument';
 import type { AgentHostStatus, AgentRunResult, WordExportProgressEvent } from '../../../shared/types/ipc';
 import type { SectionId } from '../../../shared/types/navigation';
-import { MarkdownEditor, MarkdownPreview, useAppDialog } from '../../../shared/ui';
-import { useToast } from '../../../shared/ui/ToastProvider';
-import {
-  OfficialDocumentRevisionList,
-  OfficialDocumentTaskStatus,
-  OfficialDocumentTemplateGallery,
-  OfficialDocumentTemplateShortcutList,
-  OfficialDocumentWorkflowSteps,
-} from '../components/OfficialDocumentPanels';
 import type { OfficialDocumentState } from '../types';
+import OfficialDocumentExportFeedback from '../components/OfficialDocumentExportFeedback';
+import OfficialDocumentInputForm, { WritingOptions } from '../components/OfficialDocumentInputForm';
+import { DocumentEditor, MoreActions, RewriteDialog, WritingReference } from '../components/OfficialDocumentPanels';
+import { RevisionLibrary, TemplateLibrary } from '../components/OfficialDocumentLibrary';
+import '../officialDocument.css';
 
 const defaultInput: OfficialDocumentPromptInput = {
   documentType: '通知',
@@ -46,20 +38,6 @@ const defaultInput: OfficialDocumentPromptInput = {
   needSignature: true,
   specialRequirements: '',
 };
-
-const workflowSteps = [
-  { title: '识别场景', text: '先确认发文主体、主送对象、行文关系、用途和篇幅。' },
-  { title: '匹配文种', text: '按通知、请示、报告、函、纪要等文种选择结构和结尾。' },
-  { title: '抽取事实', text: '把对象、动作、数据、责任、时限和反馈路径落到正文。' },
-  { title: '降 AI 味', text: '压缩空泛判断，替换套话，让每段都有明确功能。' },
-];
-
-const reviewItems = ['文种与行文关系是否一致', '是否编造法规、会议、数字或批复', '责任主体、时限和反馈路径是否清楚', '抽象判断是否有事实支撑'];
-const checkDimensions = ['文种与行文关系', '标题、主送、正文、落款', '事实、数据、时限、责任主体', '套话、空话和 AI 痕迹'];
-const checkIssueTypes = ['文种使用不当', '结构层级混乱', '事实支撑不足', '责任时限缺失', '表达过度泛化'];
-const polishPrinciples = ['不新增事实', '保留原意和责任边界', '压缩空泛判断', '补足动作、对象和时限', '语言稳妥、克制、可执行'];
-const rewriteExamples = ['压缩到 800 字以内', '改成请示口吻', '增强工作要求的可执行性', '降低 AI 味并保留小标题'];
-const templateUseTips = ['先选文种和行文关系', '套用后补充真实事实材料', '删除不适用的占位项', '生成前检查责任、时限和反馈路径'];
 
 const initialExportProgress = {
   running: false,
@@ -76,28 +54,16 @@ interface OfficialDocumentDraftingPageProps {
   onNavigate?: (section: SectionId) => void;
 }
 
-const panelHeroCopy: Record<OfficialDocumentInitialPanel, { kicker: string; title: string; description: string }> = {
-  drafting: {
-    kicker: '公文写作 · 智能起草',
-    title: '智能起草',
-    description: '填写行文信息和事实材料，生成可编辑的公文草稿。',
-  },
-  check: {
-    kicker: '公文写作 · 格式检查',
-    title: '格式检查',
-    description: '核对文种、结构与事实依据，整理修改建议。',
-  },
-  polish: {
-    kicker: '公文写作 · 润色改写',
-    title: '润色改写',
-    description: '调整表达、保存版本并导出定稿。',
-  },
-  templates: {
-    kicker: '公文写作 · 模板库',
-    title: '公文模板',
-    description: '选择模板，套用后补充本次行文的事实材料。',
-  },
-};
+const panels = [
+  ['drafting', '智能起草', FileTextIcon],
+  ['check', '格式检查', CheckCircledIcon],
+  ['polish', '润色改写', Pencil2Icon],
+  ['templates', '模板库', GridIcon],
+] as const;
+type Popup = 'options' | 'prompt' | 'rewrite' | 'history' | 'reference' | 'model';
+const confirmClass = 'official-document-confirm-dialog';
+const sameInput = (left: OfficialDocumentPromptInput, right: OfficialDocumentPromptInput) =>
+  (Object.keys(defaultInput) as Array<keyof OfficialDocumentPromptInput>).every(key => left[key] === right[key]);
 
 function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }: OfficialDocumentDraftingPageProps) {
   const { showToast } = useToast();
@@ -105,117 +71,91 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
   const [input, setInput] = useState<OfficialDocumentPromptInput>(defaultInput);
   const [state, setState] = useState<OfficialDocumentState | null>(null);
   const [draft, setDraft] = useState('');
-  const [review, setReview] = useState('');
+  const deferredDraft = useDeferredValue(draft);
+  const count = useMemo(() => countReadableWords(deferredDraft).toLocaleString(), [deferredDraft]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadRevision, setLoadRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const exportLock = useRef(false);
-  const restoreLock = useRef(false);
   const [exportProgress, setExportProgress] = useState(initialExportProgress);
-  const [rewriteInstruction, setRewriteInstruction] = useState('');
   const [missingTextModelFields, setMissingTextModelFields] = useState<string[]>([]);
-  const [reminderOpen, setReminderOpen] = useState(false);
-  const [polishViewMode, setPolishViewMode] = useState<'edit' | 'preview'>('edit');
-  const [previewTemplate, setPreviewTemplate] = useState<OfficialDocumentTemplate | null>(null);
-  const contextDialogTriggerRef = useRef<HTMLElement | null>(null);
-  const rememberContextDialogTrigger = () => { contextDialogTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
-  const restoreContextDialogFocus = (event: Event) => {
-    const trigger = contextDialogTriggerRef.current;
-    if (trigger?.isConnected && trigger.getClientRects().length && !trigger.matches(':disabled')) { event.preventDefault(); trigger.focus({ preventScroll: true }); }
-  };
   const [agentStatus, setAgentStatus] = useState<AgentHostStatus | null>(null);
   const [agentRun, setAgentRun] = useState<AgentRunResult | null>(null);
   const [agentPlanning, setAgentPlanning] = useState(false);
   const [agentConfirmOpen, setAgentConfirmOpen] = useState(false);
   const [agentContinuousConfirmOpen, setAgentContinuousConfirmOpen] = useState(false);
   const [agentContinuousStatus, setAgentContinuousStatus] = useState<'idle' | 'running' | 'paused' | 'blocked' | 'completed'>('idle');
-  const [agentContinuousMessage, setAgentContinuousMessage] = useState('一次确认后，自动完成起草、检查和润色。');
+  const [agentContinuousMessage, setAgentContinuousMessage] = useState('');
   const [agentContinuousCycle, setAgentContinuousCycle] = useState(0);
   const agentContinuousLaunchingRef = useRef(false);
   const agentContinuousPersistenceReadyRef = useRef(false);
-  const persistedInputRef = useRef<OfficialDocumentPromptInput>(defaultInput);
-  const persistedDraftRef = useRef('');
-  const inputDirty = Boolean(state && JSON.stringify(input) !== JSON.stringify({ ...defaultInput, ...state.input }));
-  const draftDirty = Boolean(state && draft !== (state.draft || ''));
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const [retryInstruction, setRetryInstruction] = useState('');
+  const [showResult, setShowResult] = useState(false);
+  const [factsError, setFactsError] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [dismissedError, setDismissedError] = useState('');
+  const [editorKey, setEditorKey] = useState(0);
+  const leaveDecision = useRef<((allowed: boolean) => void) | null>(null);
+  const persisted = useRef<OfficialDocumentState | null>(null);
+  const writeLock = useRef(false);
+  const inputDirty = !!state && !sameInput(input, state.input);
+  const draftDirty = !!state && draft !== state.draft;
   const hasUnsavedChanges = inputDirty || draftDirty;
-  const confirmDiscardEdits = useCallback(() => confirm({
-    title: '公文内容尚未保存',
-    description: '离开后，起草要素或公文草稿中未保存的修改会丢失。',
-    confirmLabel: '放弃修改并继续',
-    cardClassName: 'official-document-confirm-dialog',
-  }), [confirm]);
-  useEffect(() => {
-    if (getStoredUiAppearance() !== 'modern' || !hasUnsavedChanges) return undefined;
-    const currentSection = `official-document-${initialPanel}`;
-    return registerNavigationBlocker(async (destination) => {
-      if (destination === currentSection) return true;
-      if (!await confirmDiscardEdits()) return false;
-      // 启象切换公文阶段时保留工作区，只有明确放弃后才恢复最近保存的值。
-      if (destination.startsWith('official-document-')) {
-        setInput(persistedInputRef.current);
-        setDraft(persistedDraftRef.current);
-      }
-      return true;
-    });
-  }, [hasUnsavedChanges, initialPanel, confirmDiscardEdits]);
-
-  const promptPreview = useMemo(() => state?.prompt || buildOfficialDocumentDraftPrompt(input), [input, state?.prompt]);
-  const selectedTypeNote = officialDocumentTypeNotes[input.documentType];
   const task = state?.task;
   const isRunning = task?.status === 'running';
+  const busy = saving || isRunning || exportProgress.running;
+  const locked = busy || agentContinuousStatus === 'running';
   const revisions = state?.revisions || [];
-  const heroCopy = panelHeroCopy[initialPanel];
+  const review = state?.review ?? '';
+  const hasDraft = !!draft.trim();
+  const drafting = initialPanel === 'drafting';
+  const checking = initialPanel === 'check';
+  const templates = initialPanel === 'templates';
+  const readingDraft = drafting && showResult && hasDraft;
+  const closePopup = () => setPopup(null);
+  const bridge = window.yibiao?.officialDocument;
+
+  // 进度和其他窗口的通知只更新仍与落盘稿一致的字段，避免覆盖键入中的草稿。
+  const receive = useCallback((next: OfficialDocumentState, replace = false) => {
+    const previous = persisted.current;
+    persisted.current = next;
+    setState(next);
+    if (previous?.draft !== next.draft) setRetryInstruction('');
+    setInput(current => replace || !previous || sameInput(current, previous.input) ? next.input : current);
+    setDraft(current => replace || !previous || current === previous.draft ? next.draft : current);
+  }, []);
 
   useEffect(() => {
-    setLoadError(''); setLoading(true);
     let mounted = true;
-    const bridge = window.yibiao?.officialDocument;
+    setLoadError('');
+    setLoading(true);
     if (!bridge) {
-      setLoadError('公文写作本地服务尚未就绪'); setLoading(false);
-      return () => {
-        mounted = false;
-      };
+      setLoadError('公文写作服务尚未就绪，请检查客户端是否已启动。');
+      setLoading(false);
+      return;
     }
-
-    bridge.loadState()
-      .then((nextState) => {
-        if (!mounted) return;
-        persistedInputRef.current = { ...defaultInput, ...nextState.input };
-        persistedDraftRef.current = nextState.draft || '';
-        setState(nextState);
-        setInput(persistedInputRef.current);
-        setDraft(persistedDraftRef.current);
-        setReview(nextState.review || '');
-      })
-      .catch((error) => { setLoadError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '读取公文写作状态失败', 'error'); })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-
-    const unsubscribe = bridge.onEvent((nextState) => {
-      const nextInput = { ...defaultInput, ...nextState.input };
-      const nextDraft = nextState.draft || '';
-      const previousInput = persistedInputRef.current;
-      const previousDraft = persistedDraftRef.current;
-      persistedInputRef.current = nextInput;
-      persistedDraftRef.current = nextDraft;
-      setState(nextState);
-      if (getStoredUiAppearance() === 'modern') {
-        setInput((current) => JSON.stringify(current) === JSON.stringify(previousInput) ? nextInput : current);
-        setDraft((current) => current === previousDraft ? nextDraft : current);
-      } else {
-        setInput(nextInput);
-        setDraft(nextDraft);
-      }
-      setReview(nextState.review || '');
-    });
-
+    const unsubscribe = bridge.onEvent(next => { if (mounted) receive(next); });
+    bridge.loadState().then(next => {
+      if (!mounted) return;
+      receive(next, true);
+      setShowResult(!!next.draft.trim());
+    }).catch(error => {
+      if (mounted) setLoadError(error instanceof Error ? error.message : '读取公文失败');
+    }).finally(() => { if (mounted) setLoading(false); });
     return () => {
       mounted = false;
-      unsubscribe?.();
+      unsubscribe();
     };
-  }, [showToast, loadRevision]);
+  }, [bridge, loadRevision, receive]);
+
+  useEffect(() => {
+    setPopup(null);
+    setRetryInstruction('');
+    setFactsError(false);
+    setExportProgress(initialExportProgress);
+  }, [initialPanel]);
 
   useEffect(() => {
     let mounted = true;
@@ -230,7 +170,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
   useEffect(() => {
     setAgentRun(null);
     setAgentConfirmOpen(false);
-  }, [state?.updated_at]);
+  }, [state?.updated_at, hasUnsavedChanges]);
 
   useEffect(() => {
     agentContinuousPersistenceReadyRef.current = false;
@@ -281,232 +221,222 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
     };
   }, []);
 
-  function updateInput<K extends keyof OfficialDocumentPromptInput>(key: K, value: OfficialDocumentPromptInput[K]) {
-    setInput((current) => ({ ...current, [key]: value }));
-    setState((current) => current ? { ...current, prompt: '' } : current);
-  }
-
-  async function applyTemplate(template: OfficialDocumentTemplate, navigateToDrafting = false) {
-    if (saving || restoreLock.current) return;
-    const nextInput: OfficialDocumentPromptInput = {
-      ...input,
-      ...template.input,
-      documentType: template.documentType,
-      audienceRelation: template.audienceRelation,
-      needTitle: true,
-      needSignature: true,
-    };
-
-    setInput(nextInput);
-    setState((current) => current ? { ...current, prompt: '' } : current);
-
-    if (!window.yibiao?.officialDocument) {
-      showToast(`已套用${template.name}模板`, 'success');
-      if (navigateToDrafting) onNavigate?.('official-document-drafting');
-      return;
-    }
-
+  // 事件到达之前同步加锁，连续点击和保存快捷键都走同一入口。
+  async function runWrite(action: (api: NonNullable<typeof bridge>) => Promise<OfficialDocumentState | undefined>, message: string) {
+    if (writeLock.current || exportLock.current || isRunning || !bridge) return false;
+    writeLock.current = true;
+    setSaving(true);
+    setExportProgress(initialExportProgress);
     try {
-      setSaving(true);
-      const nextState = await window.yibiao.officialDocument.saveInput(nextInput);
-      setState(nextState);
-      setInput({ ...defaultInput, ...nextState.input });
-      showToast(`已套用并保存${template.name}模板`, 'success');
-      if (navigateToDrafting) onNavigate?.('official-document-drafting');
+      const next = await action(bridge);
+      if (!next) return false;
+      receive(next, true);
+      showToast(message, 'success');
+      return true;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '套用模板失败', 'error');
+      showToast(error instanceof Error ? error.message : String(error), 'error');
+      return false;
     } finally {
+      writeLock.current = false;
       setSaving(false);
     }
   }
 
-  async function copyPrompt() {
+  async function persistChanges() {
+    if (!bridge || !persisted.current) throw Error('公文写作服务尚未就绪');
+    if (inputDirty) receive(await bridge.saveInput(input));
+    if (draftDirty) receive(await bridge.saveDraft(draft));
+    return persisted.current;
+  }
+
+  function save() {
+    return runWrite(persistChanges, '已保存到本机');
+  }
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's' || event.isComposing) return;
+      event.preventDefault();
+      if (!locked && hasUnsavedChanges && !document.querySelector('[role="dialog"]')) void save();
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
+
+  function finishLeaving(allow: boolean) {
+    const resolve = leaveDecision.current;
+    leaveDecision.current = null;
+    setLeaveOpen(false);
+    resolve?.(allow);
+  }
+
+  useEffect(() => registerNavigationBlocker(async destination => {
+    if (destination === 'official-document-' + initialPanel) return true;
+    if (writeLock.current || exportLock.current) {
+      showToast('请等当前操作完成后再切换。', 'info');
+      return false;
+    }
+    if (!hasUnsavedChanges) return true;
+    if (leaveDecision.current) return false;
+    return new Promise<boolean>(resolve => {
+      leaveDecision.current = resolve;
+      setLeaveOpen(true);
+    });
+  }), [hasUnsavedChanges, initialPanel, showToast]);
+
+  useEffect(() => () => { leaveDecision.current?.(false); }, []);
+
+  async function copy(value: string, label: string) {
     try {
-      await navigator.clipboard.writeText(promptPreview);
-      showToast('起草指令已复制', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '复制失败', 'error');
+      await navigator.clipboard.writeText(value);
+      showToast(label + '已复制', 'success');
+    } catch {
+      showToast('无法写入剪贴板，请检查系统权限。', 'error');
     }
   }
 
-  async function copyDraft() {
-    try {
-      await navigator.clipboard.writeText(draft);
-      showToast('公文草稿已复制', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '复制失败', 'error');
-    }
-  }
-
-  async function saveInput() {
-    if (saving || restoreLock.current) return;
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中保存。', 'info');
-      return;
-    }
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao?.officialDocument.saveInput(input);
-      if (nextState) {
-        persistedInputRef.current = { ...defaultInput, ...nextState.input };
-        setState(nextState);
-        setInput({ ...defaultInput, ...nextState.input });
-      }
-      showToast('起草要素已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存失败', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveDraft() {
-    if (saving || isRunning || restoreLock.current) return;
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中保存。', 'info');
-      return;
-    }
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao?.officialDocument.saveDraft(draft);
-      if (nextState) { persistedDraftRef.current = nextState.draft || ''; setState(nextState); }
-      setReview(nextState?.review || review);
-      showToast('公文草稿已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存草稿失败', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveRevision() {
-    if (saving || restoreLock.current) return;
-    if (!draft.trim()) {
-      showToast('请先填写公文草稿。', 'info');
-      return;
-    }
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中保存版本。', 'info');
-      return;
-    }
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao.officialDocument.saveRevision({ input, content: draft });
-      setState(nextState);
-      setDraft(nextState.draft || '');
-      setReview(nextState.review || '');
-      showToast('当前草稿已保存为历史版本', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存版本失败', 'error');
-    } finally {
-      setSaving(false);
+  async function applyTemplate(template: OfficialDocumentTemplate) {
+    if (locked) return;
+    if ((input.facts.trim() || input.scenario.trim() || input.specialRequirements.trim()) && !await confirm({
+      title: '使用“' + template.name + '”模板？',
+      description: '将替换当前主题、材料要点和写作要求。发文单位、主送机关及已有正文会保留。',
+      confirmLabel: '使用模板', cancelLabel: '返回模板库', cardClassName: confirmClass,
+    })) return;
+    const next = { ...input, ...template.input, documentType: template.documentType, audienceRelation: template.audienceRelation };
+    if (await runWrite(async api => {
+      if (draftDirty) await api.saveDraft(draft);
+      return api.saveInput(next);
+    }, '已应用模板，请替换材料中的占位内容')) {
+      setShowResult(false);
+      onNavigate?.('official-document-drafting');
     }
   }
 
   async function importDraft() {
-    if (saving || restoreLock.current) return;
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中导入。', 'info');
-      return;
-    }
-    try {
-      const result = await window.yibiao.officialDocument.importDraft();
+    if (locked) return;
+    if (hasDraft && !await confirm({
+      title: '导入新草稿？', description: '成功导入后会替换正文。原稿保留在版本历史中，起草要素不变。',
+      confirmLabel: '选择文件', cardClassName: confirmClass,
+    })) return;
+    const imported = await runWrite(async bridge => {
+      await persistChanges();
+      const result = await bridge.importDraft();
       if (!result.success) {
-        showToast(result.message || '已取消导入', 'info');
+        if (result.message && !result.message.includes('取消')) throw Error(result.message);
         return;
       }
-      setState(result.state);
-      setInput({ ...defaultInput, ...result.state.input });
-      setDraft(result.state.draft || '');
-      setReview(result.state.review || '');
-      showToast(result.message || '草稿已导入', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '导入草稿失败', 'error');
-    }
-  }
-
-  async function extractInputFromDraft() {
-    if (saving || restoreLock.current) return;
-    if (!draft.trim()) {
-      showToast('请先导入、生成或填写公文草稿。', 'info');
-      return;
-    }
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中提取。', 'info');
-      return;
-    }
-    try {
-      const nextState = await window.yibiao.officialDocument.extractInput({ input, draft });
-      setState(nextState);
-      setInput({ ...defaultInput, ...nextState.input });
-      setDraft(nextState.draft || '');
-      setReview(nextState.review || '');
-      showToast('已从草稿提取起草要素', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '提取要素失败', 'error');
+      return result.state;
+    }, '已导入草稿');
+    if (imported) {
+      setEditorKey(key => key + 1);
+      setShowResult(true);
+      setFactsError(false);
     }
   }
 
   async function restoreRevision(content: string) {
-    if (saving || isRunning || restoreLock.current) return;
-    if (!window.yibiao?.officialDocument) {
-      setDraft(content);
-      showToast('已恢复到编辑区', 'success');
+    if (content === draft) {
+      showToast('当前正文与此版本相同', 'info');
       return;
     }
-    restoreLock.current = true;
-    setSaving(true);
-    try {
-      const nextState = await window.yibiao.officialDocument.saveDraft(content);
-      persistedDraftRef.current = nextState.draft || content;
-      setState(nextState);
-      setDraft(persistedDraftRef.current);
-      setReview(nextState.review || '');
-      showToast('已恢复该历史版本', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '恢复版本失败', 'error');
-    } finally {
-      restoreLock.current = false;
-      setSaving(false);
+    if (hasDraft && !await confirm({
+      title: '恢复此版本？', description: '仅替换正文。当前稿会保留在版本历史中。',
+      confirmLabel: '确认恢复', cardClassName: confirmClass,
+    })) return;
+    if (await runWrite(async bridge => {
+      if (hasDraft) await bridge.saveRevision({ input, content: draft });
+      else if (inputDirty) await bridge.saveInput(input);
+      return bridge.saveDraft(content);
+    }, '已恢复正文')) {
+      setShowResult(true);
+      setEditorKey(key => key + 1);
+      closePopup();
     }
   }
 
+  async function resetForm() {
+    if (locked || !await confirm({
+      title: '清空公文工作区？',
+      description: '将删除起草要素、正文、检查意见和全部历史版本，无法撤销。已导出的文件不受影响。',
+      confirmLabel: '确认清空', cancelLabel: '取消', danger: true, cardClassName: confirmClass,
+    })) return;
+    if (await runWrite(async bridge => (await bridge.clear()).state, '已清空公文工作区')) {
+      setShowResult(false);
+      setFactsError(false);
+      setEditorKey(key => key + 1);
+      setAgentContinuousStatus('idle');
+      setAgentContinuousMessage('');
+      setAgentRun(null);
+    }
+  }
+
+  function modelReady() {
+    if (!missingTextModelFields.length) return true;
+    setPopup('model');
+    return false;
+  }
+
   async function generateDraft() {
-    if (saving || restoreLock.current) return false;
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中生成。', 'info');
-      return false;
-    }
     if (!input.facts.trim()) {
-      showToast('请先补充材料要点，至少写清背景、事项或任务。', 'info');
+      setShowResult(false);
+      setFactsError(true);
+      requestAnimationFrame(() => document.getElementById('od-facts')?.focus());
       return false;
     }
-    try {
-      const nextState = await window.yibiao?.officialDocument.generateDraft({ input });
-      if (nextState) {
-        setState(nextState);
-        setDraft(nextState.draft || '');
-        setReview(nextState.review || '');
-      }
-      showToast('公文草稿已生成', 'success');
-      return true;
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '生成失败', 'error');
-      return false;
+    if (!modelReady()) return false;
+    if (hasDraft && !await confirm({
+      title: '重新生成草稿？', description: '将根据当前材料生成新稿，原稿保留在版本历史中。',
+      confirmLabel: '重新生成', cardClassName: confirmClass,
+    })) return false;
+    const success = await runWrite(async bridge => {
+      if (draftDirty) await bridge.saveDraft(draft);
+      return bridge.generateDraft({ input });
+    }, '草稿已生成');
+    if (success) setShowResult(true);
+    return success;
+  }
+
+  async function extractInputFromDraft() {
+    if (!hasDraft || !modelReady()) return;
+    if (!await confirm({
+      title: '从正文提取要素？', description: '将调用文本模型重新填写文种、主题、单位等起草要素。已有正文保持不变。',
+      confirmLabel: '提取要素', cardClassName: confirmClass,
+    })) return;
+    if (await runWrite(api => api.extractInput({ input, draft }), '已提取起草要素')) {
+      setShowResult(false);
+      setFactsError(false);
     }
+  }
+
+  async function checkDraft() {
+    if (!hasDraft || !modelReady()) return false;
+    return runWrite(api => api.checkDraft({ input, draft }), '检查已完成');
+  }
+
+  async function polishDraft() {
+    if (!hasDraft || !modelReady()) return false;
+    return runWrite(api => api.polishDraft({ input, draft }), '已润色，原稿可从版本历史恢复');
+  }
+
+  async function rewriteDraft(instruction: string) {
+    closePopup();
+    if (!hasDraft || !modelReady()) return;
+    const success = await runWrite(api => api.rewriteDraft({ input, draft, instruction }), '已改写，原稿可从版本历史恢复');
+    setRetryInstruction(success ? '' : instruction);
   }
 
   const officialAgentActionLabels: Record<string, string> = {
     'complete-input': '补充起草要素',
     'generate-draft': '生成公文草稿',
     'check-draft': '检查公文草稿',
-    'polish-draft': '降 AI 味润色',
+    'polish-draft': '润色正文',
     'review-and-export': '人工复核并导出',
     'wait-active-task': '等待当前任务完成',
   };
 
   async function planOfficialDocumentNextStep() {
-    if (!window.yibiao?.agent) return;
+    if (!window.yibiao?.agent || locked) return;
+    if (hasUnsavedChanges && !await save()) return;
     setAgentPlanning(true);
     setAgentRun(null);
     try {
@@ -527,6 +457,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
     const action = agentRun?.shadowEvaluation?.agentAction;
     if (!action) return;
     if (action === 'complete-input') {
+      setShowResult(false);
       onNavigate?.('official-document-drafting');
       showToast('请先补充公文材料要点', 'info');
       return;
@@ -558,10 +489,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
       showToast('请先补充材料要点，或导入一份已有公文草稿', 'info');
       return;
     }
-    if (missingTextModelFields.length) {
-      showToast(`请先配置${missingTextModelFields.join('、')}`, 'info');
-      return;
-    }
+    if (!modelReady()) return;
     setAgentContinuousConfirmOpen(true);
   }
 
@@ -574,11 +502,11 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
 
   function pauseOfficialDocumentContinuousRun() {
     setAgentContinuousStatus('paused');
-    setAgentContinuousMessage('连续执行已暂停；当前公文任务完成后，不会自动启动下一步。');
+    setAgentContinuousMessage('已暂停，当前任务完成后停止。');
   }
 
   useEffect(() => {
-    if (agentContinuousStatus !== 'running' || loading || !state || agentContinuousLaunchingRef.current) return;
+    if (agentContinuousStatus !== 'running' || loading || saving || !state || agentContinuousLaunchingRef.current) return;
     if (isRunning) {
       setAgentContinuousMessage(`正在等待${officialAgentActionLabels[
         task?.type === 'draft' ? 'generate-draft' : task?.type === 'check' ? 'check-draft' : 'polish-draft'
@@ -586,12 +514,12 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
       return;
     }
 
-    const hasPolishedRevision = revisions.some((revision) => ['polish', 'rewrite'].includes(revision.type));
+    const hasPolishedRevision = revisions.some((revision) => ['polish', 'rewrite'].includes(revision.type) && revision.content === draft);
     let nextAction: 'generate-draft' | 'check-draft' | 'polish-draft' | 'completed';
     if (!draft.trim()) nextAction = 'generate-draft';
-    else if (!review.trim()) nextAction = 'check-draft';
-    else if (!hasPolishedRevision) nextAction = 'polish-draft';
-    else nextAction = 'completed';
+    else if (hasPolishedRevision) nextAction = 'completed';
+    else if (!review.trim() || hasUnsavedChanges) nextAction = 'check-draft';
+    else nextAction = 'polish-draft';
 
     if (nextAction === 'completed') {
       setAgentContinuousStatus('completed');
@@ -620,38 +548,10 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
       agentContinuousLaunchingRef.current = false;
       setAgentContinuousCycle((cycle) => cycle + 1);
     });
-  }, [agentContinuousCycle, agentContinuousStatus, draft, isRunning, loading, review, revisions, state, task?.type]);
-
-  async function resetForm() {
-    if (saving || restoreLock.current) return;
-    if (getStoredUiAppearance() === 'modern' && !await confirm({
-      title: '清空公文写作工作区？',
-      description: '起草要素、公文草稿和当前工作结果会被清空。',
-      confirmLabel: '确认清空',
-      cardClassName: 'official-document-confirm-dialog',
-    })) return;
-    if (!window.yibiao?.officialDocument) {
-      setState(null);
-      setInput(defaultInput);
-      setDraft('');
-      setReview('');
-      showToast('已恢复默认起草要素', 'info');
-      return;
-    }
-    try {
-      const nextState = await window.yibiao?.officialDocument.clear();
-      setState(nextState?.state || null);
-      setInput(defaultInput);
-      setDraft('');
-      setReview('');
-      showToast('已清空公文写作工作区', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '清空失败', 'error');
-    }
-  }
+  }, [agentContinuousCycle, agentContinuousStatus, draft, hasUnsavedChanges, isRunning, loading, saving, review, revisions, state, task?.type]);
 
   async function exportWord() {
-    if (saving || restoreLock.current) return;
+    if (locked || writeLock.current) return;
     if (exportLock.current) return;
     if (!draft.trim()) {
       showToast('请先生成或填写公文草稿。', 'info');
@@ -675,6 +575,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
         error: '',
       });
 
+      if (hasUnsavedChanges) receive(await persistChanges(), true);
       unsubscribe = window.yibiao.export.onWordExportProgress((event: WordExportProgressEvent) => {
         if (!isCurrentWordExportEvent(event, requestId) || event.phase !== 'running') return;
         setExportProgress({
@@ -694,7 +595,7 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
           title,
           description: '',
           hideTitle: true,
-          content: toOfficialDocumentMarkdown(draft),
+          content: toOfficialDocumentMarkdown(draft, input.needTitle),
         }],
       });
 
@@ -727,739 +628,220 @@ function OfficialDocumentDraftingPage({ initialPanel = 'drafting', onNavigate }:
     }
   }
 
-  async function checkDraft() {
-    if (saving || restoreLock.current) return false;
-    if (!draft.trim()) {
-      showToast('请先生成或填写公文草稿。', 'info');
-      return false;
-    }
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中检查。', 'info');
-      return false;
-    }
-
-    try {
-      const nextState = await window.yibiao.officialDocument.checkDraft({ input, draft });
-      setState(nextState);
-      setDraft(nextState.draft || '');
-      setReview(nextState.review || '');
-      showToast('格式检查已完成', 'success');
-      return true;
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '格式检查失败', 'error');
-      return false;
-    }
-  }
-
-  async function polishDraft() {
-    if (saving || restoreLock.current) return false;
-    if (!draft.trim()) {
-      showToast('请先生成或填写公文草稿。', 'info');
-      return false;
-    }
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中润色。', 'info');
-      return false;
-    }
-
-    setExportProgress(initialExportProgress);
-    try {
-      const nextState = await window.yibiao.officialDocument.polishDraft({ input, draft });
-      setState(nextState);
-      setDraft(nextState.draft || '');
-      setReview(nextState.review || '');
-      showToast('降 AI 味润色已完成', 'success');
-      return true;
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '润色失败', 'error');
-      return false;
-    }
-  }
-
-  async function rewriteDraft() {
-    if (saving || restoreLock.current) return;
-    if (!draft.trim()) {
-      showToast('请先生成或填写公文草稿。', 'info');
-      return;
-    }
-    if (!rewriteInstruction.trim()) {
-      showToast('请先填写改写要求。', 'info');
-      return;
-    }
-    if (!window.yibiao?.officialDocument) {
-      showToast('当前浏览器预览环境未连接客户端桥接层，请在 Electron 客户端中改写。', 'info');
-      return;
-    }
-
-    setExportProgress(initialExportProgress);
-    try {
-      const nextState = await window.yibiao.officialDocument.rewriteDraft({
-        input,
-        draft,
-        instruction: rewriteInstruction,
-      });
-      setState(nextState);
-      setDraft(nextState.draft || '');
-      setReview(nextState.review || '');
-      showToast('定向改写已完成', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '改写失败', 'error');
-    }
-  }
-
-  async function copyReview() {
-    try {
-      await navigator.clipboard.writeText(review);
-      showToast('检查结果已复制', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '复制失败', 'error');
-    }
-  }
-
   function openTextModelSettings() {
     window.localStorage.setItem(SETTINGS_ACTIVE_TAB_KEY, 'text-model');
     onNavigate?.('settings');
   }
 
-  function renderNextStepGuide() {
-    if (isRunning || task?.status !== 'success') return null;
-
-    if (initialPanel === 'drafting' && task.type === 'draft' && draft.trim()) {
-      return (
-        <div className="official-document-next-step">
-          <div>
-            <strong>草稿已生成</strong>
-            <span>建议继续进行格式检查，核对文种、结构、事实密度和 AI 味问题。</span>
-          </div>
-          <button type="button" className="primary-action" onClick={() => onNavigate?.('official-document-check')}>去格式检查</button>
-        </div>
-      );
-    }
-
-    if (initialPanel === 'check' && task.type === 'check' && review.trim()) {
-      return (
-        <div className="official-document-next-step">
-          <div>
-            <strong>检查已完成</strong>
-            <span>可根据检查意见进入润色改写，进一步压缩空泛表达并优化公文语气。</span>
-          </div>
-          <button type="button" className="primary-action" onClick={() => onNavigate?.('official-document-polish')}>去润色改写</button>
-        </div>
-      );
-    }
-
-    if (initialPanel === 'polish' && (task.type === 'polish' || task.type === 'rewrite') && draft.trim()) {
-      return (
-        <div className="official-document-next-step">
-          <div>
-            <strong>草稿已更新</strong>
-            <span>建议保存版本后导出 Word，或继续填写定向改写要求做最后调整。</span>
-          </div>
-          <button type="button" className="primary-action" onClick={() => void exportWord()} disabled={exportProgress.running}>导出 Word</button>
-        </div>
-      );
-    }
-
-    return null;
-  }
-
-  function renderDocumentTypeReference() {
-    return (
-      <section className="official-document-panel">
-        <div className="official-document-panel-head">
-          <div>
-            <span className="section-kicker">文种提示</span>
-            <h3>{input.documentType}</h3>
-          </div>
-        </div>
-        <p className="official-document-note">{selectedTypeNote}</p>
-      </section>
-    );
-  }
-
-  function renderOutlineReference(title = getActiveTemplate(input.documentType)?.name || input.documentType) {
-    return (
-      <section className="official-document-panel">
-        <div className="official-document-panel-head">
-          <div>
-            <span className="section-kicker">结构参考</span>
-            <h3>{title}</h3>
-          </div>
-        </div>
-        <ol className="official-document-outline-list">
-          {(getActiveTemplate(input.documentType)?.outline || ['标题', '主送机关', '正文', '落款', '日期']).map((item) => <li key={item}>{item}</li>)}
-        </ol>
-      </section>
-    );
-  }
-
-  function renderCheckList(title = '输出前必须核对') {
-    return (
-      <section className="official-document-panel">
-        <div className="official-document-panel-head">
-          <div>
-            <span className="section-kicker">终检清单</span>
-            <h3>{title}</h3>
-          </div>
-        </div>
-        <ul className="official-document-check-list">
-          {reviewItems.map((item) => <li key={item}>{item}</li>)}
-        </ul>
-      </section>
-    );
-  }
-
-  function renderSideList(kicker: string, title: string, items: string[]) {
-    return (
-      <section className="official-document-panel">
-        <div className="official-document-panel-head">
-          <div>
-            <span className="section-kicker">{kicker}</span>
-            <h3>{title}</h3>
-          </div>
-        </div>
-        <ul className="official-document-check-list">
-          {items.map((item) => <li key={item}>{item}</li>)}
-        </ul>
-      </section>
-    );
-  }
-
-  function renderPersistentSideContent() {
-    if (initialPanel !== 'drafting') return null;
-    return (
-      <section className="official-document-panel">
-        <div className="official-document-panel-head">
-          <div>
-            <span className="section-kicker">常用模板</span>
-            <h3>一键套用起草要素</h3>
-          </div>
-        </div>
-        <OfficialDocumentTemplateShortcutList
-          templates={officialDocumentTemplates}
-          disabled={saving || isRunning}
-          onApply={(template) => applyTemplate(template)}
-        />
-      </section>
-    );
-  }
-
-  function renderReminderContent() {
-    if (initialPanel === 'drafting') {
-      return (
-        <>
-          {renderDocumentTypeReference()}
-          {renderOutlineReference()}
-          <section className="official-document-panel">
-            <div className="official-document-panel-head">
-              <div>
-                <span className="section-kicker">生成流程</span>
-                <h3>起草步骤</h3>
-              </div>
-            </div>
-            <OfficialDocumentWorkflowSteps steps={workflowSteps} />
-          </section>
-          {renderCheckList()}
-        </>
-      );
-    }
-
-    if (initialPanel === 'check') {
-      return (
-        <>
-          {renderSideList('检查维度', '重点核对这些问题', checkDimensions)}
-          {renderSideList('问题类型', '常见风险提示', checkIssueTypes)}
-          {renderCheckList('检查完成前再确认')}
-        </>
-      );
-    }
-
-    if (initialPanel === 'polish') {
-      return (
-        <>
-          {renderSideList('润色原则', '改表达，不改事实', polishPrinciples)}
-          {renderSideList('改写示例', '可直接填写的要求', rewriteExamples)}
-          <section className="official-document-panel">
-            <div className="official-document-panel-head">
-              <div>
-                <span className="section-kicker">历史版本</span>
-                <h3>保留关键修改节点</h3>
-              </div>
-            </div>
-            <p className="official-document-note">点击“保存版本”后会保留当前草稿，便于在润色、改写和导出前后对照恢复。</p>
-          </section>
-        </>
-      );
-    }
-
-    return (
-      <>
-        {renderSideList('模板使用', '套用前先确认', templateUseTips)}
-        {renderDocumentTypeReference()}
-        {renderOutlineReference('当前文种结构')}
-      </>
-    );
-  }
-
-  function getReminderTitle() {
-    if (initialPanel === 'drafting') return '智能起草参考';
-    if (initialPanel === 'check') return '格式检查参考';
-    if (initialPanel === 'polish') return '润色改写参考';
-    return '公文写作参考';
-  }
-
-  function getReminderLinkText() {
-    if (initialPanel === 'drafting') return '查看起草参考';
-    if (initialPanel === 'check') return '查看检查参考';
-    if (initialPanel === 'polish') return '查看改写参考';
-    return '查看写作参考';
-  }
-
   if (loadError) return <WorkspaceLoadError message={loadError} onRetry={() => setLoadRevision(value => value + 1)} />;
+  if (loading || !state) return <WorkspaceLoading title="正在打开公文" />;
 
-  if (loading) {
-    return <WorkspaceLoading title="正在读取公文写作状态" />;
-  }
+  const resultMode = readingDraft || !drafting;
+  const next = (panel: OfficialDocumentInitialPanel) => onNavigate?.(`official-document-${panel}`);
+  const prompt = popup === 'prompt' ? buildOfficialDocumentDraftPrompt(input) : '';
+  const hasReview = !!review.trim() && !hasUnsavedChanges;
+  const configMissing = missingTextModelFields.length > 0;
+  const saveStatus = hasUnsavedChanges ? (draftDirty && inputDirty ? '正文和要素未保存' : draftDirty ? '正文未保存' : '要素未保存')
+    : state.updated_at ? '已保存' : '';
+  const modelLabel = task?.type === 'draft' ? '正在起草公文' : task?.type === 'check' ? '正在检查正文'
+    : task?.type === 'extract' ? '正在提取要素' : task?.type === 'rewrite' ? '正在按要求改写' : '正在润色正文';
+  const items = [
+    ...(drafting ? [
+      { label: '查看起草指令', run: () => setPopup('prompt') },
+      { label: '从正文提取要素', run: extractInputFromDraft, disabled: !hasDraft },
+    ] : []),
+    { label: '写作参考', run: () => setPopup('reference') },
+    { label: '保存为版本', disabled: !hasDraft, run: () => runWrite(
+      api => api.saveRevision({ input, content: draft }), '已保存为历史版本') },
+    { label: '版本历史', run: () => setPopup('history'), disabled: !revisions.length },
+    { label: '清空', danger: true, run: resetForm },
+  ];
 
-  return (
-    <div className={`official-document-page${getStoredUiAppearance() === 'modern' ? ' modern-official-document' : ''}`}>
-      <section className="official-document-header">
-        <div>
-          <div className="official-document-header-eyebrow">
-            <span className="section-kicker">{heroCopy.kicker}</span>
-            {initialPanel !== 'templates' && (
-              <button type="button" className="official-document-reminder-link context-help-trigger has-inline-decor" onClick={() => { rememberContextDialogTrigger(); setReminderOpen(true); }}>
-                <span className="official-document-reminder-link-icon" aria-hidden="true">?</span>
-                <span>{getReminderLinkText()}</span>
-                <span className="official-document-reminder-link-arrow" aria-hidden="true">›</span>
-              </button>
-            )}
-          </div>
-          <h2>{heroCopy.title}</h2>
-          <div className="official-document-header-meta">
-            <p>{heroCopy.description}</p>
-          </div>
+  return <div className="od-desk">
+    <div className="od-sheet">
+      <header className="od-bar">
+        <nav className="modern-official-stages" aria-label="公文写作">
+          {panels.map(([panel, title, Icon]) =>
+            <button key={panel} type="button" className={panel === initialPanel ? 'is-active' : ''}
+              aria-current={panel === initialPanel ? 'page' : undefined} onClick={() => next(panel)}>
+              <Icon aria-hidden />{title}
+            </button>)}
+        </nav>
+        {!templates && <div className="official-document-draft-actions">
+          <button type="button" className="od-tool" disabled={locked} onClick={importDraft} title="导入草稿" aria-label="导入草稿">
+            <UploadIcon aria-hidden /><span>导入草稿</span>
+          </button>
+          <button type="button" className="secondary-action" disabled={locked || !hasUnsavedChanges} aria-keyshortcuts="Meta+S Control+S"
+            onClick={save} title="保存到本机 (⌘ / Ctrl + S)">保存</button>
+          {hasDraft && <button type="button" className="secondary-action" disabled={locked} onClick={exportWord}>
+            <DownloadIcon aria-hidden />导出 Word
+          </button>}
+          <MoreActions items={items} disabled={locked} />
+        </div>}
+      </header>
+
+      <main className={`od-content is-${initialPanel}`} key={initialPanel}>
+        {templates ? <TemplateLibrary templates={officialDocumentTemplates} initialType={input.documentType}
+          disabled={locked} onApply={applyTemplate} />
+          : drafting ? readingDraft
+            ? <article tabIndex={0} className="od-reading markdown-viewer official-document-draft-preview is-readonly">
+                <MarkdownPreview>{draft}</MarkdownPreview>
+              </article>
+            : <OfficialDocumentInputForm input={input} invalidFacts={factsError} disabled={locked}
+                onChange={value => { setInput(value); if (value.facts.trim()) setFactsError(false); }} />
+          : <DocumentEditor key={editorKey} check={checking} draft={draft} disabled={locked} change={value => {
+              setDraft(value);
+              setExportProgress(initialExportProgress);
+            }} copy={() => copy(draft, '正文')} review={review} stale={hasUnsavedChanges}
+            copyReview={() => copy(review, '检查意见')} />}
+      </main>
+
+      {isRunning && <div className="od-progress"><BusinessTaskProgress label={modelLabel} status="active" /></div>}
+      {task?.status === 'error' && task.id !== dismissedError && !busy &&
+        <div className="od-issue" role="alert"><span>{task.message}</span>
+          <button type="button" className="od-tool" aria-label="关闭提示" onClick={() => setDismissedError(task.id)}><Cross2Icon /></button>
+        </div>}
+      {(exportProgress.running || exportProgress.error) && <div className="od-progress">
+        <OfficialDocumentExportFeedback {...exportProgress} />
+        {!exportProgress.running && <button className="od-tool" type="button" aria-label="关闭导出提示"
+          onClick={() => setExportProgress(initialExportProgress)}><Cross2Icon /></button>}
+      </div>}
+
+      {!templates && <footer className={`od-footer${drafting && !readingDraft ? ' official-document-generate-row' : ''}`}>
+        <div className="od-meta">
+          {resultMode && <span><b className="yb-figure">{count}</b> 字</span>}
+          {saveStatus && <span className={hasUnsavedChanges ? 'yb-indicator modern-official-draft-status' : 'yb-indicator'}
+            data-tone={hasUnsavedChanges ? 'warning' : 'success'} role="status">{saveStatus}</span>}
+          {resultMode && state.importedFileName && <span title={state.importedFileName} className="od-filename">{state.importedFileName}</span>}
+          {configMissing && <button type="button" className="od-tool od-link" onClick={() => setPopup('model')}>
+            <InfoCircledIcon aria-hidden />配置文本模型
+          </button>}
+          {resultMode && revisions.length > 0 && <button type="button" className="od-tool" onClick={() => setPopup('history')}>
+            <ClockIcon aria-hidden />版本历史
+          </button>}
         </div>
-        <div className="official-document-actions">
-          {getStoredUiAppearance() === 'modern' && hasUnsavedChanges && <span className="modern-official-draft-status" role="status">{inputDirty && draftDirty ? '要素与草稿未保存' : inputDirty ? '起草要素未保存' : '公文草稿未保存'}</span>}
-          {initialPanel !== 'templates' && (
-            <button type="button" className="secondary-action" onClick={() => void importDraft()} disabled={isRunning}>导入草稿</button>
-          )}
-          {initialPanel === 'drafting' && (
-            <>
-              <button type="button" className="secondary-action" onClick={() => void saveInput()} disabled={saving || isRunning}>保存要素</button>
-              <button type="button" className="primary-action" onClick={() => void copyPrompt()}>复制起草指令</button>
-            </>
-          )}
-          {initialPanel === 'check' && (
-            <button type="button" className="primary-action" onClick={() => void checkDraft()} disabled={!draft || saving || isRunning}>开始检查</button>
-          )}
-          {initialPanel === 'polish' && (
-            <button type="button" className="primary-action" onClick={() => void polishDraft()} disabled={!draft || saving || isRunning}>降 AI 味润色</button>
-          )}
-          {initialPanel !== 'templates' && (
-            <button type="button" className="secondary-action" onClick={() => void resetForm()} disabled={isRunning}>清空</button>
-          )}
-        </div>
-      </section>
-
-      {getStoredUiAppearance() === 'modern' && <nav className="modern-official-stages" aria-label="公文工作阶段">{([
-        ['drafting', '智能起草', '补全要素并生成草稿', 'official-document-drafting'],
-        ['check', '格式检查', '校核结构与内容', 'official-document-check'],
-        ['polish', '润色改写', '编辑版本并导出', 'official-document-polish'],
-        ['templates', '模板管理', '选择可复用模板', 'official-document-templates'],
-      ] as const).map(([id, label, detail, section], index) => <button type="button" key={id} className={initialPanel === id ? 'is-active' : ''} aria-current={initialPanel === id ? 'step' : undefined} onClick={() => onNavigate?.(section)}><span>{String(index + 1).padStart(2, '0')}</span><strong>{label}</strong><small>{detail}</small><em>›</em></button>)}</nav>}
-
-      {missingTextModelFields.length > 0 && (
-        <div className="official-document-config-notice">
-          <div>
-            <strong>文本模型尚未配置完整</strong>
-            <span>缺少 {missingTextModelFields.join('、')}，生成、检查、润色和改写前请先完成配置。</span>
-          </div>
-          <button type="button" className="secondary-action" onClick={openTextModelSettings}>去配置文本模型</button>
-        </div>
-      )}
-
-      {agentStatus?.enabled && agentStatus.agents.some((agent) => agent.id === 'official-document-agent') && initialPanel !== 'templates' && (
-        <AgentFloatingPanel label="公文写作 Agent" className="official-document-agent-panel">
-          <div>
-            <span className="section-kicker">公文写作 Agent</span>
-            <strong>{agentContinuousStatus !== 'idle'
-              ? `连续执行：${agentContinuousStatus === 'running' ? '进行中' : agentContinuousStatus === 'paused' ? '已暂停' : agentContinuousStatus === 'blocked' ? '需要处理' : '已完成'}`
-              : agentRun?.shadowEvaluation?.agentAction
-              ? `建议：${officialAgentActionLabels[agentRun.shadowEvaluation.agentAction] || agentRun.shadowEvaluation.agentAction}`
-              : '检查公文工作区并安排下一步'}</strong>
-            <p>{agentContinuousStatus !== 'idle' ? agentContinuousMessage : agentRun?.recommendation || 'Agent 可以规划单步，也可以一次确认后连续完成起草、检查和润色。'}</p>
-          </div>
-          <div className="official-document-agent-actions">
-            {agentContinuousStatus === 'running' ? (
-              <button type="button" className="secondary-action" onClick={pauseOfficialDocumentContinuousRun}>暂停连续执行</button>
-            ) : (
-              <button type="button" className="primary-action" onClick={requestOfficialDocumentContinuousRun} disabled={loading || isRunning}>
-                {agentContinuousStatus === 'paused' || agentContinuousStatus === 'blocked' ? '继续连续执行' : agentContinuousStatus === 'completed' ? '检查未完成项' : '连续执行'}
-              </button>
-            )}
-            <button type="button" className="secondary-action" onClick={() => void planOfficialDocumentNextStep()} disabled={agentPlanning || isRunning}>
-              {agentPlanning ? '规划中...' : agentRun ? '重新规划' : '规划下一步'}
-            </button>
-            {agentRun?.shadowEvaluation?.agentAction && <button type="button" className="primary-action" onClick={requestOfficialAgentExecution} disabled={isRunning}>执行建议</button>}
-          </div>
-        </AgentFloatingPanel>
-      )}
-
-      {renderNextStepGuide()}
-
-      <Dialog.Root open={agentConfirmOpen} onOpenChange={setAgentConfirmOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="official-document-agent-dialog">
-            <div className="official-document-agent-dialog-head">
-              <span className="section-kicker">智能助手 · 单步执行</span>
-              <Dialog.Title>确认执行 Agent 建议</Dialog.Title>
-              <Dialog.Description>即将执行“{officialAgentActionLabels[agentRun?.shadowEvaluation?.agentAction || ''] || '下一步'}”，并更新当前公文工作区。</Dialog.Description>
-            </div>
-            <p className="official-document-agent-dialog-note">此操作可能调用文本模型并产生费用。执行前请确认当前草稿已保存。</p>
-            <div className="official-document-agent-actions">
-              <Dialog.Close asChild><button type="button" className="secondary-action">取消</button></Dialog.Close>
-              <button type="button" className="primary-action" onClick={() => void executeOfficialAgentRecommendation()}>执行建议</button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <Dialog.Root open={agentContinuousConfirmOpen} onOpenChange={setAgentContinuousConfirmOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="official-document-agent-dialog">
-            <div className="official-document-agent-dialog-head">
-              <span className="section-kicker">智能助手 · 连续执行</span>
-              <Dialog.Title>连续完成公文处理</Dialog.Title>
-              <Dialog.Description>依次完成尚未执行的起草、格式与内容检查、润色；遇到失败会自动停止。</Dialog.Description>
-            </div>
-            <div className="official-document-agent-dialog-steps" aria-label="连续执行步骤"><span>起草</span><span>检查</span><span>润色</span></div>
-            <p className="official-document-agent-dialog-note">过程中可能产生多次模型费用。改写方向、事实核对与 Word 导出仍需你确认。</p>
-            <div className="official-document-agent-actions">
-              <Dialog.Close asChild><button type="button" className="secondary-action">取消</button></Dialog.Close>
-              <button type="button" className="primary-action" onClick={confirmOfficialDocumentContinuousRun}>开始连续执行</button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <div key={initialPanel} className={`official-document-layout ${initialPanel === 'templates' ? 'is-templates' : ''} ${initialPanel === 'check' || initialPanel === 'polish' ? 'is-main-only' : ''}`}>
-        <main className={`official-document-main is-${initialPanel}`}>
-          {getStoredUiAppearance() === 'modern' && (
-            <header className="modern-official-work-header">
-              <div>
-                <span>当前工作区 / {initialPanel === 'drafting' ? '01 智能起草' : initialPanel === 'check' ? '02 格式检查' : initialPanel === 'polish' ? '03 润色与导出' : '04 场景模板'}</span>
-                <h3>{initialPanel === 'drafting' ? '先整理事实，再生成公文' : initialPanel === 'check' ? '草稿与检查意见对照查看' : initialPanel === 'polish' ? '在宽敞的编辑区完成定稿' : '选择适合当前场景的模板'}</h3>
-                <p>{initialPanel === 'drafting' ? '起草要素集中填写；生成指令可在下方核对。' : initialPanel === 'check' ? '左侧核对原文，右侧查看格式与内容建议。' : initialPanel === 'polish' ? '正文编辑优先，历史版本随时可恢复。' : '预览结构后套用，继续回到起草工作区。'}</p>
-              </div>
-              <span className="modern-official-work-state">本地工作区</span>
-            </header>
-          )}
-          {initialPanel === 'drafting' && (
-            <>
-              <section className="official-document-panel">
-                <div className="official-document-panel-head">
-                  <div>
-                    <span className="section-kicker">起草要素</span>
-                    <h3>按公文场景补齐必要信息</h3>
-                  </div>
-                  <span className="official-document-pill">已配起草规则</span>
-                </div>
-
-                <OfficialDocumentInputForm input={input} updateInput={updateInput} />
-
-                <OfficialDocumentTaskStatus task={task} />
-
-                <div className="official-document-option-row">
-                  <label>
-                    <input type="checkbox" checked={input.needTitle} onChange={(event) => updateInput('needTitle', event.target.checked)} />
-                    <span>需要标题</span>
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={input.needSignature} onChange={(event) => updateInput('needSignature', event.target.checked)} />
-                    <span>需要落款</span>
-                  </label>
-                </div>
-
-                <div className="official-document-generate-row">
-                  <button type="button" className="primary-action" onClick={() => void generateDraft()} disabled={saving || isRunning}>
-                    {isRunning && task?.type === 'draft' ? '生成中...' : '生成公文草稿'}
-                  </button>
-                  <button type="button" className="secondary-action" onClick={() => void extractInputFromDraft()} disabled={!draft || saving || isRunning}>
-                    从草稿提取要素
-                  </button>
-                  <span>生成会调用当前文本模型配置，结果保存在本机工作区。</span>
-                </div>
-              </section>
-
-              <section className="official-document-panel">
-                <div className="official-document-panel-head">
-                  <div>
-                    <span className="section-kicker">生成指令</span>
-                    <h3>已内置文种判定、格式规范和终检清单</h3>
-                  </div>
-                </div>
-                {getStoredUiAppearance() === 'modern' ? (
-                  <details className="modern-official-prompt-details">
-                    <summary>展开查看当前生成指令 <span>仅供核对，不影响已填写内容</span></summary>
-                    <pre className="official-document-prompt-preview">{promptPreview}</pre>
-                  </details>
-                ) : (
-                  <pre className="official-document-prompt-preview">{promptPreview}</pre>
-                )}
-              </section>
-            </>
-          )}
-
-          {initialPanel === 'check' && (
-            <>
-              <section className="official-document-panel">
-                <div className="official-document-panel-head">
-                  <div>
-                    <span className="section-kicker">待检查草稿</span>
-                    <h3>导入、粘贴或使用已生成的公文草稿</h3>
-                    {state?.importedFileName && <p className="official-document-source-name">来源：{state.importedFileName}</p>}
-                  </div>
-                  <div className="official-document-draft-actions">
-                    <button type="button" className="secondary-action" onClick={() => void copyDraft()} disabled={!draft}>复制正文</button>
-                    <button type="button" className="primary-action" onClick={() => void checkDraft()} disabled={!draft || saving || isRunning}>格式检查</button>
-                  </div>
-                </div>
-                <OfficialDocumentTaskStatus task={task} />
-                {draft.trim() ? (
-                  <div className="markdown-viewer official-document-draft-preview is-readonly">
-                    <MarkdownPreview>{draft}</MarkdownPreview>
-                  </div>
-                ) : (
-                  <div className="official-document-review-empty">可通过顶部“导入草稿”，或先在智能起草中生成草稿后再进入格式检查。</div>
-                )}
-              </section>
-
-              <section className="official-document-panel">
-                <div className="official-document-panel-head">
-                  <div>
-                    <span className="section-kicker">检查结果</span>
-                    <h3>文种、结构和降 AI 味问题</h3>
-                  </div>
-                  <button type="button" className="secondary-action" onClick={() => void copyReview()} disabled={!review}>复制检查结果</button>
-                </div>
-                {review.trim() ? (
-                  <div className="markdown-viewer official-document-draft-preview">
-                    <MarkdownPreview>{review}</MarkdownPreview>
-                  </div>
-                ) : (
-                  <div className="official-document-review-empty">点击“格式检查”后，会在这里显示文种匹配、格式问题、事实密度和润色建议。</div>
-                )}
-              </section>
-            </>
-          )}
-
-          {initialPanel === 'polish' && (
-            <>
-              <section className="official-document-panel">
-                <div className="official-document-panel-head">
-                  <div>
-                    <span className="section-kicker">草稿正文</span>
-                    <h3>润色、改写和导出</h3>
-                    {state?.importedFileName && <p className="official-document-source-name">来源：{state.importedFileName}</p>}
-                  </div>
-                  <div className="official-document-draft-actions">
-                    <button type="button" className="secondary-action" onClick={() => void copyDraft()} disabled={!draft}>复制正文</button>
-                    <button type="button" className="secondary-action" onClick={() => void saveDraft()} disabled={saving || isRunning}>保存草稿</button>
-                    <button type="button" className="secondary-action" onClick={() => void saveRevision()} disabled={!draft || saving || isRunning}>保存版本</button>
-                    <button type="button" className="secondary-action" onClick={() => void polishDraft()} disabled={!draft || saving || isRunning}>降 AI 味润色</button>
-                    <button type="button" className="primary-action" onClick={() => void exportWord()} disabled={!draft || saving || isRunning || exportProgress.running}>导出 Word</button>
-                  </div>
-                </div>
-                {(!exportProgress.message || task?.status !== 'success') && <OfficialDocumentTaskStatus task={task} />}
-                <OfficialDocumentExportFeedback {...exportProgress} />
-                <div className="official-document-rewrite-box">
-                  <textarea
-                    aria-label="定向改写要求"
-                    value={rewriteInstruction}
-                    placeholder="输入临时改写要求，例如：压缩到800字；改成请示口吻；补充报送时限和联系人；把语气写得更稳妥。"
-                    onChange={(event) => setRewriteInstruction(event.target.value)}
-                  />
-                  <button type="button" className="secondary-action" onClick={() => void rewriteDraft()} disabled={!draft || !rewriteInstruction.trim() || saving || isRunning}>
-                    按要求改写
-                  </button>
-                </div>
-                <WorkspaceViewControl label="草稿查看方式" value={polishViewMode} onChange={setPolishViewMode} options={[{ value: 'edit', label: '编辑' }, { value: 'preview', label: '预览' }]} />
-                {polishViewMode === 'edit' ? (
-                  <MarkdownEditor
-                    className="official-document-markdown-editor"
-                    ariaLabel="公文草稿"
-                    value={draft}
-                    placeholder="在这里编辑需要润色、改写或导出的公文草稿。"
-                    disabled={isRunning || saving}
-                    onChange={setDraft}
-                  />
-                ) : (
-                  <div className="markdown-viewer official-document-draft-preview">
-                    <MarkdownPreview>{draft || '草稿内容为空'}</MarkdownPreview>
-                  </div>
-                )}
-              </section>
-
-              <section className="official-document-panel">
-                <div className="official-document-panel-head">
-                  <div>
-                    <span className="section-kicker">历史版本</span>
-                    <h3>最近 10 个草稿版本</h3>
-                  </div>
-                </div>
-                <OfficialDocumentRevisionList revisions={revisions} disabled={saving || isRunning} onRestore={restoreRevision} />
-              </section>
-            </>
-          )}
-
-          {initialPanel === 'templates' && (
-            <section className="official-document-panel">
-              <div className="official-document-panel-head">
-                <div>
-                  <span className="section-kicker">模板库</span>
-                  <h3>常用公文场景模板</h3>
-                </div>
-                <span className="official-document-pill">{officialDocumentTemplates.length} 个模板</span>
-              </div>
-              <OfficialDocumentTemplateGallery
-                templates={officialDocumentTemplates}
-                actionLabel="套用并起草"
-                disabled={saving || isRunning}
-                onPreview={(template) => { rememberContextDialogTrigger(); setPreviewTemplate(template); }}
-                onApply={(template) => applyTemplate(template, true)}
-              />
-            </section>
-          )}
-        </main>
-
-        {initialPanel === 'drafting' && (
-          <aside className="official-document-side">
-            {renderPersistentSideContent()}
-          </aside>
-        )}
-      </div>
-
-      <Dialog.Root open={reminderOpen} onOpenChange={setReminderOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content onCloseAutoFocus={restoreContextDialogFocus} className={`official-document-reminder-card yb-reading-dialog is-${initialPanel}`}>
-            <div className="official-document-reminder-head">
-              <div>
-                <span className="section-kicker">写作参考</span>
-                <Dialog.Title>{getReminderTitle()}</Dialog.Title>
-                <Dialog.Description>按当前文种查看结构、起草步骤和提交前的核对要点。</Dialog.Description>
-              </div>
-              <Dialog.Close asChild>
-                <button type="button" className="secondary-action">关闭</button>
-              </Dialog.Close>
-            </div>
-            <div className="official-document-reminder-body">
-              {renderReminderContent()}
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <Dialog.Root open={Boolean(previewTemplate)} onOpenChange={(open) => !open && setPreviewTemplate(null)}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content onCloseAutoFocus={restoreContextDialogFocus} className="official-document-template-preview-card">
-            <div className="official-document-reminder-head">
-              <div>
-                <span className="section-kicker">模板预览</span>
-                <Dialog.Title>{previewTemplate?.name || '模板详情'}</Dialog.Title>
-                <Dialog.Description>{previewTemplate?.description || '查看模板的起草要素和结构。'}</Dialog.Description>
-              </div>
-              <Dialog.Close asChild><button type="button" className="official-document-template-preview-close" aria-label="关闭模板预览">×</button></Dialog.Close>
-            </div>
-            {previewTemplate && (
-              <div className="official-document-template-preview-body">
-                {renderTemplatePreview(previewTemplate)}
-              </div>
-            )}
-            <div className="official-document-template-preview-actions">
-              <Dialog.Close asChild><button type="button" className="secondary-action">返回模板列表</button></Dialog.Close>
-              {previewTemplate && <button type="button" className="primary-action" onClick={() => { applyTemplate(previewTemplate, true); setPreviewTemplate(null); }} disabled={saving || isRunning}>套用并起草</button>}
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+        {drafting && !readingDraft ? <>
+          <button className="od-tool od-options" type="button" disabled={locked} onClick={() => setPopup('options')}>
+            <MixerHorizontalIcon aria-hidden />写作要求<span title={input.length}>{input.length}</span>
+          </button>
+          {hasDraft && <button className="secondary-action" type="button" onClick={() => setShowResult(true)}>查看正文</button>}
+          <button type="button" className="primary-action" disabled={locked} onClick={generateDraft}>
+            {isRunning && task?.type === 'draft' ? '生成中…' : hasDraft ? '重新生成' : '生成草稿'}
+          </button>
+        </> : readingDraft ? <>
+          <button className="od-tool" type="button" onClick={() => setShowResult(false)}>修改要素</button>
+          <button className="secondary-action" type="button" onClick={() => next('polish')}>编辑正文</button>
+          <button className="primary-action" type="button" onClick={() => next('check')}>去检查<ArrowRightIcon /></button>
+        </> : checking ? <>
+          <button type="button" className={hasReview ? 'secondary-action' : 'primary-action'} onClick={checkDraft} disabled={!hasDraft || locked}>
+            {isRunning && task?.type === 'check' ? '检查中…' : review ? '重新检查' : '开始检查'}
+          </button>
+          {hasReview && <button type="button" className="primary-action" onClick={() => next('polish')}>去润色<ArrowRightIcon /></button>}
+        </> : <>
+          <button type="button" className="secondary-action" onClick={() => { if (modelReady()) setPopup('rewrite'); }}
+            disabled={!hasDraft || locked}>按要求改写</button>
+          <button type="button" className="primary-action" disabled={!hasDraft || locked} onClick={polishDraft}
+            title="精简套话，保留原意。原稿可从版本历史恢复。">
+            {isRunning && task?.type === 'polish' ? '润色中…' : '润色正文'}
+          </button>
+        </>}
+      </footer>}
     </div>
-  );
-}
 
-function renderTemplatePreview(template: OfficialDocumentTemplate) {
-  const input = template.input;
-  const fields = [
-    ['文种', template.documentType],
-    ['行文关系', template.audienceRelation],
-    ['使用场景', input.scenario],
-    ['篇幅要求', input.length],
-    ['希望语气', input.tone],
-    ['特殊要求', input.specialRequirements],
-  ].filter(([, value]) => String(value || '').trim());
+    {popup === 'options' && <WritingOptions input={input} close={closePopup} apply={setInput} />}
+    {popup === 'history' && <AppDialog open title="版本历史" description="保留最近 10 个不同版本。恢复仅替换正文。"
+      cardClassName="od-dialog od-history" onOpenChange={closePopup} preventClose={saving}>
+      <RevisionLibrary revisions={revisions} current={draft} disabled={locked} onRestore={restoreRevision} />
+    </AppDialog>}
+    {popup === 'rewrite' && <RewriteDialog initial={retryInstruction} close={() => { setRetryInstruction(''); closePopup(); }} submit={rewriteDraft} />}
+    {popup === 'reference' && <WritingReference type={input.documentType} close={closePopup}
+      actions={<button type="button" className="secondary-action" onClick={closePopup}>关闭</button>} />}
+    {popup === 'prompt' && <AppDialog open title="起草指令" cardClassName="od-dialog od-prompt" onOpenChange={closePopup}
+      actions={<button type="button" className="primary-action" onClick={() => copy(prompt, '起草指令')}>复制指令</button>}>
+      <pre tabIndex={0}>{prompt}</pre>
+    </AppDialog>}
+    {popup === 'model' && <AppDialog open title="配置文本模型" cardClassName="od-dialog" onOpenChange={closePopup}
+      description={`请补充 ${missingTextModelFields.join('、')} 后再使用 AI 功能。仍可在本地编辑和导出。`}
+      actions={<>
+        <button type="button" className="secondary-action" onClick={closePopup}>继续编辑</button>
+        <button type="button" className="primary-action" onClick={() => { closePopup(); openTextModelSettings(); }}>前往设置</button>
+      </>} />}
+    <AppDialog open={leaveOpen} title="保存当前修改？" cardClassName={`od-dialog ${confirmClass}`}
+      description={saveStatus + '。保存后可在公文写作中继续使用这些内容。'} preventClose={saving}
+      onOpenChange={open => { if (!open) finishLeaving(false); }} actions={<>
+        <button type="button" className="secondary-action" disabled={saving} onClick={() => finishLeaving(false)}>继续编辑</button>
+        <button type="button" className="od-tool od-danger" disabled={saving} onClick={() => {
+          if (persisted.current) receive(persisted.current, true);
+          finishLeaving(true);
+        }}>放弃修改</button>
+        <button type="button" className="primary-action" disabled={saving} onClick={async () => {
+          if (await save()) finishLeaving(true);
+        }}>保存并继续</button>
+      </>} />
 
-  return (
-    <>
-      <section className="official-document-template-preview-section">
-        <span className="section-kicker">起草要素</span>
-        <div className="official-document-template-preview-grid">
-          {fields.map(([label, value]) => (
-            <article key={label}>
-              <span>{label}</span>
-              <strong>{value}</strong>
-            </article>
-          ))}
+    {agentStatus?.enabled && agentStatus.agents.some((agent) => agent.id === 'official-document-agent') && initialPanel !== 'templates' && (
+      <AgentFloatingPanel label="公文写作 Agent" className="official-document-agent-panel">
+        <div>
+          <span className="section-kicker">公文写作 Agent</span>
+          <strong><span className="yb-figure" data-tone={agentContinuousStatus === 'completed' ? 'success'
+            : agentContinuousStatus === 'paused' || agentContinuousStatus === 'blocked' ? 'warning'
+            : agentContinuousStatus === 'running' || agentRun?.shadowEvaluation?.agentAction ? 'accent' : 'neutral'}>
+            {agentContinuousStatus !== 'idle'
+            ? `连续执行：${agentContinuousStatus === 'running' ? '进行中' : agentContinuousStatus === 'paused' ? '已暂停' : agentContinuousStatus === 'blocked' ? '需要处理' : '已完成'}`
+            : agentRun?.shadowEvaluation?.agentAction
+            ? `建议：${officialAgentActionLabels[agentRun.shadowEvaluation.agentAction] || agentRun.shadowEvaluation.agentAction}`
+            : '检查公文工作区并安排下一步'}</span></strong>
+          <p>{agentContinuousStatus !== 'idle' ? agentContinuousMessage : agentRun?.recommendation || 'Agent 可以规划单步，也可以一次确认后连续完成起草、检查和润色。'}</p>
         </div>
-      </section>
-
-      <section className="official-document-template-preview-section">
-        <span className="section-kicker">材料要点</span>
-        <pre>{input.facts || '暂无材料要点'}</pre>
-      </section>
-
-      <section className="official-document-template-preview-section">
-        <span className="section-kicker">结构步骤</span>
-        <ol className="official-document-outline-list">
-          {template.outline.map((item) => <li key={item}>{item}</li>)}
-        </ol>
-      </section>
-    </>
-  );
+        <div className="official-document-agent-actions">
+          {agentContinuousStatus === 'running' ? (
+            <button type="button" className="secondary-action" onClick={pauseOfficialDocumentContinuousRun}>暂停连续执行</button>
+          ) : (
+            <button type="button" className="primary-action" onClick={requestOfficialDocumentContinuousRun} disabled={locked}>
+              {agentContinuousStatus === 'paused' || agentContinuousStatus === 'blocked' ? '继续执行' : agentContinuousStatus === 'completed' ? '检查未完成项' : '连续执行'}
+            </button>
+          )}
+          <button type="button" className="secondary-action" onClick={() => void planOfficialDocumentNextStep()} disabled={agentPlanning || locked}>
+            {agentPlanning ? '规划中...' : agentRun ? '重新规划' : '规划下一步'}
+          </button>
+          {agentRun?.shadowEvaluation?.agentAction && <button type="button" className="primary-action" onClick={requestOfficialAgentExecution} disabled={locked}>执行建议</button>}
+        </div>
+      </AgentFloatingPanel>
+    )}
+    <AppDialog open={agentConfirmOpen} onOpenChange={setAgentConfirmOpen} title="确认执行 Agent 建议" cardClassName="od-dialog"
+      description={`即将${officialAgentActionLabels[agentRun?.shadowEvaluation?.agentAction || ''] || '更新当前稿件'}。将调用文本模型，可能产生费用。`}
+      actions={<>
+        <button type="button" className="secondary-action" onClick={() => setAgentConfirmOpen(false)}>取消</button>
+        <button type="button" className="primary-action" onClick={executeOfficialAgentRecommendation}>执行建议</button>
+      </>} />
+    <AppDialog open={agentContinuousConfirmOpen} onOpenChange={setAgentContinuousConfirmOpen} title="连续处理这份公文？" cardClassName="od-dialog"
+      description="将按需起草、检查和润色正文，可能多次调用文本模型并产生费用。可随时暂停，导出前请人工核对。"
+      actions={<>
+        <button type="button" className="secondary-action" onClick={() => setAgentContinuousConfirmOpen(false)}>取消</button>
+        <button type="button" className="primary-action" onClick={confirmOfficialDocumentContinuousRun}>开始执行</button>
+      </>} />
+  </div>;
 }
 
-function getActiveTemplate(documentType: OfficialDocumentType) {
-  return officialDocumentTemplates.find((template) => template.documentType === documentType);
+function isPlainTitle(text: string) {
+  return text.length > 0 && text.length <= 80 && !/[：:。！？；]$/.test(text)
+    && !/^(?:[-+*>#|`~]|\d+[.)、]|[一二三四五六七八九十]+、)/.test(text);
 }
 
 function getOfficialDocumentTitle(draft: string, input: OfficialDocumentPromptInput) {
-  const firstLine = draft
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => line && !line.endsWith('：') && !line.endsWith(':'));
-  if (firstLine && firstLine.length <= 80) {
-    return firstLine.replace(/^#+\s*/, '');
-  }
-  const matter = input.scenario || input.documentType;
-  return `${input.issuer || '公文'}关于${matter}的${input.documentType}`;
+  const first = draft.trimStart().split(/\r?\n/, 1)[0].trim();
+  if (/^#+\s+/.test(first)) return first.replace(/^#+\s+/, '').slice(0, 80);
+  if (input.needTitle && isPlainTitle(first)) return first;
+  return [input.issuer, input.scenario, input.documentType].filter(Boolean).join(' ').slice(0, 80);
 }
 
-function toOfficialDocumentMarkdown(draft: string) {
+function toOfficialDocumentMarkdown(draft: string, needTitle: boolean) {
+  if (!needTitle) return draft;
   const lines = draft.replace(/\r\n/g, '\n').split('\n');
-  const firstContentIndex = lines.findIndex((line) => line.trim());
-  if (firstContentIndex < 0) return draft;
-
-  const firstLine = lines[firstContentIndex].trim();
-  if (firstLine.startsWith('#')) return draft;
-  if (firstLine.endsWith('：') || firstLine.endsWith(':') || firstLine.length > 80) return draft;
-
-  const nextLines = [...lines];
-  nextLines[firstContentIndex] = `# ${firstLine}`;
-  return nextLines.join('\n');
+  const index = lines.findIndex(line => line.trim());
+  if (index < 0 || !isPlainTitle(lines[index].trim()) || /^\s*\|?\s*:?-{3,}/.test(lines[index + 1] || '')) return draft;
+  lines[index] = '# ' + lines[index].trim();
+  return lines.join('\n');
 }
 
 export default OfficialDocumentDraftingPage;

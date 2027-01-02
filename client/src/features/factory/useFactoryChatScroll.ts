@@ -71,7 +71,10 @@ export function useFactoryChatScroll({ messagesRef, followOutput, onReadingHisto
       for (const child of observed) if (child.parentElement !== box) { resize.unobserve(child); observed.delete(child); }
       for (const child of box.children) if (!observed.has(child)) { observed.add(child); resize.observe(child); }
     };
-    const changes = new MutationObserver(() => { observeChildren(); schedule(); });
+    const changes = new MutationObserver(records => {
+      if (records.some(record => record.target === box && record.type === 'childList')) observeChildren();
+      schedule();
+    });
     changes.observe(box, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['open'] });
     box.addEventListener('factory-follow-latest', resume);
     box.addEventListener('click', inspectDetails);

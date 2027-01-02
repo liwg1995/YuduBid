@@ -1,3 +1,4 @@
+const stageEvidence = require('./factoryStageEvidence.cjs');
 const { factorySourceFingerprintSync } = require('./factorySourceFingerprint.cjs');
 const { progressRun } = require('./factoryProgressSnapshot.cjs');
 const { createFactoryCodingModelConfig } = require('./factoryCodingModelConfig.cjs');
@@ -164,7 +165,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (sopOwners.has(id)) throw Error('该项目属于需求标准流程运行，请先停止流程再手动修改。');
     if (['running', 'waiting'].includes(project.delivery?.status)) throw Error('请先停止开发流程再手动保存代码。');
     if (project.runs.some((run) => ['running', 'stopping'].includes(run.status))) throw Error('请先停止当前项目命令再保存代码。');
-    if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过 256 KB。');
+    if (typeof content !== 'string') throw Error('write 需要提供字符串 content（完整文件内容）和 expectedHash（新文件为 null）。');
+              if (Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过 256 KB。');
     const old = readFile({ id, file });
     if (old.hash !== expectedHash) throw Error('文件已被外部修改，请重新打开并核对后再保存。');
     version(project,'手动编辑前');fs.writeFileSync(fileOf(project, file), content, 'utf8');version(project,'手动保存 · '+file);
@@ -295,7 +297,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       return { executor, available: true, version: version.stdout.trim().slice(0, 300), path: executable, installUrl: info.installUrl, checkedAt: now(),mcp };
     } catch { return { executor, available: false, installUrl: info.installUrl, reason: '未检测到可用的' + info.name + '。请按官方说明安装，并确认CLI在桌面应用的PATH中，然后重新检测。' }; }
   }
-  function startCoding({ permissions,id, request, model, review = false, deliveryId, codingModelSelection, mcpBindings = [], skillBindings = [], optionalSkillIds = [], requireSkillApplication = false, injectedSkills = [], extraArtifactPaths = [], completionTask,questionAnswers=[],resumeCheckpoint,artifactPath,pilotPath, requiredScripts=[], deferredScripts=[], allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
+  function startCoding({ permissions,id, request, model, review = false, reviewScope, deliveryId, codingModelSelection, mcpBindings = [], skillBindings = [], optionalSkillIds = [], documentStage, requireSkillApplication = false, injectedSkills = [], extraArtifactPaths = [], completionTask,questionAnswers=[],resumeCheckpoint,artifactPath,pilotPath, requiredScripts=[], deferredScripts=[], allowScripts = false, optionalScripts = false, artifactOnly = false, sopDevelopment = false, sopOwner, executor = codingExecutable ? 'codex' : 'model' }) {
     if(permissions!==undefined){require('./factoryConversationPermissions.cjs').permissionMode(permissions);if(!review)require('./factoryConversationPermissions.cjs').assertWritable(permissions);}
     const project = read(id);
     if (sopOwners.has(id) && sopOwners.get(id) !== sopOwner) throw Error('该项目正在运行需求标准流程。');
@@ -305,8 +307,8 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     if (model !== undefined && (typeof model !== 'string' || (model && !/^[a-z\d][a-z\d._:/-]{0,119}$/i.test(model)))) throw Error('模型标识格式无效。');
     if (executor !== 'model' && !executors.some((item) => item.id === executor)) throw Error('编码执行方式无效。');
     roleAssets.verify({mcpBindings,skills:skillBindings});assertCliMcp({executor,bindings:mcpBindings});
-    const run = { id: randomUUID(), permissions, executor, mcpBindings, skillBindings, optionalSkillIds, requireSkillApplication, boundSkills:skillBindings.map(({id,name,revision})=>({id,name,revision})), injectedSkills, extraArtifactPaths, completionTask,questionAnswers,resumeCheckpoint,sopOwner, artifactPath,pilotPath, allowScripts, optionalScripts, artifactOnly, sopDevelopment, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
-    if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service, requiredScripts, deferredScripts); }
+    const run = { id: randomUUID(), permissions, executor, mcpBindings, skillBindings, optionalSkillIds, documentStage, requireSkillApplication, boundSkills:skillBindings.map(({id,name,revision})=>({id,name,revision})), injectedSkills, extraArtifactPaths, completionTask,questionAnswers,resumeCheckpoint,sopOwner, artifactPath,pilotPath, allowScripts, optionalScripts, artifactOnly, sopDevelopment, model: model || undefined, review, deliveryId, kind: 'coding', script: review ? 'Codex 代码评审' : 'Codex 开发任务', command: review ? 'codex exec · read-only' : 'codex exec · workspace-write', request: request.trim(), status: 'running', startedAt: now(), output: '', truncated: false };
+    if (executor === 'model') { const route = codingModel.resolve(codingModelSelection); run.codingModel = route.metadata; return launchModel(project, run, route.service, requiredScripts, deferredScripts, reviewScope); }
     run.script=executorInfo(executor).name+'开发任务';run.command=executorInfo(executor).command+' · 非交互执行';
     bindRunVersion(project,run,'before');
     if(mcpBindings.length){if(review||!sopOwner||(!sopDevelopment&&artifactPath!=='implementation.md'))throw Error('仅标准流程开发实现角色可通过CLI调用MCP。');if(!detections.get(executor)?.mcp?.available)throw Error('当前CLI版本尚未通过角色MCP参数检测，请重新检测或升级。');return launchCliMcp(project,run);}
@@ -317,9 +319,14 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
   const artifactTools=require('./factoryArtifactIndex.cjs');
   const planTools=require('./factoryTaskPlan.cjs');
   const artifacts=id=>artifactTools.createFactoryArtifactIndex({app,projectId:id,root:rootOf(read(id))});
-  function launchModel(project, run, selectedAiService, requiredScripts, deferredScripts) {
+  function launchModel(project, run, selectedAiService, requiredScripts, deferredScripts, reviewScope) {
     const id = project.id;
-    run.script = run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
+    const phase = run.sopOwner && ({
+      'requirement.md':'需求规格', 'design.md':'软件设计', 'test-cases.md':'测试用例设计',
+      'development-plan.md':'开发计划', 'implementation.md':'开发实现', 'review.md':'独立评审',
+      'test-report.md':'测试验证', 'delivery.md':'交付汇总',
+    })[run.artifactPath];
+    run.script = phase ? '文本模型 · '+phase : run.review ? '文本模型代码评审' : '文本模型开发任务'; run.command = '已配置文本模型 · 受控文件工具'; delete run.model;
     const controller = new AbortController(); const mcp=roleAssets.session(run.mcpBindings,controller.signal,{projectId:id,runId:run.id,readOnly:run.review,projectName:project.name,requestLabel:run.request.split('\n')[0].slice(0,120)});const execution = { controller, factoryRun: run };
     const resultStore=require('./factoryToolResults.cjs').createToolResults({app,runId:run.id});
     active.set(run.id, execution);
@@ -381,13 +388,26 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       if(step.action==='rate-limit-wait'){
         (run.recoveryStats ||= {repairs:0,waitSeconds:0}).waitSeconds+=step.waitSeconds||0;
       }
-      if(step.action==='skill'&&step.phase==='completed'&&step.success&&step.skillId){
+      if(step.action==='skill'&&step.phase==='completed'&&step.success&&step.skillId&&step.skillLoadMode!=='reuse'){
         const loaded=run.loadedSkills ||= [];
-        if(!loaded.some(item=>item.id===step.skillId&&item.revision===step.skillRevision))loaded.push({id:step.skillId,name:step.skillName,revision:step.skillRevision});
+        if(!loaded.some(item=>item.id===step.skillId&&item.revision===step.skillRevision))loaded.push({id:step.skillId,name:step.skillName,revision:step.skillRevision,mode:step.skillLoadMode,included:step.skillIncluded});
+      }
+      if(step.phase==='completed'&&step.success&&step.readPaths?.length){
+        for(const file of step.readPaths){
+          const match=/^(?:\.\/)?\.factory-skills\/([a-f\d-]+)-v(\d+)\/(.+)$/i.exec(file);
+          if(!match)continue;
+          const skill=run.loadedSkills?.find(item=>item.id===match[1]&&item.revision===Number(match[2]));
+          if(!skill)continue;
+          const files=skill.readFiles ||= [];
+          if(files.length<32&&!files.includes(match[3]))files.push(match[3]);
+        }
       }
       if(step.action==='skill-usage'&&step.skillId&&step.skillName&&step.content){
         const usage=run.skillUsage ||= [];
-        if(!usage.some(item=>item.id===step.skillId&&item.revision===step.skillRevision))usage.push({id:step.skillId,name:step.skillName,revision:step.skillRevision,purpose:step.content});
+        const previous=usage.find(item=>item.id===step.skillId&&item.revision===step.skillRevision);
+        const record={id:step.skillId,name:step.skillName,revision:step.skillRevision,purpose:step.content,evidence:step.skillEvidence};
+        if(!previous)usage.push(record);
+        else if(['read','read_many'].includes(previous.evidence?.action)&&step.skillEvidence?.action==='write')Object.assign(previous,record);
       }
       const event={...step,at:now()};
       if(step.phase==='completed'&&['write','command','run'].includes(step.action)&&fileChanges.length){
@@ -419,12 +439,24 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       try{return readProjectFile(project,reportPath);}
       catch(error){if(error.code!=='ENOENT')throw error;}
     }
+    let previousReportText;
     function validateReport(){
       const expected=[reportPath],audits=[],limitations=[];
       const checks=new Map(read(id).runs.filter(item=>run.scriptRuns?.includes(item.id)).map(item=>[item.script,item.status]));
       const issues=requiredScripts.filter(script=>checks.get(script)!=='passed').map(script=>'请使用 run 工具执行脚本 '+script+'，取得独立通过结果后再结束。');
       try{
         const report=readReport();
+        if (report && run.sopDevelopment) {
+          const claimed = stageEvidence.newScriptClaims(report.content, previousReportText);
+          if (claimed.length) {
+            const commands = checkEvidence().map(item => item.command.trim());
+            for (const script of claimed) {
+              if (checks.get(script)==='passed' || commands.includes('npm run '+script) ||
+                  script==='test' && commands.some(command=>['npm test','npm t'].includes(command))) continue;
+              issues.push('报告中写明 '+script+' 已通过，但本轮没有对应的成功记录。请运行本批允许的脚本后核对结果。尚未运行、已延期或属于后续批次的检查请标为未执行。');
+            }
+          }
+        }
         if(report?.content.trim().length>=4&&run.writtenFiles?.includes(reportPath))return {passed:!issues.length,expected,artifacts:[{file:report.file,hash:report.hash}],audits,issues,limitations};
       }catch(error){return {passed:false,expected,artifacts:[],audits,issues:['无法核对本轮报告：'+error.message],limitations};}
       return {passed:false,expected,artifacts:[],audits,issues:[...issues,'请实际保存本轮报告 '+reportPath+'，并在结束前核对文件。'],limitations};
@@ -460,19 +492,33 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
             const checks=checkEvidence();task.checks=checks;
             task.plan=planTools.reconcile(planTools.refresh(task.plan,rootOf(project)),receipt,{finished:true,checks});
             const remaining=planTools.pending(task.plan);if(remaining.length){receipt.passed=false;receipt.issues.push(...remaining.map(item=>'任务未完成：'+item.title+(item.reason?'（'+item.reason+'）':'')));}
-            run.deliveryValidation=receipt;schedulePersist();return receipt;}:reportPath?validateReport:run.extraArtifactPaths?.length?()=>{
-              const required=[run.artifactPath,...run.extraArtifactPaths];
+            run.deliveryValidation=receipt;schedulePersist();return receipt;}:reportPath?validateReport:run.sopOwner&&run.artifactPath&&!run.pilotPath?()=>{
+              const required=[run.artifactPath,...(run.extraArtifactPaths||[])];
               const issues=required.filter(file=>{
                 if(!run.writtenFiles?.includes(file))return true;
                 try{return readProjectFile(project,file).content.trim().length<4;}catch{return true;}
-              }).map(file=>'本轮尚未保存完整的阶段文档：'+file);
+              }).map(file=>'本轮尚未保存完整的阶段文档：'+file+'。请立即用 write 写入实际内容，已有文件先用 read 获取 hash。');
+              if(!issues.length && run.artifactPath==='development-plan.md' && run.artifactOnly){
+                try{require('./factoryDevelopmentBatches.cjs').parsePlan(readProjectFile(project,run.artifactPath).content);}
+                catch(error){issues.push(error.message+' 请更正 development-plan.md 后再结束。');}
+              }
               return {passed:issues.length===0,issues};
             }:undefined;
-    async function validateCompletion() {
+    async function validateCompletion({decision,readPaths} = {}) {
       const receipt = await validateArtifacts?.() || { issues: [] };
+      if (run.documentStage && !receipt.issues.length) {
+        const issues=require('./factoryLifecycleDocuments.cjs').validate(run,file=>readProjectFile(project,file).content);
+        receipt.issues.push(...issues);
+      }
+      if (run.sopOwner && run.artifactPath && run.review && ['approve','changes'].includes(decision)) {
+        receipt.issues.push(...stageEvidence.reviewIssues(reviewScope, readPaths));
+        if (decision === 'approve' && !receipt.issues.length && stageEvidence.rejectsApproval(readProjectFile(project,run.artifactPath).content)) {
+          receipt.issues.push('评审报告写明拒绝、阻塞或要求修改，与批准结论不符。请根据实际问题给出一致的评审决定。');
+        }
+      }
       if (run.allowScripts && !run.optionalScripts) {
         let current;
-        if(requiredScripts.length)try{current=sourceHash();}catch(error){
+        if(run.sopOwner||requiredScripts.length)try{current=sourceHash();}catch(error){
           receipt.issues.push('无法核对当前源码版本：'+error.message);
         }
         const checked = read(id).runs.filter(item => run.scriptRuns?.includes(item.id));
@@ -480,6 +526,12 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
         const failed = [...last.values()].filter(item => item.status !== 'passed').map(item => item.script);
         if (!last.size) receipt.issues.push('先选择 package.json 中适用的脚本，用 run 执行真实检查。');
         if (failed.length) receipt.issues.push('核对失败回执，修正本任务范围内的问题，再用 run 重跑未通过的脚本：'+failed.join('、'));
+        if(run.sopOwner && last.size && !failed.length) {
+          const valid=stageEvidence.currentChecks(checked,current);
+          if(!valid.length||requiredScripts.some(script=>last.has(script)&&!valid.some(item=>item.script===script))) {
+            receipt.issues.push('请针对当前源码运行真实用例。仅构建、静态检查、空测试或旧版本的结果不能作为测试通过依据。');
+          }
+        }
         const missing=requiredScripts.filter(script=>{
           const result=last.get(script);
           return !current||result?.status!=='passed'||result.sourceHashBefore!==current||result.sourceHashAfter!==current;
@@ -490,20 +542,37 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
     }
     execution.promise = (async () => {
       try {
+        if (run.sopDevelopment && reportPath) previousReportText = readReport()?.content;
         await captureVersion('before');
         schedulePersist();
+        const stageHints = [];
+        for (const file of [run.artifactPath, ...(run.extraArtifactPaths || [])].filter(Boolean)) {
+          try {
+            fileOf(project, file);
+            if(run.review && run.sopOwner && file===run.artifactPath){
+              // 复评不必为了获得版本号先读旧结论。保存时仍须对比本轮开始时的版本。
+              stageHints.push({path:file,reviewHash:readProjectFile(project,file).hash,
+                action:'旧评审仅供存档。直接检查当前源码和测试，独立撰写完整新报告。write 传 expectedHash:"@review" 即可，无需先读旧版。'});
+            }else stageHints.push({ path:file, action:'已有，先 read，再用 expectedHash:"@read" 修订' });
+          } catch (error) {
+            if (error.code === 'ENOENT') stageHints.push({ path:file, action:'新建，write 时传 expectedHash:null' });
+          }
+        }
         run.result = await runFactoryModelCoding({ aiService: {contextLimits:()=>selectedAiService.contextLimits?.()||{},chat:request=>selectedAiService.chat({...request,factoryContext:{projectId:id,runId:run.id},responseMetaCallback:meta=>{
+          if(typeof meta?.model==='string' && meta.model.trim())run.codingModel={ ...run.codingModel, modelName:meta.model.trim().slice(0,200) };
           if(!meta?.usage)return;
           const {normalizeUsage,reportedCachedTokens}=require('./usageStatsStore.cjs');
           const usage=normalizeUsage(meta.usage);
           const totals=run.modelUsage ||= {requests:0,promptTokens:0,cachedTokens:0,cacheReportedRequests:0};
           totals.requests++;totals.promptTokens+=usage.prompt_tokens;totals.cachedTokens+=usage.cached_tokens;
+          totals.completionTokens=(totals.completionTokens||0)+usage.completion_tokens;
+          totals.totalTokens=(totals.totalTokens||0)+usage.total_tokens;
           if(reportedCachedTokens(meta.usage)!==undefined)totals.cacheReportedRequests++;
-        }})}, request: run.request, review: run.review, automaticRoutine: true, artifactPath: run.artifactPath, allowScripts: run.allowScripts, allowCommands:run.allowScripts&&!run.review&&!run.artifactOnly, fullAccess:run.permissions==='full'&&!run.review&&!run.artifactOnly, mcpCatalog: mcp.catalog,skillCatalog:(run.skillBindings||[]).map(({id,name,revision,description,builtin})=>({id,name,revision,description,defaultRole:builtin?.key,
+        }})}, request: run.request, review: run.review, automaticRoutine: true, phase, artifactPath: run.artifactPath, artifactOnly:run.artifactOnly, extraArtifactPaths:run.extraArtifactPaths, allowScripts: run.allowScripts, allowCommands:run.allowScripts&&!run.review&&!run.artifactOnly, fullAccess:run.permissions==='full'&&!run.review&&!run.artifactOnly, mcpCatalog: mcp.catalog,skillCatalog:(run.skillBindings||[]).map(({id,name,revision,description,builtin})=>({id,name,revision,description,defaultRole:builtin?.key,
           preload:Boolean(run.requireSkillApplication||builtin&&(run.sopDevelopment||run.completionTask||run.pilotPath||run.artifactPath==='design.md'))||undefined,
           requiresApplication:Boolean(run.requireSkillApplication)||undefined,
           optional:run.optionalSkillIds?.includes(id)||undefined})),checkpoint:run.resumeCheckpoint,taskPlan:planTools.summarize(run.completionTask?.plan),artifactImpact:run.completionTask?planTools.impact(run.completionTask.artifactImpact):undefined,questionAnswers:run.questionAnswers,validateCompletion:validateArtifacts||run.allowScripts&&!run.optionalScripts?validateCompletion:undefined,onCheckpoint:checkpoint=>{run.executionCheckpoint=checkpoint;schedulePersist();},signal: controller.signal,
-          onStep,
+          onStep, stageHints,
           tools: {
             ...((run.allowScripts||run.permissions==='full')&&!run.review&&!run.artifactOnly?{command:async input=>{
               const deferred=deferredCheck(input);if(deferred)return deferred;
@@ -529,7 +598,24 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
             taskUpdate:input=>{if(run.review||!run.completionTask?.plan)throw Error('当前没有可更新的任务清单。');if(input.evidencePaths!==undefined&&(!Array.isArray(input.evidencePaths)||input.evidencePaths.length>12))throw Error('最多提供12项文件依据。');const evidence=(input.evidencePaths||[]).map(file=>({file,hash:artifactTools.hash(rootOf(project),file)}));run.completionTask.plan=planTools.update(run.completionTask.plan,{...input,evidence});persist();return planTools.summarize(run.completionTask.plan);},
             artifactRegister:input=>{if(run.review||!run.completionTask)throw Error('当前不能登记交付文档。');const record=artifacts(id).register({file:input.path,dependencies:input.dependencies,contextKey:run.completionTask.artifactContextKey,skillKey:run.completionTask.artifactSkillKey,runId:run.id});const task=run.completionTask;task.reusableArtifacts=artifacts(id).list({contextKey:task.artifactContextKey,skillKey:task.artifactSkillKey}).items.filter(item=>item.status==='current').map(({file,hash})=>({file,hash}));task.plan=planTools.reconcile(task.plan,require('./factoryConversationTask.cjs').assessDocuments(task,rootOf(project)),{checks:checkEvidence()});persist();return {file:record.file,hash:record.hash,dependencies:record.dependencies.map(item=>item.file),plan:planTools.summarize(task.plan)};},
             mcp: input => mcp.call(input),
-            skill:({id,revision})=>{const skill=run.skillBindings?.find(item=>item.id===id&&item.revision===revision);if(!skill)throw Error('此版本技能未绑定到本轮。');return {id,name:skill.name,revision,content:roleAssets.instructions([skill])};},
+            skill:({id,revision})=>{
+              const skill=run.skillBindings?.find(item=>item.id===id&&item.revision===revision);
+              if(!skill)throw Error('此版本技能未绑定到本轮。');
+              const lifecycle=require('./factoryLifecycleDocuments.cjs');
+              if(lifecycle.applies(run.documentStage)&&lifecycle.isLifecycleSkill(skill)){
+                return {id,name:skill.name,revision,...lifecycle.load(skill,run.documentStage,roleAssets)};
+              }
+              const result={id,name:skill.name,revision,content:roleAssets.instructions([skill])};
+              // 后端入口要求先阅读这一份短规范。只使用本轮内置版本的快照，不按显示名匹配用户技能。
+              const file='references/upstream-skill.md';
+              if(skill.builtin?.key==='backend-development'&&skill.files?.some(item=>item.path===file)){
+                const spec=roleAssets.skillFile({id,revision,file});
+                if(spec.format!=='text'||!spec.content?.trim())throw Error('后端技能规范不可用，请检查技能版本。');
+                result.content+='\n已随技能提供完整 '+file+'，可直接使用，无需另行加载。\n'+spec.content;
+                result.included=[file];
+              }
+              return result;
+            },
             storeResult:resultStore.save,readResult:resultStore.read,
             run: async (script) => watchOperation(async()=>{
               if (controller.signal.aborted || !run.allowScripts) throw Error('当前节点不允许运行项目脚本。');
@@ -556,7 +642,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
             mkdir: (relative) => { if (controller.signal.aborted || run.review || run.artifactOnly || run.pilotPath) throw Error('当前节点不能创建源码目录。'); return newTarget(relative, { directory: true }); },
             list: (directory) => directoryEntries(fs.readdirSync(fileOf(project,directory),{withFileTypes:true}),directory), read: (file) => readProjectFile(project,file),
             write: ({ path: relative, content, expectedHash }) => {
-              if (controller.signal.aborted || run.pilotPath&&relative!==run.pilotPath || ((run.review || run.artifactOnly) && relative !== run.artifactPath && !run.extraArtifactPaths?.includes(relative))) throw Error('当前不能写入该文件。');
+              if (controller.signal.aborted || run.pilotPath&&relative!==run.pilotPath || ((run.review || run.artifactOnly) && relative !== run.artifactPath && !run.extraArtifactPaths?.includes(relative))) throw Error(run.artifactOnly||run.review ? '本阶段只允许保存 '+[run.artifactPath,...(run.extraArtifactPaths||[])].filter(Boolean).join('、')+'。请核对以上文档，停止尝试写入源码。' : '当前不能写入该文件。');
               if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > limit || content.includes('\0')) throw Error('文件内容无效或超过256KB。');
               let target, before;
               if (expectedHash === null) {
@@ -731,7 +817,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
       const temporary=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temporary,require('./factorySopScript.cjs').scriptReport(node,run),{encoding:'utf8',flag:'wx'});fs.renameSync(temporary,target);}finally{fs.rmSync(temporary,{force:true});}
     },
     transferPreviewOwner: ({id,expected,owner})=>{const project=read(id);if(sopOwners.get(id)!==expected||project.runs.some(run=>['running','stopping'].includes(run.status)))throw Error('工作区尚未暂停或正在运行其他任务。');sopOwners.set(id,owner);},
-    startPreviewCommand: ({id,owner,directory,action,script,preset,port,token,backendPort,onOutput})=>{
+    startPreviewCommand: ({id,owner,directory,action,script,preset,port,token,backendPort,previewDatabase,onOutput})=>{
       const project=read(id);
       if(sopOwners.get(id)!==owner||project.runs.some(run=>['running','stopping'].includes(run.status)&&run.sopOwner!==owner))throw Error('工作区正在执行其他任务。');
       const cwd=fileOf(project,directory==='.'?'':directory),info=packageInfo({...project,scriptDirectory:directory==='.'?'':directory});
@@ -748,6 +834,7 @@ function createFactoryProjects({ app, dialog, codingExecutable, codingArguments,
           if(!fs.existsSync(target)||fs.readFileSync(target,'utf8')!==content){const temporary=target+'.'+randomUUID()+'.tmp';fs.writeFileSync(temporary,content,'utf8');fs.renameSync(temporary,target);}
         }
         Object.assign(env,{PORT:String(port),HOST:'127.0.0.1',FACTORY_PREVIEW_PORT:String(port),FACTORY_PREVIEW_TOKEN:token,NODE_OPTIONS:'--require '+JSON.stringify(path.join(runtime,'factoryPreviewListenHook.cjs').replace(/\\/g,'/'))});
+        if(previewDatabase)env.DB_PATH=previewDatabase;
       }
       if(backendPort)Object.assign(env,{BACKEND_PORT:String(backendPort),FACTORY_PREVIEW_BACKEND:'http://127.0.0.1:'+backendPort});
       if(action==='serve'&&preset==='vite')env.FACTORY_PREVIEW_MODE=info.scripts.find(item=>item.name===script)?.command.match(/--mode(?:=|\s+)["']?([\w-]+)/)?.[1]||'development';

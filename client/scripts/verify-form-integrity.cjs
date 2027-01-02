@@ -9,7 +9,7 @@ if (!process.versions.electron) {
   });
   process.exit(result.status ?? 1);
 }
-const { Document, Paragraph, HeadingLevel, Packer } = require('docx');
+const { Document, Paragraph, HeadingLevel, Packer, Table, TableRow, TableCell } = require('docx');
 const AdmZip = require('adm-zip');
 const { createSqliteDatabase } = require('../electron/services/sqliteDatabase.cjs');
 const { createTechnicalPlanStore } = require('../electron/services/technicalPlanStore.cjs');
@@ -124,6 +124,87 @@ async function verifyTemplate(app,store) {
   await service.export(sender,values,null,key);
 }
 
+async function verifyBatchForms(app,store) {
+  seed(store);
+  const {outlineData} = store.loadTechnicalPlan();
+  outlineData.outline[0].children[0].content = '';
+  const state = store.updateTechnicalPlan({outlineData});
+  const table = rows => new Table({rows:rows.map(cells => new TableRow({
+    children:cells.map(text => new TableCell({children:[new Paragraph(text)]})),
+  }))});
+  const original = await asWord([
+    heading('投标函'),
+    table([
+      ['序号','设备名称','单位','数量','单价','合价'],
+      ['1','{{设备名称}}','套','{{数量}}','{{单价}}','{{合价}}'],
+      ['2','____','套','____','____','____'],
+      ['合计','','','','','{{投标总价}}'],
+    ]),
+    heading('投标人业绩表'),
+    new Paragraph('本次投标项目：{{项目名称}}'),
+    table([['项目名称','合同金额'],['{{项目名称}}','{{合同金额}}']]),
+  ]);
+  const file = path.join(app.getPath('userData'),'批量原表.docx');
+  fs.writeFileSync(file,original);
+  const service = createBusinessTemplateService({showOpenDialog:()=>({filePaths:[file]})},null,app,null,
+    ()=>({markdown:store.readPrimaryTenderForSection(),name:'整册依据.md'}));
+  const key = 'technical-plan:default', sender = {};
+  const inspect = () => inspectBookForms(store,state,{includeBusiness:true});
+  await service.loadSession(sender,key);
+  const {tables} = await service.select(sender);
+  const rows = [
+    {id:tables[0].id,rows:[['设备甲','2','3','6']]},
+    {id:tables[1].id,rows:[['项目甲','100'],['项目乙','200']]},
+  ];
+  const save = (values,tableRows = rows) => service.saveSession(sender,key,{values,tableRows,selectedForms:[]});
+  await save({});
+  const incomplete = await inspect();
+  assert.match(rowFor(incomplete).detail,/部分填写/,'清单不能替代表尾合计');
+  assert.match(rowFor(incomplete,'投标人业绩表').detail,/部分填写/,'清单外的同名字段仍须填写');
+  const values = {项目名称:'示范项目',投标总价:'6'};
+  await save(values);
+  const draft = await inspect();
+  for (const title of ['投标函','投标人业绩表']) assert.match(rowFor(draft,title).detail,/模板已填写，尚未准备合并/);
+  const missing = structuredClone(rows);
+  missing[1].rows[1][1] = '';
+  await save(values,missing);
+  assert.match(rowFor(await inspect(),'投标人业绩表').detail,/部分填写/);
+  await save(values);
+  // 刻意让实际准备的内容与草稿不同，验证合并预检以 Word 中的新增行空白为准。
+  await service.export(sender,values,null,key,missing);
+  const partial = await inspect();
+  assert.equal(rowFor(partial).formKind,'present','原表备用行的固定单位和下划线不是待填内容');
+  assert.match(rowFor(partial,'投标人业绩表').title,/仍有待填项/);
+  const pending = await preflight(store,undefined,{businessProjectKey:key});
+  assert(pending.issues.some(issue=>issue.stage==='表单' && /投标人业绩表/.test(issue.detail)));
+  // 已准备 Word 比工作草稿多一条明细，不能只扫描草稿对应的前两行。
+  const expanded = structuredClone(rows);
+  expanded[1].rows.push(['项目丙','']);
+  await service.export(sender,values,null,key,expanded);
+  assert.match(rowFor(await inspect(),'投标人业绩表').title,/仍有待填项/);
+  await service.export(sender,values,null,key,rows);
+  const preparedBefore = await service.getPrepared(key);
+  const prepared = await inspect();
+  for (const title of ['投标函','投标人业绩表']) assert.equal(rowFor(prepared,title).formKind,'present');
+  const checks = await preflight(store,undefined,{businessProjectKey:key});
+  assert(!checks.issues.some(issue=>issue.stage==='表单' && /投标函|投标人业绩表/.test(issue.detail)));
+  assert.deepEqual(await service.getPrepared(key),preparedBefore);
+  assert.deepEqual(fs.readFileSync(file),original);
+  const { session } = store.businessReviewFiles();
+  const current = fs.readFileSync(session);
+  const old = new AdmZip(current);
+  const data = JSON.parse(old.readAsText('session.json','utf8'));
+  data.values.项目名称 = '另一个草稿';
+  old.updateFile('session.json',Buffer.from(JSON.stringify(data),'utf8'));
+  fs.writeFileSync(session,old.toBuffer());
+  const stale = await inspect();
+  assert(stale.issues.some(issue=>issue.level==='pending' && /过期/.test(issue.detail)));
+  assert.notEqual(rowFor(stale).formKind,'present');
+  fs.writeFileSync(session,current);
+  assert.deepEqual(await service.getPrepared(key),preparedBefore);
+  console.log('通过 批量草稿与已准备原表、跨表同名字段、表尾合计、新增行实际空白及固定单位备用行');
+}
+
 async function verifySources(store) {
   const state = store.loadTechnicalPlan();
   const entries = ['甲','乙'].map((fileId,i)=>({text:'说明：必须提交。',citations:[fileId+'.md · 第 '+(i+5)+' 行'],
@@ -208,6 +289,7 @@ async function run() {
     await verifySources(store);
     await verifyRules();
     await verifyReorder(store);
+    await verifyBatchForms(app,store);
   } finally {
     database.db.close();
     fs.rmSync(root,{recursive:true,force:true});

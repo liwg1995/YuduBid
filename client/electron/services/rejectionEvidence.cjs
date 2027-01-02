@@ -134,15 +134,17 @@ function verifyEntries(payload, batch, source, allowUnresolved = false, verifier
 }
 // 只对原文和实际应答中同名、同单位、单一数值的明确上下限做本地复核。
 // 复合指标、范围值、单位换算与多处证据仍交给逐项定稿。
-function starLimitGap(quote, records) {
+function starLimitGap(quote, records, plainMandatory = false) {
   const evidence = [...new Set(records.flatMap(record => record.quotes))];
   if (evidence.length !== 1) return;
   const clean = text => metricText(text.replace(/<br\s*\/?>/gi, '')).replace(/[。;]$/, '');
-  if (!quote.includes('★')) return;
+  if (!quote.includes('★') && !plainMandatory) return;
   const match = clean(quote.slice(quote.indexOf('★') + 1)).match(/^([\u4e00-\u9fa5a-zA-Z]{2,20}?)(?:应|须)?(不低于|不少于|不小于|至少|不超过|不得超过|不高于|不大于|至多|大于|小于|≥|≤|>=|<=|>|<)(\d+(?:\.\d+)?)([%a-zA-Z\u4e00-\u9fa5/]+)$/u);
   if (!match) return;
   const [, metric, operator, threshold, unit] = match;
   if (/^(?:如果|如需|当|仅当|若|如有)/.test(metric)) return;
+  // 非星标只接受独立的同名工期、报价或人数，不推断例外条件和复合指标。
+  if (!quote.includes('★') && !/^(?:(?:承诺|所报)?工期|投标报价|人员数量)$/.test(metric)) return;
   const response = clean(evidence[0]).replace(/^(?:我方|本系统|本产品|实际响应[：:]?|实际|应答[：:]?)/, '');
   if (!response.startsWith(metric)) return;
   const value = response.slice(metric.length).match(/^(?:为|是|达到|[：:=])?(\d+(?:\.\d+)?)([%a-zA-Z\u4e00-\u9fa5/]+)$/u);

@@ -321,17 +321,6 @@
   line-height: 1.7;
 }
 
-.feasibility-save-state {
-  flex: 0 0 auto;
-  color: var(--yb-text-muted);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.feasibility-save-state.is-dirty {
-  color: var(--day-warning, #a46612);
-}
-
 .feasibility-materials-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));

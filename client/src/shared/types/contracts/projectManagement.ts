@@ -149,6 +149,11 @@ export interface ProjectManagementState {
   updated_at: string;
 }
 
+export type ProjectModuleId = 'planning' | 'discovery' | 'execution' | 'risk' | 'stakeholder'
+  | 'delivery' | 'reporting' | 'commercial' | 'retrospective' | 'compliance';
+
+export type ProjectDraft = Partial<Pick<ProjectManagementState, 'profile' | `${ProjectModuleId}Input` | `${ProjectModuleId}Result`>>;
+
 export interface ProjectManagementProjectRecord {
   id: string;
   name: string;
@@ -161,7 +166,8 @@ export interface ProjectManagementProjectRecord {
   created_at: string;
   updated_at: string;
   isActive: boolean;
-  state: ProjectManagementState;
+  completedModules: ProjectModuleId[];
+  hasContent: boolean;
 }
 
 export interface ProjectManagementDictionaries {
@@ -171,5 +177,6 @@ export interface ProjectManagementDictionaries {
 
 export interface ProjectManagementProjectList {
   activeProjectId: string;
+  running: boolean;
   projects: ProjectManagementProjectRecord[];
 }

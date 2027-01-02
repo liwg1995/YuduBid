@@ -113,7 +113,6 @@
 }
 
 .duplicate-upload-label small,
-.duplicate-empty-upload,
 .duplicate-file-info span,
 .duplicate-guide-head span,
 .duplicate-guide-list,
@@ -125,18 +124,6 @@
   min-width: 0;
 }
 
-.duplicate-empty-upload {
-  display: grid;
-  place-items: center;
-  min-height: 60px;
-  padding: 10px 12px;
-  font-size: 13px;
-  line-height: 20px;
-  text-align: center;
-  background: linear-gradient(90deg, rgba(33, 116, 253, 0.055), rgba(33, 116, 253, 0.012));
-  border: 1px solid rgba(33, 116, 253, 0.13);
-  border-radius: 16px;
-}
 
 .duplicate-upload-button {
   min-width: 124px;
@@ -993,6 +980,9 @@
 }
 
 .duplicate-image-preview {
+  width: 100%;
+  padding: 0;
+  cursor: zoom-in;
   display: grid;
   overflow: hidden;
   aspect-ratio: 4 / 3;

@@ -1,0 +1,15 @@
+:is(.modern-home, .yb-project-directory) [data-space] {
+  --art-color: #8164ed;
+  --art-shade: color-mix(in srgb, var(--art-color) 70%, #17155c);
+  --art-light: color-mix(in srgb, var(--art-color) 46%, white);
+  --art-paper: light-dark(white, color-mix(in srgb, var(--art-color) 20%, #f1f4ff));
+  --art-edge: color-mix(in srgb, var(--art-color) 30%, var(--art-paper));
+}
+:is(.modern-home, .yb-project-directory) [data-space="bid"] { --art-color: #4789ec; }
+:is(.modern-home, .yb-project-directory) [data-space="factory"] { --art-color: #6a6aea; }
+:is(.modern-home, .yb-project-directory) [data-space="thesis-tutor"] { --art-color: #eb963b; }
+:is(.modern-home, .yb-project-directory) [data-space="official-document"] { --art-color: #1ca589; }
+:is(.modern-home, .yb-project-directory) [data-space="grant-application"] { --art-color: #50a56a; }
+:is(.modern-home, .yb-project-directory) [data-space="project-management"] { --art-color: #478bda; }
+:is(.modern-home, .yb-project-directory) [data-space="copyright"] { --art-color: #179da9; }
+:is(.modern-home, .yb-project-directory) [data-space="patent"] { --art-color: #9961dc; }

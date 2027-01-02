@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowUpIcon, ArrowDownIcon, PlusIcon, TrashIcon } from '@radix-ui/react-icons';
+import { useAppDialog } from '../../../shared/ui';
 import type { FigureDraft, FigureItem, FigureResponse } from '../../../shared/types/figure';
 import FigureStyleFields from './FigureStyleFields';
 import FigureOptions from './FigureOptions';
@@ -9,7 +10,7 @@ import {
   isSoftwareKind,
   softwareFigures,
 } from '../../../shared/utils/softwareFigures.mjs';
-import FigureLightbox from './FigureLightbox';
+import BidImageViewer from '../../../shared/ui/BidImageViewer';
 import { highlightFigure } from './figurePreview';
 
 interface EditState {
@@ -44,6 +45,14 @@ export default function FigureStudio({
   const [past, setPast] = useState<EditState[]>([]);
   const [future, setFuture] = useState<EditState[]>([]);
   const [draft, setDraft] = useState(initial);
+  const { confirm } = useAppDialog();
+  const cancelEditing = async () => {
+    if (draft !== initial && JSON.stringify(draft) !== JSON.stringify(initial) && !await confirm({
+      title: '放弃 SVG 图稿修改？', description: '图稿还没有应用到章节，关闭后将丢失本次编辑。',
+      confirmLabel: '放弃修改', cancelLabel: '继续编辑', danger: true,
+    })) return;
+    cancel();
+  };
   const [active, setActive] = useState(0);
   const [modulesActive, setModulesActive] = useState(false);
   const moduleRefs = useRef<{ from: boolean; to: boolean }[]>([]);
@@ -276,7 +285,7 @@ export default function FigureStudio({
         >
           {image ? <img src={image} alt={draft.title} /> : <span>填写图稿后显示预览</span>}
         </button>
-        {large && image && <FigureLightbox src={image} title={draft.title} onClose={() => setLarge(false)} />}
+        {large && image && <BidImageViewer src={image} title={draft.title} onClose={() => setLarge(false)} />}
         <div role="status" className="svg-status" data-error={!!problem}>
           {pending
             ? '正在排版…'
@@ -647,7 +656,7 @@ export default function FigureStudio({
       </fieldset>
       <div className="svg-studio-foot">
         <small>{embedded ? '本地编辑 · 保留原图位置和 Word 图题' : '编辑与预览不调用模型'}</small>
-        <button className="secondary-action" disabled={busy} onClick={cancel}>
+        <button className="secondary-action" disabled={busy} onClick={() => void cancelEditing()}>
           取消编辑
         </button>
         <button

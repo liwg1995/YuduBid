@@ -21,7 +21,9 @@ export default function ModelNamePicker({ value, models, editable, placeholder, 
   const hasModels = models.length > 0;
   const expanded = open && hasModels;
   const options = [...new Set(editable ? models : [value, ...models])].filter(Boolean);
-  const matching = expanded ? options.filter((model) => model.toLowerCase().includes(query.toLowerCase())) : [];
+  // 预置服务商仅允许选择已列出的模型，搜索词不写入方案。
+  const searching = expanded && !editable && options.length > 6;
+  const matching = expanded ? options.filter((model) => model.toLowerCase().includes(query.trim().toLowerCase())) : [];
   const activeId = expanded && matching[highlighted] !== undefined ? `${listId}-${highlighted}` : undefined;
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export default function ModelNamePicker({ value, models, editable, placeholder, 
     } else if (!expanded && !editable && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
       changeOpen(true);
-    } else if (expanded && !editable && (event.key === 'Home' || event.key === 'End')) {
+    } else if (expanded && !editable && !searching && (event.key === 'Home' || event.key === 'End')) {
       event.preventDefault();
       setHighlighted(event.key === 'Home' ? 0 : matching.length - 1);
     } else if (expanded && event.key === 'Enter' && matching[highlighted] !== undefined) {
@@ -77,16 +79,21 @@ export default function ModelNamePicker({ value, models, editable, placeholder, 
             aria-expanded={hasModels ? expanded : undefined}
             aria-controls={expanded ? listId : undefined}
             aria-activedescendant={activeId}
-            aria-autocomplete={hasModels && editable ? 'list' : undefined}
+            aria-autocomplete={hasModels && (editable || searching) ? 'list' : undefined}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            readOnly={hasModels && !editable}
-            value={value}
-            placeholder={placeholder}
+            readOnly={hasModels && !editable && !searching}
+            value={searching ? query : value}
+            placeholder={searching ? '搜索可用模型' : placeholder}
             onClick={() => { if (hasModels && !open) changeOpen(true); }}
             onChange={(event) => {
               const name = event.target.value;
+              if (searching) {
+                setQuery(name);
+                setHighlighted(0);
+                return;
+              }
               onChange(name);
               if (hasModels) {
                 setQuery(name.trim());
@@ -127,6 +134,9 @@ export default function ModelNamePicker({ value, models, editable, placeholder, 
             if (anchor.current?.contains(event.target as Node)) event.preventDefault();
           }}
         >
+          <div className="settings-model-options-title">
+            {query.trim() ? '匹配模型' : '可用模型'} <b>{matching.length}</b>
+          </div>
           <ul id={listId} role="listbox" aria-label="可用模型">
             {matching.map((name, index) => {
               const badge = badgeFor?.(name);
@@ -147,7 +157,9 @@ export default function ModelNamePicker({ value, models, editable, placeholder, 
               );
             })}
           </ul>
-          {!matching.length && <p className="settings-model-name-empty" role="status">没有匹配的模型，可继续手动输入。</p>}
+          {!matching.length && <p className="settings-model-name-empty" role="status">
+            {editable ? '没有匹配的模型，可继续手动输入。' : '没有匹配的模型，请更换关键词。'}
+          </p>}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

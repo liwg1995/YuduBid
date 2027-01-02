@@ -22,11 +22,12 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   function summary(id) {
     const value = read(id); const remote = value.remoteStatus;
     const deliveries=targets(id).map(item=>item.delivery);
-    if(deliveries.length){if(value.commit)deliveries.unshift(get(id));const failed=deliveries.filter(item=>item.error||item.remoteCheckError);const category=failed.length?'attention':deliveries.some(item=>item.remoteStatus?.matchesPreview===false||item.remoteStatus?.pullRequest?.matchesPreview===false)?'changed':deliveries.every(item=>item.remoteStatus?.pullRequest?.state==='merged')?'merged':deliveries.some(item=>item.remoteStatus?.pullRequest?.state==='open')?'open':deliveries.some(item=>!item.pushedAt&&!item.localCommittedAt)?'prepared':deliveries.some(item=>item.pushedAt)?'pushed':'local';return {category,status:'multiple',remote:'多目标交付 · '+deliveries.length+' 个目标',branch:'各目标独立记录',error:failed.map(item=>item.remoteCheckError||item.error).join('；')||undefined,pushedAt:deliveries.find(item=>item.pushedAt)?.pushedAt};}
-    const category = value.remoteCheckError || ['failed', 'interrupted', 'stopped'].includes(value.status) ? 'attention'
+    if(deliveries.length){if(value.commit)deliveries.unshift(get(id));const failed=deliveries.filter(item=>item.error||item.remoteCheckError||['failed','interrupted','stopped'].includes(item.status));const category=failed.length?'attention':deliveries.some(item=>item.remoteStatus?.matchesPreview===false||item.remoteStatus?.pullRequest?.matchesPreview===false)?'changed':deliveries.every(item=>item.remoteStatus?.pullRequest?.state==='merged')?'merged':deliveries.some(item=>item.remoteStatus?.pullRequest?.state==='open')?'open':deliveries.some(item=>!item.pushedAt&&!item.localCommittedAt)?'prepared':deliveries.some(item=>item.pushedAt)?'pushed':'local';return {category,checkFailed:failed.some(item=>item.remoteCheckError)||undefined,status:'multiple',remote:'多目标交付 · '+deliveries.length+' 个目标',branch:'各目标独立记录',error:failed.map(item=>item.remoteCheckError||item.error).join('；')||undefined,pushedAt:deliveries.find(item=>item.pushedAt)?.pushedAt};}
+    const category = value.remoteCheckError ? 'attention'
       : remote?.matchesPreview === false || remote?.pullRequest?.matchesPreview === false ? 'changed'
+      : ['failed', 'interrupted', 'stopped'].includes(value.status) ? 'attention'
       : remote?.pullRequest?.state || (value.localCommittedAt ? 'local' : value.pullRequestUrl ? 'linked' : value.pushedAt ? 'pushed' : value.commit ? 'prepared' : 'local');
-    return { category, status: value.status, remote: value.remote, branch: value.branch, commit: value.commit, pullRequestUrl: value.pullRequestUrl, checkedAt: remote?.checkedAt, branchExists: remote?.branchExists, draft: remote?.pullRequest?.draft, error: value.remoteCheckError || value.error, pushedAt: value.pushedAt, localCommittedAt: value.localCommittedAt };
+    return { category, checkFailed: value.remoteCheckError ? true : undefined, status: value.status, remote: value.remote, branch: value.branch, commit: value.commit, pullRequestUrl: value.pullRequestUrl, checkedAt: remote?.checkedAt, branchExists: remote?.branchExists, draft: remote?.pullRequest?.draft, error: value.remoteCheckError || value.error, pushedAt: value.pushedAt, localCommittedAt: value.localCommittedAt };
   }
   function env() { const value = { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }; for (const key of Object.keys(value)) if (key.startsWith('GIT_') && key !== 'GIT_TERMINAL_PROMPT') delete value[key]; return value; }
   async function git(cwd, args, signal) { return (await execute(gitCommand, ['-c', 'core.hooksPath=' + path.join(root, 'empty-hooks'), '-c', 'protocol.ext.allow=never', ...args], { cwd, env: env(), encoding: 'utf8', timeout: 60000, maxBuffer: 4 * 1024 * 1024, signal, windowsHide: true })).stdout; }
@@ -112,6 +113,10 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
     const remoteHead = (await git(value.directory, ['ls-remote', '--', value.remote, 'refs/heads/' + value.branch], signal)).split(/\s/)[0];
     if (remoteHead && remoteHead !== value.commit) throw Error('远程交付分支已被其他提交占用，已停止，不能覆盖。');
     if (!remoteHead) await git(value.directory, ['push', '--porcelain', '--', value.remote, value.commit + ':refs/heads/' + value.branch], signal);
+    if (!value.pushedAt) {
+      delete value.remoteStatus;
+      delete value.remoteCheckError;
+    }
     value.pushedAt ||= now(); value.status = createPullRequest ? 'publishing' : 'pushed'; save(value);
     if (createPullRequest && value.connectionId) {
       const result = await scm.create(value.connectionId, { ...value, body: '# ' + task.title + '\n\n' + task.description + '\n\n已完成需求SOP、独立评审、测试与个人复核。\n\n' + value.stat }, signal);
@@ -185,7 +190,11 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   async function refresh({ id }) {
     const value = read(id);
-    if (!value.pushedAt || !value.commit) throw Error('请先推送交付分支，再查询远程状态。');
+    // 推送中断可能只是回执丢失，允许先查同一交付分支。查询本身不补写推送或合并记录。
+    const uncertain = ['failed', 'interrupted', 'stopped'].includes(value.status);
+    if (!value.commit || !value.remote || value.localOnly || !value.branch || (!value.pushedAt && !uncertain)) {
+      throw Error('请先推送交付分支，再查询远程状态。');
+    }
     if (active.has(id)) throw Error('仓库操作正在执行，请稍后重试。');
     const controller = new AbortController(); active.set(id, controller);
     try {
@@ -203,7 +212,7 @@ function createFactoryRepositoryDelivery({ app, projects, requirement, ghCommand
   }
   function stop({ id }) { if (!active.has(id)) throw Error('没有正在运行的仓库交付。'); active.get(id).abort(); }
   require('./factoryShutdown.cjs').onFactoryShutdown(app, () => { for (const controller of active.values()) controller.abort(); });
-  const service = { githubConnection, forTarget, targets, prepareTargets, removeManagedConnection, get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
+  const service = { busy: id => active.has(id) || [...children.values()].some(item => item.busy(id)), githubConnection, forTarget, targets, prepareTargets, removeManagedConnection, get, summary, inspect, prepare, publish, stop, configure, testConnection, managedConnections, saveManagedConnection, testManagedConnection, connections, useConnection, refresh };
   return service;
 }
 module.exports = { createFactoryRepositoryDelivery, remoteTarget };

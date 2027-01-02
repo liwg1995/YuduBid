@@ -7,6 +7,8 @@ export function isTaskRunning(task?: FeasibilityBackgroundTaskState) {
 
 function getStatus(task?: FeasibilityBackgroundTaskState) {
   if (!task) return '等待开始';
+  if (task.status === 'stopped') return '已停止';
+  if (task.status === 'stopping') return '正在停止';
   return task.status === 'success' ? '已完成' : task.status === 'error' ? '失败' : task.status === 'paused' ? '已暂停' : task.status === 'pausing' ? '暂停中' : '进行中';
 }
 
@@ -32,7 +34,6 @@ export default function TaskProgressCard({ task, emptyMessage = '等待生成任
     <div className="feasibility-task-progress-head"><span>生成进度</span><strong>{progress}%</strong></div>
     <progress max={100} value={progress} aria-label={`生成进度 ${progress}%`} />
     <p className="feasibility-task-message">{task?.error || logs.at(-1) || emptyMessage}</p>
-    {task?.error ? <p className="field-error">{task.error}</p> : null}
     <ol>{logs.map((log, index) => <li className={index === logs.length - 1 ? 'is-current' : ''} key={`${index}-${log}`}>{log}</li>)}</ol>
   </section>;
 }

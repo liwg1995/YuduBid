@@ -2,6 +2,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+
+function engineFailure(code, signal, stderr, ioError) {
+  const reason = stderr
+    .replace(/(?:[a-z]:[\\/]|\\\\|\/)[^\r\n]*/gi, '（路径已隐藏）')
+    .replace(/\b(authorization|api[-_ ]?key|password|token|bearer)\b[^\r\n]*/gi, '（凭据已隐藏）')
+    .replace(/\s+/g, ' ').trim();
+  const detail = reason.length > 500 ? reason.slice(0, 240) + ' … ' + reason.slice(-250) : reason;
+  const status = [signal || (code != null ? '退出码 ' + code : ''), ioError?.code].filter(Boolean).join('，');
+  const summary = '暗标检查引擎异常退出' + (status ? '（' + status + '）' : '');
+  return new Error(detail ? summary + '：' + detail : summary);
+}
+
 function createBlindEngine({ app }) {
   const children = new Set();
   const workspace = path.join(app.getPath('userData'), 'workspace');
@@ -18,6 +30,7 @@ function createBlindEngine({ app }) {
     const child = spawn(exe, ['--workspace', workspace], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     children.add(child);
     let stderr = '';
+    child.stderr.setEncoding('utf8');
     child.stderr.on('data', value => { stderr = (stderr + value).slice(-4000); });
     child.stdout.resume();
     const poll = setInterval(() => { try { onProgress?.(JSON.parse(fs.readFileSync(path.join(dir, 'progress.json'), 'utf8'))); } catch {} }, 300);
@@ -27,9 +40,14 @@ function createBlindEngine({ app }) {
     signal?.addEventListener('abort', abort, { once: true });
     try {
       await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('exit', code => code === 0 ? resolve() : reject(new Error(stderr || '暗标检查引擎异常退出')));
-        child.stdin.on('error', reject);
+        // 快速退出时，exit 或 stdin 的 EPIPE 可能先于 stderr 尾包到达。
+        let ioError;
+        child.once('error', error => { ioError = error; });
+        child.stdin.on('error', error => { ioError ??= error; });
+        child.once('close', (code, signalName) => {
+          if (code === 0 && !ioError) resolve();
+          else reject(engineFailure(code, signalName, stderr, ioError));
+        });
         child.stdin.end(JSON.stringify({ v: 1, type: 'run', job: id }) + '\n');
       });
       signal?.throwIfAborted();

@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskSummary, FactoryTaskDraft, FactoryTemplate } from '../../shared/types/factory';
+import { ArrowLeftIcon, ReloadIcon } from '@radix-ui/react-icons';
+import useFactoryDocumentRun from './useFactoryDocumentRun';
+import { FactoryReadState, useFactoryResourceLoad } from './useFactoryResourceLoad';
+import { useEffect, useRef, useState } from 'react';
+import type { FactoryDesignSource, FactoryHistoryEntry, FactoryStatus, FactoryTask, FactoryTaskDraft, FactoryTemplate } from '../../shared/types/factory';
 import type { FactorySectionId, SectionId } from '../../shared/types/navigation';
 import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
@@ -365,27 +368,28 @@ function TaskDetail({ task, refresh, onCreateFollowup, onBack, onCopy }: {
   );
 }
 
-export default function FactoryPage({ section, onNavigate }: { section: FactorySectionId; onNavigate?: (section: SectionId) => void }) {
+export default function FactoryPage({ section, onNavigate, onBackToFlow }: { section: FactorySectionId; onBackToFlow?: () => void; onNavigate?: (section: SectionId) => void }) {
   const { showToast } = useToast();
-  const [summaries, setSummaries] = useState<FactoryTaskSummary[]>([]);
   const [templates, setTemplates] = useState<FactoryTemplate[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [task, setTask] = useState<FactoryTask | null>(null);
   const [creating, setCreating] = useState(false);
   const [initialTemplate, setInitialTemplate] = useState<FactoryTemplate>();
   const createLeave = useRef<(() => Promise<boolean>) | null>(null);
+  const [openingDraft, setOpeningDraft] = useState('');
+  const opening = useRef(0);
   const [restoredDraft, setRestoredDraft] = useState<FactoryTaskDraft>();
   const [taskDrafts, setTaskDrafts] = useState<FactoryTaskDraft[]>([]);
   const { confirm } = useAppDialog();
   const [designSource, setDesignSource] = useState<FactoryDesignSource | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState('');
   const [verifyView, setVerifyView] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (section !== 'factory-tasks') setCreating(false);
     setSelected(null);
     setVerifyView(false);
+    setOpeningDraft('');
+    return () => { opening.current++; };
   }, [section]);
 
   useEffect(() => {
@@ -395,58 +399,27 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
     return () => { disposed = true; };
   }, [section, creating, showToast]);
   async function restoreTaskDraft(id: string) {
+    const version = ++opening.current;
+    setOpeningDraft(id);
     try {
       const record = await api().loadTaskDraft(id);
+      if (opening.current !== version) return;
       if (!record.data) { setTaskDrafts(await api().listTaskDrafts()); throw new Error('这份草稿已创建任务或已放弃，请刷新查看。'); }
       setRestoredDraft(record); setDesignSource(record.data.source || null); setInitialTemplate(undefined); setCreating(true); setSelected(null);
-    } catch (error) { showToast(errorMessage(error), 'error'); }
+    } catch (error) {
+      if (opening.current === version) showToast(errorMessage(error), 'error');
+    } finally {
+      if (opening.current === version) setOpeningDraft('');
+    }
   }
   async function discardTaskDraft(record: FactoryTaskDraft) {
     if (!await confirm({ title: '放弃任务草稿？', description: '尚未创建任务的填写内容将被清除，已创建的任务不受影响。', confirmLabel: '放弃草稿', danger: true })) return;
     try { await api().discardTaskDraft({ id: record.id, expectedRevision: record.revision }); setTaskDrafts(await api().listTaskDrafts()); }
     catch (error) { showToast(errorMessage(error), 'error'); }
   }
-  const refreshTemplates = useCallback(async () => setTemplates(await api().listTemplates()), []);
-  useEffect(() => {
-    if (section === 'factory-templates' || section === 'factory-tasks') {
-      void refreshTemplates().catch((error) => showToast(errorMessage(error), 'error'));
-    }
-  }, [section, refreshTemplates, showToast]);
-
-  const currentPage = useRef({ selected, section });
-  currentPage.current = { selected, section };
-  const refreshSequence = useRef(0);
-  const refresh = useCallback(async () => {
-    const sequence = ++refreshSequence.current;
-    const [items, next] = await Promise.all([api().list(), selected ? api().get(selected) : Promise.resolve(null)]);
-    if (sequence !== refreshSequence.current || currentPage.current.selected !== selected || currentPage.current.section !== section) return;
-    setSummaries(items);
-    setTask(next);
-  }, [selected, section]);
-
-  useEffect(() => {
-    if (section === 'factory-templates') return;
-    let disposed = false;
-    let timer: number;
-    async function check() {
-      try {
-        await refresh();
-        if (!disposed) setLoadError('');
-      } catch (error) {
-        if (!disposed) setLoadError(errorMessage(error));
-      } finally {
-        if (!disposed) {
-          setLoaded(true);
-          timer = window.setTimeout(check, 1250);
-        }
-      }
-    }
-    void check();
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-    };
-  }, [section, refresh]);
+  const needTemplates = section === 'factory-tasks' || section === 'factory-templates';
+  const templateLoad = useFactoryResourceLoad(api().listTemplates, setTemplates, needTemplates);
+  const { summaries, task, loaded, loadError, refresh } = useFactoryDocumentRun(section, selected, creating || verifyView || section === 'factory-templates');
 
   function createFromAcceptedDoc(source: FactoryDesignSource) {
     setInitialTemplate(undefined);
@@ -458,6 +431,8 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
   }
 
   function startTask(template?: FactoryTemplate) {
+    opening.current++;
+    setOpeningDraft('');
     setRestoredDraft(undefined);
     setInitialTemplate(template);
     setDesignSource(null);
@@ -480,7 +455,13 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
 
   return (
     <div className="factory-page factory-document-page">
-      <nav className="factory-document-nav" aria-label="历史文档任务视图"><button aria-current={section === 'factory-tasks' ? 'page' : undefined} onClick={() => onNavigate?.('factory-tasks')}>文档任务</button><button aria-current={section === 'factory-templates' ? 'page' : undefined} onClick={() => onNavigate?.('factory-templates')}>文档模板</button><button aria-current={section === 'factory-review' ? 'page' : undefined} onClick={() => onNavigate?.('factory-review')}>文档复核</button><button aria-current={section === 'factory-archive' ? 'page' : undefined} onClick={() => onNavigate?.('factory-archive')}>文档归档</button></nav>
+      <nav className="factory-document-nav" aria-label="历史文档任务视图">
+        {onBackToFlow && <button className="factory-flow-back" onClick={onBackToFlow}><ArrowLeftIcon/>返回流程任务</button>}
+        {(['factory-tasks', 'factory-templates', 'factory-review', 'factory-archive'] as const).map((key, index) =>
+          <button key={key} aria-current={section === key ? 'page' : undefined} onClick={() => { if (section !== key) onNavigate?.(key); }}>
+            {['文档任务','文档模板','文档复核','文档归档'][index]}
+          </button>)}
+      </nav>
       {(!selected || creating) && <header className="factory-header">
         <div><h1>{headings[section]}</h1><p className="factory-page-description">{{
           'factory-tasks': '单独编制需求、设计与测试文档，查看已有文档任务和归档结果。',
@@ -488,19 +469,27 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
           'factory-review': '集中复核任务中的提纲与成稿，通过或退回修改后继续流程。',
           'factory-archive': '查阅已验收文档，导出成稿、测试报告与证据交付包。',
         }[section]}</p></div>
-        {section === 'factory-archive' && (
-          <button type="button" onClick={() => setVerifyView(!verifyView)}>
-            {verifyView ? '返回交付档案' : '校验交付包'}
-          </button>
-        )}
-        {section === 'factory-tasks' && <button className="factory-primary" onClick={() => { if (creating) void (async () => { if (!createLeave.current || await createLeave.current()) setCreating(false); })(); else startTask(); }}>{creating ? '保存并返回' : '新建任务'}</button>}
+        {section !== 'factory-templates' && <div className="factory-actions">
+          {!creating && !verifyView && <button type="button" aria-label="刷新文档任务" title="刷新文档任务"
+            disabled={refreshing || !loaded} onClick={() => {
+              setRefreshing(true);
+              void refresh().finally(() => setRefreshing(false));
+            }}><ReloadIcon className={refreshing ? 'factory-loading-spin' : undefined} />刷新</button>}
+          {section === 'factory-archive' && (
+            <button type="button" onClick={() => setVerifyView(!verifyView)}>
+              {verifyView ? '返回交付档案' : '校验交付包'}
+            </button>
+          )}
+          {section === 'factory-tasks' && <button className="factory-primary" disabled={!creating && (templateLoad.loading || Boolean(templateLoad.error))} onClick={() => { if (creating) void (async () => { if (!createLeave.current || await createLeave.current()) setCreating(false); })(); else startTask(); }}>{creating ? '保存并返回' : '新建任务'}</button>}
+        </div>}
       </header>}
-      {section === 'factory-tasks' && !creating && !selected && taskDrafts.length > 0 && <section className="factory-panel factory-task-drafts" aria-label="未完成任务草稿"><h2>继续填写任务</h2>{taskDrafts.map((record) => <div key={record.id} className="factory-draft-resume"><div className="factory-draft-summary"><strong>{record.data?.title || '未命名任务'}</strong><small>{templates.find((item) => item.id === record.data?.templateId)?.name || '流程模板'} · v{record.data?.templateVersion} · {record.updatedAt && date(record.updatedAt)}</small></div><div className="factory-actions"><button type="button" onClick={() => void restoreTaskDraft(record.id)}>继续填写</button><button type="button" onClick={() => void discardTaskDraft(record)}>放弃草稿</button></div></div>)}</section>}
-      {section === 'factory-templates' ? <FactoryTemplatePanel templates={templates} onUse={startTask} actions={{
+      {section === 'factory-tasks' && !creating && !selected && taskDrafts.length > 0 && <section className="factory-panel factory-task-drafts" aria-label="未完成任务草稿"><h2>继续填写任务</h2>{taskDrafts.map((record) => <div key={record.id} className="factory-draft-resume"><div className="factory-draft-summary"><strong>{record.data?.title || '未命名任务'}</strong><small>{templates.find((item) => item.id === record.data?.templateId)?.name || '流程模板'} · v{record.data?.templateVersion} · {record.updatedAt && date(record.updatedAt)}</small></div><div className="factory-actions"><button type="button" disabled={Boolean(openingDraft) || templateLoad.loading || Boolean(templateLoad.error)} onClick={() => void restoreTaskDraft(record.id)}>{openingDraft === record.id ? '正在打开…' : '继续填写'}</button><button type="button" disabled={Boolean(openingDraft)} onClick={() => void discardTaskDraft(record)}>放弃草稿</button></div></div>)}</section>}
+      {needTemplates && templateLoad.error && <FactoryReadState label="文档模板" {...templateLoad}/>}
+      {section === 'factory-templates' ? !templates.length && templateLoad.loading ? <p role="status">正在加载文档模板…</p> : !templates.length && templateLoad.error ? null : <FactoryTemplatePanel templates={templates} onUse={startTask} actions={{
         loadVersions: loadTemplateVersions,
         copy: (input) => api().copyTemplate(input),
         publish: (input) => api().publishTemplate(input),
-        refresh: refreshTemplates,
+        refresh: templateLoad.refresh,
         drafts: { discard: (input) => api().discardTemplateDraft(input), load: (target) => api().loadTemplateDraft(target), save: (input) => api().saveTemplateDraft(input), list: () => api().listTemplateDrafts() },
       }} /> : section === 'factory-archive' && verifyView ? (
         <FactoryBundleVerifierPanel verify={(expected) => api().verifyBundle(expected)} />
@@ -508,16 +497,19 @@ export default function FactoryPage({ section, onNavigate }: { section: FactoryS
         <FactoryGuide section={section} templates={templates} onStart={startTask} onTasks={goToTasks} onVerify={() => setVerifyView(true)} />
       ) : (
         <div className="factory-run-workspace">
-          {loadError && <div role="alert" className="factory-error">{loadError}<button type="button" onClick={() => void refresh().then(() => setLoadError('')).catch((error) => setLoadError(errorMessage(error)))}>重新加载</button></div>}
-          {!loaded && <p role="status">正在加载任务…</p>}
+          {loadError && <div role="alert" className="factory-error">{loadError}
+            <button type="button" onClick={() => void refresh()}>重新加载</button>
+            {selected && !task && <button type="button" onClick={() => setSelected(null)}>返回列表</button>}
+          </div>}
+          {!loaded && !creating && !selected && <p role="status">正在加载任务…</p>}
           {creating ? (
             <FactoryCreateTask key={restoredDraft?.id || initialTemplate?.id || 'new'} restored={restoredDraft} leaveRef={createLeave} onRequirements={() => startTask(templates.find((item) => item.id === 'requirements-spec'))} templates={templates} initialTemplate={initialTemplate} source={designSource} onCreate={(id) => { setSelected(id); setCreating(false); }} />
           ) : selected ? (
             task?.id === selected ? <TaskDetail key={selected} task={task} refresh={refresh} onBack={() => setSelected(null)}
-              onCopy={(id) => { setSelected(id); setTask(null); }} onCreateFollowup={createFromAcceptedDoc} />
-              : <p role="status">正在加载任务详情…</p>
-          ) : loaded && (
-            <FactoryTaskList key={section} tasks={visible} section={section} onOpen={setSelected} />
+              onCopy={setSelected} onCreateFollowup={createFromAcceptedDoc} />
+              : !loadError && <p role="status">正在加载任务详情…</p>
+          ) : loaded && (!loadError || visible.length > 0) && (
+            <FactoryTaskList key={section} tasks={visible} section={section} onOpen={(id) => { opening.current++; setOpeningDraft(''); setSelected(id); }} />
           )}
         </div>
       )}

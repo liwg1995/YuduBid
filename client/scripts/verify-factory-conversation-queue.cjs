@@ -4,7 +4,8 @@ const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs'
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'对话排队转向-')),app={getPath:()=>root};const waiting=new Map(),seen=[];let live=0,maxLive=0,late;
  const aiService={chat:async({messages,signal})=>{
-  const text=messages.filter(item=>item.role==='user').at(-1).content.split('\n引用快照')[0];seen.push({text,messages});live++;maxLive=Math.max(maxLive,live);
+  // 本脚本的单行指令后会附加引用及运行资料。保留完整消息供执行状态断言使用。
+  const text=messages.filter(item=>item.role==='user').at(-1).content.split('\n',1)[0];seen.push({text,messages});live++;maxLive=Math.max(maxLive,live);
   try{
    if(text.startsWith('FAIL'))throw Error('回归模拟失败');
    if(text.startsWith('HOLD'))return await new Promise((resolve,reject)=>{waiting.set(text,()=>resolve(JSON.stringify({action:'reply',content:'完成 '+text})));if(signal.aborted)reject(Error('停止'));else signal.addEventListener('abort',()=>reject(Error('停止')),{once:true});});

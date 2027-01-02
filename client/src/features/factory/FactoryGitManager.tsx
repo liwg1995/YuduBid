@@ -1,10 +1,14 @@
+import { FactoryReadState, useFactoryResourceLoad } from './useFactoryResourceLoad';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronRightIcon, FileIcon, GitHubLogoIcon, Link2Icon, MagnifyingGlassIcon, PlusIcon } from '@radix-ui/react-icons';
+import { ChevronRightIcon, FileIcon, Link2Icon, MagnifyingGlassIcon, PlusIcon } from '@radix-ui/react-icons';
 import type { FactoryScmProvider, FactoryScmSavedConnection } from '../../shared/types/factoryRequirements';
 import AppDialog from '../../shared/ui/AppDialog';
+import GitPlatformIcon from '../../shared/ui/GitPlatformIcon';
 import { useAppDialog } from '../../shared/ui/AppDialogProvider';
 import { useToast } from '../../shared/ui/ToastProvider';
+import { useCollectionPage } from '../../shared/ui/CollectionPagination';
 import FactoryGithubPicker from './FactoryGithubPicker';
+import FactoryPlatformSelect from './FactoryPlatformSelect';
 import FactoryResourceSurface from './FactoryResourceSurface';
 
 const names: Record<FactoryScmProvider, string> = {
@@ -33,7 +37,8 @@ export default function FactoryGitManager({ onDirty }: { onDirty: (dirty: boolea
   const { showToast } = useToast();
   const { confirm } = useAppDialog();
   const [items, setItems] = useState<FactoryScmSavedConnection[]>([]);
-  const [loading, setLoading] = useState(true);
+  const load = useFactoryResourceLoad(api.gitConnections, setItems);
+  const { loading } = load;
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [results, setResults] = useState<Record<string, string>>({});
@@ -55,18 +60,7 @@ export default function FactoryGitManager({ onDirty }: { onDirty: (dirty: boolea
   const visibleItems = items.filter(item =>
     [item.remote, item.repository, names[item.provider], item.projectId && '仅本地'].join(' ').toLowerCase().includes(queryText),
   );
-
-  useEffect(() => {
-    let disposed = false;
-    void api.gitConnections().then(value => {
-      if (!disposed) setItems(value);
-    }).catch(error => {
-      if (!disposed) showToast(String(error), 'error');
-    }).finally(() => {
-      if (!disposed) setLoading(false);
-    });
-    return () => { disposed = true; };
-  }, [api, showToast]);
+  const page = useCollectionPage(visibleItems, {label: '已保存仓库', pageSize: 8, resetKey: queryText, compact: true});
 
   useEffect(() => {
     onDirty(dirty);
@@ -248,12 +242,12 @@ export default function FactoryGitManager({ onDirty }: { onDirty: (dirty: boolea
   const saveLabel = busy === 'save' ? '正在保存…' : connectionId ? '保存修改'
     : remotes.length > 1 ? `保存 ${remotes.length} 个仓库` : '保存仓库';
 
-  return <FactoryResourceSurface inline open title="Git 仓库" description="管理项目和交付使用的仓库连接。">
+  return <FactoryResourceSurface inline open title="Git 仓库" description="添加本地或远程仓库，检测通过后即可在项目中选用。">
     <div className="factory-git-manager-body">
       <section aria-label="已保存仓库">
         <div className="factory-git-list-heading">
-          <h3>已保存仓库 <small>{items.length}</small></h3>
-          <button type="button" className="factory-primary" disabled={Boolean(busy)} onClick={() => setStep('source')}>
+          <h3>已保存仓库 <small className="yb-indicator" data-tone="accent">{items.length}</small></h3>
+          <button type="button" className="factory-primary" disabled={Boolean(busy) || loading || Boolean(load.error)} onClick={() => setStep('source')}>
             <PlusIcon aria-hidden="true"/>添加仓库
           </button>
         </div>
@@ -261,27 +255,28 @@ export default function FactoryGitManager({ onDirty }: { onDirty: (dirty: boolea
           <MagnifyingGlassIcon aria-hidden="true"/>
           <input aria-label="搜索已保存仓库" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索名称、平台或地址"/>
         </div>
-        {Boolean(items.length) && <div className="factory-git-list-tools">
-          <span>已选择 {selected.length} 项</span>
+        {Boolean(selected.length) && <div className="factory-git-list-tools">
+          <span>已选择 {selected.length} 项</span><button type="button" disabled={Boolean(busy)} onClick={() => setSelected([])}>取消选择</button>
           <div>
             <button type="button" disabled={Boolean(busy) || !selected.length} onClick={() => void test()}>{busy === 'test' ? '检测中…' : '检测连接'}</button>
             <button type="button" disabled={Boolean(busy) || !selected.length} onClick={() => void remove()}>{busy === 'remove' ? '移出中…' : '移出所选'}</button>
           </div>
         </div>}
         <div className="factory-git-managed-list">
-          {visibleItems.map(item => <article className="factory-git-managed-row" data-editing={connectionId === item.id} key={item.id}>
+          {page.items.map(item => <article className="factory-git-managed-row" data-editing={connectionId === item.id} key={item.id}>
             <input type="checkbox" aria-label={'选择连接 ' + (item.remote || item.repository)} checked={selected.includes(item.id)} disabled={Boolean(busy)} onChange={event => {
               setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id));
             }}/>
             <div>
               <strong>{item.repository || '本地仓库'}</strong>
-              <small>{item.projectId ? '仅本地 · ' : names[item.provider] + ' · '}{item.remote}</small>
+              <small>{item.projectId ? '仅本地' : <><GitPlatformIcon provider={item.provider} size={14} />{names[item.provider]}</>} · {item.remote}</small>
               {results[item.id] && <small role="status">{results[item.id]}</small>}
             </div>
             <button type="button" disabled={Boolean(busy)} aria-pressed={connectionId === item.id} onClick={() => void edit(item)}>{connectionId === item.id ? '编辑中' : '编辑连接'}</button>
           </article>)}
-          {!visibleItems.length && <p className="factory-resource-empty" role="status">{loading ? '正在读取仓库连接…' : items.length ? '没有符合搜索条件的仓库。' : '还没有保存的仓库。'}</p>}
+          {load.error ? <FactoryReadState label="仓库连接" {...load}/> : !visibleItems.length && <p className="factory-resource-empty" role="status">{loading ? '正在读取仓库连接…' : items.length ? '没有符合搜索条件的仓库。' : '还没有保存的仓库。'}</p>}
         </div>
+        {page.pagination}
       </section>
     </div>
     <AppDialog open={Boolean(step)} onOpenChange={open => { if (!open) void close(); }}
@@ -302,7 +297,7 @@ export default function FactoryGitManager({ onDirty }: { onDirty: (dirty: boolea
       <div ref={dialogBody} className="factory-git-dialog-body">
         {step === 'source' && <div className="factory-git-sources">
           <button type="button" data-step-focus onClick={() => chooseSource('github')}>
-            <GitHubLogoIcon aria-hidden="true"/><span><strong>从 GitHub 选择</strong><small>浏览已授权账号中的仓库，支持多选。</small></span><ChevronRightIcon aria-hidden="true"/>
+            <GitPlatformIcon provider="github" size={18} /><span><strong>从 GitHub 选择</strong><small>浏览已授权账号中的仓库，支持多选。</small></span><ChevronRightIcon aria-hidden="true"/>
           </button>
           <button type="button" onClick={() => chooseSource('local')}>
             <FileIcon aria-hidden="true"/><span><strong>选择本地 Git 目录</strong><small>选取电脑上已有的仓库。</small></span><ChevronRightIcon aria-hidden="true"/>
@@ -342,13 +337,13 @@ export default function FactoryGitManager({ onDirty }: { onDirty: (dirty: boolea
                 onChange={event => update({ remote: event.target.value })}/>}
             {!connectionId && <small>支持 HTTPS 和 SSH。每行填写一个地址，可一次保存多个仓库。</small>}
           </label>
-          {connectionId && <button className="factory-git-open-picker" type="button" disabled={Boolean(busy)} onClick={() => setStep('github')}>从 GitHub 选择仓库</button>}
+          {connectionId && <button className="factory-git-open-picker" type="button" disabled={Boolean(busy)} onClick={() => setStep('github')}><GitPlatformIcon provider="github" size={15} />从 GitHub 选择仓库</button>}
           <label>平台接口
-            <select aria-label="管理仓库平台" disabled={Boolean(busy)} value={provider} onChange={event => update({
+            <FactoryPlatformSelect aria-label="管理仓库平台" provider={provider} disabled={Boolean(busy)} value={provider} onChange={event => update({
               provider: event.target.value as FactoryScmProvider, useGithubAccount: false, token: '', web: '', repository: '',
             })}>
               {Object.entries(names).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-            </select>
+            </FactoryPlatformSelect>
             <small>{provider === 'git' ? '通用 Git 支持各平台地址。创建 PR 或 MR 时可选择对应平台接口。' : '同一批仓库使用同一个平台服务及访问凭据。'}</small>
           </label>
           {provider !== 'git' && <>

@@ -40,7 +40,7 @@ export function parseManualStructure(markdown: string): ManualStructure {
 function buildManualMarkdown(structure: ManualStructure) {
   const blocks = [
     structure.preamble.trimEnd(),
-    ...structure.sections.map((section) => `## ${section.title.trim() || '未命名章节'}\n\n${section.body.trim()}`.trimEnd()),
+    ...structure.sections.map((section) => `## ${section.title.trim() || '未命名章节'}\n\n${section.body}`),
   ].filter(Boolean);
   return `${blocks.join('\n\n')}\n`;
 }
@@ -55,11 +55,14 @@ interface ManualStructureEditorProps {
 }
 
 export function ManualStructureEditor({ markdown, assets, expectedDocumentTitle, focusDocumentTitleRequest = 0, disabled, onChange }: ManualStructureEditorProps) {
-  const structure = useMemo(() => parseManualStructure(markdown), [markdown]);
+  // Keep the editable section intact while typing. Re-parsing the whole manual
+  // on each keypress also strips the newline that the user just inserted.
+  const [edit, setEdit] = useState<{ value: string; structure: ManualStructure }>();
+  const structure = useMemo(() => edit && edit.value === markdown ? edit.structure : parseManualStructure(markdown), [edit, markdown]);
   const [activeIndex, setActiveIndex] = useState(0);
   const documentTitleInputRef = useRef<HTMLInputElement>(null);
   const activeSection = structure.sections[activeIndex];
-  const documentTitle = structure.preamble.match(/^#[\t ]+(.*)$/mu)?.[1]?.trim() || '';
+  const documentTitle = structure.preamble.match(/^#[\t ](.*)$/mu)?.[1] || '';
 
   useEffect(() => {
     if (activeIndex >= structure.sections.length) setActiveIndex(Math.max(0, structure.sections.length - 1));
@@ -69,28 +72,35 @@ export function ManualStructureEditor({ markdown, assets, expectedDocumentTitle,
     if (!focusDocumentTitleRequest) return;
     const input = documentTitleInputRef.current;
     if (!input) return;
-    input.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    window.setTimeout(() => {
-      input.focus({ preventScroll: true });
-      input.select();
-    }, 260);
+    input.scrollIntoView({ behavior: 'instant', block: 'center' });
+    input.focus({ preventScroll: true });
+    input.select();
   }, [focusDocumentTitleRequest]);
 
   const linkedPlacements = useMemo(() => new Set(assets.map((item) => item.placement).filter(Boolean)), [assets]);
   const linkedCount = structure.placeholders.filter((placeholder) => linkedPlacements.has(placeholder)).length;
 
+  function publish(next: ManualStructure) {
+    const value = buildManualMarkdown(next);
+    setEdit({ value, structure: next });
+    onChange(value);
+  }
+
   function updateSection(patch: Partial<ManualSection>) {
     if (!activeSection) return;
-    const sections = structure.sections.map((section, index) => index === activeIndex ? { ...section, ...patch } : section);
-    onChange(buildManualMarkdown({ ...structure, sections }));
+    const sections = [...structure.sections];
+    sections[activeIndex] = { ...activeSection, ...patch,
+      placeholders: patch.body === undefined ? activeSection.placeholders : extractPlaceholders(patch.body) };
+    const placeholders = Array.from(new Set(sections.flatMap(section => section.placeholders)));
+    publish({ ...structure, sections, placeholders });
   }
 
   function updateDocumentTitle(title: string) {
     const nextHeading = `# ${title}`;
     const preamble = /^#(?:[\t ]+.*)?$/mu.test(structure.preamble)
-      ? structure.preamble.replace(/^#(?:[\t ]+.*)?$/mu, nextHeading)
+      ? structure.preamble.replace(/^#(?:[\t ]+.*)?$/mu, () => nextHeading)
       : `${nextHeading}\n\n${structure.preamble}`.trimEnd();
-    onChange(buildManualMarkdown({ ...structure, preamble }));
+    publish({ ...structure, preamble });
   }
 
   function move(direction: -1 | 1) {
@@ -100,20 +110,21 @@ export function ManualStructureEditor({ markdown, assets, expectedDocumentTitle,
     const [moved] = sections.splice(activeIndex, 1);
     sections.splice(target, 0, moved);
     setActiveIndex(target);
-    onChange(buildManualMarkdown({ ...structure, sections }));
+    publish({ ...structure, sections });
   }
 
   function addSection() {
     const sections = [...structure.sections, { title: '新增章节', body: '请填写本章节的操作说明。', placeholders: [] }];
     setActiveIndex(sections.length - 1);
-    onChange(buildManualMarkdown({ ...structure, sections }));
+    publish({ ...structure, sections });
   }
 
   if (!structure.sections.length) {
     return (
       <div className="software-copyright-structure-empty">
         <strong>未识别到二级章节</strong>
-        <span>结构化编辑器根据“## 章节标题”拆分内容。请先在 Markdown 模式中补充章节标题。</span>
+        <span>可新增章节，或在“编辑”中用“## 章节标题”拆分正文。</span>
+        <button type="button" onClick={addSection} disabled={disabled}>新增章节</button>
       </div>
     );
   }
@@ -141,9 +152,9 @@ export function ManualStructureEditor({ markdown, assets, expectedDocumentTitle,
         <small>应为“软件全称 + 操作手册”，并与登记信息中的软件全称一致。</small>
       </div>
       <div className="software-copyright-structure-summary">
-        <span><strong>{structure.sections.length}</strong> 个章节</span>
-        <span><strong>{structure.placeholders.length}</strong> 个截图预留位</span>
-        <span><strong>{linkedCount}</strong> 个已关联</span>
+        <span><strong className="yb-figure">{structure.sections.length}</strong> 个章节</span>
+        <span><strong className="yb-figure">{structure.placeholders.length}</strong> 个截图预留位</span>
+        <span><strong className="yb-figure" data-tone={linkedCount ? 'success' : 'neutral'}>{linkedCount}</strong> 个已关联</span>
         <button type="button" onClick={addSection} disabled={disabled}>新增章节</button>
       </div>
       <div className="software-copyright-structure-layout">
@@ -158,7 +169,8 @@ export function ManualStructureEditor({ markdown, assets, expectedDocumentTitle,
                 key={`${index}-${section.title}`}
               >
                 <span>{section.title || '未命名章节'}</span>
-                <em>{section.placeholders.length ? `${linked}/${section.placeholders.length} 图片` : '无预留位'}</em>
+                <em>{section.placeholders.length ? <span className="yb-figure" data-tone={linked === section.placeholders.length ? 'success' : 'warning'}>
+                  {linked}/{section.placeholders.length} 图片</span> : '无预留位'}</em>
               </button>
             );
           })}

@@ -27,7 +27,6 @@
 .modern-rejection-document-row strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .modern-rejection-document-row small { color: var(--modern-secondary, #8da0b6); font-size: 10px; line-height: 1.4; }
 .modern-rejection-document-row button { border: 0; color: var(--day-danger, #efacb9); background: transparent; font-size: 10px; cursor: pointer; }
-.modern-rejection-source-empty { margin: 11px; border: 1px dashed var(--modern-control-border, #4c5d74); border-radius: 6px; padding: 16px; color: var(--modern-secondary, #8ca0b7); font-size: 11px; text-align: center; }
 .modern-rejection-combined { display: block; margin: 0 12px; color: var(--modern-secondary, #99abc0); font-size: 10px; }
 .modern-rejection-source-actions { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--modern-divider, #35465c); padding: 10px 12px; }
 .modern-rejection-source-actions button, .modern-rejection-head-action, .modern-rejection-result-actions button { min-height: 30px; border: 1px solid var(--modern-control-border, #52637a); border-radius: 5px; padding: 0 9px; color: var(--day-text, #dce3f1); background: var(--modern-control, #2c3c53); font-size: 10px; cursor: pointer; }
@@ -138,3 +137,14 @@
 .modern-rejection-page .rejection-submission-item.is-notApplicable .rejection-submission-statuses button.is-active { border-color: #75849a; background: #59677b; }
 @media (max-width: 1020px) { .modern-rejection-page .rejection-submission-item { grid-template-columns: 1fr; } .modern-rejection-page .rejection-submission-statuses { justify-content: flex-start; } }
 :root[data-ui-theme="light"] .modern-rejection-footer button.is-primary:hover:not(:disabled) { background: var(--yb-primary-hover); }
+
+:root body .modern-rejection-sources button.yb-bid-file-target {
+  margin: 12px;
+  width: calc(100% - 24px);
+  flex-direction: row;
+  gap: 8px;
+  min-height: 62px;
+}
+:root .modern-shell .modern-rejection-sources h3 { margin: 0 0 5px; font-size: 15px; font-weight: 600; }
+:root .modern-shell .modern-rejection-sources p { color: var(--yb-text-soft); font-size: 12px; line-height: 1.65; }
+:root .modern-shell .modern-rejection-source-actions button { font-size: 13px; min-height: 32px; }

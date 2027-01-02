@@ -1,3 +1,4 @@
+import { thesisSection, thesisTaskGroups, thesisTasks } from '../shared/thesisNavigation';
 import { getStoredUiAppearance } from '../shared/uiAppearance';
 import type { AppMenuGroup, AppMenuItem, SectionId } from '../shared/types/navigation';
 import type { FeatureModuleId, FeatureModuleSettings } from '../shared/types';
@@ -9,7 +10,7 @@ export const configurableFeatureModules: Array<{ id: FeatureModuleId; label: str
   { id: 'official-document', label: '公文写作', description: '智能起草、格式检查、润色改写和模板库' },
   { id: 'grant-application', label: '课题申报', description: '启动诊断、选题政策、申报书撰写、评审优化和答辩' },
   { id: 'project-management', label: '项目协作', description: '项目类型、项目管理和项目历史' },
-  { id: 'thesis-tutor', label: '论文导师', description: '诊断、选题、综述、研究设计、图表、成稿和评审' },
+  { id: 'thesis-tutor', label: '论文导师', description: '制定写作计划、选题、研究、写作与答辩' },
   { id: 'copyright', label: '软件著作', description: '软著项目管理、源码筛选和申请材料生成' },
   { id: 'patent', label: '专利生成', description: '专利挖掘、交底书生成、查新分析和修订迭代' },
 ];
@@ -108,12 +109,12 @@ const officialDocumentMenuItems: AppMenuItem[] = [
   {
     id: 'official-document-check',
     label: '格式检查',
-    description: '文种、结构和降 AI 味检查',
+    description: '对照正文检查文种、格式和表述',
   },
   {
     id: 'official-document-polish',
     label: '润色改写',
-    description: '公文草稿优化与定向改写',
+    description: '编辑、润色公文并导出 Word',
   },
   {
     id: 'official-document-templates',
@@ -145,63 +146,16 @@ const grantApplicationMenuItems: AppMenuItem[] = [
   },
   {
     id: 'grant-review-defense',
-    label: '评审优化与答辩',
+    label: '评审与答辩',
     description: '八维检测、成果汇编和答辩演练',
   },
 ];
 
-const thesisTutorMenuItems: AppMenuItem[] = [
-  {
-    id: 'thesis-diagnosis',
-    label: '启动诊断',
-    description: '定位阶段与路径安排',
-  },
-  {
-    id: 'thesis-topic',
-    label: '选题与开题',
-    description: '选题评估与开题框架',
-  },
-  {
-    id: 'thesis-literature',
-    label: '文献综述',
-    description: '检索策略与综述组织',
-  },
-  {
-    id: 'thesis-methodology',
-    label: '研究设计',
-    description: '方法、数据与技术路线',
-  },
-  {
-    id: 'thesis-data',
-    label: '数据与实证',
-    description: '数据预检与分析路线',
-  },
-  {
-    id: 'thesis-charts',
-    label: '图表与模型图',
-    description: '研究框架与技术路线图',
-  },
-  {
-    id: 'thesis-drafting',
-    label: '自动成稿',
-    description: '基于材料生成论文初稿',
-  },
-  {
-    id: 'thesis-writing',
-    label: '逐章写作',
-    description: '文献驱动正文与批注',
-  },
-  {
-    id: 'thesis-review',
-    label: '评审与答辩',
-    description: '修改清单与答辩准备',
-  },
-  {
-    id: 'thesis-format',
-    label: '格式与查重',
-    description: '引用、排版和降 AI 味',
-  },
-];
+const thesisTutorMenuItems: AppMenuItem[] = thesisTaskGroups.flatMap(group => group.panels.map(panel => ({
+  id: thesisSection(panel),
+  label: thesisTasks[panel].label,
+  description: `论文导师 · ${group.label} · ${thesisTasks[panel].description}`,
+})));
 
 const patentMenuItems: AppMenuItem[] = [
   {
@@ -216,17 +170,17 @@ const patentMenuItems: AppMenuItem[] = [
   },
   {
     id: 'patent-disclosure',
-    label: '交底书生成',
-    description: '技术交底书撰写与导出',
+    label: '技术交底书',
+    description: '交底书生成、撰写与导出',
   },
   {
     id: 'patent-prior-art',
-    label: '查新增强',
-    description: '可选，补充现有技术与区别点',
+    label: '查新分析',
+    description: '可选，通过公开资料对比现有技术与区别点',
   },
   {
     id: 'patent-iteration',
-    label: '修订新版本',
+    label: '修订版本',
     description: '可选，补充、纠错和版本留档',
   },
 ];

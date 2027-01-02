@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const { assertRemoteHttpUrl, fetchRemoteWithTimeout, readResponseText } = require('../../utils/secureHttp.cjs');
 
 const allowedHost = 'www.ccgp.gov.cn';
-const userAgent = 'Mozilla/5.0 (compatible; OpenBidKit/0.8; user-initiated local opportunity monitor)';
+const userAgent = 'Mozilla/5.0 (compatible; YuduBid/0.8; user-initiated local opportunity monitor)';
 const definitions = {
   'ccgp-central-correction': { noticeType: '更正/补遗', announcementStage: 'correction' },
   'ccgp-central-award': { noticeType: '中标/成交', announcementStage: 'result' },

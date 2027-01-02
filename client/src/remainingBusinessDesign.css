@@ -21,8 +21,6 @@
 @container (max-width:900px) {
   :root[data-ui-appearance='modern'] .modern-shell :is(.official-document-workspace,.project-management-workspace,.software-copyright-draft-workspace,.thesis-tutor-result-body.has-result,.modern-history-workspace,.modern-presales-projects-layout) { grid-template-columns:minmax(0,1fr); }
   :root[data-ui-appearance='modern'] .modern-shell :is(.modern-history-projects,.modern-presales-project-list) { max-height:240px; overflow:auto; }
-  :root[data-ui-appearance='modern'] .modern-shell .modern-grant-journey { display:flex; overflow:auto; }
-  :root[data-ui-appearance='modern'] .modern-shell .modern-grant-journey button { flex:0 0 180px; }
 }
 @container (max-width:600px) {
   :root[data-ui-appearance='modern'] .modern-shell :is(.official-document-input-grid,.grant-application-profile-grid,.modern-presales-editor-fields,.software-copyright-fields,.project-management-profile-grid) { grid-template-columns:minmax(0,1fr); }

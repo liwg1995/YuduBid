@@ -56,6 +56,29 @@ function createFactorySopTemplates({ app }) {
   function copy({ id }) { const source=get(id);const nextId='custom-'+randomUUID();const draft=clone(source.draft);draft.workflow.id=nextId;draft.workflow.name+=' · 我的副本';draft.workflow.name=draft.workflow.name.slice(0,80);draft.workflow.version=0;ordered(draft.workflow).forEach((node,index)=>{node.position={x:40+(index%3)*250,y:40+Math.floor(index/3)*140};});draft.workflow.owner='personal';draft.workflow.status='draft';write({id:nextId,baseId:source.baseId,revision:0,draft,versions:[],updatedAt:new Date().toISOString()});return nextId; }
   function save({ id, expectedRevision, draft }) {const value=read(id);if(value.revision!==expectedRevision)throw Error('标准流程已在其他窗口修改，请重新加载后保存。');const next=clone(draft);next.workflow.id=id;validate(next,baseline.workflows.find(item=>item.id===value.baseId));value.draft=next;value.revision++;value.updatedAt=new Date().toISOString();write(value);return value;}
   function publish({ id, expectedRevision }) {const value=read(id);if(value.revision!==expectedRevision)throw Error('标准流程已变化，请重新加载。');validate(value.draft,baseline.workflows.find(item=>item.id===value.baseId),true);const inspected=require('./factorySubSop.cjs').freezeSubSops({workflow:value.draft.workflow,roles:value.draft.roles},resolve);for(const node of value.draft.workflow.nodes)if(node.type==='sop')node.subflow.name=inspected.workflow.nodes.find(item=>item.id===node.id).subflow.name;const version=(value.versions.at(-1)?.version||0)+1;const workflow={...clone(value.draft.workflow),version,status:'published',revision:value.revision};value.versions.push({version,publishedAt:new Date().toISOString(),workflow,roles:clone(value.draft.roles)});value.revision++;write(value);return get(id);}
-  return {get,list,resolve,snapshot:(id,version)=>require('./factorySubSop.cjs').freezeSubSops(resolve(id,version),resolve),copy,save,publish};
+  function remove(payload) {
+    const id = payload?.id;
+    if (baseline.workflows.some(item => item.id === id)) throw Error('内置流程模板不能删除。');
+    if (typeof id !== 'string' || !/^custom-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/.test(id)) throw Error('个人流程模板编号无效。');
+    const target = file(id);
+    if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isFile()) throw Error('个人流程模板不存在或已删除，请刷新列表。');
+    const record = read(id);
+    if (record.id !== id || record.builtin || record.draft?.workflow?.id !== id) throw Error('个人流程模板信息不一致，无法删除。');
+
+    // Existing tasks freeze their entire workflow tree. Templates resolve children by ID and version when starting a new task.
+    const usesTemplate = workflow => workflow?.nodes.some(node => node.type === 'sop' && node.subflow?.workflowId === id);
+    for (const owner of list()) {
+      if (owner.id === id) continue;
+      if (usesTemplate(owner.draft.workflow)) {
+        throw Error('「' + owner.draft.workflow.name + '」的草稿仍在引用这个子流程，请先移除引用并保存。');
+      }
+      const version = owner.versions.find(item => usesTemplate(item.workflow));
+      if (version) throw Error('「' + version.workflow.name + '」的已发布版本 v' + version.version + ' 仍在引用这个子流程，无法删除。');
+    }
+    const schedule = require('./factorySchedules.cjs').findSopSchedule(app, id);
+    if (schedule) throw Error('定时任务「' + schedule.name + '」仍在使用这个流程，请先更换任务模板或删除定时任务。');
+    fs.unlinkSync(target);
+  }
+  return {get,list,resolve,snapshot:(id,version)=>require('./factorySubSop.cjs').freezeSubSops(resolve(id,version),resolve),copy,save,publish,remove};
 }
 module.exports={createFactorySopTemplates,ordered,validate};

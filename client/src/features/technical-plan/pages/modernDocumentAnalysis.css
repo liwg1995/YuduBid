@@ -74,8 +74,36 @@
 .modern-document-replace-hint { margin: 0 0 16px; color: var(--yb-text-soft); font-size: 12px; line-height: 20px; }
 .modern-document-import-status { flex: 0 0 auto; margin: 0; border-bottom: 1px solid var(--yb-border); padding: 12px 24px; color: var(--yb-text-soft); background: var(--yb-control-bg); font-size: 14px; line-height: 22px; }
 .modern-document-workspace :is(button, input, select, summary):focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 2px; }
-@media (max-width: 880px) {
+.modern-workflow-stage:has(> .modern-document-workspace) { container: bid-import / inline-size; }
+@container bid-import (max-width: 780px) {
+  .modern-document-workspace { grid-template-columns: minmax(240px, 40%) minmax(0, 1fr); gap: 12px; }
+  .modern-document-preview > header, .modern-document-preview-body { padding: 14px; }
+  .modern-document-controls > header h2 { font-size: 18px; }
+}
+@container bid-import (max-width: 588px) {
   .modern-document-workspace { height: 100%; overflow: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content minmax(400px, 1fr); }
   .modern-document-controls { overflow: visible; }
   .modern-document-preview { min-height: 400px; }
 }
+
+.modern-shell .modern-document-source:not(.is-imported) {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--yb-indicator-accent) 44%, var(--yb-border));
+  background: color-mix(in srgb, var(--yb-indicator-accent-bg) 24%, var(--yb-surface));
+}
+.modern-shell .modern-document-source-top > strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: var(--yb-indicator-warning);
+  background: var(--yb-indicator-warning-bg);
+  font-size: 12px;
+}
+.modern-shell .modern-document-source.is-imported .modern-document-source-top > strong {
+  color: var(--yb-indicator-success);
+  background: var(--yb-indicator-success-bg);
+}
+.modern-document-source h3 > svg { vertical-align: -.16em; margin-right: 7px; color: var(--yb-indicator-accent); }
+.modern-shell .modern-document-source.is-imported h3 { font-weight: 600; overflow-wrap: anywhere; }

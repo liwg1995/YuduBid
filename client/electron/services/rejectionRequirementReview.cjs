@@ -541,12 +541,13 @@ async function reviewRequirements({ input, ask, onProgress, normalize, onCheckpo
       if (key === 'complianceMatrix') {
         row.kind = req.kind;
         if (!pendingReason && req.kind === 'mandatory' && !trace?.chapter && !trace?.decision) guardEvidencePhase(row, req, standard, focused.get(req.id));
-        if (!pendingReason && isStarRequirement(req)) {
-          const gap = !check?.records.length && !focused.has(req.id) && starLimitGap(req.quote, records);
+        const star = isStarRequirement(req);
+        if (!pendingReason && (star || (req.kind === 'mandatory' && row.status === 'met'))) {
+          const gap = !check?.records.length && !focused.has(req.id) && starLimitGap(req.quote, records, !star);
           if (gap) {
             row.response = gap;
             row.status = 'partial';
-            row.risk = '★ 条款响应不达标，存在废标风险。';
+            row.risk = star ? '★ 条款响应不达标，存在废标风险。' : '实质性响应数值不符合要求，请复核原文。';
           }
         }
       }

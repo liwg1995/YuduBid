@@ -46,7 +46,7 @@ export default function FactoryGuide({ section, templates, onStart, onTasks, onV
   if (section === 'factory-tasks') return (
     <section className="factory-start">
       <div className="factory-start-heading"><span className="factory-guide-icon"><FileTextIcon /></span>
-        <div><h2>从一份交付文档开始</h2><p>选择要编制的内容，填写交付要求。创建后可以导入资料，再启动生成流程。</p></div>
+        <div><h2>要编制什么文档？</h2><p>选择文档类型，填写交付要求，再导入资料。</p></div>
       </div>
       <div className="factory-start-options">
         {orderFactoryTemplates(templates.filter((template) => template.builtIn)).map((template) => {
@@ -54,14 +54,14 @@ export default function FactoryGuide({ section, templates, onStart, onTasks, onV
           if (!guide) return null;
           return (
             <button type="button" key={template.id} className="factory-start-option" onClick={() => onStart(template)}>
-              <div><small className="factory-phase-label">{factoryPhaseLabels[template.id]}</small><h3>{guide.title}</h3><p>{guide.description}</p>
+              <div><small className="factory-phase-label">{factoryPhaseLabels[template.id]}</small><h3>{guide.title}</h3>
                 <small>准备资料 · {guide.materials}</small></div>
               <span className="factory-start-action">开始编制<ArrowRightIcon /></span>
             </button>
           );
         })}
       </div>
-      <section className="factory-start-journey"><h3>创建后如何推进</h3><FactoryJourney /></section>
+      <details className="factory-start-journey"><summary>查看完整交付流程</summary><FactoryJourney /></details>
     </section>
   );
 

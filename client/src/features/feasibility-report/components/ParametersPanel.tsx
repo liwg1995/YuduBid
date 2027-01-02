@@ -22,6 +22,7 @@ export default function ParametersPanel({ projectId, state, disabled = false, on
   const task = submittedTask && state.parametersTask?.task_id !== submittedTask.task_id ? submittedTask : state.parametersTask;
   const running = isTaskRunning(task); const locked = disabled || running || Boolean(busy);
   const dirty = editing && draft !== state.keyParametersMarkdown;
+  const hasResult = Boolean(state.keyParametersMarkdown.trim());
   const hasInputs = Boolean(state.analysisMarkdown.trim() && state.outlineData?.outline.length);
   useEffect(() => { if (!editing) setDraft(state.keyParametersMarkdown); }, [editing, state.keyParametersMarkdown]);
   useEffect(() => { if (submittedTask && state.parametersTask?.task_id === submittedTask.task_id) setSubmittedTask(undefined); }, [submittedTask, state.parametersTask]);
@@ -34,7 +35,7 @@ export default function ParametersPanel({ projectId, state, disabled = false, on
   const generate = async () => {
     if (!hasInputs || !begin('generate')) return;
     try {
-      if ((dirty || state.keyParametersMarkdown.trim()) && !await confirm({ title: '重新生成关键参数', description: `${dirty ? '这次未保存的修改将被放弃。' : ''}新参数保存成功后会替换原口径，并清空已有正文和相关生成缓存；报告目录保留。`, confirmLabel: '确认重新生成' })) return;
+      if ((dirty || state.keyParametersMarkdown.trim()) && !await confirm({ title: '重新生成关键参数', description: `${dirty ? '这次未保存的修改将被放弃。' : ''}新参数保存成功后会替换原口径，并清空已有正文和相关生成缓存；报告目录保留。`, confirmLabel: '确认重新生成', danger: true })) return;
       const bridge = window.yibiao?.feasibilityReport; if (!bridge) throw new Error('可研报告本地服务尚未就绪');
       setSubmittedTask(await bridge.startParameters({ projectId }));
       setEditing(false); showToast('关键参数生成已在后台启动', 'info');
@@ -46,7 +47,7 @@ export default function ParametersPanel({ projectId, state, disabled = false, on
     if (!draft.trim()) { setError('关键参数不能为空，请填写后保存。'); focusEditor(); return; }
     if (!begin('save')) return;
     try {
-      if (!await confirm({ title: '保存关键参数', description: '保存后，已有正文和相关生成缓存将被清空，需要按新口径重新生成。报告目录和分析底稿保留。', confirmLabel: '保存并清空正文' })) return;
+      if (!await confirm({ title: '保存关键参数', description: '保存后，已有正文和相关生成缓存将被清空，需要按新口径重新生成。报告目录和分析底稿保留。', confirmLabel: '保存并清空正文', danger: true })) return;
       const bridge = window.yibiao?.feasibilityReport; if (!bridge) throw new Error('可研报告本地服务尚未就绪');
       onStateChange(await bridge.saveKeyParameters({ projectId, markdown: draft }));
       setEditing(false); showToast('关键参数已保存，请按新口径生成正文', 'success'); focusEditButton();
@@ -62,10 +63,30 @@ export default function ParametersPanel({ projectId, state, disabled = false, on
     } finally { busyRef.current = false; }
   };
   const content = editing ? draft : state.keyParametersMarkdown;
+  const status = busy === 'save' ? '保存中' : editing ? dirty ? '未保存修改' : '编辑中' : hasResult ? '已保存参数' : '尚未生成';
   return <div className="feasibility-analysis-panel feasibility-parameters-panel" ref={rootRef}>
-    <div className="feasibility-analysis-actions"><span>{hasInputs ? '基于已保存的分析与目录统一全文口径' : '请先完成资料分析和报告目录'}</span><button type="button" className={editing ? 'secondary-action' : 'primary-action'} disabled={locked || !hasInputs} onClick={() => void generate()}>{busy === 'generate' ? '正在启动…' : running ? '生成中…' : task?.status === 'error' ? '重试生成关键参数' : state.keyParametersMarkdown.trim() ? '重新生成参数' : '生成关键参数'}</button></div>
     {error && <div className="feasibility-operation-error" role="alert">{error}</div>}
-    {!editing && (task?.status === 'success' ? <details className="feasibility-parameters-completed-task"><summary>上次参数任务已完成 · 查看过程</summary><ol>{task.logs.slice(-7).map((log, index) => <li key={index}>{log}</li>)}</ol></details> : <AnalysisTaskFeedback task={task} subject="关键参数生成" hasResult={Boolean(state.keyParametersMarkdown.trim())} />)}
-    <FeasibilityMarkdownWorkspace title="关键参数" content={content} editing={editing} disabled={locked} status={busy === 'save' ? '保存中' : editing ? dirty ? '未保存修改' : '编辑中' : state.keyParametersMarkdown.trim() ? '已保存参数' : '尚未生成'} note={editing ? '保存参数会清空正文，目录保留' : '核对投资、周期、规模及待确认信息'} onChange={value => { setDraft(value); if (value.trim()) setError(current => current === '关键参数不能为空，请填写后保存。' ? '' : current); }} empty={<div className="feasibility-pane-empty"><strong>{running ? '正在整理关键参数' : task?.status === 'error' ? '本次参数生成未完成' : '尚未生成关键参数'}</strong><p>{running ? '任务在后台执行，完成后会显示统一口径。' : !hasInputs ? '请先完成资料分析和报告目录。' : task?.status === 'error' ? '请查看失败原因，调整后重试生成。' : '生成后核对建设规模、投资、周期和效益指标。'}</p></div>} actions={editing ? <><button type="button" className="secondary-action" disabled={locked} onClick={() => void cancel()}>取消编辑</button><button type="button" className="primary-action" disabled={locked || !dirty} onClick={() => void save()}>{busy === 'save' ? '保存中…' : '保存参数'}</button></> : <button data-parameters-edit type="button" className="secondary-action" disabled={locked || !state.keyParametersMarkdown.trim()} onClick={() => { setDraft(state.keyParametersMarkdown); setEditing(true); setError(''); focusEditor(); }}>编辑参数</button>} />
+    {!editing && <AnalysisTaskFeedback task={task} subject="关键参数生成" hasResult={hasResult} />}
+    <FeasibilityMarkdownWorkspace title="关键参数" content={content} editing={editing} disabled={locked} status={status}
+      statusTone={busy === 'save' ? 'accent' : editing ? dirty ? 'warning' : 'accent' : hasResult ? 'success' : 'neutral'}
+      note={editing ? '保存后将清空正文，保留目录' : '核对投资、周期、规模及待确认信息'}
+      onChange={value => {
+        setDraft(value);
+        if (value.trim()) setError(current => current === '关键参数不能为空，请填写后保存。' ? '' : current);
+      }}
+      empty={<div className="feasibility-pane-empty">
+        <strong>{running ? '正在整理关键参数' : task?.status === 'error' ? '本次参数生成未完成' : '统一报告中的投资、规模与周期'}</strong>
+        <p>{hasInputs ? '根据分析底稿和报告目录整理全文参数。' : '请先完成资料分析和报告目录。'}</p>
+      </div>}
+      generate={<button type="button" className={hasResult ? 'secondary-action' : 'primary-action'}
+        disabled={locked || !hasInputs} onClick={() => void generate()}>
+        {busy === 'generate' ? '正在启动…' : running ? '生成中…' : task?.status === 'error' ? '重试生成关键参数' : hasResult ? '重新生成参数' : '生成关键参数'}
+      </button>}
+      actions={editing ? <>
+        <button type="button" className="secondary-action" disabled={locked} onClick={() => void cancel()}>取消编辑</button>
+        <button type="button" className="primary-action" disabled={locked || !dirty} onClick={() => void save()}>{busy === 'save' ? '保存中…' : '保存参数'}</button>
+      </> : <button data-parameters-edit type="button" className="secondary-action" disabled={locked || !hasResult}
+        onClick={() => { setDraft(state.keyParametersMarkdown); setEditing(true); setError(''); focusEditor(); }}>编辑参数</button>}
+    />
   </div>;
 }

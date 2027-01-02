@@ -30,3 +30,17 @@
 .modern-template-empty button { border:1px solid var(--day-primary, #9185db); border-radius:5px; padding:7px 10px; color:var(--day-on-primary, #fff); background:var(--day-primary, #7063bf); cursor:pointer; }
 @container (max-width:780px) { .modern-template-layout { grid-template-columns:200px minmax(0,1fr); } .modern-template-preview-body { padding:10px; } }
 @container (max-width:580px) { .modern-template-library { overflow:auto; } .modern-template-head { align-items:flex-start; flex-direction:column; } .modern-template-layout { display:flex; flex-direction:column; min-height:700px; } .modern-template-list { min-height:230px; max-height:300px; } .modern-template-preview { min-height:380px; } }
+
+.modern-shell .modern-template-head button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.modern-shell .modern-template-head > div:last-child { flex-shrink: 0; max-width: 100%; flex-wrap: wrap; }
+.modern-shell .modern-template-head button:not(:last-child):hover:enabled {
+  color: var(--yb-indicator-accent);
+  border-color: currentColor;
+  background: var(--yb-indicator-accent-bg);
+}

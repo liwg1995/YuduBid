@@ -55,7 +55,7 @@
 .modern-opportunity-page .opportunity-list-row.is-batch, .modern-opportunity-page .opportunity-list-item { border-bottom-color:var(--modern-divider, #34445a); background:var(--modern-panel, #19283b); }
 .modern-opportunity-page .opportunity-list-item { gap:6px; padding:10px 11px; transition:background .16s ease,box-shadow .16s ease; }
 .modern-opportunity-page .opportunity-list-item:hover { background:var(--modern-hover, #24344a); }
-.modern-opportunity-page .opportunity-list-item.is-selected { background:var(--modern-selected, #2d3452); box-shadow:inset 3px 0 var(--day-glow, #a99bf0); }
+.modern-opportunity-page .opportunity-list-item.is-selected { background:var(--modern-selected, #2d3452); }
 .modern-opportunity-page .opportunity-item-top { grid-template-columns:30px minmax(0,1fr); gap:8px; }
 .modern-opportunity-page .opportunity-item-top strong { color:var(--day-text, #e9edfa); font-size:12px; }
 .modern-opportunity-page .opportunity-item-top span { color:var(--modern-secondary, #91a3bb); font-size:12px; }

@@ -1,332 +1,104 @@
-import { requireWordExportSuccess, lastWordExportPercent } from '../../../shared/utils/wordExportFeedback';
-import { useRef, type Dispatch, type SetStateAction } from 'react';
+import { useState } from 'react';
 import type { WordExportProgressEvent } from '../../../shared/types/ipc';
-import type { ToastType } from '../../../shared/ui/ToastProvider';
-import type {
-  ThesisTutorChapter,
-  ThesisTutorCheckItem,
-  ThesisTutorFeedbackItem,
-  ThesisTutorPanel,
-  ThesisTutorProfile,
-  ThesisTutorReference,
-  ThesisTutorState,
-} from '../types';
+import { useAppDialog } from '../../../shared/ui';
+import { unwrapMarkdownDocument } from '../../../shared/utils/markdownDocument.mjs';
+import { isCurrentWordExportEvent, requireWordExportSuccess } from '../../../shared/utils/wordExportFeedback';
+import { auditThesisEvidence } from '../model/thesisTutorEvidenceAudit';
 import {
-  buildChapterExportMarkdown,
-  buildCheckExportMarkdown,
-  buildFeedbackExportMarkdown,
-  buildProfileExportMarkdown,
-  buildReferenceExportMarkdown,
-  feedbackEnabledPanels,
-  panelCopy,
-  referenceEnabledPanels,
-  toMarkdownList,
-  truncateExportText,
-  type ThesisTutorDataPreflight,
-  type ThesisTutorDraftingPreflight,
-  type ThesisTutorPanelCopy,
+  buildChapterExportMarkdown, buildCheckExportMarkdown, buildFeedbackExportMarkdown, buildProfileExportMarkdown, buildReferenceExportMarkdown,
+  panelCopy, panelOrder, toMarkdownList, truncateExportText,
 } from '../model/thesisTutorPageModel';
+import { feedbackEnabledPanels, referenceEnabledPanels } from '../model/thesisTutorWorkspaceOptions';
+import type { ThesisTutorPanel, ThesisTutorState } from '../types';
+import { getPaper, type RunAction } from './useThesisTutorLifecycle';
 
-interface UseThesisTutorOperationsOptions {
-  activePanel: ThesisTutorPanel;
-  panel: ThesisTutorPanelCopy;
-  profile: ThesisTutorProfile;
-  profileLocked: boolean;
-  userInput: string;
-  sourceText: string;
-  draft: string;
-  panelResults: ThesisTutorState['panelResults'];
-  completedPanels: ThesisTutorPanel[];
-  draftingPreflight: ThesisTutorDraftingPreflight;
-  dataPreflight: ThesisTutorDataPreflight;
-  chapters: ThesisTutorChapter[];
-  activeChapterId: string;
-  activeChapter: ThesisTutorChapter | null;
-  references: ThesisTutorReference[];
-  activeReferenceId: string;
-  activeReference: ThesisTutorReference | null;
-  feedbackItems: ThesisTutorFeedbackItem[];
-  activeFeedbackId: string;
-  activeFeedback: ThesisTutorFeedbackItem | null;
-  checkItems: ThesisTutorCheckItem[];
-  activeCheckId: string;
-  activeCheck: ThesisTutorCheckItem | null;
-  setState: Dispatch<SetStateAction<ThesisTutorState | null>>;
-  setDraft: (draft: string) => void;
-  setSourceText: Dispatch<SetStateAction<string>>;
-  setSaving: Dispatch<SetStateAction<boolean>>;
-  setExportProgress: Dispatch<SetStateAction<WordExportProgressEvent | null>>;
-  syncWorkspaces: (state: ThesisTutorState) => void;
-  startOperationProgress: (message: string) => string;
-  finishOperationProgress: (requestId: string, message: string, phase?: WordExportProgressEvent['phase']) => void;
-  showToast: (message: string, type?: ToastType) => number;
+export const evidencePanels = new Set<ThesisTutorPanel>(['literature', 'drafting', 'writing', 'review', 'format']);
+
+function wordOutline(state: ThesisTutorState, panel: ThesisTutorPanel, report: boolean) {
+  const { sourceText, profile, chapters, activeChapterId, references, feedbackItems, checkItems, panelResults } = state;
+  const { input, draft, chapter } = getPaper(state, panel);
+  const document = {
+    id: `thesis-result-${panel}`, title: chapter?.title || panelCopy[panel].resultTitle, description: panelCopy[panel].resultHelp,
+    content: unwrapMarkdownDocument(draft), hideTitle: !report,
+  };
+  if (!report) return [document];
+  const outline = [
+    { id: 'thesis-profile', title: '论文档案与本次任务', description: '', content: buildProfileExportMarkdown(profile, panel, input, sourceText) },
+    document,
+  ];
+  const add = (id: string, title: string, content: string) => {
+    if (content) outline.push({ id: `thesis-${id}`, title, description: '', content });
+  };
+  const summaries = panelOrder.filter(p => p !== panel && panelResults[p]?.content.trim())
+    .map(p => `**${panelCopy[p].label}**　${truncateExportText(unwrapMarkdownDocument(panelResults[p]!.content), 900)}`);
+  if (summaries.length) add('workflow-results', '其他阶段成果摘要', toMarkdownList(summaries));
+  if (['writing', 'review', 'format'].includes(panel)) add('chapter-workspace', '章节与草稿', buildChapterExportMarkdown(chapters, activeChapterId));
+  if (referenceEnabledPanels.has(panel)) add('reference-workspace', '文献与证据', buildReferenceExportMarkdown(references));
+  if (feedbackEnabledPanels.has(panel)) add('feedback-workspace', '导师反馈', buildFeedbackExportMarkdown(feedbackItems));
+  if (panel === 'format') add('check-workspace', '格式与查重检查清单', buildCheckExportMarkdown(checkItems));
+  return outline;
 }
 
-export function useThesisTutorOperations({
-  activePanel,
-  panel,
-  profile,
-  profileLocked,
-  userInput,
-  sourceText,
-  draft,
-  panelResults,
-  completedPanels,
-  draftingPreflight,
-  dataPreflight,
-  chapters,
-  activeChapterId,
-  activeChapter,
-  references,
-  activeReferenceId,
-  activeReference,
-  feedbackItems,
-  activeFeedbackId,
-  activeFeedback,
-  checkItems,
-  activeCheckId,
-  activeCheck,
-  setState,
-  setDraft,
-  setSourceText,
-  setSaving,
-  setExportProgress,
-  syncWorkspaces,
-  startOperationProgress,
-  finishOperationProgress,
-  showToast,
-}: UseThesisTutorOperationsOptions) {
-  const exportLock = useRef(false);
+export function useThesisTutorOperations(run: RunAction, panel: ThesisTutorPanel, reset: (stage: ThesisTutorPanel) => void) {
+  const { confirm } = useAppDialog();
+  const [progress, setProgress] = useState<WordExportProgressEvent>();
 
-  async function saveProfile() {
-    if (!window.yibiao?.thesisTutor) return;
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao.thesisTutor.saveProfile(profile);
-      setState(nextState);
-      syncWorkspaces(nextState);
-      showToast('论文档案已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存论文档案失败', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function toggleProfileLock() {
-    if (!window.yibiao?.thesisTutor) return;
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao.thesisTutor.saveProfileLock({ locked: !profileLocked });
-      setState(nextState);
-      showToast(!profileLocked ? '论文档案已锁定' : '论文档案已解锁', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '切换档案锁定失败', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function generate() {
-    if (!window.yibiao?.thesisTutor) {
-      showToast('当前环境未注入论文导师服务', 'error');
-      return false;
-    }
-    if (activePanel === 'drafting' && draftingPreflight.tone !== 'ready') {
-      showToast(`${draftingPreflight.mode}：生成结果会标注需补充或待核验内容`, 'info');
-    }
-    if (activePanel === 'data' && dataPreflight.tone !== 'ready') {
-      showToast(`${dataPreflight.recommendation}：暂不生成确定性统计结论`, 'info');
-    }
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao.thesisTutor.generate({
-        panel: activePanel,
-        profile,
-        userInput,
-        sourceText,
-        chapters,
-        activeChapterId: activeChapter?.id || activeChapterId,
-        references,
-        activeReferenceId: activeReference?.id || activeReferenceId,
-        feedbackItems,
-        activeFeedbackId: activeFeedback?.id || activeFeedbackId,
-        checkItems,
-        activeCheckId: activeCheck?.id || activeCheckId,
-      });
-      setState(nextState);
-      setDraft(nextState.draft || nextState.latestResult || '');
-      syncWorkspaces(nextState);
-      showToast(`${panel.label}已生成`, 'success');
-      return true;
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '论文导师生成失败', 'error');
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveDraft() {
-    if (!window.yibiao?.thesisTutor) return;
-    try {
-      setSaving(true);
-      const nextState = await window.yibiao.thesisTutor.saveDraft({
-        panel: activePanel,
-        draft,
-        sourceText,
-        userInput,
-        chapters,
-        activeChapterId: activeChapter?.id || activeChapterId,
-        references,
-        activeReferenceId: activeReference?.id || activeReferenceId,
-        feedbackItems,
-        activeFeedbackId: activeFeedback?.id || activeFeedbackId,
-        checkItems,
-        activeCheckId: activeCheck?.id || activeCheckId,
-      });
-      setState(nextState);
-      syncWorkspaces(nextState);
-      showToast('当前结果已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存结果失败', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function importSource() {
-    if (!window.yibiao?.thesisTutor) {
-      showToast('当前环境未注入论文导师服务', 'error');
-      return;
-    }
-    const requestId = startOperationProgress('正在导入并解析论文材料');
-    try {
-      setSaving(true);
-      const importResult = await window.yibiao.thesisTutor.importSource();
-      setState(importResult.state);
-      setSourceText(importResult.state.sourceText || importResult.markdown || '');
-      if (importResult.success) {
-        finishOperationProgress(requestId, importResult.message || '论文材料已导入');
-        showToast(importResult.message || '论文材料已导入', 'success');
-      } else if (importResult.message !== '已取消选择') {
-        finishOperationProgress(requestId, importResult.message || '导入论文材料失败', 'error');
-        showToast(importResult.message || '导入论文材料失败', 'info');
-      } else {
-        finishOperationProgress(requestId, '已取消导入', 'canceled');
+  function word(report: boolean) {
+    return run('导出 Word', async (_, current) => {
+      const { draft } = getPaper(current, panel);
+      if (!draft.trim()) throw new Error('请先填写工作稿');
+      if (evidencePanels.has(panel)) {
+        const audit = auditThesisEvidence(unwrapMarkdownDocument(draft), current.references);
+        const warning = audit.items.length ? `有 ${audit.items.length} 个证据编号需要核对。` :
+          (panel === 'writing' || panel === 'drafting') && !audit.markerCount ? '工作稿还没有标注证据编号。' : '';
+        if (warning && !await confirm({ title: '导出前请核对引用', description: `${warning}请在正式提交前核验文献与原文位置。`,
+          cancelLabel: '返回核对', confirmLabel: '继续导出' })) return null;
       }
-    } catch (error) {
-      finishOperationProgress(requestId, error instanceof Error ? error.message : '导入论文材料失败', 'error');
-      showToast(error instanceof Error ? error.message : '导入论文材料失败', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function buildWordExportOutline() {
-    const outline = [
-      {
-        id: 'thesis-profile',
-        title: '论文档案与本次任务',
-        description: '导出时带入的论文基础档案、本次需求和材料摘要。',
-        content: buildProfileExportMarkdown(profile, activePanel, userInput, sourceText),
-      },
-      {
-        id: `thesis-result-${activePanel}`,
-        title: panel.resultTitle,
-        description: panel.resultHelp,
-        content: draft,
-      },
-    ];
-
-    const completedResultSummary = completedPanels
-      .filter((item) => item !== activePanel)
-      .map((item) => {
-        const itemResult = panelResults[item];
-        return itemResult?.content
-          ? `**${panelCopy[item].label}**：${truncateExportText(itemResult.content, 900)}`
-          : '';
-      })
-      .filter(Boolean);
-    if (completedResultSummary.length) {
-      outline.push({
-        id: 'thesis-workflow-results',
-        title: '已沉淀阶段成果',
-        description: '来自其他论文导师模块的阶段成果摘要。',
-        content: toMarkdownList(completedResultSummary),
-      });
-    }
-
-    const chapterMarkdown = buildChapterExportMarkdown(chapters, activeChapter?.id || activeChapterId);
-    if (chapterMarkdown && ['writing', 'review', 'format'].includes(activePanel)) {
-      outline.push({ id: 'thesis-chapter-workspace', title: '章节工作区', description: '当前论文目录、章节目标、章节材料和已保存草稿。', content: chapterMarkdown });
-    }
-    const referenceMarkdown = buildReferenceExportMarkdown(references);
-    if (referenceMarkdown && referenceEnabledPanels.has(activePanel)) {
-      outline.push({ id: 'thesis-reference-workspace', title: '文献与证据链', description: '导出当前工作区中已整理的真实文献、政策、案例、数据或原文摘录。', content: referenceMarkdown });
-    }
-    const feedbackMarkdown = buildFeedbackExportMarkdown(feedbackItems);
-    if (feedbackMarkdown && feedbackEnabledPanels.has(activePanel)) {
-      outline.push({ id: 'thesis-feedback-workspace', title: '导师反馈闭环', description: '导出导师意见、处理方案、优先级和修改记录。', content: feedbackMarkdown });
-    }
-    const checkMarkdown = buildCheckExportMarkdown(checkItems);
-    if (checkMarkdown && activePanel === 'format') {
-      outline.push({ id: 'thesis-check-workspace', title: '格式与查重检查清单', description: '导出格式、引用、重复表达、AI 味和逻辑检查项。', content: checkMarkdown });
-    }
-    return outline;
-  }
-
-  async function exportWord() {
-    if (exportLock.current) return;
-    if (!draft.trim()) {
-      showToast('请先生成或填写结果内容', 'info');
-      return;
-    }
-    if (!window.yibiao?.export) {
-      showToast('当前环境未注入导出服务', 'error');
-      return;
-    }
-    const requestId = `thesis-tutor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const title = profile.title ? `${profile.title}-${panel.label}` : `论文导师-${panel.label}`;
-    exportLock.current = true;
-    try {
-      setExportProgress({ requestId, phase: 'running', progress: 1, message: '正在准备导出 Word' });
-      const exportResult = await window.yibiao.export.exportWord({
-        requestId,
-        project_name: title,
-        document_profile: 'official-document',
-        outline: buildWordExportOutline(),
-      });
-      if (exportResult.canceled) {
-        setExportProgress({ requestId, phase: 'canceled', progress: 0, message: '已取消导出' });
-        return;
+      const requestId = `thesis-tutor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const service = window.yibiao!.export;
+      const stop = service.onWordExportProgress(event => { if (isCurrentWordExportEvent(event, requestId)) setProgress(event); });
+      try {
+        setProgress({ requestId, phase: 'running', progress: 1, message: '正在准备导出 Word' });
+        const result = await service.exportWord({
+          requestId,
+          project_name: `${current.profile.title || '论文导师'}-${panelCopy[panel].label}${report ? '-报告' : ''}`,
+          document_profile: 'official-document',
+          outline: wordOutline(current, panel, report),
+        });
+        if (result.canceled) return null;
+        requireWordExportSuccess(result);
+      } finally {
+        stop();
+        setProgress(undefined);
       }
-      requireWordExportSuccess(exportResult);
-      setExportProgress({ requestId, phase: 'success', progress: 100, message: exportResult.message || '论文导师结果已导出 Word' });
-      showToast(exportResult.message || '论文导师结果已导出 Word', 'success');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '导出 Word 失败';
-      showToast(message, 'error');
-      setExportProgress(previous => ({ requestId, phase: 'error', progress: lastWordExportPercent(previous?.requestId === requestId ? previous.progress : 0), message }));
-    } finally { exportLock.current = false; }
+    }, 'Word 文档已导出');
   }
-
-  async function copyResult() {
-    try {
-      await navigator.clipboard.writeText(draft);
-      showToast('论文导师结果已复制', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '复制失败', 'error');
-    }
+  function backup(zip: boolean) {
+    return run('导出论文', async api => {
+      const result = zip ? await api.exportProjectPackage() : await api.exportWorkspace();
+      if (result.canceled) return null;
+      if (!result.success) throw new Error(result.message || '导出失败');
+    }, zip ? '论文项目包已导出' : '论文备份已导出');
   }
-
-  return {
-    saveProfile,
-    toggleProfileLock,
-    generate,
-    saveDraft,
-    importSource,
-    exportWord,
-    copyResult,
-  };
+  async function replace(clear: boolean) {
+    const approved = await confirm(clear ? {
+      title: '清空论文工作区？', description: '将清空论文档案、所有阶段的工作稿、参考材料、资料库和历史版本。请先导出备份。',
+      confirmLabel: '清空论文', danger: true, cardClassName: 'thesis-tutor-clear-card',
+    } : {
+      title: '导入论文备份或项目包？', description: '选择 JSON 或 ZIP 文件后，会替换本机的论文档案、工作稿和资料库。请先备份当前论文。',
+      confirmLabel: '选择文件', danger: true,
+    });
+    if (!approved) return;
+    let next: ThesisTutorPanel = 'diagnosis';
+    const ok = await run(clear ? '清空论文' : '导入论文', async api => {
+      if (clear) return (await api.clear()).state;
+      const result = await api.importWorkspace();
+      if (result.canceled) return null;
+      if (!result.success) throw new Error(result.message || '导入失败');
+      next = result.state.activePanel;
+      return result.state;
+    }, clear ? '论文工作区已清空' : '论文已导入');
+    if (ok) reset(next);
+  }
+  return { progress, word, backup, replace };
 }

@@ -1,7 +1,18 @@
 module.exports=async function verify({button,evaluate,uiWait,send,delay,fs,path,shots,workspace,assert}){
  async function input(value){await evaluate('(()=>{const el=document.querySelector("textarea[aria-label=对话成果意见]");Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event("input",{bubbles:true}));})()');}
  async function confirm(label){await uiWait('document.querySelector(".app-action-dialog-card")');await evaluate('Array.from(document.querySelectorAll(".app-action-dialog-card button")).find(b=>b.textContent.trim()==='+JSON.stringify(label)+').click()');}
- async function tab(label){if(!await evaluate('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.replaceAll("›","").trim()==='+JSON.stringify(label)+')'))await evaluate('document.querySelector(".modern-navigation-toggle").click()');await uiWait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.replaceAll("›","").trim()==='+JSON.stringify(label)+')');await evaluate('Array.from(document.querySelectorAll("button")).find(b=>b.textContent.replaceAll("›","").trim()==='+JSON.stringify(label)+').click()');}
+ async function tab(label) {
+   const entry = 'Array.from(document.querySelectorAll("button")).find(b=>b.textContent.replaceAll("›","").trim()==='+JSON.stringify(label)+' && b.getClientRects().length)';
+   if (!await evaluate('Boolean('+entry+')')) await evaluate('document.querySelector(".modern-navigation-toggle").click()');
+   await uiWait(entry);
+   await evaluate(entry+'.click()');
+   const group = { '待我复核': '对话复核', '交付档案': '对话产出' }[label];
+   if (!group) return;
+   const choice = '[...document.querySelectorAll(".factory-delivery-toolbar nav button")].find(b=>b.textContent.startsWith('+JSON.stringify(group)+'))';
+   await uiWait(choice);
+   await evaluate(choice+'.click()');
+   await uiWait(choice+'?.getAttribute("aria-pressed")==="true"');
+ }
  async function row(expectOpinion=true){await uiWait('Array.from(document.querySelectorAll(".factory-conversation-delivery-row")).some(b=>b.dataset.conversationId==='+JSON.stringify(workspace.conversationId)+')');await evaluate('Array.from(document.querySelectorAll(".factory-conversation-delivery-row")).find(b=>b.dataset.conversationId==='+JSON.stringify(workspace.conversationId)+').click()');await uiWait('document.querySelector(".factory-conversation-delivery-detail")');if(expectOpinion)await uiWait('document.querySelector("textarea[aria-label=对话成果意见]")');}
  fs.writeFileSync(path.join(workspace.root,'requirement.md'),'# 宝宝需求规格\n\n## 记录奶量\n\nREQ-01 每天记录奶量、尿布与成长。\n','utf8');
  fs.writeFileSync(path.join(workspace.root,'design.md'),'# 软件设计\n\n记录表与统计视图。\n','utf8');

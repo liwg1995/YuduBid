@@ -12,19 +12,19 @@ function registerThesisTutorIpc({ thesisTutorService }) {
   ipcMain.handle('thesis-tutor:save-checks', (_event, payload) => thesisTutorService.saveChecks(payload));
   ipcMain.handle('thesis-tutor:save-history', (_event, payload) => thesisTutorService.saveHistory(payload));
   ipcMain.handle('thesis-tutor:save-profile-lock', (_event, payload) => thesisTutorService.saveProfileLock(payload));
-  ipcMain.handle('thesis-tutor:generate', (event, payload) => {
-    thesisTutorService.subscribe(event.sender);
-    return thesisTutorService.generate(payload);
-  });
+  ipcMain.handle('thesis-tutor:generate', (_event, payload) => thesisTutorService.generate(payload));
+  ipcMain.handle('thesis-tutor:save-edits', (event, edits) => thesisTutorService.saveEdits(edits, event.sender));
   ipcMain.handle('thesis-tutor:save-draft', (_event, payload) => thesisTutorService.saveDraft(payload));
-  ipcMain.handle('thesis-tutor:import-source', () => thesisTutorService.importSource());
+  ipcMain.handle('thesis-tutor:import-source', (_event, preview) => thesisTutorService.importSource(preview));
   ipcMain.handle('thesis-tutor:export-workspace', () => thesisTutorService.exportWorkspace());
   ipcMain.handle('thesis-tutor:export-project-package', () => thesisTutorService.exportProjectPackage());
   ipcMain.handle('thesis-tutor:import-workspace', () => thesisTutorService.importWorkspace());
   ipcMain.handle('thesis-tutor:clear', () => thesisTutorService.clear());
-  ipcMain.on('thesis-tutor:subscribe', (event) => {
-    thesisTutorService.subscribe(event.sender);
+  ipcMain.on('thesis-tutor:subscribe', (event, replay) => {
+    try { thesisTutorService.subscribe(event.sender, replay); }
+    catch (error) { console.warn('[thesis-tutor] 读取初始工作区失败', error.message); }
   });
+  ipcMain.on('thesis-tutor:unsubscribe', event => thesisTutorService.unsubscribe(event.sender));
 }
 
 module.exports = {

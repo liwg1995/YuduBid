@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState,type KeyboardEvent,type RefObject} from 'react';
+import {useEffect,useId,useMemo,useRef,useState,type KeyboardEvent,type RefObject} from 'react';
 import type {FactoryConversationReference as Reference} from '../../shared/types/factoryConversations';
 import { factoryDisplayName, factoryReferenceDescription } from './factoryDisplayName';
 const kinds:Record<string,string>={skill:'技能',role:'角色',sop:'流程',requirement:'需求',repository:'仓库'};
@@ -9,14 +9,29 @@ export function useFactoryMentions({text,onText,onPick,selected,scope}:{text:str
  function close(){if(token)dismissed.current=token.start+':'+token.query;setToken(undefined);}
  useEffect(()=>{setToken(undefined);dismissed.current='';},[scope]);
  useEffect(()=>{if(token&&text.slice(token.start,token.end)!=='@'+token.query)setToken(undefined);},[text,token]);
- useEffect(()=>{if(!token)return;let disposed=false;setLoading(true);setError('');setKind('all');void window.yibiao!.factory.conversationReferenceCatalog().then(next=>{if(!disposed)setItems(next);}).catch(error=>{if(!disposed)setError(String(error));}).finally(()=>{if(!disposed)setLoading(false);});return()=>{disposed=true;};},[Boolean(token)]);
+ useEffect(()=>{if(!token)return;let disposed=false;setItems([]);setLoading(true);setError('');setKind('all');void window.yibiao!.factory.conversationReferenceCatalog().then(next=>{if(!disposed)setItems(next);}).catch(error=>{if(!disposed)setError(String(error));}).finally(()=>{if(!disposed)setLoading(false);});return()=>{disposed=true;};},[Boolean(token)]);
  useEffect(()=>{if(!token)return;function outside(event:PointerEvent){if(!(event.target instanceof Element)||!event.target.closest('.factory-chat-composer'))close();}document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside);},[token]);
- const query=token?.query.toLocaleLowerCase()||'',visible=items.filter(item=>(kind==='all'||item.kind===kind)&&(item.name+' '+factoryDisplayName(item.name)+' '+(item.description||'')+' '+factoryReferenceDescription(item)+' '+(kinds[item.kind]||'')).toLocaleLowerCase().includes(query)).slice(0,50);
+ const query=token?.query.toLocaleLowerCase()||'';
+ const open=Boolean(token);
+ const visible=useMemo(()=>{
+   if (!open) return [];
+   const matches: Reference[]=[];
+   for(const item of items){
+     if(kind!=='all'&&item.kind!==kind)continue;
+     if(query){
+       const description=[item.name,factoryDisplayName(item.name),item.description,factoryReferenceDescription(item),kinds[item.kind]].join(' ');
+       if(!description.toLocaleLowerCase().includes(query))continue;
+     }
+     matches.push(item);
+     if(matches.length===50)break;
+   }
+   return matches;
+ },[open,items,query,kind]);
  useEffect(()=>setIndex(0),[query,kind]);
  const active=Math.min(index,Math.max(0,visible.length-1));
  function pick(item:Reference){if(!token)return;onPick(item);const next=text.slice(0,token.start)+text.slice(token.end),caret=token.start;onText(next);setToken(undefined);dismissed.current='';setTimeout(()=>{input.current?.focus();input.current?.setSelectionRange(caret,caret);},0);}
  function keyDown(event:KeyboardEvent<HTMLTextAreaElement>){if(!token||event.nativeEvent.isComposing||event.nativeEvent.keyCode===229||event.ctrlKey||event.altKey||event.metaKey)return false;if(event.key==='Tab'&&event.shiftKey){close();return false;}if(['ArrowUp','ArrowDown','Enter','Tab','Escape'].includes(event.key)){if(event.key==='Tab'&&!visible.length){close();return false;}event.preventDefault();event.stopPropagation();if(event.key==='Escape')close();else if(event.key==='ArrowUp')setIndex((active+Math.max(1,visible.length)-1)%Math.max(1,visible.length));else if(event.key==='ArrowDown')setIndex((active+1)%Math.max(1,visible.length));else if(visible[active])pick(visible[active]);return true;}return false;}
- return {input,update,keyDown,open:Boolean(token),listId,activeId:token&&visible[active]?listId+'-'+active:undefined,menu:token?<FactoryMentionMenu input={input} listId={listId} items={visible} active={active} setIndex={setIndex} kind={kind} setKind={setKind} loading={loading} error={error} selected={selected} onPick={pick} onClose={close}/>:null};
+ return {input,update,keyDown,open,listId,activeId:token&&visible[active]?listId+'-'+active:undefined,menu:token?<FactoryMentionMenu input={input} listId={listId} items={visible} active={active} setIndex={setIndex} kind={kind} setKind={setKind} loading={loading} error={error} selected={selected} onPick={pick} onClose={close}/>:null};
 }
 function FactoryMentionMenu({input,listId,items,active,setIndex,kind,setKind,loading,error,selected,onPick,onClose}:{input:RefObject<HTMLTextAreaElement|null>;listId:string;items:Reference[];active:number;setIndex:(index:number)=>void;kind:string;setKind:(kind:string)=>void;loading:boolean;error:string;selected:Reference[];onPick:(item:Reference)=>void;onClose:()=>void}){
  const list=useRef<HTMLDivElement>(null);useEffect(()=>{list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});},[active]);

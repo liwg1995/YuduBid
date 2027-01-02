@@ -6,11 +6,12 @@ const { parseDocumentWithConfig, resolveFileParser } = require('./fileService.cj
 const { getThesisTutorDir } = require('../utils/paths.cjs');
 const { lookupDoi } = require('./thesisTutorDoiLookup.cjs');
 const { parseBibliographyFile, selectNewEntries } = require('./thesisTutorBibliography.cjs');
+const { unwrapMarkdownDocument } = require('../../src/shared/utils/markdownDocument.mjs');
 
 const panelDefinitions = {
   diagnosis: {
-    label: '启动诊断',
-    intent: '诊断学位、专业、语种、当前阶段和卡点，给出阶段路径与时间安排。',
+    label: '写作计划',
+    intent: '根据学位、专业、语种、进度和遇到的困难做启动诊断，给出第一步和分阶段的写作计划。',
     assetFiles: ['super-thesis-tutor.md', 'writing-phases.md', 'academic-paper-writing-assistant.md'],
     knowledgeFiles: ['thesis_stages.md', 'faq.md'],
   },
@@ -179,7 +180,7 @@ function normalizeProfile(profile = {}) {
 }
 
 function normalizePanel(value) {
-  return panelDefinitions[value] ? value : 'diagnosis';
+  return panelOrder.includes(value) ? value : 'diagnosis';
 }
 
 const chapterStatusValues = new Set(['not_started', 'writing', 'drafted', 'needs_revision', 'done']);
@@ -208,6 +209,7 @@ function normalizeChapter(item, index = 0) {
     goal: normalizeString(item.goal, 3000),
     material: normalizeString(item.material, 12000),
     advisorFeedback: normalizeString(item.advisorFeedback, 5000),
+    input: typeof item.input === 'string' ? item.input.slice(0, 8000) : undefined,
     draft: String(item.draft || ''),
     updated_at: normalizeString(item.updated_at, 60) || now(),
   };
@@ -534,6 +536,20 @@ function cloneState(state) {
   const activeFeedbackId = resolveActiveFeedbackId(state?.activeFeedbackId, feedbackItems);
   const checkItems = normalizeCheckItems(state?.checkItems);
   const activeCheckId = resolveActiveCheckId(state?.activeCheckId, checkItems);
+  const panelResults = normalizePanelResults(state?.panelResults);
+  // 只有单份工作稿的旧工作区，第一次保存另一阶段前先保留原稿。
+  const panel = normalizePanel(state?.activePanel);
+  const legacy = state?.draft || state?.latestResult;
+  if (!Object.keys(state?.panelResults || {}).length && typeof legacy === 'string' && legacy.trim()) {
+    panelResults[panel] = createPanelResult(panel, '', legacy);
+  }
+  const writing = panelResults.writing;
+  if (writing) {
+    // 旧版不记录章节要求。按正文匹配，切换到空章节时不借用其他章的要求。
+    const text = writing.content.trim();
+    const match = text && chapters.find(item => item.draft.trim() === text);
+    if (match && match.input === undefined) match.input = writing.input;
+  }
   return {
     ...initialState,
     ...state,
@@ -552,7 +568,7 @@ function cloneState(state) {
     checkItems,
     activeCheckId,
     profileLocked: Boolean(state?.profileLocked),
-    panelResults: normalizePanelResults(state?.panelResults),
+    panelResults,
     history: Array.isArray(state?.history) ? state.history.map(normalizeHistoryItem).filter(Boolean).slice(0, 30) : [],
     task: state?.task,
   };
@@ -562,7 +578,7 @@ function normalizePanelResults(value) {
   if (!value || typeof value !== 'object') return {};
   const results = {};
   for (const panel of panelOrder) {
-    const normalized = normalizePanelResult(value[panel]);
+    const normalized = normalizePanelResult(value[panel], panel);
     if (normalized) {
       results[panel] = normalized;
     }
@@ -570,15 +586,15 @@ function normalizePanelResults(value) {
   return results;
 }
 
-function normalizePanelResult(item) {
+function normalizePanelResult(item, panel) {
   if (!item || typeof item !== 'object') return null;
-  const panel = normalizePanel(item.panel);
-  const content = String(item.content || '').trim();
-  if (!content) return null;
+  const content = String(item.content || '');
+  const input = String(item.input || '').slice(0, 8000);
+  if (!content && !input) return null;
   return {
     panel,
     panelLabel: panelDefinitions[panel].label,
-    input: normalizeString(item.input, 1000),
+    input,
     content,
     updated_at: normalizeString(item.updated_at, 60) || now(),
   };
@@ -592,11 +608,12 @@ function normalizeHistoryItem(item) {
   return {
     id: normalizeString(item.id, 80) || `thesis-${Date.now()}`,
     panel,
+    chapterId: panel === 'writing' ? normalizeString(item.chapterId, 120) : undefined,
     panelLabel: panelDefinitions[panel].label,
     title: normalizeString(item.title, 160) || panelDefinitions[panel].label,
     customTitle: normalizeString(item.customTitle, 160),
     important: Boolean(item.important),
-    input: normalizeString(item.input, 1000),
+    input: normalizeString(item.input, 8000),
     content,
     created_at: normalizeString(item.created_at, 60) || now(),
   };
@@ -892,7 +909,7 @@ function buildProjectPackageReadme(state) {
     '## 文件说明',
     '',
     '- `00-论文档案.md`：论文基础档案、学校/导师要求、阶段、数据与材料说明。',
-    '- `01-阶段成果.md`：启动诊断、选题、综述、研究设计、数据实证、自动成稿等模块沉淀结果。',
+    '- `01-阶段成果.md` 包含写作计划、选题与开题、文献综述、研究设计、数据与实证、论文初稿等工作稿。',
     '- `02-章节草稿.md`：章节计划、章节材料、导师要求和已保存草稿。',
     '- `03-文献与证据链.md`：文献、政策、案例、数据和引用核验状态。',
     '- `04-导师反馈.md`：导师反馈、处理方案和修改记录。',
@@ -968,15 +985,16 @@ function recoverInterruptedTask(state) {
   };
 }
 
-function createHistoryItem(panel, input, content) {
+function createHistoryItem(panel, input, content, chapterId) {
   return {
-    id: `thesis-${panel}-${Date.now()}`,
+    id: `thesis-${panel}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    chapterId: panel === 'writing' ? chapterId : undefined,
     panel,
     panelLabel: panelDefinitions[panel].label,
     title: `${panelDefinitions[panel].label} · ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
     customTitle: '',
     important: false,
-    input: normalizeString(input, 1000),
+    input: normalizeString(input, 8000),
     content: String(content || '').trim(),
     created_at: now(),
   };
@@ -986,8 +1004,8 @@ function createPanelResult(panel, input, content) {
   return {
     panel,
     panelLabel: panelDefinitions[panel].label,
-    input: normalizeString(input, 1000),
-    content: String(content || '').trim(),
+    input: String(input || '').slice(0, 8000),
+    content: String(content || ''),
     updated_at: now(),
   };
 }
@@ -999,7 +1017,8 @@ function buildWorkflowContext(panel, panelResults = {}) {
     ? panelOrder.slice(0, currentIndex)
     : orderedPanels;
   const laterCompletedPanels = orderedPanels.filter((item) => !priorPanels.includes(item) && panelResults[item]);
-  const relevantPanels = [...priorPanels, ...laterCompletedPanels].filter((item) => panelResults[item]);
+  // 提示有长度上限。优先保留紧邻的上一阶段，避免答辩、终稿检查只读到最初几轮。
+  const relevantPanels = [...priorPanels.reverse(), ...laterCompletedPanels].filter((item) => panelResults[item]?.content.trim());
 
   if (!relevantPanels.length) {
     return '暂无已沉淀的阶段成果。';
@@ -1007,7 +1026,7 @@ function buildWorkflowContext(panel, panelResults = {}) {
 
   return relevantPanels.map((item) => {
     const result = panelResults[item];
-    const inputLine = result.input ? `\n本阶段原始需求：${result.input}` : '';
+    const inputLine = result.input ? `\n本阶段原始需求：${result.input.slice(0, 1000)}` : '';
     return `## ${panelDefinitions[item].label}${inputLine}\n${String(result.content || '').slice(0, 1800)}`;
   }).join('\n\n').slice(0, 7000);
 }
@@ -1142,53 +1161,81 @@ function createPrompt(payload) {
     '可参考的内置方法论和知识库摘录：',
     knowledgeContext || '无。',
     '',
-    '请按 Markdown 输出。若是启动诊断，输出“启动预检报告 + 风险清单 + 推荐路径 + 本周任务”，必须明确档案缺口、材料缺口、文献/数据真实性风险和下一步先后顺序。若是选题，给 3-5 个候选题并评估难度、创新性、资料充足度、风险。若是文献综述，给中英文检索词、实际可用的数据库检索式、检索记录建议（数据库、检索式、日期、筛选理由）、主题分类框架和综述写法；没有真实检索结果时不要声称已完成检索。若是研究设计，给方法匹配、数据需求和风险。若是数据与实证，输出“数据真实性判断 + 样本/变量预检 + 可做分析 + 不建议做的分析 + 写作边界”，不得编造统计结果；没有真实数据时只能给数据需求和分析计划。若是图表与模型图，先判断适合的图类型，再至少输出 1 个 Mermaid 代码块（如 flowchart、graph、mindmap、timeline），并给“图名/图注 + 适用章节 + 图中节点解释 + 可修改项”；不得把未核验变量关系或数据结果画成确定结论，缺材料处用“待补充/待核验”标注。若是自动成稿，先输出“成稿前提检查 + 本次使用的材料 + 缺口标注规则”，再按用户指定范围生成可编辑论文初稿；关键观点注明证据 ID，无法对应到已核验原文的内容标注待核验。若是逐章写作或修改，先列材料使用情况，再给正文/批注，标明关键观点使用的证据 ID 与原文定位，以及处理了哪些导师反馈。若是评审答辩，输出评分、问题清单、反馈拆解和答辩准备。若是格式查重，按“终稿质量门”输出可落地的检查清单、引用/证据核验问题、数据边界问题、重复表达/AI 味风险和合规修改建议，并对应已有检查项更新处理建议。',
+    '请按 Markdown 输出。若是写作计划，先说明今天可以做的第一件事，再按可用时间列出本周任务和后续时间安排。保留启动诊断，明确档案和材料缺口、文献与数据真实性风险及解决顺序。若是选题，给 3-5 个候选题并评估难度、创新性、资料充足度、风险。若是文献综述，给中英文检索词、实际可用的数据库检索式、检索记录建议（数据库、检索式、日期、筛选理由）、主题分类框架和综述写法；没有真实检索结果时不要声称已完成检索。若是研究设计，给方法匹配、数据需求和风险。若是数据与实证，输出“数据真实性判断 + 样本/变量预检 + 可做分析 + 不建议做的分析 + 写作边界”，不得编造统计结果；没有真实数据时只能给数据需求和分析计划。若是图表与模型图，先判断适合的图类型，再至少输出 1 个 Mermaid 代码块（如 flowchart、graph、mindmap、timeline），并给“图名/图注 + 适用章节 + 图中节点解释 + 可修改项”；不得把未核验变量关系或数据结果画成确定结论，缺材料处用“待补充/待核验”标注。若是自动成稿，先输出“成稿前提检查 + 本次使用的材料 + 缺口标注规则”，再按用户指定范围生成可编辑论文初稿；关键观点注明证据 ID，无法对应到已核验原文的内容标注待核验。若是逐章写作或修改，先列材料使用情况，再给正文/批注，标明关键观点使用的证据 ID 与原文定位，以及处理了哪些导师反馈。若是评审答辩，输出评分、问题清单、反馈拆解和答辩准备。若是格式查重，按“终稿质量门”输出可落地的检查清单、引用/证据核验问题、数据边界问题、重复表达/AI 味风险和合规修改建议，并对应已有检查项更新处理建议。',
   ].join('\n');
 }
 
 function createThesisTutorService({ app, aiService, configStore, dialogService = dialog }) {
-  const subscribers = new Set();
+  const subscribers = new Map();
   let activeTask = null;
 
   const dir = () => ensureDir(getThesisTutorDir(app));
   const statePath = () => path.join(dir(), 'state.json');
 
-  function loadState() {
-    const state = fs.existsSync(statePath())
-      ? safeJsonParse(fs.readFileSync(statePath(), 'utf-8'), initialState)
-      : initialState;
-    const normalized = cloneState(activeTask ? state : recoverInterruptedTask(state));
-    if (!activeTask && state?.task?.status === 'running') {
-      fs.writeFileSync(statePath(), JSON.stringify(normalized, null, 2), 'utf-8');
+  function writeState(state) {
+    const file = statePath();
+    const temp = `${file}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(temp, JSON.stringify(state), 'utf-8');
+      fs.renameSync(temp, file);
+    } catch (error) {
+      try { fs.rmSync(temp, { force: true }); } catch { /* 保留原始写入错误 */ }
+      throw error;
     }
+  }
+
+  function loadState() {
+    const file = statePath();
+    const state = fs.existsSync(file)
+      ? safeJsonParse(fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, ''), null)
+      : initialState;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new Error('无法读取论文工作区，已保留原文件。请检查文件是否完整。');
+    }
+    const normalized = cloneState(activeTask ? state : recoverInterruptedTask(state));
+    if (!activeTask && state.task?.status === 'running') writeState(normalized);
     return normalized;
   }
 
-  function broadcast(state = loadState()) {
-    for (const webContents of subscribers) {
-      if (!webContents || webContents.isDestroyed()) {
-        subscribers.delete(webContents);
-        continue;
-      }
-      webContents.send('thesis-tutor:event', state);
+  function broadcast(state, origin) {
+    for (const webContents of subscribers.keys()) {
+      if (webContents !== origin && !webContents.isDestroyed()) webContents.send('thesis-tutor:event', state);
     }
   }
 
-  function saveState(partial) {
-    const nextState = cloneState({ ...loadState(), ...partial, updated_at: now() });
-    fs.writeFileSync(statePath(), JSON.stringify(nextState, null, 2), 'utf-8');
-    broadcast(nextState);
+  function saveState(partial, current = loadState(), origin) {
+    if (activeTask) throw new Error('请等待当前论文生成任务完成后再修改。');
+    const nextState = cloneState({ ...current, ...partial, updated_at: now() });
+    // 允许先写作、后建目录。首次创建章节时把未分章的内容接到当前空章，整篇初稿仍独立。
+    const standalone = current.panelResults.writing;
+    if (!current.chapters.length && nextState.chapters.length && standalone) {
+      const chapter = getActiveChapter(nextState.chapters, nextState.activeChapterId);
+      if (!chapter.draft && !chapter.input) {
+        chapter.draft = standalone.content;
+        chapter.input = standalone.input;
+        if (chapter.draft && chapter.status === 'not_started') chapter.status = 'drafted';
+      }
+    }
+    writeState(nextState);
+    broadcast(nextState, origin);
     return nextState;
   }
 
-  function subscribe(webContents) {
+  function unsubscribe(webContents) {
+    const cleanup = subscribers.get(webContents);
+    if (!cleanup) return;
+    webContents.removeListener?.('destroyed', cleanup);
+    subscribers.delete(webContents);
+  }
+
+  function subscribe(webContents, replay = true) {
     if (!webContents || webContents.isDestroyed()) return;
-    const isNewSubscriber = !subscribers.has(webContents);
-    subscribers.add(webContents);
-    if (isNewSubscriber) {
-      webContents.once('destroyed', () => subscribers.delete(webContents));
+    if (!subscribers.has(webContents)) {
+      const cleanup = () => subscribers.delete(webContents);
+      subscribers.set(webContents, cleanup);
+      webContents.once('destroyed', cleanup);
     }
-    broadcast(loadState());
+    if (replay) webContents.send('thesis-tutor:event', loadState());
   }
 
   function ensureTextModelReady(actionName) {
@@ -1203,65 +1250,10 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
     }
   }
 
-  function updateActiveTask(patch) {
-    if (!activeTask) return;
-    activeTask = { ...activeTask, ...patch };
-    saveState({ task: activeTask });
-  }
-
-  function startProgressPulse(panel) {
-    const label = panelDefinitions[panel].label;
-    const checkpoints = [
-      { progress: 22, message: '正在读取论文档案与当前任务' },
-      { progress: 34, message: `正在匹配${label}模板与输出结构` },
-      { progress: 48, message: '正在筛选内置论文方法论与学科知识' },
-      { progress: 62, message: '正在组织生成提纲和约束条件' },
-      { progress: 76, message: '正在请求文本模型生成完整回复' },
-      { progress: 88, message: '模型正在写作结果，请勿关闭窗口' },
-      { progress: 94, message: '正在等待模型返回并整理结果' },
-    ];
-    let checkpointIndex = 0;
-    let idleTick = 0;
-
-    const timer = setInterval(() => {
-      if (!activeTask || activeTask.status !== 'running') {
-        clearInterval(timer);
-        return;
-      }
-
-      const currentProgress = Number(activeTask.progress || 0);
-      const checkpoint = checkpoints[checkpointIndex];
-      if (checkpoint) {
-        const step = currentProgress < 60 ? 4 : 3;
-        const nextProgress = Math.min(checkpoint.progress, currentProgress + step);
-        updateActiveTask({
-          progress: nextProgress,
-          message: checkpoint.message,
-        });
-        if (nextProgress >= checkpoint.progress) {
-          checkpointIndex += 1;
-        }
-        return;
-      }
-
-      idleTick += 1;
-      const waitingMessages = [
-        '模型仍在生成完整内容，通常需要一点时间',
-        '正在等待长文本返回，进度为阶段估算',
-        '任务仍在进行，生成完成后会自动更新',
-      ];
-      updateActiveTask({
-        progress: Math.min(96, currentProgress + (currentProgress < 96 ? 1 : 0)),
-        message: waitingMessages[idleTick % waitingMessages.length],
-      });
-    }, 1200);
-
-    return () => clearInterval(timer);
-  }
-
   function saveProfile(profile) {
     const normalizedProfile = normalizeProfile(profile);
     const current = loadState();
+    if (current.profileLocked) throw new Error('论文档案已锁定，请先解锁。');
     const currentChapters = normalizeChapters(current.chapters);
     const nextChapters = currentChapters.length ? currentChapters : inferChaptersFromOutline(normalizedProfile.outlinePlan);
     return saveState({
@@ -1356,43 +1348,66 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
     return saveState({ profileLocked: Boolean(payload.locked) });
   }
 
-  function saveDraft(payload = {}) {
-    const panel = normalizePanel(payload.panel || loadState().activePanel);
-    const draft = String(payload.draft || '');
-    const current = loadState();
-    const chapters = normalizeChapters(payload.chapters).length ? normalizeChapters(payload.chapters) : current.chapters;
-    const activeChapterId = resolveActiveChapterId(payload.activeChapterId || current.activeChapterId, chapters);
-    const references = normalizeReferences(payload.references).length ? normalizeReferences(payload.references) : current.references;
-    const activeReferenceId = resolveActiveReferenceId(payload.activeReferenceId || current.activeReferenceId, references);
-    const feedbackItems = normalizeFeedbackItems(payload.feedbackItems).length ? normalizeFeedbackItems(payload.feedbackItems) : current.feedbackItems;
-    const activeFeedbackId = resolveActiveFeedbackId(payload.activeFeedbackId || current.activeFeedbackId, feedbackItems);
-    const checkItems = normalizeCheckItems(payload.checkItems).length ? normalizeCheckItems(payload.checkItems) : current.checkItems;
-    const activeCheckId = resolveActiveCheckId(payload.activeCheckId || current.activeCheckId, checkItems);
-    const nextChapters = (panel === 'writing' || panel === 'drafting') && draft.trim()
-      ? upsertActiveChapter(chapters, activeChapterId, { draft, status: 'drafted' })
-      : chapters;
-    const nextPanelResults = { ...(current.panelResults || {}) };
-    if (draft.trim()) {
-      nextPanelResults[panel] = createPanelResult(panel, payload.userInput || nextPanelResults[panel]?.input || '', draft);
+  // 按阶段合并。只有逐章写作可以改章节草稿，整篇初稿始终独立保存。
+  function applyEdit(current, edit) {
+    const { panel } = edit;
+    if (!panelOrder.includes(panel)) throw new Error('请选择有效的论文阶段。');
+    const writing = panel === 'writing';
+    const chapter = writing ? getActiveChapter(current.chapters, current.activeChapterId) : null;
+    if (edit.chapterId !== undefined && edit.chapterId !== (chapter?.id || '')) {
+      throw new Error('当前章节已切换，未覆盖其他章节。');
     }
-    return saveState({
-      activePanel: panel,
-      draft,
-      latestResult: draft || current.latestResult || '',
-      sourceText: String(payload.sourceText || current.sourceText || '').slice(0, maxSourceChars),
-      chapters: nextChapters,
-      activeChapterId,
-      references,
-      activeReferenceId,
-      feedbackItems,
-      activeFeedbackId,
-      checkItems,
-      activeCheckId,
-      panelResults: nextPanelResults,
-    });
+    const prior = current.panelResults[panel];
+    const draft = edit.draft ?? (chapter ? chapter.draft : prior?.content) ?? '';
+    const input = edit.input ?? (chapter ? chapter.input : prior?.input) ?? '';
+    if (typeof input !== 'string' || input.length > 8000 || typeof draft !== 'string') {
+      throw new Error('请检查工作稿和写作要求，要求最多 8,000 字。');
+    }
+    if (chapter) {
+      const status = edit.draft === undefined || chapter.status === 'done' ? chapter.status
+        : draft.trim() ? 'drafted' : 'writing';
+      current.chapters = upsertActiveChapter(current.chapters, chapter.id, { draft, input, status });
+    }
+    const previous = chapter ? chapter.draft : prior?.content;
+    if (edit.snapshot && previous?.trim() && previous !== draft &&
+        !current.history.some(item => item.panel === panel && item.content === previous && (item.chapterId || '') === (chapter?.id || ''))) {
+      current.history.unshift(createHistoryItem(panel, chapter ? chapter.input : prior.input, previous, chapter?.id));
+    }
+    current.panelResults[panel] = createPanelResult(panel, input, draft);
+    current.activePanel = panel;
+    current.draft = draft;
+    current.latestResult = draft;
   }
 
-  async function importSource() {
+  function saveEdits(edits, origin) {
+    if (activeTask) throw new Error('请等待当前生成任务完成后保存。');
+    if (!Array.isArray(edits) || !edits.length) throw new Error('没有要保存的内容。');
+    const current = loadState();
+    for (const edit of edits) applyEdit(current, edit);
+    const next = saveState({}, current, origin);
+    // 窗口中已有输入内容，回执无需反复传回所有历史稿件。
+    return { updated_at: next.updated_at };
+  }
+
+  function saveDraft(payload = {}) {
+    if (activeTask) throw new Error('请等待当前生成任务完成后保存。');
+    const current = loadState();
+    for (const key of ['chapters', 'activeChapterId', 'references', 'activeReferenceId', 'feedbackItems', 'activeFeedbackId', 'checkItems', 'activeCheckId']) {
+      if (payload[key] !== undefined) current[key] = payload[key];
+    }
+    if (typeof payload.sourceText === 'string') {
+      if (payload.sourceText.length > maxSourceChars) throw new Error('参考材料最多 50,000 字，请精简后保存。');
+      current.sourceText = payload.sourceText;
+      if (!payload.sourceText) current.importedSourceFileName = '';
+      else if (payload.importedSourceFileName !== undefined) current.importedSourceFileName = payload.importedSourceFileName;
+    }
+    if (payload.draft !== undefined || payload.userInput !== undefined) {
+      applyEdit(current, { panel: payload.panel || current.activePanel, draft: payload.draft, input: payload.userInput, snapshot: payload.snapshot });
+    }
+    return saveState({}, current);
+  }
+
+  async function importSource(preview = false) {
     const config = configStore ? configStore.load() : { file_parser: { provider: 'local' } };
     const provider = config.file_parser?.provider || 'local';
     const result = await dialogService.showOpenDialog({
@@ -1438,7 +1453,7 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
       };
     }
 
-    const nextState = saveState({
+    const nextState = preview ? loadState() : saveState({
       sourceText: markdown.slice(0, maxSourceChars),
       importedSourceFileName: path.basename(filePath),
     });
@@ -1495,16 +1510,14 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
       type: panel,
       status: 'running',
       progress: 12,
-      message: `正在准备${panelDefinitions[panel].label}任务`,
+      message: `正在生成${panelDefinitions[panel].label}`,
       started_at: now(),
     };
 
+    // 只保存真实任务阶段。等待时长在界面本地刷新，不重复读写整份论文。
+    saveState({ task }, currentBeforeGenerate);
     activeTask = task;
-    saveState({ profile, activePanel: panel, sourceText, chapters, activeChapterId, references, activeReferenceId, feedbackItems, activeFeedbackId, checkItems, activeCheckId, task });
-    const stopProgressPulse = startProgressPulse(panel);
-
     try {
-      updateActiveTask({ progress: 18, message: '正在准备模型请求上下文' });
       const content = await aiService.chat({
         messages: [
           { role: 'system', content: '你是严格、可靠、材料优先的中文论文导师。' },
@@ -1513,15 +1526,21 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
         temperature: 0.35,
         logTitle: `论文导师-${panelDefinitions[panel].label}`,
       });
-      stopProgressPulse();
-      const result = String(content || '').trim();
+      const result = unwrapMarkdownDocument(String(content || '').trim()).trim();
+      if (!result) throw new Error('模型未返回有效内容，已保留原稿。');
       const current = loadState();
+      const chapter = panel === 'writing' ? getActiveChapter(chapters, activeChapterId) : null;
+      const previous = chapter ? chapter.draft : current.panelResults[panel]?.content;
+      if (previous?.trim() && previous !== result && !current.history.some(item =>
+        item.panel === panel && item.content === previous && (item.chapterId || '') === (chapter?.id || ''))) {
+        current.history.unshift(createHistoryItem(panel, chapter ? chapter.input : current.panelResults[panel]?.input, previous, chapter?.id));
+      }
       const nextPanelResults = {
         ...(current.panelResults || {}),
         [panel]: createPanelResult(panel, userInput, result),
       };
-      const nextChapters = (panel === 'writing' || panel === 'drafting') && result
-        ? upsertActiveChapter(chapters, activeChapterId, { draft: result, status: 'drafted' })
+      const nextChapters = panel === 'writing'
+        ? upsertActiveChapter(chapters, activeChapterId, { draft: result, input: userInput, status: 'drafted' })
         : chapters;
       const finalTask = {
         ...(activeTask || task),
@@ -1546,11 +1565,10 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
         checkItems,
         activeCheckId,
         panelResults: nextPanelResults,
-        history: [createHistoryItem(panel, userInput, result), ...(current.history || [])].slice(0, 30),
+        history: [createHistoryItem(panel, userInput, result, chapter?.id), ...(current.history || [])].slice(0, 30),
         task: finalTask,
-      });
+      }, current);
     } catch (error) {
-      stopProgressPulse();
       const failedTask = {
         ...(activeTask || task),
         status: 'error',
@@ -1559,14 +1577,15 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
         finished_at: now(),
       };
       activeTask = null;
-      saveState({ profile, activePanel: panel, sourceText, chapters, activeChapterId, references, activeReferenceId, feedbackItems, activeFeedbackId, checkItems, activeCheckId, task: failedTask });
+      saveState({ task: failedTask }, currentBeforeGenerate);
       throw error;
     }
   }
 
   function clear() {
+    if (activeTask) throw new Error('请等待当前生成任务完成后再清空论文。');
     const nextState = cloneState(initialState);
-    fs.writeFileSync(statePath(), JSON.stringify(nextState, null, 2), 'utf-8');
+    writeState(nextState);
     broadcast(nextState);
     return { success: true, state: nextState };
   }
@@ -1638,6 +1657,7 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
   }
 
   async function importWorkspace() {
+    if (activeTask) throw new Error('请等待当前论文生成任务完成后再导入。');
     const currentState = loadState();
     const result = await dialogService.showOpenDialog({
       title: '导入论文导师工作区备份或项目包',
@@ -1657,13 +1677,14 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
     const filePath = result.filePaths[0];
     try {
       const importedState = parseWorkspaceImportFile(filePath);
+      if (activeTask) throw new Error('请等待当前论文生成任务完成后再导入。');
       const nextState = cloneState({
         ...initialState,
         ...importedState,
         task: undefined,
         updated_at: now(),
       });
-      fs.writeFileSync(statePath(), JSON.stringify(nextState, null, 2), 'utf-8');
+      writeState(nextState);
       broadcast(nextState);
       return {
         success: true,
@@ -1696,6 +1717,7 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
     saveHistory,
     saveProfileLock,
     saveDraft,
+    saveEdits,
     importSource,
     exportWorkspace,
     exportProjectPackage,
@@ -1703,6 +1725,7 @@ function createThesisTutorService({ app, aiService, configStore, dialogService =
     generate,
     clear,
     subscribe,
+    unsubscribe,
   };
 }
 

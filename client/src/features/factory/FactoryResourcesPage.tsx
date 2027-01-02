@@ -1,3 +1,4 @@
+import FactorySectionHeading from './FactorySectionHeading';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Component1Icon, GearIcon, PersonIcon, ReaderIcon, Link2Icon } from '@radix-ui/react-icons';
 import { registerNavigationBlocker } from '../../shared/navigationBlocker';
@@ -8,6 +9,7 @@ import FactoryGitManager from './FactoryGitManager';
 import FactoryExecutionSettings from './FactoryExecutionSettings';
 import FactoryMcpReviews from './FactoryMcpReviews';
 import './factory.css';
+import './factoryResourceWorkspace.css';
 
 const sections = [
   { id: 'roles', name: '角色库', icon: PersonIcon },
@@ -39,14 +41,14 @@ export default function FactoryResourcesPage() {
     setSection(next);
   }
 
-  return <section className="factory-page factory-resources-page">
-    <header className="factory-header"><h1>资源与配置</h1></header>
+  return <section className="factory-page factory-resources-page" aria-label="资源与配置">
+    <FactorySectionHeading section="resources" />
     <nav className="factory-resource-nav" aria-label="资源分类">
       {sections.map(({id, name, icon: Icon}) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => void select(id)}>
-        <Icon aria-hidden="true"/>{name}
+        <Icon aria-hidden="true"/><span>{name}</span>
       </button>)}
     </nav>
-    <div className="factory-resource-scroll" ref={scroll}>
+    <div className="factory-resource-scroll" data-section={section} ref={scroll}>
       {section === 'roles' && <FactoryRoleLibrary onDirty={onDirty}/>}
       {section === 'git' && <FactoryGitManager onDirty={onDirty}/>}
       {section === 'assets' && <FactoryRoleAssets inline onDirty={onDirty}/>}

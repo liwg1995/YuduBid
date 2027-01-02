@@ -5,13 +5,23 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { dialog } = require('electron');
 const { getKnowledgeBaseDir } = require('../utils/paths.cjs');
-const { deleteImportedImageBatches } = require('../utils/importedImages.cjs');
+const { createKnowledgeDeletion } = require('./knowledgeDeletion.cjs');
 const { parseDocumentWithConfig } = require('./fileService.cjs');
 
 const supportedExtensions = new Set(['.doc', '.docx', '.wps', '.pdf', '.md', '.markdown']);
 const oversizedBlockChars = 8000;
 const semanticMergeTargetChars = 500;
 const recoveryMaxAttempts = 2;
+// 语法修复只发送错误输出和结构，不重发原文。证据缺失或越界必须报错，不能让模型猜测补齐。
+const knowledgeJsonOptions = {
+  fail_on_truncated_output: true,
+  repair_syntax_only: true,
+  preserve_json_values: true,
+  max_retries: 0,
+};
+const itemSchema = '{"items":[{"title":"标题","summary":"摘要"}]}';
+const matchSchema = '{"matches":[{"id":"条目编号","ranges":[["起始段编号","结束段编号"]]}]}';
+const recoverySchema = '{"matches":[{"id":"条目编号","ranges":[["起始段编号","结束段编号"]]}],"new_items":[{"title":"标题","summary":"摘要","ranges":[]}],"discarded":[{"ranges":[],"reason":"原因"}]}';
 
 function now() {
   return new Date().toISOString();
@@ -444,6 +454,21 @@ function buildSupplementItemMessages(documentName, blockText, firstItems) {
   ];
 }
 
+function candidateRequest(fileName, blockText, firstItems) {
+  const progressLabel = firstItems ? '知识库条目补充' : '知识库条目提取';
+  return {
+    ...knowledgeJsonOptions,
+    messages: firstItems ? buildSupplementItemMessages(fileName, blockText, firstItems) : buildInitialItemMessages(fileName, blockText),
+    temperature: 0.2,
+    response_format: { type: 'json_object' },
+    logTitle: `${progressLabel}-${fileName}`,
+    normalizer: value => ({ items: normalizeCandidateItems(value) }),
+    repair_schema: itemSchema,
+    failureMessage: `${progressLabel}结果不完整，请重试`,
+    progressLabel,
+  };
+}
+
 function buildMatchMessages(documentName, blockText, batchItems) {
   const taskPrompt = [
     `文档名：${documentName}`,
@@ -452,7 +477,7 @@ function buildMatchMessages(documentName, blockText, batchItems) {
     '规则：',
     '1. 只处理本次给出的知识条目。',
     '2. 只匹配与条目强相关、可直接支撑该条目的 block。',
-    '3. 如果某些 block 更可能属于其他未提供的条目，不要强行匹配。',
+    '3. 如果某些 block 更可能属于其他未提供的条目，不要强行匹配。无关联的条目请省略，整批无匹配时返回 {"matches":[]}，不要输出空 ranges。',
     '4. 只返回 id 和 ranges，不要输出正文，不要解释。',
     '5. ranges 使用闭区间：["P000001","P000003"] 表示连续 block；单个 block 写成 ["P000001","P000001"]。',
     '6. 只允许使用输入中存在的 block 编号和本批条目 id。',
@@ -506,31 +531,17 @@ function getBlockOrder(blocks) {
   return new Map(blocks.map((block, index) => [block.id, index]));
 }
 
-function normalizeRangePair(range) {
-  if (Array.isArray(range)) {
-    const start = String(range[0] || '').trim();
-    const end = String(range[1] || range[0] || '').trim();
-    return start ? [start, end] : null;
-  }
-
-  const id = String(range || '').trim();
-  return id ? [id, id] : null;
-}
-
 function normalizeRanges(ranges, blockOrder) {
-  if (!Array.isArray(ranges)) return [];
-  const normalized = [];
-  for (const range of ranges) {
-    const pair = normalizeRangePair(range);
-    if (!pair) continue;
-    let [start, end] = pair;
-    if (!blockOrder.has(start) || !blockOrder.has(end)) continue;
-    if (blockOrder.get(start) > blockOrder.get(end)) {
-      [start, end] = [end, start];
+  if (!Array.isArray(ranges) || !ranges.length) throw new Error('段落匹配缺少有效范围');
+  return ranges.map(range => {
+    const pair = Array.isArray(range) ? range : [range];
+    if (!pair.length || pair.length > 2 || pair.some(id => typeof id !== 'string' || !blockOrder.has(id.trim()))) {
+      throw new Error('匹配的段落编号无效，请重新匹配');
     }
-    normalized.push([start, end]);
-  }
-  return normalized;
+    const [start, end = start] = pair.map(id => id.trim());
+    if (blockOrder.get(start) > blockOrder.get(end)) throw new Error('段落范围起止顺序错误');
+    return [start, end];
+  });
 }
 
 function expandRanges(ranges, blocks, blockOrder) {
@@ -547,54 +558,38 @@ function expandRanges(ranges, blocks, blockOrder) {
 }
 
 function normalizeMatchResult(parsed, itemIds, blocks, blockOrder) {
-  const matches = Array.isArray(parsed?.matches) ? parsed.matches : [];
-  return {
-    matches: matches.map((match) => {
-      const id = String(match?.id || '').trim();
-      const ranges = normalizeRanges(match?.ranges || match?.paragraph_ranges || match?.block_ranges || [], blockOrder);
-      return itemIds.has(id) && ranges.length ? { id, ranges, block_ids: expandRanges(ranges, blocks, blockOrder) } : null;
-    }).filter(Boolean),
-  };
+  if (!Array.isArray(parsed?.matches)) throw new Error('AI 返回结果缺少 matches 数组');
+  const matches = parsed.matches.map(match => {
+    const id = typeof match?.id === 'string' ? match.id.trim() : '';
+    if (!itemIds.has(id)) throw new Error('匹配结果含本批次以外的知识条目编号');
+    const ranges = normalizeRanges(match.ranges ?? match.paragraph_ranges ?? match.block_ranges, blockOrder);
+    return { id, ranges, block_ids: expandRanges(ranges, blocks, blockOrder) };
+  });
+  return { matches };
 }
 
-function validateMatchResult(value) {
-  if (!Array.isArray(value?.matches)) {
-    throw new Error('AI 返回结果缺少 matches 数组');
+function normalizeRecoveryResult(parsed, itemIds, blocks, blockOrder, missingBlocks = blocks) {
+  if (!Array.isArray(parsed?.new_items) || !Array.isArray(parsed?.discarded)) {
+    throw new Error('AI 返回结果缺少 new_items 或 discarded 数组');
   }
-}
-
-function normalizeRecoveryResult(parsed, itemIds, blocks, blockOrder) {
-  const matches = Array.isArray(parsed?.matches) ? parsed.matches : [];
-  const newItems = Array.isArray(parsed?.new_items) ? parsed.new_items : [];
-  const discarded = Array.isArray(parsed?.discarded) ? parsed.discarded : [];
-
-  return {
-    matches: matches.map((match) => {
-      const id = String(match?.id || '').trim();
-      const ranges = normalizeRanges(match?.ranges || [], blockOrder);
-      return itemIds.has(id) && ranges.length ? { id, ranges, block_ids: expandRanges(ranges, blocks, blockOrder) } : null;
-    }).filter(Boolean),
-    new_items: newItems.map((item) => {
-      const title = String(item?.title || '').trim();
-      const summary = String(item?.summary || item?.resume || '').trim();
-      const ranges = normalizeRanges(item?.ranges || [], blockOrder);
-      return title && summary && ranges.length ? { title, summary, ranges, block_ids: expandRanges(ranges, blocks, blockOrder) } : null;
-    }).filter(Boolean),
-    discarded: discarded.map((item) => {
-      const ranges = normalizeRanges(item?.ranges || [], blockOrder);
-      return ranges.length ? {
-        ranges,
-        block_ids: expandRanges(ranges, blocks, blockOrder),
-        reason: String(item?.reason || 'AI 建议舍弃').trim() || 'AI 建议舍弃',
-      } : null;
-    }).filter(Boolean),
-  };
-}
-
-function validateRecoveryResult(value) {
-  if (!Array.isArray(value?.matches) || !Array.isArray(value?.new_items) || !Array.isArray(value?.discarded)) {
-    throw new Error('AI 返回结果缺少 matches/new_items/discarded 数组');
+  const { matches } = normalizeMatchResult(parsed, itemIds, blocks, blockOrder);
+  const newItems = normalizeCandidateItems(parsed.new_items).map((item, index) => {
+    const ranges = normalizeRanges(parsed.new_items[index].ranges, blockOrder);
+    return { ...item, ranges, block_ids: expandRanges(ranges, blocks, blockOrder) };
+  });
+  const discarded = parsed.discarded.map(item => {
+    const ranges = normalizeRanges(item?.ranges, blockOrder);
+    if (typeof item.reason !== 'string' || !item.reason.trim()) throw new Error('舍弃段落必须说明原因');
+    return { ranges, block_ids: expandRanges(ranges, blocks, blockOrder), reason: item.reason.trim() };
+  });
+  // 按全文编号展开后逐段校验，防止闭区间两端合法、内部跨入已匹配的正文。
+  const unassigned = new Set(missingBlocks.map(block => block.id));
+  for (const group of [...matches, ...newItems, ...discarded]) {
+    for (const id of group.block_ids) {
+      if (!unassigned.delete(id)) throw new Error('补漏结果重复处理或引用了本轮范围外的段落');
+    }
   }
+  return { matches, new_items: newItems, discarded };
 }
 
 function collectHandledBlockIds(matches, discarded, systemDiscarded) {
@@ -676,6 +671,8 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
   if (!knowledgeBaseStore) {
     throw new Error('知识库数据库服务尚未初始化');
   }
+
+  const deleteEntries = createKnowledgeDeletion(app, knowledgeBaseStore, id => getDebugLogPath(app, id));
 
   function isDeveloperMode() {
     try {
@@ -793,21 +790,9 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
         block_count: blocks.length,
         filtered_block_count: filteredBlocks.length,
       }, webContents);
-      const firstMessages = buildInitialItemMessages(document.file_name, blockText);
-      debugLog(documentId, 'ai:first-items:start', {
-        prompt: getPromptSummary(firstMessages),
-      });
-      const first = await aiService.collectJsonResponse({
-        messages: firstMessages,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        logTitle: `知识库条目提取-${document.file_name}`,
-        normalizer: (value) => ({ items: normalizeCandidateItems(value) }),
-        repairMessagesBuilder: () => firstMessages,
-        fail_on_truncated_output: true,
-        failureMessage: '知识库条目提取结果不完整，请重试',
-        progressLabel: '知识库条目提取',
-      });
+      const firstRequest = candidateRequest(document.file_name, blockText);
+      debugLog(documentId, 'ai:first-items:start', { prompt: getPromptSummary(firstRequest.messages) });
+      const first = await aiService.collectJsonResponse(firstRequest);
       const firstItems = first.items;
       debugLog(documentId, 'ai:first-items:done', {
         item_count: firstItems.length,
@@ -815,22 +800,9 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
       });
 
       updateDocument(documentId, { status: 'extracting', progress: 55, message: 'AI 正在补充遗漏知识条目' }, webContents);
-      const supplementMessages = buildSupplementItemMessages(document.file_name, blockText, firstItems);
-      debugLog(documentId, 'ai:supplement-items:start', {
-        first_item_count: firstItems.length,
-        prompt: getPromptSummary(supplementMessages),
-      });
-      const supplement = await aiService.collectJsonResponse({
-        messages: supplementMessages,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        logTitle: `知识库条目补充-${document.file_name}`,
-        normalizer: (value) => ({ items: normalizeCandidateItems(value) }),
-        repairMessagesBuilder: () => supplementMessages,
-        fail_on_truncated_output: true,
-        failureMessage: '知识库补充条目结果不完整，请重试',
-        progressLabel: '知识库条目补充',
-      });
+      const supplementRequest = candidateRequest(document.file_name, blockText, firstItems);
+      debugLog(documentId, 'ai:supplement-items:start', { first_item_count: firstItems.length, prompt: getPromptSummary(supplementRequest.messages) });
+      const supplement = await aiService.collectJsonResponse(supplementRequest);
       const supplementItems = supplement.items;
       debugLog(documentId, 'ai:supplement-items:done', {
         item_count: supplementItems.length,
@@ -893,7 +865,6 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
 
       const blockText = renderBlocksForPrompt(blocks);
       const blockOrder = getBlockOrder(blocks);
-      const itemIds = new Set(initialItems.map((item) => item.id));
       const batches = [];
       for (let index = 0; index < initialItems.length; index += normalizedBatchSize) {
         batches.push(initialItems.slice(index, index + normalizedBatchSize));
@@ -905,6 +876,7 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
       for (let index = 0; index < batches.length; index += 1) {
         const progress = Math.min(88, 66 + Math.round(((index + 1) / batches.length) * 22));
         updateDocument(documentId, { status: 'matching', progress, message: `AI 正在匹配段落 ${index + 1}/${batches.length}` }, webContents);
+        const itemIds = new Set(batches[index].map(item => item.id));
         const matchMessages = buildMatchMessages(document.file_name, blockText, batches[index]);
         debugLog(documentId, 'ai:match-batch:start', {
           batch_index: index + 1,
@@ -918,8 +890,9 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
           response_format: { type: 'json_object' },
           logTitle: `知识库段落匹配-${document.file_name}-第${index + 1}批`,
           normalizer: (value) => normalizeMatchResult(value, itemIds, blocks, blockOrder),
-          validator: validateMatchResult,
-          failureMessage: '知识库段落匹配失败，AI 未返回有效 JSON',
+          ...knowledgeJsonOptions,
+          repair_schema: matchSchema,
+          failureMessage: '知识库段落匹配失败，请核对返回的条目和段落范围',
           progressLabel: '知识库段落匹配',
         });
         debugLog(documentId, 'ai:match-batch:done', {
@@ -963,9 +936,10 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
           temperature: 0.1,
           response_format: { type: 'json_object' },
           logTitle: `知识库遗漏补漏-${document.file_name}-第${attempt + 1}轮`,
-          normalizer: (value) => normalizeRecoveryResult(value, currentItemIds, blocks, blockOrder),
-          validator: validateRecoveryResult,
-          failureMessage: '知识库遗漏段落补漏失败，AI 未返回有效 JSON',
+          normalizer: (value) => normalizeRecoveryResult(value, currentItemIds, blocks, blockOrder, missingBlocks),
+          ...knowledgeJsonOptions,
+          repair_schema: recoverySchema,
+          failureMessage: '知识库补漏失败，请核对返回的条目和段落范围',
           progressLabel: '知识库遗漏补漏',
         });
         debugLog(documentId, 'ai:recovery:done', {
@@ -1088,13 +1062,7 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
         throw new Error(`文档“${runningDocument.file_name}”正在处理中，请完成后再删除文件夹`);
       }
 
-      for (const document of documentsToDelete) {
-        deleteImportedImageBatches(app, `knowledge-${document.id}`);
-        fs.rmSync(fromRelative(baseDir, document.document_dir), { recursive: true, force: true });
-        fs.rmSync(getDebugLogPath(app, document.id), { force: true });
-      }
-      fs.rmSync(fromRelative(baseDir, path.join('folders', folderId)), { recursive: true, force: true });
-      knowledgeBaseStore.deleteFolder(folderId);
+      deleteEntries(folder, documentsToDelete, index);
       return { success: true, message: `已删除文件夹“${folder.name}”及 ${documentsToDelete.length} 个文档` };
     },
 
@@ -1104,10 +1072,7 @@ function createKnowledgeBaseService({ app, aiService, configStore, knowledgeBase
         throw new Error('该文档正在处理中，请完成后再删除');
       }
 
-      deleteImportedImageBatches(app, `knowledge-${documentId}`);
-      fs.rmSync(fromRelative(baseDir, document.document_dir), { recursive: true, force: true });
-      fs.rmSync(getDebugLogPath(app, documentId), { force: true });
-      knowledgeBaseStore.deleteDocument(documentId);
+      deleteEntries(null, [document]);
       return { success: true, message: `已删除文档“${document.file_name}”` };
     },
 
@@ -1203,6 +1168,7 @@ module.exports = {
     filterBlocks,
     renderBlocksForPrompt,
     normalizeCandidateItems,
+    candidateRequest,
     normalizeMatchResult,
     normalizeRecoveryResult,
   },

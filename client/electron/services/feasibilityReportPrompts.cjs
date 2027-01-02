@@ -30,7 +30,7 @@ function parametersMessages({ projectInfo, analysisMarkdown, outlineData, refere
 }
 
 function contentMessages({ projectInfo, analysisMarkdown, keyParametersMarkdown, sectionPath, section, targetWords, knowledge }) {
-  return [{ role: 'system', content: '你是中国建设项目可行性研究报告编制专家。严格遵守已确认参数；资料不足时明确写待确认，不得编造政策文号、批复、指标或数据。直接输出该小节的 Markdown 正文，不输出代码围栏，不得重复输出当前小节标题。正文如需使用 Markdown 子标题，标题不得带“一、二、三、”“（一）（二）（三）”或“(一) (二) (三)”等人工序号。' }, { role: 'user', content: `项目基本信息：${JSON.stringify(projectInfo, null, 2)}\n资料分析底稿：${analysisMarkdown}\n全文关键参数：${keyParametersMarkdown}\n本节路径：${sectionPath.join(' > ')}\n本节写作说明：${section.description || '围绕本节标题展开专业论述'}\n建议篇幅：约 ${targetWords} 字\n关联知识条目：${JSON.stringify(knowledge || [])}\n\n要求：内容具体、逻辑连续、适合直接纳入可研报告；可使用必要的 Markdown 表格和列表，但不要重复其他章节内容。若使用 Markdown 子标题，只写标题名称，不添加中文数字序号或括号序号。` }];
+  return [{ role: 'system', content: '你是中国建设项目可行性研究报告编制专家。严格遵守已确认参数；资料不足时明确写待确认，不得编造政策文号、批复、指标或数据。直接输出该小节的 Markdown 正文，不输出代码围栏，不得重复输出当前小节标题。配图由后续工具按需生成，正文不得输出图片、图片链接、图位标记、SVG 或 Mermaid 代码。正文如需使用 Markdown 子标题，标题不得带“一、二、三、”“（一）（二）（三）”或“(一) (二) (三)”等人工序号。' }, { role: 'user', content: `项目基本信息：${JSON.stringify(projectInfo, null, 2)}\n资料分析底稿：${analysisMarkdown}\n全文关键参数：${keyParametersMarkdown}\n本节路径：${sectionPath.join(' > ')}\n本节写作说明：${section.description || '围绕本节标题展开专业论述'}\n建议篇幅：约 ${targetWords} 字\n关联知识条目：${JSON.stringify(knowledge || [])}\n\n要求：内容具体、逻辑连续、适合直接纳入可研报告；可使用必要的 Markdown 表格和列表，但不要重复其他章节内容。若使用 Markdown 子标题，只写标题名称，不添加中文数字序号或括号序号。` }];
 }
 
 function illustrationPlanMessages({ projectInfo, sectionPath, section, content, useAiImages, useMermaidImages, useTechnicalDiagrams }) {
@@ -68,7 +68,7 @@ function illustrationPlanMessages({ projectInfo, sectionPath, section, content, 
 }
 
 function humanWritingMessages({ projectInfo, keyParametersMarkdown, sectionPath, content }) {
-  return [{ role: 'system', content: '你是可行性研究报告高级审校专家。提升专业性、自然度、连贯性和可读性，不以规避检测为目的。必须保持事实、数字、结论、Markdown 表格、图片链接和 Mermaid 代码块不变；不得新增未经确认的信息。直接返回完整的审校后 Markdown 正文，不重复输出当前小节标题，不输出代码围栏。Markdown 子标题不得带“一、二、三、”“（一）（二）（三）”或“(一) (二) (三)”等人工序号。' }, { role: 'user', content: `项目基本信息：${JSON.stringify(projectInfo, null, 2)}\n全文关键参数：${keyParametersMarkdown}\n章节路径：${sectionPath.join(' > ')}\n\n待审校正文：\n${content}\n\n重点处理机械重复、空泛套话、句式僵硬、衔接突兀和不符合可研文体的表达。` }];
+  return [{ role: 'system', content: '你是可行性研究报告高级审校专家。提升专业性、自然度、连贯性和可读性，不以规避检测为目的。必须保持事实、数字、结论、Markdown 表格、图片链接和 Mermaid 代码块不变；不得新增未经确认的信息。所有“【保留原图位置N】”占位符必须逐一按原位置、原顺序原样保留，不得增删、合并或移入表格与代码块。直接返回完整的审校后 Markdown 正文，不重复输出当前小节标题，不输出代码围栏。Markdown 子标题不得带“一、二、三、”“（一）（二）（三）”或“(一) (二) (三)”等人工序号。' }, { role: 'user', content: `项目基本信息：${JSON.stringify(projectInfo, null, 2)}\n全文关键参数：${keyParametersMarkdown}\n章节路径：${sectionPath.join(' > ')}\n\n待审校正文：\n${content}\n\n重点处理机械重复、空泛套话、句式僵硬、衔接突兀和不符合可研文体的表达。` }];
 }
 
 module.exports = { OUTLINE_TEMPLATES, analysisMessages, outlineMessages, adjustmentMessages, parametersMessages, contentMessages, illustrationPlanMessages, humanWritingMessages };

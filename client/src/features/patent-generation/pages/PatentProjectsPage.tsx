@@ -1,215 +1,160 @@
-import useDialogReturnFocus from '../../../shared/ui/useDialogReturnFocus';
-import type { InputRef } from 'antd';
-import { ProjectListEmpty, ProjectListHeader, ProjectListToolbar, ProjectListTable, ProjectListActions, formatProjectListTime } from '../../../shared/ui/ProjectList';
+import ProjectCreateDialog from '../../../shared/ui/ProjectCreateDialog';
+import { useEffect, useRef, useState } from 'react';
+import ProjectList from '../../../shared/ui/ProjectList';
 import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
-import { Button, Empty } from 'antd';
-import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
-import { MixerHorizontalIcon } from '@radix-ui/react-icons';
-import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import AppDialog from '../../../shared/ui/AppDialog';
+import WorkspaceLoading from '../../../shared/ui/WorkspaceLoading';
 import { useToast } from '../../../shared/ui/ToastProvider';
-import type { SectionId } from '../../../shared/types/navigation';
-import type { PatentApplicationType, PatentWorkspaceProject, PatentWorkspaceProjectList } from '../types';
-import '../patentGeneration.css';
-import './modernPatentProjects.css';
-import { getStoredUiAppearance } from '../../../shared/uiAppearance';
+import type { PatentApplicationType, PatentGenerationState, PatentWorkspaceProject, PatentWorkspaceProjectList } from '../types';
+import { applicationLabels, errorMessage, patentApi } from '../model/patentWorkflow';
 
+type Project = PatentWorkspaceProject;
+type Dialog = { mode: 'create' } | { mode: 'rename' | 'delete'; project: Project };
+interface Props { onEnter: (state: PatentGenerationState) => void }
 
-interface Props { onNavigate: (section: SectionId) => void }
-
-const stageLabel: Record<string, string> = {
-  setup: '待准备', mining: '专利挖掘', disclosure: '交底书', 'prior-art': '查新增强', iteration: '修订迭代',
-};
-function filterIcon(label: string) {
-  return <><MixerHorizontalIcon aria-hidden="true" /><span className="sr-only">{label}</span></>;
-}
-
-const typeLabel: Record<PatentApplicationType, string> = {
-  invention: '发明', 'utility-model': '实用新型', design: '外观设计', unknown: '待确认',
+const stageLabel = {
+  setup: '待选资料', mining: '专利挖掘', disclosure: '交底书', 'prior-art': '查新分析', iteration: '修订版本',
 };
 
-function PatentProjectsPage({ onNavigate }: Props) {
+export default function PatentProjectsPage({ onEnter }: Props) {
   const { showToast } = useToast();
-  const dialogFocus = useDialogReturnFocus();
-  const [data, setData] = useState<PatentWorkspaceProjectList>({ activeProjectId: '', projects: [] });
-  const [loading, setLoading] = useState(true);
-  const projectSearchRef = useRef<InputRef>(null);
-  const [keyword, setKeyword] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const [editor, setEditor] = useState<{ mode: 'create' | 'rename'; project?: PatentWorkspaceProject } | null>(null);
+  const [data, setData] = useState<PatentWorkspaceProjectList>();
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [dialog, setDialog] = useState<Dialog>();
+  const [busy, setBusy] = useState('');
+  const lock = useRef(false);
+  const [error, setError] = useState('');
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
   const [applicationType, setApplicationType] = useState<PatentApplicationType>('invention');
-  const [deleteTarget, setDeleteTarget] = useState<PatentWorkspaceProject | null>(null);
-  const [busy, setBusy] = useState('');
-  const [operationError, setOperationError] = useState('');
-  const loadErrorShown = useRef(false);
-  const [loadError, setLoadError] = useState('');
-  const [loadRevision, setLoadRevision] = useState(0);
-
-  async function refresh() {
-    const api = window.yibiao?.patentGeneration;
-    if (!api?.listProjects) throw new Error('专利项目服务尚未加载，请完全退出开发窗口后重新运行 npm run dev');
-    const result = await api.listProjects();
-    if (result) setData(result);
-  }
 
   useEffect(() => {
-    setLoading(true); setLoadError('');
-    refresh().catch((error) => {
-      setLoadError(error instanceof Error ? error.message : String(error));
-      if (loadErrorShown.current) return;
-      loadErrorShown.current = true;
-      showToast(error instanceof Error ? error.message : '读取专利项目失败', 'error');
-    }).finally(() => setLoading(false));
-  }, [showToast, loadRevision]);
+    let active = true;
+    setLoadError('');
+    Promise.resolve().then(() => patentApi().listProjects())
+      .then(list => { if (active) setData(list); })
+      .catch(reason => { if (active) setLoadError(errorMessage(reason)); });
+    return () => { active = false; };
+  }, [reload]);
 
-  const visible = useMemo(() => data.projects.filter((project) => {
-    if (!showArchived && project.archived) return false;
-    const needle = keyword.trim().toLowerCase();
-    return !needle || [project.name, project.caseName, project.topic, project.selectedPatentTitle].some((value) => value.toLowerCase().includes(needle));
-  }), [data.projects, keyword, showArchived]);
-
-  async function enter(project: PatentWorkspaceProject) {
-    if (busy) return;
-    setOperationError('');
-    setBusy(project.id);
+  async function perform(id: string, action: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(id);
+    setError('');
     try {
-      await window.yibiao?.patentGeneration.switchProject(project.id);
-      onNavigate('patent-mining');
-    } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '进入专利项目失败', 'error'); }
-    finally { setBusy(''); }
+      await action();
+      setDialog(undefined);
+    } catch (reason) {
+      const message = errorMessage(reason);
+      setError(message);
+      showToast(message, 'error');
+    } finally {
+      lock.current = false;
+      setBusy('');
+    }
   }
 
-  async function submit() {
-    if (!editor || !name.trim() || busy) return;
-    setOperationError('');
-    setBusy(editor.project?.id || 'new');
-    try {
-      if (editor.mode === 'create') {
-        const api = window.yibiao?.patentGeneration;
-        if (!api?.createProject) throw new Error('专利项目服务尚未加载，请完全退出开发窗口后重新运行 npm run dev');
-        const result = await api.createProject({ name: name.trim(), caseName: name.trim(), topic: topic.trim(), applicationType });
-        if (!result?.project?.id) throw new Error('专利项目创建失败，请重新启动客户端后再试');
-        showToast('专利项目已创建', 'success');
-        onNavigate('patent-mining');
-      } else if (editor.project) {
-        const result = await window.yibiao?.patentGeneration.renameProject({ id: editor.project.id, name: name.trim() });
-        if (result) setData(result);
-        showToast('项目名称已更新', 'success');
-      }
-      setEditor(null);
-    } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '项目操作失败', 'error'); }
-    finally { setBusy(''); }
+  function openDialog(next: Dialog) {
+    setError('');
+    setName(next.mode === 'rename' ? next.project.name : '');
+    setTopic('');
+    setApplicationType('invention');
+    setDialog(next);
   }
 
-  async function toggleArchive(project: PatentWorkspaceProject) {
-    if (busy) return;
-    setOperationError('');
-    setBusy(project.id);
-    try {
-      const result = await window.yibiao?.patentGeneration.archiveProject({ id: project.id, archived: !project.archived });
-      if (result) setData(result);
-      showToast(project.archived ? '项目已恢复' : '项目已归档', 'success');
-    } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '项目操作失败', 'error'); }
-    finally { setBusy(''); }
+  function enter(project: Project) {
+    void perform(project.id, async () => onEnter(await patentApi().switchProject(project.id)));
   }
 
-  async function removeProject() {
-    if (!deleteTarget || busy) return;
-    setOperationError('');
-    setBusy(deleteTarget.id);
-    try {
-      const result = await window.yibiao?.patentGeneration.deleteProject(deleteTarget.id);
-      if (result) setData(result);
-      setDeleteTarget(null);
-      showToast('专利项目已删除', 'success');
-    } catch (error) {
-      setOperationError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '删除专利项目失败', 'error'); }
-    finally { setBusy(''); }
+  function toggleArchive(project: Project) {
+    void perform(project.id, async () => {
+      setData(await patentApi().archiveProject({ id: project.id, archived: !project.archived }));
+      showToast(project.archived ? '已恢复项目' : '已归档，可在「显示已归档」中恢复', 'success');
+    });
   }
 
-  const activeCount = data.projects.filter((item) => !item.archived).length;
-  const draftCount = data.projects.reduce((sum, item) => sum + item.draftCount, 0);
+  function createProject(projectName: string, enterNow: boolean) {
+    return perform('new', async () => {
+      const result = await patentApi().createProject({ name: projectName, topic: topic.trim(), applicationType });
+      setData(current => ({ activeProjectId: result.project.id, projects: [result.project, ...(current?.projects ?? [])] }));
+      if (enterNow) onEnter(result.state);
+      showToast('专利项目已创建', 'success');
+    });
+  }
 
-  if (loadError) return <WorkspaceLoadError message={loadError} onRetry={() => setLoadRevision(value => value + 1)} />;
+  function submit() {
+    if (dialog?.mode === 'delete') {
+      void perform(dialog.project.id, async () => {
+        setData(await patentApi().deleteProject(dialog.project.id));
+        setName('');
+        setTopic('');
+        setApplicationType('invention');
+        showToast('已删除项目', 'success');
+      });
+    } else if (name.trim() && dialog?.mode === 'rename') {
+      void perform(dialog.project.id, async () => {
+        setData(await patentApi().renameProject({ id: dialog.project.id, name: name.trim() }));
+        showToast('已更新项目名称', 'success');
+      });
+    }
+  }
 
-  return <main className={getStoredUiAppearance() === 'modern' ? 'modern-patent-projects' : 'patent-projects-page'}>{operationError && <div className="yb-operation-error" role="alert">{operationError}</div>}
-    {getStoredUiAppearance() === 'modern' ? <>
-      <ProjectListHeader title="专利项目" description="案件资料、候选专利点和交底书按项目独立保存。" actions={<button type="button" className="primary-action" onClick={() => { setOperationError(''); setName(''); setTopic(''); setApplicationType('invention'); dialogFocus.rememberTrigger(); setEditor({ mode: 'create' }); }}>新建项目</button>} />
-      <ProjectListToolbar inputRef={projectSearchRef} query={keyword} onQueryChange={setKeyword} label="搜索专利项目" placeholder="搜索项目、案件或技术主题" count={`${visible.length} / ${data.projects.length} 个项目`}><label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />显示已归档</label></ProjectListToolbar>
-      <div className="yb-project-list-summary"><span>进行中 {activeCount}</span><span>交底书草稿 {draftCount}</span></div>
-      <EnterpriseUiProvider>
-        <div className="modern-patent-table">
-          <ProjectListTable<PatentWorkspaceProject> rowKey="id" loading={loading} dataSource={visible}
-            pagination={{ hideOnSinglePage: true, defaultPageSize: 20, showSizeChanger: false, showTotal: (total) => `共 ${total} 个项目` }}
-            scroll={{ x: 880 }} locale={{ emptyText: <ProjectListEmpty subject="专利项目" filtered={Boolean(keyword.trim())} disabled={Boolean(busy)} onReset={() => { setKeyword(''); requestAnimationFrame(() => projectSearchRef.current?.focus()); }} onCreate={() => { setOperationError(''); setName(''); setTopic(''); setApplicationType('invention'); dialogFocus.rememberTrigger(); setEditor({ mode: 'create' }); }} /> }}
-            columns={[
-              { title: '项目名称', dataIndex: 'name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name, 'zh-CN'), render: (_, project) => <div className="yb-project-list-name">{project.archived ? <strong>{project.name}</strong> : <button type="button" disabled={Boolean(busy)} onClick={() => void enter(project)}>{project.name}</button>}</div> },
-              { title: '类型', width: 100, dataIndex: 'applicationType', filterIcon: filterIcon('筛选专利类型'), filters: Object.entries(typeLabel).map(([value, text]) => ({ value, text })), onFilter: (value, project) => project.applicationType === value, render: (value: PatentApplicationType) => typeLabel[value] },
-              { title: '阶段', width: 120, dataIndex: 'stage', filterIcon: filterIcon('筛选专利阶段'), filters: Object.entries(stageLabel).map(([value, text]) => ({ value, text })), onFilter: (value, project) => project.stage === value, render: (_, project) => project.archived ? '已归档' : stageLabel[project.stage] },
-              { title: '交底书', width: 100, dataIndex: 'draftCount', align: 'right', sorter: (a, b) => a.draftCount - b.draftCount },
-              { title: '更新时间', width: 180, dataIndex: 'updated_at', defaultSortOrder: 'descend', sorter: (a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at), render: formatProjectListTime },
-              { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, project) => <ProjectListActions name={project.name} disabled={Boolean(busy)} onEnter={project.archived ? undefined : () => void enter(project)} items={[
-                { key: 'rename', label: '重命名', onClick: () => { setOperationError(''); setName(project.name); dialogFocus.rememberTrigger(); setEditor({ mode: 'rename', project }); } },
-                { key: 'archive', label: project.archived ? '恢复项目' : '归档项目', onClick: () => void toggleArchive(project) },
-                { key: 'delete', label: '删除项目', danger: true, onClick: () => { setOperationError(''); setDeleteTarget(project); } },
-              ]} /> },
-            ]} />
-        </div>
-      </EnterpriseUiProvider>
-    </> : <>
-    <header className="patent-projects-header">
-      <div><span>专利生成</span><h1>专利项目</h1><p>每个项目独立保存案件资料、候选专利点、交底书和修订版本。</p></div>
-      <button className="patent-projects-primary create-action" onClick={() => { setOperationError(''); setName(''); setTopic(''); setApplicationType('invention'); dialogFocus.rememberTrigger(); setEditor({ mode: 'create' }); }}>创建专利项目</button>
-    </header>
-    <section className="patent-projects-toolbar">
-      <div className="patent-projects-stats"><strong>{activeCount}</strong><span>进行中的项目</span><strong>{draftCount}</strong><span>交底书草稿</span></div>
-      <input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索项目、案件或技术主题" aria-label="搜索专利项目" />
-      <label><input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />显示已归档</label>
-    </section>
-    <section className="patent-projects-grid">
-      {loading ? <div className="patent-projects-empty">正在读取专利项目…</div> : visible.map((project) => <article className={`patent-project-card${project.id === data.activeProjectId ? ' is-active' : ''}${project.archived ? ' is-archived' : ''}`} key={project.id}>
-        <div className="patent-project-card-top"><span>{typeLabel[project.applicationType]}</span><small>{stageLabel[project.stage]}</small></div>
-        <h2>{project.archived ? project.name : <button type="button" className="project-open-name" disabled={Boolean(busy)} onClick={() => void enter(project)}>{project.name}</button>}</h2>
-        <p>{project.topic || project.selectedPatentTitle || '尚未填写技术主题，进入项目后即可完善。'}</p>
-        <div className="patent-project-card-metrics"><span><strong>{project.candidateCount}</strong> 候选专利点</span><span><strong>{project.draftCount}</strong> 交底书版本</span></div>
-        <time>更新于 {new Date(project.updated_at).toLocaleString('zh-CN', { hour12: false })}</time>
-        <div className="patent-project-card-actions">
-          {!project.archived && <button className="is-enter" disabled={busy === project.id} onClick={() => enter(project)}>{busy === project.id ? '处理中…' : '进入项目'}</button>}
-          <button onClick={() => { setOperationError(''); setName(project.name); dialogFocus.rememberTrigger(); setEditor({ mode: 'rename', project }); }}>重命名</button>
-          <button onClick={() => toggleArchive(project)}>{project.archived ? '恢复' : '归档'}</button>
-          <button className="is-danger" onClick={() => { setOperationError(''); setDeleteTarget(project); }}>删除</button>
-        </div>
-      </article>)}
-      {!loading && visible.length === 0 && <div className="patent-projects-empty"><strong>{data.projects.length ? '没有符合条件的项目' : '从一个专利项目开始'}</strong><span>创建后，专利挖掘到交底书修订的全部资料都会归入该项目。</span><button className="create-action" onClick={() => { setOperationError(''); setName(''); setTopic(''); setApplicationType('invention'); dialogFocus.rememberTrigger(); setEditor({ mode: 'create' }); }}>创建专利项目</button></div>}
-    </section>
+  if (loadError) return <WorkspaceLoadError message={loadError} onRetry={() => setReload(value => value + 1)} />;
+  if (!data) return <WorkspaceLoading title="正在读取专利项目" />;
+  const deleting = dialog?.mode === 'delete';
+  const submitButton = <button type="submit" form="pt-project-edit" disabled={!!busy || !name.trim()} className="primary-action">
+    {busy ? '正在保存…' : '保存名称'}
+  </button>;
+  const fields = <form id="pt-project-edit" className="pt-form" onSubmit={event => { event.preventDefault(); submit(); }}>
+    <label className="pt-field">项目名称
+      <input value={name} placeholder="例如，文档风险核验系统" autoComplete="off" maxLength={120} required
+        disabled={!!busy} onChange={event => setName(event.target.value)} />
+    </label>
+    {error && <div className="pt-error" role="alert">{error}</div>}
+  </form>;
 
-    </>}
-    <Dialog.Root open={Boolean(editor)} onOpenChange={(open) => !open && !busy && setEditor(null)}><Dialog.Portal><Dialog.Overlay className="patent-project-dialog-overlay" /><Dialog.Content {...dialogFocus.focusProps} className="patent-project-dialog" aria-busy={Boolean(busy)} onEscapeKeyDown={Boolean(busy) ? event => event.preventDefault() : undefined} onPointerDownOutside={Boolean(busy) ? event => event.preventDefault() : undefined}>
-      <Dialog.Title>{editor?.mode === 'rename' ? '重命名项目' : '创建专利项目'}</Dialog.Title>
-      <Dialog.Description>{editor?.mode === 'rename' ? '项目内的案件资料不会改变。' : '先建立项目，再进入专利挖掘及后续步骤。'}</Dialog.Description>{operationError && <div className="yb-operation-error" role="alert">{operationError}</div>}
-      <label>项目名称<input disabled={Boolean(busy)} autoFocus value={name} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} onChange={(event) => setName(event.target.value)} placeholder="例如：无限画布并行生成专利" /></label>
-      {editor?.mode === 'create' && <><label>技术主题（可稍后填写）<input disabled={Boolean(busy)} value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="用一句话描述核心技术" /></label><label>申请类型<select disabled={Boolean(busy)} value={applicationType} onChange={(event) => setApplicationType(event.target.value as PatentApplicationType)}><option value="invention">发明</option><option value="utility-model">实用新型</option><option value="design">外观设计</option></select></label></>}
-      <div className="patent-project-dialog-actions">
-        <Dialog.Close asChild><button type="button" className="secondary-action" disabled={Boolean(busy)}>取消</button></Dialog.Close>
-        <button className={`primary-action${editor?.mode === 'create' ? ' create-action' : ''}`} disabled={!name.trim() || Boolean(busy)} onClick={submit}>
-          {busy ? (editor?.mode === 'rename' ? '保存中…' : '创建中…') : editor?.mode === 'rename' ? '保存名称' : '创建并进入'}
-        </button>
-      </div>
-    </Dialog.Content></Dialog.Portal></Dialog.Root>
-
-    <Dialog.Root open={Boolean(deleteTarget)} onOpenChange={(open) => !open && !busy && setDeleteTarget(null)}><Dialog.Portal><Dialog.Overlay className="patent-project-dialog-overlay" /><Dialog.Content className="patent-project-dialog" aria-busy={Boolean(busy)} onEscapeKeyDown={Boolean(busy) ? event => event.preventDefault() : undefined} onPointerDownOutside={Boolean(busy) ? event => event.preventDefault() : undefined}>
-      <Dialog.Title>删除专利项目？</Dialog.Title><Dialog.Description>“{deleteTarget?.name}”的案件资料、交底书和修订记录将一并删除，此操作无法撤销。</Dialog.Description>{operationError && <div className="yb-operation-error" role="alert">{operationError}</div>}
-      <div className="patent-project-dialog-actions">
-        <Dialog.Close asChild><button type="button" className="secondary-action" disabled={Boolean(busy)}>取消</button></Dialog.Close>
-        <button className="danger-action" disabled={Boolean(busy)} onClick={removeProject}>{busy ? '删除中…' : '确认删除'}</button>
-      </div>
-    </Dialog.Content></Dialog.Portal></Dialog.Root>
+  const create = () => openDialog({ mode: 'create' });
+  const close = () => { if (!busy) { setDialog(undefined); setError(''); } };
+  return <main className="pt-projects modern-patent-projects">
+    <ProjectList moduleId="patent" title="专利项目" description="核对技术主题，跟进专利挖掘、查新和交底书修订。"
+      placeholder="搜索项目、技术主题或专利点" bodyClass="modern-patent-table" archive busy={!!busy} onCreate={create}
+      notice={error && !dialog && <div className="pt-error" role="alert">{error}</div>}
+      filters={{
+        type: { label: '筛选专利类型', options: Object.values(applicationLabels) },
+        stage: { label: '筛选专利阶段', options: Object.values(stageLabel) },
+      }}
+      entries={data.projects.map(project => ({
+        id: project.id, name: project.name, createdAt: project.created_at, updatedAt: project.updated_at,
+        active: project.id === data.activeProjectId, archived: project.archived,
+        meta: project.selectedPatentTitle || project.topic || (project.caseName !== project.name ? project.caseName : ''),
+        keywords: [project.caseName, project.topic, project.archived ? '已归档' : ''],
+        type: applicationLabels[project.applicationType], stage: stageLabel[project.stage],
+        tone: project.stage === 'setup' ? 'warning' : 'accent', versions: project.draftCount,
+        open: () => void enter(project),
+        actions: [
+          { key: 'rename', label: '重命名', onClick: () => openDialog({ mode: 'rename', project }) },
+          { key: project.archived ? 'restore' : 'archive', label: project.archived ? '恢复项目' : '归档项目', onClick: () => void toggleArchive(project) },
+          { key: 'delete', label: '删除项目', danger: true, onClick: () => openDialog({ mode: 'delete', project }) },
+        ],
+      }))} />
+    {dialog?.mode === 'create' && <ProjectCreateDialog title="新建专利项目" formId="pt-project-edit"
+      description="创建后可选择源码和技术文档，挖掘专利点。" placeholder="例如，文档风险核验系统"
+      name={name} onNameChange={setName} maxLength={120} busy={!!busy} error={error}
+      detailsChanged={!!topic.trim() || applicationType !== 'invention'} moreHint="技术主题和申请类型"
+      more={<>
+        <label>技术主题<input placeholder="也可在挖掘后自动提炼" value={topic} onChange={event => setTopic(event.target.value)} /></label>
+        <label>申请类型<select value={applicationType} onChange={event => setApplicationType(event.target.value as PatentApplicationType)}>
+          {Object.entries(applicationLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+      </>} onCancel={close} onCreate={createProject} />}
+    <AppDialog open={!!dialog && dialog.mode !== 'create'} preventClose={!!busy} cardClassName="pt-dialog patent-project-dialog" onOpenChange={close}
+      title={deleting ? '删除专利项目？' : '重命名项目'}
+      description={deleting ? '将删除项目中的案件资料、交底书和修订记录。原始项目目录和已导出的文件不受影响。' : '仅修改列表中的名称，保留原有案件信息。'}
+      actions={<><button className="secondary-action" disabled={!!busy} onClick={close}>取消</button>
+        {deleting ? <button className="pt-danger-action" disabled={!!busy} onClick={submit}>{busy ? '删除中…' : '确认删除'}</button> : submitButton}</>}>
+      {dialog?.mode === 'delete' ? <div className="pt-stack"><strong>{dialog.project.name}</strong>{error && <div className="pt-error" role="alert">{error}</div>}</div> : fields}
+    </AppDialog>
   </main>;
 }
-
-export default PatentProjectsPage;

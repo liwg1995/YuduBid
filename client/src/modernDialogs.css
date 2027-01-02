@@ -183,8 +183,6 @@
 :root[data-ui-appearance="modern"] body :is(
   .patent-project-dialog,
   .feasibility-create-dialog,
-  .technical-project-create-card,
-  .modern-project-create-dialog,
   .project-management-project-dialog,
   .software-copyright-project-editor,
   .software-copyright-case-editor,
@@ -340,7 +338,6 @@
 :root[data-ui-appearance="modern"] body .bid-export-choice:has(input:checked) {
   border-color: var(--day-focus, #9b8cf6);
   background: var(--modern-selected, #303654);
-  box-shadow: inset 3px 0 var(--day-glow, #aa9cf4);
 }
 
 :root[data-ui-appearance="modern"] body .image-edit-dialog {

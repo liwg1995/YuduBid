@@ -7,6 +7,26 @@ const path = require('node:path');
 const { setTimeout: pause } = require('node:timers/promises');
 const client = path.resolve(__dirname, '..');
 
+// 在真实首页取三次动画帧，避免仅凭动画名判断被卡面挡住的流光是否可见。
+function sampleHomeFlow() {
+  const flow = document.querySelector('.modern-hero-flow');
+  const steps = [...flow.children];
+  const animations = flow.getAnimations({ subtree: true });
+  const beam = animations.find(a => a.animationName === 'modern-flow-travel');
+  if (!beam || animations.some(a => a.playState !== 'running')) return [];
+  const cycle = beam.effect.getTiming().duration;
+  return steps.map((_, index) => {
+    for (const animation of animations) animation.currentTime = cycle * (index + .5) / steps.length;
+    const lit = steps.findIndex(step => {
+      const ring = getComputedStyle(step, '::before');
+      const dot = getComputedStyle(step.querySelector('i'));
+      return ring.boxShadow !== 'none' && Number(ring.opacity) > .9 && new DOMMatrix(dot.transform).a > 1.2;
+    });
+    const line = getComputedStyle(flow, '::after');
+    return [lit, Number(line.opacity) > .5 ? new DOMMatrix(line.transform).m41 : -1];
+  });
+}
+
 if (!process.versions.electron) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-navigation-'));
   try {
@@ -73,44 +93,66 @@ if (!process.versions.electron) {
     fs.writeFileSync(stateFile, JSON.stringify({ activePanel: 'format', draft: 'format', panelResults }), 'utf8');
     let subscriptions = 0;
     ipcMain.on('thesis-tutor:subscribe', () => subscriptions++);
-    const stages = '.modern-thesis-journey-group button';
+    const groupButtons = '.modern-navigation nav button';
+    const groupIndices = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3];
     const editor = 'textarea[aria-label="论文工作稿"]';
-    const stage = index => wait(`${button(stages, index)}?.classList.contains("is-active")`);
+    const stageNames = '写作计划 选题与开题 文献综述 研究设计 数据与实证 图表与模型图 自动成稿 逐章写作 评审与答辩 格式与查重'.split(' ');
+    const stage = index => wait(`${button(groupButtons, groupIndices[index])}?.matches('.is-active,[aria-current="page"]') &&
+      document.querySelector(".tt-stage[aria-current]")?.textContent.trim() === "${stageNames[index]}"`);
     await open('thesis-methodology');
+    await wait('document.querySelector(".tt-preview")');
     await stage(3);
-    await js('window.journey = document.querySelector(".modern-thesis-journey")');
-    await js('document.querySelector(".thesis-tutor-preview").scrollIntoView({ block: "center" })');
-    await wait('document.querySelector(".thesis-tutor-preview")?.textContent.includes("文末核验")');
+    assert.equal(await js(`document.querySelectorAll('${groupButtons}').length`), 4);
+    await js('window.journey = document.querySelector(".tt-bar")');
+    assert.equal(await js(`!!document.querySelector('${editor}')`), false, '预览时不加载编辑器');
+    await click('.tt-document-head .yb-workspace-view-control button', 2);
+    await wait(`document.querySelector('${editor}')`);
+    await wait('document.querySelector(".tt-preview")?.textContent.includes("文末核验")');
     assert.ok(await js(`document.querySelector('${editor}').value.endsWith("文末核验")`));
     assert.equal(await js(`getComputedStyle(document.querySelector('${editor}')).contentVisibility`), 'visible');
-    assert.equal(await js('document.querySelectorAll(".thesis-tutor-preview table").length'), 90);
+    assert.equal(await js('document.querySelectorAll(".tt-preview table").length'), 90);
     // 整篇替换不能沿用已经完成的排版进度，围栏内的空行和标题不能成为分批边界。
     const sample = ['````text', '样例'.repeat(950), '', '## 这是代码', '```', '', '仍是代码', '````', '', ''].join('\r\n');
     await js(`window.previewCounts = [];
-      const preview = document.querySelector('.thesis-tutor-preview');
+      const preview = document.querySelector('.tt-preview');
       window.previewObserver = new MutationObserver(() => previewCounts.push(preview.querySelectorAll('table').length));
       previewObserver.observe(preview, { childList: true, subtree: true })`);
     await edit(editor, sample + content.replaceAll('研究问题', '替换核验'));
-    await wait('document.querySelector(".thesis-tutor-preview")?.textContent.includes("替换核验 89")');
+    await wait('document.querySelector(".tt-preview")?.textContent.includes("替换核验 89")');
     await js('previewObserver.disconnect()');
     assert.ok(await js('previewCounts.some(count => count > 0 && count < 90)'), '替换长稿后应分批显示');
-    assert.ok(await js('document.querySelector(".thesis-tutor-preview pre code")?.textContent.includes("仍是代码")'));
-    assert.equal(await js('document.querySelectorAll(".thesis-tutor-preview h2").length'), 90);
-    assert.equal(await js('document.querySelectorAll(".thesis-tutor-preview table").length'), 90);
-    await edit('.thesis-tutor-textarea', '待补问题');
+    assert.ok(await js('document.querySelector(".tt-preview pre code")?.textContent.includes("仍是代码")'));
+    assert.equal(await js('document.querySelectorAll(".tt-preview h2").length'), 90);
+    assert.equal(await js('document.querySelectorAll(".tt-preview table").length'), 90);
     await edit(editor, '研究设计未保存稿');
+    await click('.tt-document-head .tt-accent');
+    await wait('document.querySelector("#tt-requirement")');
+    await edit('#tt-requirement', '待补问题');
     for (const index of [4, 5, 6, 7, 8, 9, 0, 1, 2, 3]) {
-      await click(index % 2 ? stages : '.modern-navigation nav button', index);
+      const tab = `.tt-stage[data-panel="${panels[index]}"]`;
+      if (!await js(`document.querySelector('${tab}') !== null`)) {
+        await click(groupButtons, groupIndices[index]);
+        await wait(`document.querySelector('${tab}')`);
+      }
+      await click(tab);
       await stage(index);
-      assert.equal(await js(`document.querySelector('${editor}').value`), index === 3 ? '研究设计未保存稿' : panelResults[panels[index]]?.content || '');
+      const expected = panelResults[panels[index]];
+      if (expected && index !== 3) {
+        await wait(`document.querySelector('.tt-preview')?.textContent.includes("${expected.content}")`);
+      } else {
+        await wait('document.querySelector("#tt-requirement")');
+        assert.equal(await js('document.querySelector("#tt-requirement").value'), index === 3 ? '待补问题' : '');
+      }
     }
     assert.equal(subscriptions, 1);
-    assert.ok(await js('journey === document.querySelector(".modern-thesis-journey")'));
-    assert.equal(await js('document.querySelector(".thesis-tutor-textarea").value'), '待补问题');
-    await click('.thesis-tutor-result-actions .primary-action');
-    await wait('!document.querySelector(".thesis-tutor-result-actions .primary-action").disabled');
+    assert.ok(await js('journey === document.querySelector(".tt-bar")'));
+    await click('.tt-actions .secondary-action');
+    await wait('document.querySelector(".tt-preview")?.textContent.includes("研究设计未保存稿")');
+    await js('window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }))');
+    await wait('document.querySelector(".tt-saved")?.textContent === "已保存"');
     const saved = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     assert.equal(saved.panelResults.methodology.content, '研究设计未保存稿');
+    assert.equal(saved.panelResults.methodology.input, '待补问题');
     assert.equal(saved.panelResults.format.content, 'format');
 
     let officialSubscriptions = 0;
@@ -147,12 +189,12 @@ if (!process.versions.electron) {
     assert.equal(fs.readFileSync(path.join(officialDir, 'draft.md'), 'utf8'), '已保存的公文');
     await edit(draft, '暂不保存');
     await wait('document.querySelector(".modern-official-draft-status")');
-    for (const action of ['secondary', 'primary']) {
+    for (const action of ['继续编辑', '放弃修改']) {
       await click(official, 1);
       await wait(`document.querySelector('${confirmDialog}')`);
-      await click(`${confirmDialog} .app-action-dialog-actions .${action}-action`);
+      await js(`[...document.querySelectorAll('${confirmDialog} .app-dialog-actions button')].find(b=>b.innerText.trim() === '${action}').click()`);
       await wait(`!document.querySelector('${confirmDialog}')`);
-      if (action === 'secondary') assert.equal(await js(`document.querySelector('${draft}').value`), '暂不保存');
+      if (action === '继续编辑') assert.equal(await js(`document.querySelector('${draft}').value`), '暂不保存');
     }
     await wait('document.querySelector(".official-document-draft-preview.is-readonly")?.textContent.includes("已保存的公文")');
     for (const index of [3, 0, 1, 2]) await switchPanel(index);
@@ -190,12 +232,12 @@ if (!process.versions.electron) {
     assert.notEqual(afterEdit, initial);
     await pause(1100);
     assert.equal(modified(), afterEdit, '保存回执不应触发下一次写入');
-    await click('.grant-application-output-mode-row button', 1);
-    await wait('document.querySelector(".grant-application-output-editor textarea")');
     await edit('.grant-application-textarea', '新的课题问题');
-    await edit('.grant-application-output-editor textarea', '正文内容');
-    await click('.grant-application-output-controls .grant-application-panel-actions button');
-    await wait('!document.querySelector(".grant-application-output-controls .grant-application-panel-actions button").disabled');
+    await click('.ga-manual');
+    await wait('document.querySelector(".ga-editor textarea")');
+    await edit('.ga-editor textarea', '正文内容');
+    await click('.ga-save');
+    await wait('document.querySelector(".ga-state")?.textContent.includes("已保存")');
     const grantState = JSON.parse(fs.readFileSync(grantFile, 'utf8'));
     assert.equal(grantState.inputs.diagnosis.taskText, '新的课题问题');
     assert.equal(grantState.outputs.diagnosis, '正文内容');
@@ -220,6 +262,34 @@ if (!process.versions.electron) {
     let lastPalette;
     for (let i = 0; i < 2; i++) {
       await wait(`document.querySelector('${shortcut}')`);
+      const theme = await js('document.documentElement.dataset.uiTheme');
+      const debuggerApi = win.webContents.debugger;
+      debuggerApi.attach();
+      const motion = value => debuggerApi.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value }],
+      });
+      const platform = await js('document.querySelector(".modern-shell").dataset.platform');
+      const setPlatform = value => js(`document.querySelector(".modern-shell").dataset.platform = "${value}"`);
+      const count = () => js('document.querySelector(".modern-hero-flow").getAnimations({subtree:true}).length');
+      try {
+        await motion('no-preference');
+        for (const os of ['darwin', 'win32']) {
+          await setPlatform(os);
+          const frames = await js(`(${sampleHomeFlow})()`);
+          assert.deepEqual(frames.map(([lit]) => lit), [0, 1, 2], theme + os + ' 卡片与圆点应依次点亮');
+          const [a, b, c] = frames.map(([, x]) => x);
+          assert.ok(a >= 0 && a < b && b < c, theme + os + ' 流光应向右移动');
+        }
+        await js('document.documentElement.dataset.reduceMotion = "true"');
+        assert.equal(await count(), 0, '应用减少动态效果');
+        await js('document.documentElement.dataset.reduceMotion = "false"');
+        await motion('reduce');
+        assert.equal(await count(), 0, '系统减少动态效果');
+        console.log(theme, '首页流程卡片、圆点、流光和减少动态效果通过');
+      } finally {
+        await setPlatform(platform);
+        debuggerApi.detach();
+      }
       await click(shortcut);
       await wait(`document.querySelector('${table}') && ${palette}`);
       const currentPalette = await js(palette);
@@ -241,6 +311,30 @@ if (!process.versions.electron) {
       await wait(`${palette} && ${palette} !== '${currentPalette}'`);
       await click('.modern-rail-items button');
     }
+
+    // 首页搜索应能直达卡片底部未列出的功能，中文输入法确认候选词时不能误跳转。
+    const homeSearch = '.modern-home-search input';
+    const results = '.modern-home-results [data-section]';
+    const press = (key, options = {}) => js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+      ${JSON.stringify({ key, bubbles: true, cancelable: true, ...options })}))`);
+    await wait(`document.querySelector('${homeSearch}')`);
+    await press('k', { code: 'KeyK', [process.platform === 'darwin' ? 'metaKey' : 'ctrlKey']: true });
+    await wait(`document.activeElement.matches('${homeSearch}')`);
+    await edit(homeSearch, '交付档案');
+    await wait(`document.querySelector('${results}')`);
+    assert.deepEqual(await js(`[...document.querySelectorAll('${results}')].map(el => el.dataset.section)`), ['factory-archive']);
+    await press('Enter', { isComposing: true });
+    assert.ok(await js(`document.activeElement.matches('${homeSearch}')`), '输入法确认期间保留首页搜索焦点');
+    await edit(homeSearch, '不存在的功能');
+    await wait('document.querySelector(".modern-home-results [role=status]")');
+    assert.equal(await js(`document.querySelectorAll('${results}').length`), 0);
+    await press('Escape');
+    await wait(`document.querySelector('${shortcut}') && document.querySelector('${homeSearch}').value === ''`);
+    await edit(homeSearch, '知识库');
+    await wait(`document.querySelector('${results}')?.dataset.section === 'knowledge-base'`);
+    await press('Enter');
+    await wait('document.querySelector("[data-knowledge-document]")');
+    console.log('首页搜索快捷键、中文输入、空结果、清除与功能直达通过');
 
     await open('bid-template-management');
     const editButton = '.modern-template-preview-head button:last-child';

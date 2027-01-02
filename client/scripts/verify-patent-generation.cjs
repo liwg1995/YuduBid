@@ -5,161 +5,17 @@ const assert = require('node:assert/strict');
 const { createPatentGenerationService } = require('../electron/services/patentGenerationService.cjs');
 const { getPatentGenerationDir } = require('../electron/utils/paths.cjs');
 
+const { createMockAiService, writeFixtureProject } = require('./patent-fixture.cjs');
+const { scanProjectMaterials } = require('../electron/services/patentSource.cjs');
+const { parseWordMarkdown } = require('../electron/services/wordMarkdown.cjs');
+const { summarizePatentGenerationState } = require('../electron/agents/tools/patentGenerationReadTools.cjs');
+
 function createMockApp(userDataDir) {
   return {
     getPath(name) {
       if (name === 'userData') return userDataDir;
       if (name === 'documents') return userDataDir;
       return userDataDir;
-    },
-  };
-}
-
-function createMockAiService() {
-  return {
-    async collectJsonResponse(request = {}) {
-      if (request.schemaName === 'PatentTechnicalTopic') {
-        return { topic: '投标文件风险项智能检查' };
-      }
-      if (request.schemaName === 'PatentFactSupplements') {
-        return {
-          suggestions: [{
-            fact: '需确认风险分级阈值的确定方式',
-            content: '建议补充：建议结合历史风险样本的严重程度与命中概率设置分级阈值，并由发明人确认具体取值。',
-            basis: '依据已有风险分级流程推断，具体参数待确认',
-            confidence: 'medium',
-          }],
-        };
-      }
-      return {
-        summary: '已从项目资料中识别出投标文件检查相关创新点。',
-        points: [
-          {
-            title: '一种投标文件风险项自动检查方法及系统',
-            technicalBackground: '投标文件编制后需要人工核对硬性条款、废标项和响应完整性。',
-            innovation: '通过结构化条款抽取、响应证据匹配和风险项分级形成闭环检查。',
-            difference: '区别于普通关键词检索，能够结合条款上下文和投标响应材料生成风险判断。',
-            feasibility: '可基于已有文档解析、条款抽取和规则检查模块实现。',
-            recommendedClaims: ['方法', '系统'],
-            evidence: [{
-              filePath: 'docs/technical-design.md',
-              lineStart: 1,
-              lineEnd: 3,
-              excerpt: '系统解析招标文件硬性条款，抽取废标项，匹配投标文件响应证据。',
-              evidenceType: 'implementation',
-              confidence: 'high',
-            }],
-            assumptions: [],
-            missingFacts: ['需确认风险分级阈值的确定方式'],
-            scores: {
-              technicality: 88,
-              noveltyPotential: 72,
-              inventivenessPotential: 74,
-              evidenceStrength: 86,
-              feasibility: 91,
-              protectionValue: 78,
-            },
-            score: 91,
-          },
-        ],
-      };
-    },
-    async chat(request = {}) {
-      const title = request.logTitle || request.log_title || '';
-      if (title.includes('查新')) {
-        return [
-          '## 查新资料整理',
-          '### 一、现有技术条目',
-          '- 资料 A：用于核对投标文件条款，公开来源为用户提供资料。',
-          '### 二、与本案的区别点',
-          '- 本案强调结构化抽取与风险分级闭环。',
-          '### 三、可回写至交底书 1.1 的文字',
-          '现有方案多依赖人工核对或简单关键词检索。',
-          '### 四、风险与待补充',
-          '- 需继续核验公开来源。',
-        ].join('\n');
-      }
-      if (title.includes('修订摘要')) {
-        return '已补充实施例，并保持主专利点和流程结构一致。';
-      }
-      if (title.includes('章节扩写')) {
-        const prompt = request.messages?.at(-1)?.content || '';
-        const heading = prompt.match(/指定二级标题：(## [^\n]+)/)?.[1] || '## 一、章节';
-        return [
-          heading,
-          '### 9.9 （一）章节要点',
-          '#### 9.9.9 处理步骤',
-          '##### 9.9.9.9 实现方式',
-          '###### 9.9.9.9.9 可选方案',
-          '1. 第一项执行步骤',
-          '2. 第二项执行步骤',
-          '本章节基于项目证据详细说明技术实现、处理关系与技术效果。'.repeat(78),
-        ].join('\n\n');
-      }
-      if (title.includes('技术图补充')) {
-        return [
-          '#### 系统框图',
-          '```mermaid',
-          'flowchart TD',
-          'A[导入文档] --> B[风险检查]',
-          '```',
-          '#### 执行时序图',
-          '```mermaid',
-          'sequenceDiagram',
-          'participant U as 用户',
-          'participant S as 检查服务',
-          'U->>S: 提交文档',
-          'S-->>U: 返回检查结果',
-          '```',
-        ].join('\n');
-      }
-      if (title.includes('质量修订')) {
-        return [
-          '# 技术交底书',
-          '**案件名称**：一种投标文件风险项自动检查方法及系统',
-          '**技术联系人**：待填写',
-          '**专利类型**：发明',
-          '**联系电话**：待填写',
-          '**联系邮箱**：待填写',
-          '## 一、相关技术背景',
-          '现有技术说明。',
-          '## 二、针对上述缺点，说明本发明所要解决的技术问题',
-          '技术问题说明。',
-          '## 三、本发明技术方案的详细阐述',
-          '```mermaid\nflowchart LR\nA[导入文档] --> B[风险检查]\n```',
-          '## 四、与现有技术相比，本发明具有哪些优点？',
-          '技术效果说明。',
-          '## 五、本发明的技术关键点和欲保护点是什么？',
-          '保护点说明。',
-          '## 六、其它（实施例、技术效果、参数示例）',
-          '具体实施例说明。',
-        ].join('\n');
-      }
-      if (title.includes('修订')) {
-        return [
-          '# 技术交底书',
-          '**案件名称**：一种投标文件风险项自动检查方法及系统',
-          '## 一、相关技术背景',
-          '补充修订后的现有技术说明。',
-          '## 六、其它（实施例、技术效果、参数示例）',
-          '新增实施例：系统导入招标文件和投标文件后生成风险项清单。',
-        ].join('\n');
-      }
-      return [
-        '# 技术交底书',
-        '**案件名称**：一种投标文件风险项自动检查方法及系统',
-        '**技术联系人**：待填写',
-        '**专利类型**：发明',
-        '## 注意事项',
-        '交底书应使代理人能看懂。',
-        '## 一、相关技术背景',
-        '待补充查新资料。',
-        '## 三、本发明技术方案的详细阐述',
-        '```mermaid',
-        'flowchart LR',
-        'A[导入文档] --> B[风险检查]',
-        '```',
-      ].join('\n');
     },
   };
 }
@@ -178,19 +34,39 @@ function createControllableAiService() {
   };
 }
 
-function writeFixtureProject(projectDir) {
-  fs.mkdirSync(path.join(projectDir, 'docs'), { recursive: true });
-  fs.mkdirSync(path.join(projectDir, 'src', 'services'), { recursive: true });
-  fs.writeFileSync(path.join(projectDir, 'docs', 'technical-design.md'), [
-    '# 投标文件风险检查设计',
-    '系统解析招标文件硬性条款，抽取废标项，匹配投标文件响应证据。',
-    '检查结果按风险等级输出，并支持定位原文。',
-  ].join('\n'), 'utf-8');
-  fs.writeFileSync(path.join(projectDir, 'src', 'services', 'riskCheck.ts'), [
-    'export function checkRiskItems(tenderItems, bidEvidence) {',
-    '  return tenderItems.map((item) => ({ item, matched: Boolean(bidEvidence[item.id]) }));',
-    '}',
-  ].join('\n'), 'utf-8');
+
+async function verifyScans(tempRoot) {
+  const dir = path.join(tempRoot, '嵌套 项目');
+  fs.mkdirSync(dir);
+  await assert.rejects(scanProjectMaterials(dir), /未找到可分析/);
+  for (const group of ['合同核验', '文件导入']) {
+    const folder = path.join(dir, 'src', group, 'services');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'index.ts'), '// ' + group + '\r\n\r\n\r\n\r\nexport default 1;', 'utf-8');
+  }
+  fs.writeFileSync(path.join(dir, 'bundle.min.js'), '不可见', 'utf-8');
+  fs.writeFileSync(path.join(dir, '说明.txt'), Buffer.from([0xd6, 0xd0, 0xce, 0xc4]));
+  const small = await scanProjectMaterials(dir);
+  assert.equal(small.fileCount, 3);
+  for (const group of ['合同核验', '文件导入']) {
+    const file = small.files.find(entry => entry.path === `src/${group}/services/index.ts`);
+    assert.equal(file.category, '业务服务');
+    assert.equal(file.line_count, 5);
+  }
+  assert.match(small.promptText, /中文/);
+  assert.doesNotMatch(small.promptText, /不可见/);
+  for (let i = 0; i < 65; i++) fs.writeFileSync(path.join(dir, `代码${i}.ts`), '模块', 'utf-8');
+  const many = await scanProjectMaterials(dir);
+  assert.equal(many.scannedFileCount, 44);
+  assert(!many.files.some(file => file.excerpt || file.filePath));
+  for (let i = 0; i < 54; i++) fs.writeFileSync(path.join(dir, `文档${i}.md`), '流程'.repeat(5000), 'utf-8');
+  const large = await scanProjectMaterials(dir);
+  assert(large.promptText.length <= 120000);
+  assert(large.scannedFileCount > 20 && large.scannedFileCount < 44);
+  const controller = new AbortController();
+  const pending = scanProjectMaterials(dir, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
 }
 
 async function main() {
@@ -199,6 +75,8 @@ async function main() {
   const projectDir = path.join(tempRoot, 'fixture-project');
   writeFixtureProject(projectDir);
   const report = [];
+  await verifyScans(tempRoot);
+  report.push('目录扫描：同名文件、中文路径和编码、行号、文件与文本上限、中途取消');
 
   const app = createMockApp(userDataDir);
   const service = createPatentGenerationService({ app, aiService: createMockAiService() });
@@ -225,6 +103,10 @@ async function main() {
 
   state = await service.startMining();
   assert.equal(state.miningResult.length, 1);
+  assert.equal(state.selectedPatentPointId, '', '推荐不能代替用户选择');
+  assert.deepEqual(state.materials.map(item => item.file_path), ['docs/technical-design.md', 'src/services/riskCheck.ts']);
+  assert.equal(service.listProjects().projects[0].candidateCount, 1);
+  await assert.rejects(service.generateDisclosureDraft(), /主专利点/);
   assert.equal(state.task.status, 'success');
   assert.match(state.scanSummary, /纳入分析文件/);
   assert.ok(Array.isArray(state.miningResult[0].qualityWarnings));
@@ -239,6 +121,11 @@ async function main() {
   report.push(`主专利点：${state.miningResult[0].title}`);
 
   state = service.saveCaseInfo({ topic: '' });
+  const suggestion = await service.generateTechnicalTopic({ preview: true, caseName: '临时名称' });
+  assert(suggestion.caseInfo.topic);
+  assert.equal(service.loadState().caseInfo.topic, '');
+  assert.equal(service.loadState().caseInfo.caseName, '一种投标文件风险项自动检查方法及系统');
+  assert.equal(service.loadState().caseInfo.contact.name, '张三');
   state = await service.generateTechnicalTopic();
   assert.equal(state.caseInfo.topic, '投标文件风险项智能检查');
   report.push(`技术主题：${state.caseInfo.topic}`);
@@ -304,9 +191,14 @@ async function main() {
   assert.match(draft.content, /^（b）第二项执行步骤/m);
   report.push(`交底书生成：已生成 ${state.disclosureDrafts.length} 份 Markdown 草稿`);
 
-  const saved = service.saveDisclosureDraft({ id: draft.id, content: `${draft.content}\n\n补充编辑。` });
+  const manualText = draft.content + '\n\n## 自定义实施说明\n\n补充编辑。\n\n## 注意事项\n\n保留一行手写批注。';
+  const saved = service.saveDisclosureDraft({ id: draft.id, content: manualText });
+  assert.equal(service.readDisclosureDraft(draft.id).content === manualText, true, '保存再打开不得重写手动增补的标题和段落');
+  assert.equal(fs.readFileSync(draft.file_path, 'utf-8') === manualText, true);
   assert.equal(saved.activeDraftId, draft.id);
-  report.push('草稿编辑：保存成功');
+  const withTable = manualText + '\n\n|字段|说明|\n|---|---|\n|**参数**|包含图示|';
+  assert.deepEqual(await parseWordMarkdown(withTable, true), await parseWordMarkdown(withTable));
+  report.push('草稿编辑：自定义章节原样保存，后台与原有解析方式的标题、图表和正文一致');
 
   const revision = await service.generateRevision({
     kind: 'merge',
@@ -316,9 +208,64 @@ async function main() {
   assert.match(revision.draft.content, /新增实施例/);
   report.push(`修订迭代：已生成新版本，修订记录 ${revision.state.revisionLogs.length} 条`);
 
+  // 同一秒内连续修订也应保留独立文件，回看旧版不改写它。
+  const savedPath = revision.draft.file_path;
+  const stored = fs.readFileSync(savedPath, 'utf-8');
+  const revisedAgain = await service.generateRevision({ kind: 'correct', instruction: '更正参数' });
+  assert.notEqual(revisedAgain.draft.file_path, savedPath);
+  assert.deepEqual(revision.draft.qualityWarnings, service.readDisclosureDraft(revision.draft.id).qualityWarnings);
+  assert.equal(fs.readFileSync(savedPath, 'utf-8'), stored);
+  assert.equal(service.listProjects().projects[0].draftCount, 3);
+  assert.equal(service.activateDisclosureDraft(draft.id).activeDraftId, draft.id);
+  assert.throws(() => service.saveDisclosureDraft({ id: draft.id, content: '  ' }), /不能为空/);
+  assert.throws(() => service.saveDisclosureDraft({ id: revision.draft.id, content: '误修改' }), /当前版本已变化/);
+  const notes = { caseId: state.caseId, priorArtSourceText: '一份备查材料', revisionInstruction: '核对数据', revisionKind: 'correct' };
+  service.saveWorkingNotes(notes);
+  assert.equal(service.loadState().priorArtSourceText, notes.priorArtSourceText);
+  assert.throws(() => service.saveWorkingNotes({ ...notes, caseId: 'other' }), /案件已切换/);
+  const prior = service.loadState();
+  const alternatePoint = { ...prior.miningResult[0], id: 'other', title: '备选方案', missingFacts: ['A', 'B'],
+    factSupplements: [{ fact: 'A', source: 'ai', content: '建议一' }, { fact: 'B', source: 'ai', content: '建议二' }] };
+  fs.writeFileSync(statePath, JSON.stringify({ ...prior, miningResult: [...prior.miningResult, alternatePoint] }), 'utf-8');
+  const other = service.selectPatentPoint('other');
+  assert.equal(other.activeDraftId, '');
+  assert.equal(summarizePatentGenerationState(other).hasPriorArt, false);
+  assert.throws(() => service.activateDisclosureDraft(draft.id), /其他专利点/);
+  const facts = service.saveFactSupplements({ pointId: 'other', supplements: [{ fact: 'B', content: '核实后的事实' }] }).miningResult[1];
+  assert.deepEqual(facts.missingFacts, ['A']);
+  assert.equal(facts.factSupplements.find(item => item.fact === 'A').source, 'ai');
+  assert.equal(service.selectPatentPoint(prior.selectedPatentPointId).activeDraftId, revisedAgain.draft.id);
+  assert.equal(summarizePatentGenerationState(service.loadState()).hasPriorArt, true);
+  for (const type of ['patent-prior-art', 'patent-iteration']) {
+    fs.writeFileSync(statePath, JSON.stringify({ ...prior, task: { type, status: 'running', logs: [] } }), 'utf-8');
+    assert.equal(service.loadState().task.status, 'error');
+  }
+  report.push('跨版本保护、查新归属、逐项确认、修订要求留存、重启中断恢复均通过');
+
+  const mock = createMockAiService();
+  const interruptedModel = createPatentGenerationService({
+    app,
+    aiService: { chat(request) {
+      if (/章节扩写-2|修订摘要/.test(request.logTitle)) throw new Error('模拟辅助模型中断');
+      return mock.chat(request);
+    } },
+  });
+  const partial = await interruptedModel.generateDisclosureDraft();
+  assert.ok(partial.disclosureDrafts[0].qualityWarnings.some(line => line.includes('扩写')));
+  assert.match(service.readDisclosureDraft().content, /^## 六、/m, '扩写中断时仍保留后续章节');
+  assert.equal(service.readDisclosureDraft(draft.id).content === manualText, true);
+  const noSummary = await interruptedModel.generateRevision({ instruction: '补充实施例' });
+  assert.match(noSummary.state.revisionLogs[0].summary, /摘要生成失败/);
+  assert.match(service.readDisclosureDraft().content, /新增实施例/);
+  const empty = createPatentGenerationService({ app, aiService: { chat: async () => '   ' } });
+  await assert.rejects(empty.generateDisclosureDraft(), /未返回有效交底书/);
+  assert.equal(service.loadState().activeDraftId, noSummary.draft.id, '模型返回空白时保留上一版');
+  report.push('辅助任务中断和空白回复：已保留现有草稿和历史版本');
+
   const cleared = service.clear();
   assert.equal(cleared.success, true);
   assert.equal(cleared.state.miningResult.length, 0);
+  assert.equal(service.listProjects().projects[0].draftCount, 0);
   report.push('清理验证：状态已重置');
 
   const controlApp = createMockApp(path.join(tempRoot, 'control-userData'));
@@ -332,6 +279,10 @@ async function main() {
   }, null, 2), 'utf-8');
 
   const pausingRun = controlService.startMining();
+  assert.throws(() => controlService.createProject({ name: '其他项目' }), /正在挖掘/);
+  assert.throws(() => controlService.switchProject('other'), /正在挖掘/);
+  assert.throws(() => controlService.clear(), /正在挖掘/);
+  await assert.rejects(controlService.generatePriorArtAnalysis({ sourceText: '公开资料' }), /正在挖掘/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(controlService.pauseMining().task.status, 'pausing');
   assert.equal((await pausingRun).task.status, 'paused');
@@ -366,6 +317,8 @@ async function main() {
             background: '现有人工核查方式难以稳定定位风险来源。',
             distinction: '区别于关键词检索，结合响应证据和规则等级输出结果。',
             implementation: '基于已有解析与规则检查模块实现。',
+            missingFacts: ['参数取值'],
+            factSupplements: [{ fact: '参数取值', content: '模型误填的取值', source: 'manual' }],
             recommendedClaims: ['方法'],
           }],
         };
@@ -383,7 +336,12 @@ async function main() {
   assert.equal(repairCalls, 2);
   assert.equal(repairedState.miningResult.length, 1);
   assert.match(repairedState.miningResult[0].innovation, /条款抽取/);
-  report.push('异常模型结果：已验证字段兼容和自动纠正重试');
+  const unverified = repairedState.miningResult[0];
+  assert.deepEqual(unverified.missingFacts, ['参数取值'], '模型输出不能代替人工核实');
+  assert.deepEqual(unverified.factSupplements, []);
+  await assert.rejects(repairService.generateFactSupplements(unverified.id), /未返回有效建议/);
+  assert.deepEqual(repairService.loadState().miningResult[0].factSupplements, []);
+  report.push('异常模型结果：已验证字段兼容、格式重试和事实确认边界');
 
   fs.rmSync(tempRoot, { recursive: true, force: true });
   console.log(report.map((line) => `- ${line}`).join('\n'));

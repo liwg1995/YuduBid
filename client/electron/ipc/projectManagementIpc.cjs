@@ -1,8 +1,11 @@
 const { ipcMain } = require('electron');
 
 function registerProjectManagementIpc({ projectManagementService }) {
-  ipcMain.handle('project-management:load-state', () => projectManagementService.loadState());
-  ipcMain.handle('project-management:list-projects', () => projectManagementService.listProjects());
+  ipcMain.handle('project-management:load-state', (_event, projectId) => projectManagementService.loadState(projectId));
+  ipcMain.handle('project-management:list-projects', () => projectManagementService.listProjectsForView());
+  ipcMain.handle('project-management:save-draft', (event, payload) => projectManagementService.saveDraft(payload, event.sender));
+  ipcMain.handle('project-management:generate-stage', (_event, payload) => projectManagementService.generateStage(payload));
+  ipcMain.handle('project-management:read-stage-result', (_event, payload) => projectManagementService.readStageResult(payload));
   ipcMain.handle('project-management:read-dictionaries', () => projectManagementService.readDictionaries());
   ipcMain.handle('project-management:save-dictionary', (_event, payload) => projectManagementService.saveDictionary(payload?.kind, payload?.items));
   ipcMain.handle('project-management:create-project', (_event, payload) => projectManagementService.createProject(payload));
@@ -70,10 +73,12 @@ function registerProjectManagementIpc({ projectManagementService }) {
     return projectManagementService.generateCompliance(payload);
   });
   ipcMain.handle('project-management:save-compliance-result', (_event, payload) => projectManagementService.saveComplianceResult(payload));
-  ipcMain.handle('project-management:clear', () => projectManagementService.clear());
-  ipcMain.on('project-management:subscribe', (event) => {
-    projectManagementService.subscribe(event.sender);
+  ipcMain.handle('project-management:clear', (_event, projectId) => projectManagementService.clear(projectId));
+  ipcMain.on('project-management:subscribe', (event, knownUpdate) => {
+    try { projectManagementService.subscribe(event.sender, knownUpdate); }
+    catch (error) { console.warn('[project-management] 读取初始项目状态失败', error.message); }
   });
+  ipcMain.on('project-management:unsubscribe', event => projectManagementService.unsubscribe(event.sender));
 }
 
 module.exports = {

@@ -1,63 +1,85 @@
-import WorkspaceFormSection from '../../../shared/ui/WorkspaceFormSection';
+import ProjectCreateDialog from '../../../shared/ui/ProjectCreateDialog';
+import { ChevronDownIcon } from '@radix-ui/react-icons';
+import { useId, useState } from 'react';
+import { AppDialog } from '../../../shared/ui';
+import { defaultProfile } from '../grantPanels';
 import type { GrantApplicationProfile } from '../types';
 
-export default function GrantProfileForm({ profile, onProfileChange, projectName, onProjectNameChange }: {
-  profile: GrantApplicationProfile;
-  onProfileChange: (field: keyof GrantApplicationProfile, value: string) => void;
-  projectName?: string;
-  onProjectNameChange?: (value: string) => void;
-}) {
-  return <div className="grant-application-profile-sections">
-    {onProjectNameChange && <WorkspaceFormSection title="项目名称"><label className="is-wide"><span>项目名称</span><input value={projectName || ''} onChange={event => onProjectNameChange(event.target.value)} placeholder="例如：市级课题-分层作业设计研究" autoFocus /></label></WorkspaceFormSection>}
-    <WorkspaceFormSection title="研究定位" description="明确申报级别、学科与研究方向。">
-      <label>
-        <span>课题级别</span>
-        <select value={profile.level} onChange={(event) => onProfileChange('level', event.target.value)}>
-          <option>校级</option>
-          <option>县级</option>
-          <option>市级</option>
-          <option>省级</option>
-          <option>国家级</option>
-          <option>不确定</option>
-        </select>
-      </label>
-      <label>
-        <span>学科领域</span>
-        <select value={profile.discipline} onChange={(event) => onProfileChange('discipline', event.target.value)}>
-          <option>教育学</option>
-          <option>医学/临床</option>
-          <option>工程技术</option>
-          <option>农业科学</option>
-          <option>艺术/体育</option>
-          <option>基础科学</option>
-          <option>其他</option>
-        </select>
-      </label>
-      <label className="is-wide">
-        <span>研究方向</span>
-        <input value={profile.direction} onChange={(event) => onProfileChange('direction', event.target.value)} placeholder="一句话描述课题方向" />
-      </label>
-    </WorkspaceFormSection>
-    <WorkspaceFormSection title="申报安排" description="阶段、截止时间和已有基础供后续各阶段引用。">
-      <label>
-        <span>当前阶段</span>
-        <select value={profile.stage} onChange={(event) => onProfileChange('stage', event.target.value)}>
-          <option>准备申报</option>
-          <option>已有方向</option>
-          <option>已有草稿</option>
-          <option>等待评审</option>
-          <option>答辩准备</option>
-          <option>立项实施</option>
-        </select>
-      </label>
-      <label>
-        <span>截止时间</span>
-        <input type="date" value={profile.deadline} onChange={(event) => onProfileChange('deadline', event.target.value)} />
-      </label>
-      <label className="is-wide">
-        <span>基础说明</span>
-        <textarea value={profile.sourceNotes} onChange={(event) => onProfileChange('sourceNotes', event.target.value)} placeholder="补充团队基础、学校场景、已有成果、数据来源或申报限制。" />
-      </label>
-    </WorkspaceFormSection>
-  </div>;
+interface ProfileProps {
+  profile?: GrantApplicationProfile;
+  busy: boolean;
+  error?: string;
+  onCancel: () => void;
+  onSave: (profile: GrantApplicationProfile, name: string, enter: boolean) => void | Promise<void>;
+}
+
+const choices = {
+  level: ['校级', '县级', '市级', '省级', '国家级', '不确定'],
+  discipline: ['教育学', '医学/临床', '工程技术', '农业科学', '艺术/体育', '基础科学', '其他'],
+  stage: ['准备申报', '已有方向', '已有草稿', '等待评审', '答辩准备', '立项实施'],
+};
+
+export default function GrantProfileForm({ profile, busy, error, onCancel, onSave }: ProfileProps) {
+  const create = !profile;
+  const formId = useId();
+  const [name, setName] = useState('');
+  const [draft, setDraft] = useState(profile || defaultProfile);
+  const [expanded, setExpanded] = useState(false);
+  function field(key: keyof GrantApplicationProfile) {
+    return {
+      value: draft[key],
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+        setDraft(current => ({ ...current, [key]: event.target.value })),
+    };
+  }
+  function choice(key: keyof typeof choices, label: string) {
+    return <label><span>{label}</span><select {...field(key)}>
+      {Array.from(new Set([...choices[key], draft[key]])).filter(Boolean).map(item => <option key={item}>{item}</option>)}
+    </select></label>;
+  }
+  const direction = <label className={create ? 'is-wide' : 'ga-wide'}><span>研究方向</span>
+    <input {...field('direction')} maxLength={500} placeholder={create ? '留空时使用项目名称' : '简要描述研究对象和问题'} />
+  </label>;
+  const background = <>
+    {choice('stage', '申报阶段')}
+    <label><span>截止日期</span><input type="date" {...field('deadline')} /></label>
+    <label className={create ? 'is-wide' : 'ga-wide'}><span>研究基础</span>
+      <textarea {...field('sourceNotes')} rows={3} maxLength={10000} placeholder="已有成果、团队情况、数据来源或申报限制" />
+    </label>
+  </>;
+  if (create) return <ProjectCreateDialog title="新建课题项目" description="研究方向默认使用项目名称，申报信息可在课题档案中补充。"
+    name={name} onNameChange={setName} maxLength={100} placeholder="例如，初中数学分层作业设计研究"
+    moreHint={`${draft.level} · ${draft.discipline} · ${draft.stage}`}
+    more={<>{choice('level', '课题级别')}{choice('discipline', '学科领域')}{direction}{background}</>}
+    detailsChanged={Object.entries(defaultProfile).some(([key, initial]) => draft[key as keyof GrantApplicationProfile] !== initial)}
+    busy={busy} error={error} onCancel={onCancel}
+    onCreate={async (projectName, enter) => onSave({ ...draft, direction: draft.direction.trim() || projectName }, projectName, enter)} />;
+
+  return <AppDialog open title="课题档案" cardClassName="ga-dialog ga-profile" description="各阶段共用这份档案。"
+    preventClose={busy} onOpenChange={open => { if (!open) onCancel(); }}
+    actions={<>
+      <button type="button" className="secondary-action" disabled={busy} onClick={onCancel}>取消</button>
+      <button type="submit" form={formId} className="primary-action" disabled={busy}>
+        {busy ? '正在保存…' : '保存档案'}
+      </button>
+    </>}>
+    <form id={formId} className="ga-form" onSubmit={event => {
+      event.preventDefault();
+      if (!busy) void onSave({ ...draft, direction: draft.direction.trim() }, '', false);
+    }}>
+      <fieldset disabled={busy}>
+        {direction}
+        {choice('level', '课题级别')}{choice('discipline', '学科领域')}
+        <div className="ga-line ga-wide">
+          <button type="button" className="ga-tool ga-accent" aria-expanded={expanded} aria-controls={formId + '-more'}
+            onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '显示更多'}<ChevronDownIcon /></button>
+          {!expanded && <span className="ga-muted">申报阶段、截止日期和研究基础</span>}
+        </div>
+        <div className="ga-wide ga-fields" hidden={!expanded} id={formId + '-more'}>
+          {background}
+        </div>
+      </fieldset>
+      {error && <div className="yb-operation-error" role="alert">{error}</div>}
+    </form>
+  </AppDialog>;
 }

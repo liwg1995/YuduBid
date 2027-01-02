@@ -20,7 +20,8 @@ function summarizeOfficialDocumentState(state = {}) {
     draftLength: String(state.draft || '').trim().length,
     hasReview: Boolean(String(state.review || '').trim()),
     revisionCount: revisions.length,
-    hasPolishedRevision: revisions.some((revision) => ['polish', 'rewrite'].includes(revision?.type)),
+    hasPolishedRevision: revisions.some((revision) =>
+      ['polish', 'rewrite'].includes(revision?.type) && revision.content === state.draft),
     imported: Boolean(safeText(state.importedFileName, 1)),
     activeTask: task.status === 'running' ? {
       id: safeText(task.id, 128),

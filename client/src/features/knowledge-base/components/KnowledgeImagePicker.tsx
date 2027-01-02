@@ -47,7 +47,7 @@ export default function KnowledgeImagePicker({
       void loadFolders();
     }
   }, [open, loadFolders]);
-  const { images, thumbnails, loading, error, reload } = useKnowledgeImages(
+  const { images, thumbnails, gallery, loading, error, reload } = useKnowledgeImages(
     folderId,
     query,
     open && !foldersLoading && !foldersError,
@@ -157,8 +157,8 @@ export default function KnowledgeImagePicker({
                 )}
               </div>
             ) : (
-              <div className="knowledge-image-picker-grid">
-                {images.map((image) => (
+              <div className="knowledge-image-picker-grid" key={gallery.page}>
+                {gallery.items.map((image) => (
                   <button type="button" key={image.id} onClick={() => onSelect(image)} title={image.name}>
                     <KnowledgeImageThumbnail
                       name={image.name}
@@ -171,6 +171,7 @@ export default function KnowledgeImagePicker({
                 ))}
               </div>
             )}
+            {!loading && !error && gallery.pagination}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

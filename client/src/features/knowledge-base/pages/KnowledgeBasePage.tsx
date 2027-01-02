@@ -1,3 +1,5 @@
+import { BidEmptyArt } from '../../../shared/ui/BidVisuals';
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
 import KnowledgeFolderIcon from '../components/KnowledgeFolderIcon';
 import { captureListRemovalFocus, restoreListRemovalFocus, type ListRemovalFocus } from '../../../shared/ui/listRemovalFocus';
 import KnowledgeDocumentList from '../components/KnowledgeDocumentList';
@@ -9,7 +11,7 @@ import './modernKnowledgeBase.css';
 import './knowledgeListDesign.css';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import type { Components } from 'react-markdown';
-import { isLibreOfficeRequiredMessage, MarkdownRenderer, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { isLibreOfficeRequiredMessage, MarkdownPreview, MarkdownRenderer, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { KnowledgeAnalysisSnapshot, KnowledgeBaseIndex, KnowledgeBaseMigrationStatus, KnowledgeDocument, KnowledgeItem } from '../types';
 
 declare global {
@@ -20,7 +22,6 @@ declare global {
 
 const emptyIndex: KnowledgeBaseIndex = { folders: [], documents: [] };
 const emptyDocuments: KnowledgeDocument[] = [];
-const documentRenderBatchSize = 80;
 const knowledgeItemSourceComponents: Components = {
   a({ children }) {
     return <span className="knowledge-item-link-text">{children}</span>;
@@ -329,7 +330,6 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [visibleDocumentCount, setVisibleDocumentCount] = useState(documentRenderBatchSize);
   const autoMatchingIdsRef = useRef(new Set<string>());
   const documentParseNoticeIdsRef = useRef(new Set<string>());
   const viewerRequestIdRef = useRef(0);
@@ -357,7 +357,9 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
     return grouped;
   }, [index.documents]);
   const documents = activeFolder ? documentsByFolder.get(activeFolder.id) || emptyDocuments : emptyDocuments;
-  const visibleDocuments = documents.slice(0, Math.min(visibleDocumentCount, documents.length));
+  const legacyDocuments = useCollectionPage(documents, {
+    label: '知识库文档', resetKey: activeFolder?.id, pageSize: 20, scrollListIntoView: true,
+  });
 
   useEffect(() => {
     void loadInitialData();
@@ -386,20 +388,6 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
       unsubscribe?.();
     };
   }, []);
-
-  useEffect(() => {
-    setVisibleDocumentCount(documentRenderBatchSize);
-  }, [activeFolder?.id, documents.length]);
-
-  useEffect(() => {
-    if (visibleDocumentCount >= documents.length) return undefined;
-    const timeoutId = window.setTimeout(() => {
-      startTransition(() => {
-        setVisibleDocumentCount((count) => Math.min(count + documentRenderBatchSize, documents.length));
-      });
-    }, 24);
-    return () => window.clearTimeout(timeoutId);
-  }, [documents.length, visibleDocumentCount]);
 
   useEffect(() => {
     if (developerMode) return;
@@ -912,7 +900,7 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
             <div className="modern-knowledge-folder-foot">{index.folders.length} 个文件夹 · 保存在本地</div>
           </aside>
           <main className="modern-knowledge-documents"><div className="modern-knowledge-document-head"><div><span>当前文件夹</span><h3>{activeFolder?.name || '请选择文件夹'}</h3></div><strong>{documents.length} 个文档</strong></div>
-            {listError ? <div className="modern-knowledge-empty" role="alert"><strong>读取知识库失败</strong><p>{listError}</p><button className="secondary-action" type="button" onClick={() => void loadInitialData()}>重新读取</button></div> : listLoading ? <div className="modern-knowledge-empty" role="status"><strong>正在读取知识库…</strong></div> : documents.length ? <KnowledgeDocumentList folderId={activeFolder?.id || ''} documents={documents} disabled={migrationRunning} developerMode={developerMode} canOpenMarkdown={canOpenMarkdown} canOpenAnalysis={canOpenAnalysis} onOpen={(document, mode) => void openDocument(document, mode)} onDelete={(document) => void deleteDocument(document)} /> : <div className="modern-knowledge-empty"><strong>{activeFolder ? '当前文件夹还没有文档' : '先创建文件夹'}</strong><p>{activeFolder ? '点击上方“上传文档”，支持 Word、PDF、WPS 和 Markdown。' : '点击文件夹旁的“新建”，即可分类存放文档。'}</p></div>}
+            {listError ? <div className="modern-knowledge-empty" role="alert"><strong>读取知识库失败</strong><p>{listError}</p><button className="secondary-action" type="button" onClick={() => void loadInitialData()}>重新读取</button></div> : listLoading ? <div className="modern-knowledge-empty" role="status"><strong>正在读取知识库…</strong></div> : documents.length ? <KnowledgeDocumentList folderId={activeFolder?.id || ''} documents={documents} disabled={migrationRunning} developerMode={developerMode} canOpenMarkdown={canOpenMarkdown} canOpenAnalysis={canOpenAnalysis} onOpen={(document, mode) => void openDocument(document, mode)} onDelete={(document) => void deleteDocument(document)} /> : <div className="modern-knowledge-empty"><BidEmptyArt kind="library" /><strong>{activeFolder ? '当前文件夹还没有文档' : '先创建文件夹'}</strong><p>{activeFolder ? '点击上方“上传文档”，支持 Word、PDF、WPS 和 Markdown。' : '点击文件夹旁的“新建”，即可分类存放文档。'}</p></div>}
 
           </main>
         </div>
@@ -1017,8 +1005,8 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
               <p>文档列表加载完成后会自动显示。</p>
             </div>
           ) : documents.length ? (
-            <div className="knowledge-document-list">
-              {visibleDocuments.map((document) => (
+            <div className="knowledge-document-list" key={legacyDocuments.page}>
+              {legacyDocuments.items.map((document) => (
                 <article className="knowledge-document-card" key={document.id}>
                   <div className="knowledge-document-title">
                     <div className="knowledge-document-name">
@@ -1044,12 +1032,6 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
                   </div>
                 </article>
               ))}
-              {visibleDocuments.length < documents.length && (
-                <div className="knowledge-empty-box">
-                  <strong>正在加载更多文档...</strong>
-                  <p>已显示 {visibleDocuments.length} / {documents.length} 个文档。</p>
-                </div>
-              )}
             </div>
           ) : (
             <div className="knowledge-empty-box large">
@@ -1057,6 +1039,7 @@ function KnowledgeBasePage({ embedded = false, createRequestKey = 0 }: Knowledge
               <p>支持上传 .doc、.docx、.wps、.pdf、.md 文档。</p>
             </div>
           )}
+          {!listLoading && legacyDocuments.pagination}
         </main>
         </section>
       </div>
@@ -1278,7 +1261,7 @@ function KnowledgeDocumentViewer({
                 developerMode={developerMode}
                 profilerId="knowledge-document-markdown"
               >
-                <MarkdownRenderer allowRawHtml={false}>{markdownPreview || '暂无 Markdown 内容'}</MarkdownRenderer>
+                <MarkdownPreview>{markdownPreview || '暂无 Markdown 内容'}</MarkdownPreview>
               </DebuggableMarkdownContent>
             )}
           </div>

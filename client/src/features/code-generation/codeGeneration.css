@@ -1,3 +1,13 @@
+.code-generation-empty { padding: 24px; text-align: center; color: var(--yb-text-soft); }
+.code-generation-panel { min-width: 0; padding: 18px; background: var(--yb-surface); border: 1px solid var(--yb-border-soft); border-radius: 12px; }
+.code-generation-header-actions, .code-generation-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.code-generation-header-actions { justify-content: flex-end; }
+.code-generation-panel-head { justify-content: space-between; margin-bottom: 12px; }
+.code-generation-panel-head h3 { margin: 4px 0; overflow-wrap: anywhere; color: var(--yb-text); }
+.code-generation-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+.code-generation-stats article { display: grid; gap: 4px; font-size: 13px; color: var(--yb-text-soft); }
+.code-generation-stats strong { font-size: 18px; color: var(--yb-text); }
+
 .code-generation-preview-card {
   display: flex;
   min-width: 260px;

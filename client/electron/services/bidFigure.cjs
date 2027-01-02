@@ -1,4 +1,5 @@
 const { reviewFigure, figureOutputLimit } = require('./figureReview.cjs');
+const { fitFigureViewport } = require('./bidFigureViewport.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -73,7 +74,10 @@ function planCollaborationPrint(draft, width, height) {
 
 async function printCollaboration(draft, width, height) {
   const plan = planCollaborationPrint(draft, width, height);
-  if (plan) return { buffer:await rasterize(plan.svg), metrics:plan.metrics };
+  if (plan) {
+    const { svg, png } = await renderFigure(plan.svg);
+    return { buffer: png, svg, metrics: printMetrics(svg) };
+  }
 }
 
 // 历史图稿保存的是当时的固定宽高估算。导出前按本次版心重新估算，实际落版后再核验一次。
@@ -359,8 +363,14 @@ function adjustLabels(body, style, kind) {
     );
   });
 }
+async function rasterize(svg, signal) {
+  return (await renderFigure(svg, signal)).png;
+}
+
 let svgQueue;
-function rasterize(svg, signal) {
+async function renderFigure(svg, signal, preview = false) {
+  const autoFit = svg.includes('data-auto-fit="true"');
+  if (preview && !autoFit) return { svg };
   if (!svgQueue) {
     const { app, BrowserWindow } = require('electron');
     const { createRenderWindowQueue } = require('./renderWindowQueue.cjs');
@@ -382,6 +392,11 @@ function rasterize(svg, signal) {
       // Electron 的加载错误可能包含整份图稿。
       throw Object.assign(new Error('SVG 图页面加载失败'), { code: 'RENDER_WINDOW_FAILED' });
     }
+    if (autoFit) {
+      const fitted = await win.webContents.executeJavaScript(`document.fonts.ready.then(${fitFigureViewport.toString()})`);
+      if (fitted) svg = fitted;
+    }
+    if (preview) return { svg };
     const problem = await win.webContents.executeJavaScript(`document.fonts.ready.then(()=>{
       const boxes=[];
       for(const text of document.querySelectorAll('svg text')){
@@ -410,7 +425,7 @@ function rasterize(svg, signal) {
         canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
         return canvas.toDataURL('image/png').split(',')[1];
       })()`);
-    return Buffer.from(encoded, 'base64');
+    return { svg, png: Buffer.from(encoded, 'base64') };
   }, signal);
 }
 async function draw({
@@ -536,9 +551,9 @@ async function draw({
       const svg = await compose(draft, kind, theme, text, draft.style);
       report('正在渲染并检查排版');
       rendering = true;
-      const png = await rasterize(svg, signal);
+      const finished = await renderFigure(svg, signal);
       signal?.throwIfAborted();
-      return persist(app, draft, svg, png, chapterContent, warnings, undefined, previous, review);
+      return persist(app, draft, finished.svg, finished.png, chapterContent, warnings, undefined, previous, review);
     } catch (error) {
       signal?.throwIfAborted();
       if (error.code) throw error;
@@ -700,7 +715,7 @@ async function figureAction({ app, aiService, store, dialog }, input) {
         action === 'preview',
       );
       draft = { ...old, title, theme, style, legacyText };
-      svg = formatCanvas(body, title, theme, style, { height: 700, header });
+      svg = formatCanvas(body, title, theme, style, { height: 700, header, legacy: true });
       warnings = ['保留原图布局，每行文字按原位置排版。'];
     } else {
       draft = makeDraft({ ...proposed, title }, proposed.kind, theme, style, proposed.paired);
@@ -717,14 +732,14 @@ async function figureAction({ app, aiService, store, dialog }, input) {
       } else warnings = [];
       svg = await compose(draft, draft.kind, theme, source, style, action === 'preview');
     }
+    const finished = await renderFigure(svg, undefined, action === 'preview');
     if (action === 'preview') {
       return {
         draft,
-        preview: 'data:image/svg+xml;base64,' + Buffer.from(svg, 'utf8').toString('base64'),
-        notices: noticesFor(svg, warnings, undefined, draft),
+        preview: 'data:image/svg+xml;base64,' + Buffer.from(finished.svg, 'utf8').toString('base64'),
+        notices: noticesFor(finished.svg, warnings, undefined, draft),
       };
     }
-    const png = await rasterize(svg);
     const keepSource =
       !input.originalKey && (action === 'restyle' || ['items', 'modules', 'bands'].every(
         key => JSON.stringify(draft[key]) === JSON.stringify(old?.[key]),
@@ -733,8 +748,8 @@ async function figureAction({ app, aiService, store, dialog }, input) {
     const figure = persist(
       app,
       draft,
-      svg,
-      png,
+      finished.svg,
+      finished.png,
       originalSlot ? item.description || content : content,
       warnings,
       keepSource ? meta?.sourceHash : undefined,

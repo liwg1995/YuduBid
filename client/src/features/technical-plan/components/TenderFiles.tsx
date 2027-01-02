@@ -1,6 +1,7 @@
+import { bidDocumentComponents } from '../../../shared/ui/bidDocumentComponents';
 import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { FileTextIcon, PlusIcon, UploadIcon } from '@radix-ui/react-icons';
-import { AppDialog, isLibreOfficeRequiredMessage, MarkdownRenderer, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { AppDialog, isLibreOfficeRequiredMessage, MarkdownPreview, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import { toChineseErrorMessage } from '../../../shared/utils/userFacingError';
 import type {
   TechnicalPlanProjectPayload,
@@ -654,7 +655,7 @@ function TenderManager({
                 {previewError ? (
                   <p role="alert">{previewError}</p>
                 ) : preview ? (
-                  <MarkdownRenderer allowRawHtml={false}>{preview}</MarkdownRenderer>
+                  <MarkdownPreview components={bidDocumentComponents}>{preview}</MarkdownPreview>
                 ) : (
                   '正在读取预览…'
                 )}

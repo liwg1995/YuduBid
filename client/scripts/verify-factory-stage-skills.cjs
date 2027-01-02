@@ -11,8 +11,17 @@ const { createFactoryDeliverables } = require('../electron/services/factoryDeliv
 const { factorySopModelReply } = require('./factory-sop-model-fixture.cjs');
 
 async function verify(root) {
+  const { stageLayers } = require('../electron/services/factoryDevelopmentSkills.cjs');
+  const workflow='通用后端交付 SOP';
+  assert.deepEqual(stageLayers('开发加法工具，无需 UI', workflow), ['backend']);
+  assert.deepEqual(stageLayers('工具不用做前端界面', workflow), ['backend']);
+  assert.deepEqual(stageLayers('只写说明书，不需要后端', workflow), []);
+  assert.deepEqual(stageLayers('新增接口，不需要设计界面', workflow), ['backend']);
+  assert.deepEqual(stageLayers('新增接口，无需 UI', workflow, [{name:'输入校验'}]), ['backend']);
+  assert.deepEqual(stageLayers('全栈开发', workflow, [{name:'页面适配'}]), ['frontend']);
+  assert.deepEqual(stageLayers('全栈开发', workflow, [{name:'撰写文档',layers:[]}]), []);
   const app = { getPath: () => root };
-  let challengedMissingDocument = false;
+  let challengedMissingDocument = false, checkedDesignInputs = false;
   const aiService = { chat: async ({ messages }) => {
     const next = factorySopModelReply(messages);
     if(next?.path==='design.md'&&next.action==='write'){
@@ -22,6 +31,10 @@ async function verify(root) {
       assert.doesNotMatch(prompt,/Design Taste Frontend/);
       const catalog=JSON.parse(prompt.match(/本轮引用技能目录：(\[[^\n]*?\])。使用/)[1]);
       const designSkill=catalog.find(item=>item.name==='UI UX Pro Max');
+      if(!checkedDesignInputs){
+        checkedDesignInputs=true;
+        return JSON.stringify({action:'read',path:'requirement.md',skillUsage:[{id:designSkill.id,purpose:'检查界面需求'}]});
+      }
       next.skillUsage=[...next.skillUsage.filter(item=>item.id!==designSkill.id),{id:designSkill.id,purpose:'设计登录页和表单反馈'},{id:'missing-skill',purpose:'错误引用'}];
     }
     if (!challengedMissingDocument && next?.path === 'unit-test-description.md' && next.action === 'write') {
@@ -65,6 +78,20 @@ async function verify(root) {
     id: conversationId, title: '阶段文档验收', description: '仅开发前端登录页面并验证单元测试。',
     workflowId: 'personal-full-delivery', expectedMessageId: proposal, requestId: randomUUID(),
   });
+  // 先选技能再取消，转流程应只继承未取消的引用。
+  const cancelledId = conversations.create();
+  const cancelledFile = path.join(root, 'workspace', 'factory-conversations', cancelledId + '.json');
+  const cancelled = JSON.parse(fs.readFileSync(cancelledFile, 'utf8'));
+  cancelled.messages = structuredClone(raw.messages);
+  cancelled.messages[1].content = '取消使用 software-lifecycle-docs，按项目用例规范整理。';
+  fs.writeFileSync(cancelledFile, JSON.stringify(cancelled), 'utf8');
+  const converted = await conversations.createRequirement({
+    id: cancelledId, title: '撤销技能验收', description: '仅整理需求。',
+    workflowId: 'personal-full-delivery', expectedMessageId: proposal, requestId: randomUUID(),
+  });
+  const inherited = requirements.get(converted).roles.flatMap(role => role.inheritedSkillIds || []);
+  assert(!inherited.includes(skill.id));
+  assert(inherited.includes(extra.id));
   const source = { kind: 'conversation', id: conversationId };
   const initialDocs = await deliverables.list(source);
   assert.equal(initialDocs.find(doc => doc.file === 'unit-test-plan.md').status, 'pending');
@@ -96,10 +123,15 @@ async function verify(root) {
   assert.equal(designRun.loadedSkills.filter(skill=>['UI UX Pro Max','backend-development'].includes(skill.name)).length,1);
   assert.deepEqual(designRun.skillUsage.map(({name})=>name).sort(),[extra.name,skill.name,'UI UX Pro Max'].sort());
   assert.equal(designRun.skillUsage.find(item=>item.name==='UI UX Pro Max').purpose,'设计登录页和表单反馈');
-  const usageIndex=designRun.events.findIndex(event=>event.action==='skill-usage');
+  assert(designRun.loadedSkills.every(item=>item.mode==='preload'));
+  assert(designRun.skillUsage.every(item=>item.evidence.action==='write'&&item.evidence.target==='design.md'));
+  assert(designRun.events.some(event=>event.action==='skill-usage'&&event.skillEvidence.action==='read'));
+  const usageIndex=designRun.events.findIndex(event=>event.action==='skill-usage'&&event.skillEvidence.action==='write');
   const writeIndex=phase=>designRun.events.findIndex(event=>event.action==='write'&&event.path==='design.md'&&event.phase===phase);
   assert(writeIndex('started')<usageIndex&&usageIndex<writeIndex('completed'));
-  assert(requirements.progress(taskId).workspace.runs.find(run=>run.id===designRun.id).skillUsage.length===3);
+  const summary=requirements.progress(taskId).workspace.runs.find(run=>run.id===designRun.id);
+  assert.deepEqual(summary.skillUsage,designRun.skillUsage);
+  assert.deepEqual(summary.loadedSkills,designRun.loadedSkills);
   assert(challengedMissingDocument, '测试模型实际经过了提前结束分支');
   const attempt = testPlan.attempts.find(item => item.nodeId === 'test_design');
   const testRun = testPlan.workspace.runs.find(item => item.id === attempt.runId);

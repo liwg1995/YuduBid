@@ -2,9 +2,12 @@ const { verifyQuote } = require('./rejectionEvidence.cjs');
 const compact = text => String(text || '').replace(/[\s\u200b\ufeff]/gu, '');
 
 function prepareCommitment(req) {
-  const required = req.commitmentRequired === true || /承诺|声明|保证书|保证函/.test(req.quote);
-  if (!required || !['format', 'mandatory', 'qualification', 'scoring'].includes(req.kind)) return { required: false, expected: [] };
+  // “承诺工期”“承诺报价”本身是履约指标。只有材料、固定正文或明确要求才启动逐字核验。
   const values = req.commitmentTexts;
+  const required = req.commitmentRequired === true || req.commitmentHasVariables === true ||
+    (values !== undefined && (!Array.isArray(values) || values.length > 0)) ||
+    /(?:承诺|声明|保证)(?:书|函|原文|正文|模板)|(?:书面|郑重)(?:承诺|声明)|(?:承诺|声明)[：:]|(?:提交|提供|出具).{0,12}(?:承诺|声明)/u.test(compact(req.quote));
+  if (!required || !['format', 'mandatory', 'qualification', 'scoring'].includes(req.kind)) return { required: false, expected: [] };
   const expected = [];
   let invalid = values !== undefined && !Array.isArray(values);
   for (const text of Array.isArray(values) ? values : []) {
@@ -18,6 +21,7 @@ function prepareCommitment(req) {
 function checkCommitment({ req, row, records, bidContent, unverified }) {
   const spec = req.commitment;
   if (!spec?.required) return;
+  const substantiveGap = row.status === 'partial' && !unverified && records.some(record => record.quotes?.length);
   const actual = [...new Set(records.flatMap(record => record.commitmentQuotes || []))];
   const manual = req.kind === 'qualification' ? 'manual' : 'unclear';
   // A quoted fixed substring is not a complete promise if the same paragraph
@@ -57,6 +61,11 @@ function checkCommitment({ req, row, records, bidContent, unverified }) {
   }
   if (req.kind === 'scoring' && status !== 'exact') row.estimatedScore = undefined;
   row.commitmentCheck = { status, expected: spec.expected, actual, message };
+  // 逐字校验有独立的详情与导出列，不能用它覆盖已由原文支持的异常、原因和整改建议。
+  if (substantiveGap) {
+    row.status = 'partial';
+    return;
+  }
   if (status !== 'exact') {
     row.risk = message;
     if (req.kind === 'scoring') { row.gap = message; row.response = message; row.suggestion = '逐字核对并补齐招标要求的完整承诺正文，修改后重新检查。'; }

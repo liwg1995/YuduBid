@@ -22,6 +22,15 @@ function checkPackagedFiles() {
   assert.deepEqual(fs.readdirSync(helper).filter(file => !file.startsWith('.')), [rid]);
   const binary = process.platform === 'win32' ? 'openxmlhelper.exe' : 'openxmlhelper';
   assert(fs.statSync(path.join(helper, rid, binary)).size > 0, '安装包缺少文档引擎');
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    const target = process.platform === 'darwin' ? 'darwin-' + process.arch : 'win32-' + process.arch + '-msvc';
+    for (const folder of ['node_modules', 'node_modules/pdf-parse/node_modules']) {
+      const modules = path.join(bundle + '.unpacked', folder, '@napi-rs');
+      const canvas = fs.readdirSync(modules).filter(file => file.startsWith('canvas-'));
+      assert.deepEqual(canvas, ['canvas-' + target], folder + ' 画布依赖架构错误');
+      assert(fs.statSync(path.join(modules, canvas[0], 'skia.' + target + '.node')).size > 0);
+    }
+  }
   const sqlite = path.join(bundle, 'node_modules/better-sqlite3/prebuilds');
   if (process.platform === 'darwin' || process.platform === 'win32') {
     assert.deepEqual(fs.readdirSync(sqlite).filter(file => file.endsWith('.node')), [
@@ -141,6 +150,8 @@ app
     Object.defineProperty(app, 'isPackaged', { value: true });
     Object.defineProperty(process, 'resourcesPath', { value: path.resolve(resources) });
     read('electron/ipc/index.cjs');
+    assert.equal(typeof read('src/shared/utils/businessTable.mjs').validateRows, 'function');
+    assert.equal(typeof read('src/shared/utils/neutralText.mjs').neutralText, 'function');
     assert.equal(typeof read('src/shared/utils/bidderMaterials.mjs').bidderMaterials, 'function');
     assert.equal(typeof read('electron/services/bidDeviation.cjs').checkDeviation, 'function');
     assert.equal(typeof read('electron/services/taskMeter.cjs').createTaskMeter, 'function');

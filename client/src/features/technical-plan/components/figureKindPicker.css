@@ -180,15 +180,6 @@
   background: color-mix(in srgb, var(--yb-primary) 16%, transparent);
 }
 @media (min-width: 541px) {
-  .figure-kind-groups button[aria-pressed='true']::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: -1px;
-    width: 3px;
-    height: 18px;
-    border-radius: 2px;
-    background: var(--yb-primary);
-  }
   .figure-kind-filter-wrap {
     flex: 0 0 var(--group-width);
     margin-inline-end: calc(var(--picker-gap) - var(--tools-gap));

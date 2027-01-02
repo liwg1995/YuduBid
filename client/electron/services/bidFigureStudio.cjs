@@ -122,6 +122,8 @@ function formatCanvas(body, title, theme, style, bounds) {
   const h = bounds.height,
     w = 1240;
   const ratio = { wide: 16 / 9, classic: 4 / 3, portrait: 3 / 4 }[style.aspect];
+  // 只给自动比例的本地白底模板标记可裁剪。保留旧版图元、指定比例、整版网格和投影。
+  const fit = !bounds.legacy && style.aspect === 'auto' && ['flat', 'academic'].includes(style.look);
   const width = ratio ? Math.max(w, Math.round(h * ratio)) : w;
   const height = ratio ? Math.max(h, Math.round(w / ratio)) : h;
   const fill = theme === 'mono' ? '#171717' : '#182b46';
@@ -164,9 +166,7 @@ function formatCanvas(body, title, theme, style, bounds) {
     height +
     '" font-family="' +
     fonts[style.font] +
-    '" data-primary="' +
-    primary +
-    '">' +
+    `" data-primary="${primary}"${fit ? ' data-auto-fit="true"' : ''}>` +
     `<rect width="${width}" height="${height}" fill="white"/>` +
     styled.backdrop +
     '<g transform="translate(' +

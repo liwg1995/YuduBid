@@ -15,6 +15,10 @@ const {runFactoryModelCoding}=require('../electron/services/factoryModelCoding.c
     tools.write({path:outside,content:'更新',expectedHash:tools.read(outside).hash});assert(written.includes(outside));
     const executable=JSON.stringify(process.execPath),command=executable+' -e '+JSON.stringify("require('node:fs').writeFileSync("+JSON.stringify(path.join(base,'命令产物.txt'))+",'实际产物')");
     const receipt=await tools.command({command});assert.equal(receipt.status,'passed');assert.equal(fs.readFileSync(path.join(base,'命令产物.txt'),'utf8'),'实际产物');
+    const isolated=createFullAccessTools({root,signal:controller.signal,sandbox:{home:path.join(base,'home'),temporary:path.join(base,'tmp')}});
+    for(const command of ['pkill -0 -f unavailable_test_name','echo test; /usr/bin/killall -0 unavailable_test_name']){
+      await assert.rejects(isolated.command({command}),/不能按名称批量停止进程/);
+    }
     const stopped=new AbortController(),stopping=createFullAccessTools({root,signal:stopped.signal,onWrite:()=>{}});
     const pending=stopping.command({command:executable+' -e '+JSON.stringify('setInterval(()=>{},1000)')});setTimeout(()=>stopped.abort(),100);assert.match((await pending).error,/停止/);
     for(const executor of ['claude','gemini','qwen','opencode']){

@@ -16,6 +16,20 @@ const fs=require('node:fs');const path=require('node:path');const os=require('no
   for(let n=0;n<200&&service.get(p.id).delivery.status==='running';n++)await delay(50);
   const value=service.get(p.id);assert.equal(value.delivery.status,'waiting');assert(value.runs.filter(item=>item.kind==='coding').every(item=>item.executor==='model'));assert.equal(value.runs.at(-1).exitCode,0);assert(calls>=4);
   await service.delivery.review({id:p.id,deliveryId,decision:'approve'});assert.equal(service.get(p.id).delivery.status,'completed');
+  // 在同一轮纠正回复格式，仍需经过真实代码读取和合法结论校验。
+  const reviewResponses = [
+    JSON.stringify({action:'read',path:'sum.cjs'}),
+    '不是 JSON',
+    JSON.stringify({action:'finish',summary:'已有结论',decision:'invalid',issues:[]}),
+    JSON.stringify({action:'finish',summary:'已核对加法',decision:'approve',issues:[]}),
+  ];
+  const corrected = createFactoryProjects({...options,aiService:{chat:async()=>reviewResponses.shift()}});
+  const reviewId = corrected.sop.startCoding({id:p.id,request:'只读评审加法',executor:'model',review:true});
+  const reviewed = await corrected.sop.waitRun(p.id,reviewId);
+  assert.equal(reviewed.status,'passed',reviewed.error);
+  assert.deepEqual(JSON.parse(reviewed.result),{decision:'approve',issues:[]});
+  assert.equal(reviewed.events.filter(step=>step.action==='format-retry').length,2);
+  assert.equal(reviewed.events.filter(step=>step.action==='read'&&step.phase==='completed'&&step.success).length,1);
   let scriptTurn=0;
   const verification=createFactoryProjects({...options,aiService:{chat:async({messages})=>{
     const turn=scriptTurn++;
@@ -94,6 +108,42 @@ const fs=require('node:fs');const path=require('node:path');const os=require('no
    assert(saves.length<=5,'合并普通进度落盘：'+JSON.stringify(saves));
    console.log(`${files.length} 次文件读取产生 ${saves.length} 次执行记录保存，含启动和结束，完整事件仍可回读。`);
   }finally{unsubscribe();}
+  const reviewConflict = [
+    {action:'read',path:'sum.cjs'},
+    {action:'finish',summary:'存在问题',decision:'approve',issues:['问题尚需核对']},
+    {action:'finish',summary:'尚未列出缺陷',decision:'changes',issues:[]},
+    {action:'finish',summary:'核对后需修改',decision:'changes',issues:['需补边界校验']},
+  ];
+  const recheck=createFactoryProjects({...options,aiService:{chat:async()=>JSON.stringify(reviewConflict.shift())}});
+  const recheckId=recheck.sop.startCoding({id:p.id,request:'核对加法',review:true,executor:'model'});
+  const rechecked=await recheck.sop.waitRun(p.id,recheckId);
+  assert.equal(JSON.parse(rechecked.result).decision,'changes');
+  assert.equal(reviewConflict.length,0);
+  // 常规源码不能在下一步就丢掉导出签名。压缩大文件时仍需明确提示重新读取。
+  const source='// '+ 'a'.repeat(4000)+'\nmodule.exports = (db, id) => db.get(id);';
+  const write=(name,content)=>({action:'write',path:'source/'+name,content,expectedHash:null});
+  const history=createFactoryProjects({...options,aiService:{chat:async({messages})=>{
+   const actions=messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content));
+   const result=JSON.parse(messages.at(-1).content).toolResult;
+   switch(actions.length){
+    case 0:return JSON.stringify(write('ticket.js',source));
+    case 1:
+     assert.equal(actions[0].content,source);
+     return JSON.stringify(write('large.js',source.repeat(4)));
+    case 2:
+     assert.equal(actions[1].content,undefined);
+     assert.match(result.contextHint,/先读取/);
+     return JSON.stringify(write('missing.js'));
+    case 3:
+     assert.match(result.error,/完整字符串 content/);
+     return JSON.stringify({action:'finish',summary:'已核对历史与缺失正文提示'});
+    default:throw Error('不应继续请求模型');
+   }
+  }}});
+  const historyId=history.startCoding({id:p.id,request:'保存源码后检查历史回执',executor:'model'});
+  const checked=await history.sop.waitRun(p.id,historyId);
+  assert.equal(checked.status,'passed',checked.error);
+  assert.equal(fs.existsSync(path.join(repo,'source','missing.js')),false);
   console.log('已配置文本模型工具读取/实际写入、真实npm脚本、独立评审、源码验收和取消通过；无需任何编码CLI。');
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

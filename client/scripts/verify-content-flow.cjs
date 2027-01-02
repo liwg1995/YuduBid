@@ -246,11 +246,55 @@ async function checkInterruptedRetry() {
   assert.deepEqual(writes, items.slice(1, 13).map(item => item.id));
   assert.equal(resumed.outlineData.outline[13].content, '已保存原稿14');
   assert.equal(resumed.contentGenerationTask.stats.content.retry_success, 13);
+  assert.equal(resumed.contentGenerationTask.status, 'success', resumed.contentGenerationTask.error);
+  assert.equal(resumed.contentGenerationTask.progress, 100);
+  assert.deepEqual(resumed.contentGenerationTask.stats.content.document, { total: 14, succeeded: 13, failed: 1, pending: 0 });
   assert.match(resumed.contentGenerationTask.logs.at(-1), /请复核篇幅、一致性、配图和版式/);
   const rows = resumed.consistencyTask.stats.consistency.rows;
   assert.equal(rows[0].status, 'stale');
   assert.equal(rows.at(-1).status, 'passed');
   console.log('通过 失败重试暂停后只补未完成选择，旧稿保留、审计过期及依赖提示');
+}
+
+async function checkScopedResults() {
+  const items = outline(4);
+  items[2].content = '重写失败时留存的旧稿';
+  const book = fixture(items);
+  book.store.updateTechnicalPlan({ contentGenerationSections: {
+    3: { id: '3', status: 'error', error: '上次写作失败', content: items[2].content },
+  } });
+  const partial = { total: 4, succeeded: 1, failed: 1, pending: 2 };
+  const first = await book.start({ targetItemId: '1', regenerate: true });
+  assert.equal(first.contentGenerationTask.status, 'success', first.contentGenerationTask.error);
+  assert.equal(first.contentGenerationTask.progress, 100);
+  assert.equal(first.contentGenerationTask.stats.content.scope, 'single');
+  assert.deepEqual(first.contentGenerationTask.stats.content.document, partial);
+  assert.match(first.contentGenerationTask.logs.at(-1), /全文已完成 1\/4 节，1 节失败，2 节待写/);
+  assert.equal(first.contentGenerationSections[3].error, '上次写作失败');
+
+  book.ai.collectJsonResponse = async request => request.normalizer({
+    operation: 'insert', anchor: 'end', content: '补充验收环节',
+  });
+  const expanded = await book.start({ expandOnly: true, targetItemIds: ['1'] });
+  assert.equal(expanded.contentGenerationTask.status, 'success', expanded.contentGenerationTask.error);
+  assert.equal(expanded.contentGenerationTask.progress, 100);
+  assert.equal(expanded.contentGenerationTask.stats.content.scope, 'expand');
+  assert.deepEqual(expanded.contentGenerationTask.stats.content.document, partial);
+  assert.match(expanded.outlineData.outline[0].content, /补充验收环节/);
+  assert.deepEqual(expanded.outlineData.outline.slice(1), items.slice(1));
+
+  book.ai.collectJsonResponse = async request => request.normalizer({});
+  book.ai.chat = async () => { throw Error('本节重写失败'); };
+  const failed = await book.start({ targetItemId: '1', regenerate: true });
+  assert.equal(failed.contentGenerationTask.status, 'error');
+  assert.match(failed.contentGenerationTask.error, /1 个小节失败（1）/);
+  assert.doesNotMatch(failed.contentGenerationTask.error, /尚未完成|（3）/);
+  assert.match(failed.outlineData.outline[0].content, /补充验收环节/);
+  const full = await book.start();
+  assert.equal(full.contentGenerationTask.status, 'error');
+  assert.equal(full.contentGenerationTask.stats.content.scope, 'full');
+  assert.match(full.contentGenerationTask.error, /4 个小节失败/);
+  console.log('通过 单节重写、选择扩写独立结算，全文统计保留未选失败和待写，整篇仍按全部小节结算');
 }
 
 async function checkInterruptedExpansion() {
@@ -329,6 +373,7 @@ async function verify() {
   await checkInterruptedPlanning();
   await checkInterruptedWriting();
   await checkInterruptedRetry();
+  await checkScopedResults();
   await checkInterruptedExpansion();
   await checkExpansionCheckpoint();
 }

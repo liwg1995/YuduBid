@@ -287,8 +287,74 @@ async function main() {
     assert.equal(receivedEvents.length, eventCountBeforeDestroy);
 
     const statePath = path.join(getThesisTutorDir(app), 'state.json');
+    // 自动保存只更新这次编辑的字段，不重放整份工作区，也不允许旧回执覆盖其他章节。
+    const calls = [];
+    const origin = { isDestroyed: () => false, once() {}, send: (...args) => calls.push(args) };
+    service.subscribe(origin, false);
+    const input = '待补问题'.repeat(450);
+    const materials = '第一份材料';
+    service.saveDraft({ panel: 'drafting', draft: '独立的整篇初稿', sourceText: materials, importedSourceFileName: '材料.md' });
+    const count = calls.length;
+    const receipt = service.saveEdits([{ panel: 'drafting', input }, { panel: 'topic', input: '仅有要求' }], origin);
+    assert.deepEqual(Object.keys(receipt), ['updated_at']);
+    assert.equal(calls.length, count);
+    let edits = service.loadState();
+    assert.equal(edits.panelResults.drafting.input, input);
+    assert.equal(edits.panelResults.topic.input, '仅有要求');
+    assert.equal(edits.panelResults.drafting.content, '独立的整篇初稿');
+    assert.equal(edits.chapters[0].draft, '这是基于真实材料保存的章节草稿。');
+    assert.throws(() => service.saveEdits([{ panel: 'topic', input: '不应落盘' },
+      { panel: 'writing', chapterId: '其他章节', draft: '错章' }]), /章节已切换/);
+    assert.equal(service.loadState().panelResults.topic.input, '仅有要求');
+    assert.throws(() => service.saveEdits([{ panel: 'topic', input: '题'.repeat(8001) }]), /8,000/);
+    service.saveEdits([{ panel: 'writing', chapterId, input: '原始要求', draft: '原章内容' }]);
+    service.saveChapters({ chapters: [...service.loadState().chapters, { id: 'new', title: '第二章', draft: '第二章原稿' }], activeChapterId: 'new' });
+    service.saveEdits([{ panel: 'writing', chapterId: 'new', input: '只改第二章要求' }]);
+    edits = service.saveDraft({ panel: 'writing', activeChapterId: chapterId, userInput: '恢复要求', draft: '恢复内容', snapshot: true });
+    assert.equal(edits.history[0].chapterId, chapterId);
+    assert.equal(edits.history[0].content, '原章内容');
+    assert.equal(edits.history[0].input, '原始要求');
+    assert.equal(edits.chapters[1].draft, '第二章原稿');
+    assert.equal(edits.chapters[1].input, '只改第二章要求');
+    const materialPath = path.join(tempRoot, '中文材料.md');
+    fs.writeFileSync(materialPath, '# 第二份材料', 'utf-8');
+    dialogService.selectOpenPath(materialPath);
+    const preview = await service.importSource(true);
+    assert.equal(preview.markdown, '# 第二份材料');
+    assert.equal(service.loadState().sourceText, materials);
+    service.saveDraft({ sourceText: '' });
+    assert.equal(service.loadState().importedSourceFileName, '');
+    assert.equal(service.loadState().sourceText, '');
+    service.saveProfileLock({ locked: true });
+    assert.throws(() => service.saveProfile({ title: '不能覆盖' }), /锁定/);
+    service.saveProfileLock({ locked: false });
+    service.unsubscribe(origin);
+
+    let reply;
+    const waiting = createThesisTutorService({ app, configStore, dialogService,
+      aiService: { chat: () => new Promise(resolve => { reply = resolve; }) } });
+    const generating = waiting.generate({ panel: 'drafting', profile: edits.profile, userInput: '重新生成' });
+    assert.throws(() => waiting.saveEdits([{ panel: 'drafting', draft: '不应落盘' }]), /等待/);
+    assert.throws(() => waiting.saveHistory({ history: [] }), /等待/);
+    await assert.rejects(waiting.importWorkspace(), /等待/);
+    reply('   ');
+    await assert.rejects(generating, /未返回有效内容/);
+    assert.equal(waiting.loadState().panelResults.drafting.content, '独立的整篇初稿');
+    assert.equal(waiting.loadState().task.status, 'error');
+
+    fs.writeFileSync(statePath, JSON.stringify({ activePanel: 'topic', draft: '旧版论文' }), 'utf-8');
+    service.saveEdits([{ panel: 'methodology', input: '新增要求' }]);
+    assert.equal(service.loadState().panelResults.topic.content, '旧版论文');
+    service.saveEdits([{ panel: 'writing', input: '沿用独立要求', draft: '先写后分章' }]);
+    const firstPlan = service.saveProfile({ outlinePlan: '第一章 绪论\n第二章 研究方法' });
+    assert.equal(firstPlan.chapters[0].draft, '先写后分章');
+    assert.equal(firstPlan.chapters[0].input, '沿用独立要求');
+    assert.equal(firstPlan.chapters[1].draft, '');
+    fs.writeFileSync(statePath, '{不可解析', 'utf-8');
+    assert.throws(() => service.saveEdits([{ panel: 'diagnosis', input: '测试' }]), /保留原文件/);
+    assert.equal(fs.readFileSync(statePath, 'utf-8'), '{不可解析');
     fs.writeFileSync(statePath, JSON.stringify({
-      ...service.loadState(),
+      ...edits,
       task: {
         id: 'stale-thesis-task',
         type: 'review',

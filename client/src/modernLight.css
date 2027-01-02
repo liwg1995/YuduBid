@@ -87,6 +87,9 @@
   --day-total: #90206c;
   --day-estimate: #685000;
   --day-hero: linear-gradient(110deg, #f0f2ff, #edeaff 55%, #e0dcff);
+  --day-flow-glass: #ffffffbf;
+  --day-flow-glow: #7654ffbd;
+  --day-flow-ring: inset 0 0 0 2px var(--yb-primary), 0 0 20px #6551ce40;
   --day-banner: linear-gradient(110deg, #f2f0ff, #f8faff 82%);
   --day-welcome: radial-gradient(ellipse at 79% 43%, #e5e2ff, transparent 54%), linear-gradient(135deg, #fbfaff 3%, #f2f5ff 57%, #edf9fc);
   --day-glow: #6655ce15;

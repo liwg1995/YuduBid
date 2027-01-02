@@ -1,3 +1,4 @@
+import { useCollectionPage } from '../../shared/ui/CollectionPagination';
 import { useState } from 'react';
 import type { FactoryStage, FactoryStepAttempt } from '../../shared/types/factory';
 
@@ -26,6 +27,7 @@ export default function FactoryAttemptsPanel({ attempts, stages, onOpenOutput }:
   });
   const visible = numbered.filter((attempt) => (!stageId || attempt.stage === stageId)
     && (!failuresOnly || attempt.status === 'failed' || attempt.status === 'interrupted'));
+  const page = useCollectionPage(visible.reverse(), { label: '步骤运行记录', resetKey: JSON.stringify([stageId, failuresOnly]), compact: true });
   const running = attempts.filter((attempt) => attempt.status === 'running').length;
 
   return (
@@ -41,9 +43,10 @@ export default function FactoryAttemptsPanel({ attempts, stages, onOpenOutput }:
         </label>
         <label><input type="checkbox" checked={failuresOnly} onChange={(event) => setFailuresOnly(event.target.checked)} />仅失败与中断</label>
       </div>
+      {page.pagination}
       {!visible.length && <p className="factory-field-hint">没有符合条件的运行记录。</p>}
       <ol className="factory-history">
-        {[...visible].reverse().map((attempt) => (
+        {page.items.map((attempt) => (
           <li key={attempt.id}>
             <div className="factory-attempt-heading">
               <strong>{stages.find((stage) => stage.id === attempt.stage)?.label || attempt.stage}</strong>

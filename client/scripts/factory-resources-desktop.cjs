@@ -22,7 +22,7 @@ module.exports = async ({ evaluate, uiWait, send, delay, assert, fs, path, shots
         const layout = await evaluate(`(() => {
         const panel = document.querySelector('.factory-role-surface');
         const viewport = panel.closest('.factory-resource-scroll');
-        const prompt = panel.querySelector('.factory-role-prompt pre');
+        const prompt = panel.querySelector('.factory-role-instructions');
         const original = prompt.textContent;
         try {
           prompt.textContent = ('长角色指令\\n').repeat(200);
@@ -124,7 +124,7 @@ module.exports = async ({ evaluate, uiWait, send, delay, assert, fs, path, shots
   console.log('按钮反馈通过：三套主题按下时颜色柔和变化，位置与阴影保持稳定，支持减少动态效果。');
   const groupToggle = '.factory-role-group-toggle';
   const activeGroup = '.factory-role-group[data-current="true"]';
-  const frontendGroup = '.factory-role-group[aria-label="通用前端交付 SOP"]';
+  const frontendGroup = '.factory-role-group[aria-label="通用前端交付 标准流程"]';
   assert(await evaluate(`document.querySelectorAll('${groupToggle}[aria-expanded=true]').length === 1
     && document.querySelector('${activeGroup} ${groupToggle}').getAttribute('aria-expanded') === 'true'
     && document.querySelector('${frontendGroup} ul').hidden`), '首次显示当前角色所属分类，其他分类可见并已收起');
@@ -136,7 +136,7 @@ module.exports = async ({ evaluate, uiWait, send, delay, assert, fs, path, shots
     && document.querySelector('${activeGroup} ul').hidden`);
   await click(`${frontendGroup} .factory-role-row`);
   await uiWait(`document.querySelector('${frontendGroup}').dataset.current === 'true'
-    && document.querySelector('.factory-role-readonly header p')?.textContent === '通用前端交付 SOP'`);
+    && document.querySelector('.factory-role-readonly header p')?.textContent === '通用前端交付 标准流程'`);
   await click(`${frontendGroup} ${groupToggle}`);
   await uiWait(`!document.querySelector('${groupToggle}[aria-expanded=true]')`);
   const initialRoleCount = await evaluate('document.querySelectorAll(".factory-role-row").length');

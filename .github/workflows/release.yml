@@ -151,6 +151,10 @@ jobs:
       - name: Smoke test Electron native dependencies
         run: npm run smoke:electron-native
 
+      # 整册表单检查通过 Electron 运行 SQLite，需要当前平台的桌面运行时。
+      - name: Verify business form integrity and saved templates
+        run: npm run verify:form-integrity
+
       - name: Verify expansion confirmation and saved content
         run: npm run verify:expansion-confirmation
 

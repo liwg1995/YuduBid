@@ -21,6 +21,7 @@ async function buildAndRun() {
   const fixture = `
     import { useEffect, useState } from 'react';
     import AppShell from './components/AppShell';
+    import BusinessTaskProgress from './shared/ui/BusinessTaskProgress';
     import AppRouter from './app/AppRouter';
     import { getStoredUiAppearance, UI_APPEARANCE_CHANGE_EVENT } from './shared/uiAppearance';
     export default function ThemeTest() {
@@ -34,6 +35,16 @@ async function buildAndRun() {
       window.openThemeRoute = setRoute;
       const [activeSection, tab] = route.split(':');
       if (activeSection === 'settings') localStorage.setItem('yibiao-settings-active-tab', tab || 'general');
+      if (activeSection === 'indicators') return <main key={tab} data-sample={tab}
+        style={{ display:'grid', gap:12, maxWidth:480, padding:24, background:'var(--yb-surface)' }}>
+        <div>{['neutral','accent','selected','success','warning','danger'].map(tone =>
+          <span key={tone} className="yb-indicator" data-tone={tone}>状态 12</span>)}</div>
+        <div>{['current','done','pending'].map((state, i) =>
+          <span key={state} className="yb-step-number" data-state={state}>{i + 1}</span>)}</div>
+        {['active','paused','stopped','success','exception'].map(status =>
+          <BusinessTaskProgress key={status} label="处理材料" status={status} percent={68} />)}
+        <BusinessTaskProgress label="等待模型响应" status="active" />
+      </main>;
       const noop = () => {};
       return <AppShell key={route + appearance} appearance={appearance} activeSection={activeSection} developerMode={false}
         moduleReveal={null} onModuleRevealHandled={noop} onSectionChange={setRoute}>
@@ -138,7 +149,7 @@ function inspectPage() {
     }
     if (!text && !node.matches('input,textarea,select')) continue;
     if (node.matches('input:is([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden])')) continue;
-    if (node.closest('[aria-hidden=true]')) continue;
+    if (node.closest('[aria-hidden=true]') && !node.matches('.yb-step-number')) continue;
     const disabled = !!node.closest(':disabled,[aria-disabled=true]');
     const placeholder = node.matches('input:placeholder-shown,textarea:placeholder-shown');
     const inkStyle = placeholder ? getComputedStyle(node, '::placeholder') : style;
@@ -243,6 +254,7 @@ async function runWindow() {
   assert(Math.abs(logoTop - expectedTop) <= 1, '侧栏 Logo 顶距');
   assert.equal(await js('getComputedStyle(document.querySelector(".modern-theme-toggle")).webkitAppRegion'), 'no-drag');
   await js(`(async () => {
+    await window.yibiao.softwareCopyright.createCase({ name: '材料归档系统', softwareName: '材料归档系统', version: 'V1.0' });
     await window.yibiao.patentGeneration.createProject({ name: 'EnterpriseSoftwareIntegrationPlatformForIndustrialDataIntelligenceAndEdgeComputing', caseName: '专利预览', topic: '主题验证', applicationType: 'invention' });
     await window.yibiao.credentialLibrary.createCompany({ companyName: '示例企业' });
     await window.yibiao.technicalPlan.createProject({ projectName: '投标方案示例', workflowKind: 'technical-plan' });
@@ -263,8 +275,8 @@ async function runWindow() {
   const dialogs = {
     'factory-tasks': '新建需求', 'factory-chat': '新建项目', 'factory-templates': '预览模板',
     'technical-plan': '新建项目', 'existing-plan-expansion': '新建项目',
-    'feasibility-report': '新建项目', 'project-management': '新建项目', 'knowledge-base': '＋ 创建知识库',
-    'credential-library': '创建企业', 'grant-projects': '新建项目', 'grant-proposal': '流程映射',
+    'feasibility-report': '新建项目', 'project-management': '新建项目', 'knowledge-base': '创建知识库',
+    'credential-library': '创建企业', 'grant-projects': '新建项目', 'grant-proposal': '课题档案',
     'patent-projects': '新建项目',
     'rejection-check': '从技术方案读取', settings: '管理存储空间',
   };
@@ -396,9 +408,13 @@ async function runWindow() {
     await waitFor('!document.querySelector(".modern-navigation-dialog")');
     for (const [id, selector, count] of [
       ['presales-workbench', '.modern-presales-flow nav button', 7],
-      ['thesis-data', '.modern-thesis-journey-groups button', 10],
+      ['thesis-data', '.tt-stages button', 3],
     ]) {
       await js(`window.openThemeRoute('${id}')`);
+      if (id === 'thesis-data') {
+        await waitFor('document.querySelector(".tt-stage")');
+        await waitFor('document.querySelectorAll(".modern-compact-navigation button").length === 4');
+      }
       await waitFor(`document.querySelector('${selector}')`);
       await capture(id + '-compact');
       const reachable = await js(`[...document.querySelectorAll('${selector}')].filter(button => {
@@ -406,6 +422,14 @@ async function runWindow() {
         return box.height >= 28 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
       }).length`);
       assert.equal(reachable, count, id + ' 的全部阶段可点击');
+      if (id === 'thesis-data') {
+        assert.equal(await js('document.querySelector(".tt-stage[aria-current]").dataset.panel'), 'data');
+        await js('document.querySelector(".modern-navigation-toggle").click()');
+        await waitFor('document.querySelectorAll(".modern-navigation-dialog nav button").length === 4');
+        await capture('thesis-groups-compact');
+        await js('document.querySelector(".modern-navigation-close").click()');
+        await waitFor('!document.querySelector(".modern-navigation-dialog")');
+      }
     }
     for (const id of ['software-copyright', 'patent-projects']) {
       await js(`window.openThemeRoute('${id}')`);
@@ -516,15 +540,15 @@ async function runWindow() {
         await js(more + '.click()');
         await waitFor(rename);
         await js(rename + '.click()');
-        await waitFor('document.querySelector(".technical-project-rename input") && document.querySelector(".yb-project-list-actions button:disabled")');
+        await waitFor('document.querySelector(".yp-rename input") && document.querySelector(".yb-project-list-actions button:disabled")');
         await capture('technical-plan-rename');
         assert.deepEqual(report[theme + '/technical-plan-rename'].candidates, [], '重命名时列表操作和搜索提示应清晰');
-        await js('document.querySelector(".technical-project-rename input").select()');
+        await js('document.querySelector(".yp-rename input").select()');
         await win.webContents.insertText(' ');
-        await waitFor('document.querySelector(".technical-project-rename button[type=submit]:disabled")');
+        await waitFor('document.querySelector(".yp-rename button[type=submit]:disabled")');
         await capture('technical-plan-rename-blank');
         assert.deepEqual(report[theme + '/technical-plan-rename-blank'].candidates, [], '名称为空时保存按钮应禁用且可读');
-        await js('document.querySelector(".technical-project-rename button[type=button]").click()');
+        await js('document.querySelector(".yp-rename button[type=button]").click()');
         await waitFor(more + ' && !' + more + '.disabled');
       }
       if (id === 'bid-opportunity') {
@@ -544,8 +568,9 @@ async function runWindow() {
         assert.deepEqual(report[theme + '/' + id].candidates.filter(item => item.kind.includes('ant-tag')), [], '知识库状态标签对比度');
       }
       if (id === 'thesis-writing') {
-        const danger = '.thesis-tutor-project-menu button.is-danger';
-        await js('document.querySelector(\'button[aria-label="打开项目管理菜单"]\').click()');
+        const danger = '.tt-menu button.tt-danger';
+        await waitFor('document.querySelector(".tt-bar .tt-icon")');
+        await js('document.querySelector(".tt-bar .tt-icon").click()');
         await waitFor(`document.querySelector('${danger}')`);
         await capture('thesis-menu');
         await hover(danger);
@@ -557,21 +582,30 @@ async function runWindow() {
         await js(`document.querySelector('${danger}').click()`);
         await waitFor('document.querySelector(".thesis-tutor-clear-card")');
         await capture('thesis-clear-dialog');
-        await js('document.querySelector(\'button[aria-label="关闭清空确认"]\').click()');
+        await js('document.querySelector(".thesis-tutor-clear-card .secondary-action").click()');
         await waitFor('!document.querySelector(".thesis-tutor-clear-card")');
       }
       if (id === 'patent-mining') {
+        await waitFor('document.querySelector(".pt-case-trigger:not(:disabled)")');
+        await js('document.querySelector(".pt-case-trigger").click()');
         await waitFor('document.querySelector(".patent-case-form input")');
+        await js('document.querySelector(".pt-contact summary").click()');
         const focused = await js(`[...document.querySelectorAll('.patent-field-label label')].map(label => {
           label.click();
           return label.control === document.activeElement && label.control.matches('input,select') && label.textContent;
         })`);
         assert.deepEqual(focused, ['专利名称', '技术主题', '申请类型', '联系人', '联系电话', '联系邮箱'], '点击专利字段标签应聚焦对应控件');
+        await js('document.querySelector(".pt-case .app-dialog-close").click()');
+        await waitFor('!document.querySelector(".patent-case-form")');
+      }
+      if (id === 'thesis-diagnosis') {
+        await waitFor('document.querySelector(".tt-actions .secondary-action")');
+        await js('document.querySelector(".tt-actions .secondary-action").click()');
       }
       const editor = {
         'official-document-drafting': '.official-document-generate-row',
         'thesis-diagnosis': '.markdown-editor-toolbar',
-        'grant-diagnosis': '.yb-workspace-view-control',
+        'grant-diagnosis': '.ga-brief-actions',
       }[id];
       if (editor) {
         await waitFor(`document.querySelector('${editor}')`);
@@ -579,7 +613,9 @@ async function runWindow() {
         await capture(id + '-editor');
       }
       if (id === 'official-document-polish') {
-        const clear = '[...document.querySelectorAll(".modern-content button")].find(b => b.innerText.trim() === "清空")';
+        await waitFor('document.querySelector(".od-bar .od-more:not(:disabled)")');
+        await js('document.querySelector(".od-bar .od-more").click()');
+        const clear = '[...document.querySelectorAll(".od-menu button")].find(b => b.innerText.trim() === "清空")';
         await waitFor(clear);
         await js(clear + '.click()');
         await waitFor('document.querySelector(".official-document-confirm-dialog")');
@@ -594,19 +630,21 @@ async function runWindow() {
         await waitFor('!document.querySelector(".official-document-confirm-dialog")');
       }
       if (id === 'software-copyright') {
-        // 从项目列表进入实际材料页，覆盖滚动区末尾的字段和总检状态，不执行生成或导出。
+        // 从项目列表进入实际材料页，覆盖分组表单和复核状态，不执行生成或导出。
         const enter = "[...document.querySelectorAll('.yb-project-list-actions button')].find(b => b.textContent === '进入项目')";
         await waitFor(enter);
         await js(enter + '.click()');
         for (const [stage, title, selector] of [
-          ['fields', '登记信息', '.software-copyright-field-head'],
-          ['result', '总检与导出', '.software-copyright-readiness-item.is-ready'],
+          ['fields', '登记信息', '[data-software-copyright-field="developmentCompletedDate"]'],
+          ['result', '复核导出', '.sc-readiness .sc-list-row:last-child'],
         ]) {
-          const tab = `[...document.querySelectorAll('.modern-software-navigation button')].find(b => b.querySelector('strong')?.textContent === '${title}')`;
+          const tab = `document.querySelector('.sc-steps button[aria-label="${title}"]')`;
           await waitFor(tab);
           await js(tab + '.click()');
           const target = `document.querySelector('[data-workflow-section="${stage}"] ${selector}')`;
           await waitFor(target + '?.checkVisibility()');
+          assert.equal(await js('document.querySelectorAll(".sc-steps button").length'), 4);
+          assert.equal(await js('document.querySelectorAll(".sc-page [data-workflow-section]").length'), 1);
           await js(target + ".scrollIntoView({ block: 'center', behavior: 'instant' })");
           await capture(id + '-' + stage);
         }
@@ -675,6 +713,22 @@ async function runWindow() {
       }
     }
   }
+  // 独立渲染确定、未知及结束状态，覆盖经典原生和现代组件库两条进度展示路径。
+  for (const [appearance, theme] of [['modern','light'], ['modern','dark'], ['classic','classic'], ['classic','aurora'], ['classic','dark']]) {
+    if (mode !== 'both' && (appearance !== 'modern' || theme !== mode)) continue;
+    const palette = appearance + '-' + theme;
+    await js(`localStorage.setItem('yudubid-ui-appearance','${appearance}');
+      Object.assign(document.documentElement.dataset, { uiAppearance:'${appearance}', uiTheme:'${theme}' });
+      window.openThemeRoute('indicators:${palette}')`);
+    await waitFor(`document.querySelector('main[data-sample="${palette}"] progress:not([value])')`);
+    const audit = await js('(' + inspectPage.toString() + ')()');
+    assert(audit.count >= 20, palette + ' 步骤、标签与任务状态样本不完整');
+    assert.deepEqual(audit.candidates, [], palette + ' 流程指标对比度');
+    const value = appearance === 'modern' ? '.ant-progress-indicator' : '.yb-business-progress-value';
+    assert.equal(await js(`document.querySelector('.is-active ${value}')?.innerText`), '68%', palette);
+    report[palette + '/indicators'] = audit;
+  }
+  fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2), 'utf8');
   console.log('已检查', Object.keys(report).length, '个场景。截图和报告', output);
   const blocked = Object.entries(report).flatMap(([scene, result]) =>
     (result.controls?.blocked || []).map(label => ({ scene, label })));

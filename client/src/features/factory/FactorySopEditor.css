@@ -1,0 +1,111 @@
+/* Radix portals sit outside .modern-shell. Keep the compact control scale local to this editor. */
+:root body .app-dialog-card.factory-page.factory-sop-dialog {
+  --sop-inset: 20px;
+  width: min(1260px, calc(100vw - 40px));
+  height: min(860px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  container: sop-editor / inline-size;
+  padding: 0;
+  gap: 0;
+
+  & .app-dialog-card-head { padding: 12px var(--sop-inset); gap: 2px; }
+  & .app-dialog-title-row { align-items: center; }
+  & .app-dialog-card-head h2 { font-size: 16px; font-weight: 600; }
+  & .app-dialog-card-head p { font-size: 12px; line-height: 1.6; color: var(--yb-text-soft); }
+  & .factory-sop-body { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 0; color: var(--yb-text); font-size: 12px; line-height: 1.6; }
+  & .factory-sop-loading { align-items: center; justify-content: center; gap: 12px; padding: 16px; overflow-wrap: anywhere; }
+  & label { display: grid; gap: 5px; min-width: 0; align-content: start; color: var(--yb-text-soft); font-size: 12px; font-weight: 500; }
+  & small, & .factory-field-hint { margin: 0; font-size: 11px; font-weight: 400; color: var(--yb-text-soft); overflow-wrap: anywhere; line-height: 1.6; }
+  & :is(button, input, select, textarea) { box-sizing: border-box; min-width: 0; font-size: 12px; font-weight: 400; line-height: 1.6; }
+  & :is(input:not([type=checkbox]), select, textarea) { width: 100%; min-height: 38px; padding-block: 7px; }
+  & input[readonly] { color: var(--yb-text-soft); border-color: var(--yb-border-soft); background: var(--yb-control-bg); }
+  & textarea { min-height: 80px; resize: vertical; }
+  & textarea[aria-label="标准流程角色指令"] { min-height: 152px; }
+  & .factory-sop-script-fields textarea[aria-label="标准流程脚本内容"] { font-family: ui-monospace, monospace; min-height: 150px; }
+  & .factory-repository-checkbox { display: flex; align-items: center; gap: 8px; color: var(--yb-text); }
+  & input[type=checkbox] { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--yb-primary); }
+  & button { flex: none; gap: 6px; white-space: nowrap; }
+  & .app-dialog-close { background: transparent; border-color: transparent; }
+  & .app-dialog-actions { background: var(--yb-surface); padding: 12px var(--sop-inset); gap: 8px; align-items: center; }
+  & .app-dialog-actions button { min-height: 34px; padding: 6px 15px; font-size: 12px; font-weight: 500; }
+  & .factory-req-foot-note { display: flex; gap: 5px; align-items: center; font-size: 12px; flex-wrap: wrap; }
+  & .factory-req-foot-note span { margin-left: 6px; padding-left: 10px; border-left: 1px solid var(--yb-border); color: var(--yb-text-soft); line-height: 1.25; }
+  & .factory-req-foot-note svg { color: var(--yb-indicator-success, var(--yb-text-soft)); }
+  & .factory-req-foot-note[data-dirty=true] { color: var(--yb-indicator-warning, var(--yb-text)); }
+
+  & .factory-sop-metadata { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 20px; padding: 12px var(--sop-inset); }
+  & .factory-sop-metadata label { grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; }
+  & .factory-sop-toolbar, & .factory-sop-toolbar > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  & .factory-sop-toolbar { position: relative; z-index: 2; padding: 0 var(--sop-inset) 12px; justify-content: space-between; }
+  & .factory-sop-toolbar:first-child { padding-top: 12px; }
+  & .factory-sop-toolbar > div:last-child { margin-left: auto; }
+  & .factory-sop-toolbar button { background: transparent; border-color: transparent; padding: 5px 8px; }
+  & .factory-sop-toolbar button:is(:hover:not(:disabled), [data-state=open], [aria-pressed=true]) { background: var(--yb-control-bg); color: var(--yb-text); border-color: var(--yb-border); }
+  & .factory-sop-toolbar .factory-sop-add { background: var(--yb-control-bg); border-color: var(--yb-border); color: var(--yb-indicator-accent, var(--yb-primary)); font-weight: 600; }
+  & .factory-sop-toolbar select { width: 148px; min-height: 32px; padding-block: 5px; }
+  & .factory-sop-add-options { display: grid; min-width: 154px; gap: 2px; padding: 6px; border-radius: 10px; border: 1px solid var(--yb-border); background: var(--yb-card-bg); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); max-height: var(--radix-popover-content-available-height); overflow-y: auto; }
+  & .factory-sop-add-options button { justify-content: flex-start; padding: 7px 10px; gap: 9px; }
+
+  & .factory-sop-layout { border-top: 1px solid var(--yb-border-soft); min-height: 0; display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 408px); }
+  & .factory-sop-viewport { background: radial-gradient(circle, color-mix(in srgb, var(--yb-text-soft) 19%, transparent) 0.8px, transparent 1px) 0 0 / 20px 20px, var(--yb-control-bg); }
+  & .factory-sop-canvas { margin-inline: auto; }
+  & .factory-sop-canvas > svg > path[data-active=true] { stroke: var(--yb-primary); stroke-width: 2; }
+  & .factory-sop-canvas > svg > path.is-return[data-active=false] { stroke: var(--yb-text-muted); opacity: .64; }
+  & button.factory-sop-node { position: absolute; flex-direction: column; align-items: flex-start; justify-content: center; width: 200px; height: 76px; gap: 3px; padding: 9px 13px; text-align: start; border-radius: 10px; border-color: var(--yb-border); background: var(--yb-card-bg); cursor: grab; touch-action: none; user-select: none; }
+  & button.factory-sop-node:active { cursor: grabbing; }
+  & button.factory-sop-node:hover { border-color: var(--yb-primary); }
+  & button.factory-sop-node[aria-pressed=true] { background: color-mix(in srgb, var(--yb-primary) 8%, var(--yb-card-bg)); border-color: var(--yb-primary); box-shadow: 0 0 0 1px var(--yb-primary); }
+  & .factory-sop-node :is(small, span) { font-size: 11px; font-variant-numeric: tabular-nums; line-height: 15px; }
+  & .factory-sop-node[data-human=true] small { color: var(--yb-indicator-warning, var(--yb-text)); }
+  & .factory-sop-node[aria-pressed=true] :is(small, strong) { color: var(--yb-indicator-accent, var(--yb-primary)); }
+
+  & .factory-sop-properties { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; border-inline-start: 1px solid var(--yb-border-soft); padding: 12px var(--sop-inset) 0; }
+  & .factory-sop-properties > header { flex: none; display: flex; align-items: center; gap: 4px; }
+  & .factory-sop-properties > header strong { font-size: 14px; }
+  & .factory-sop-properties > header small { margin: 0 auto 0 4px; font-variant-numeric: tabular-nums; }
+  & .factory-sop-properties > header button { width: 30px; min-height: 30px; padding: 5px; }
+  & .factory-sop-fields, & .factory-sop-section > div, & .factory-sop-script-fields { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+  & .factory-sop-fields { min-height: 0; overflow-y: auto; margin-inline: calc(-1 * var(--sop-inset)); padding: 0 var(--sop-inset) var(--sop-inset); }
+  & .factory-sop-pair, & .factory-role-picker { display: grid; grid-template-columns: minmax(0, 1fr) 106px; align-items: end; gap: 10px; }
+  & .factory-role-picker button { min-height: 38px; padding-inline: 4px; }
+  & .factory-sop-section { border-top: 1px solid var(--yb-border-soft); }
+  & summary { display: flex; align-items: center; gap: 7px; cursor: pointer; padding-block: 11px; font-size: 13px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  & summary:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; border-radius: 6px; }
+  & summary > svg { flex: none; color: var(--yb-text-soft); }
+  & details:not([open]) > summary > svg { transform: rotate(-90deg); }
+  & .factory-sop-prompt-label { display: flex; align-items: center; justify-content: space-between; }
+  & .factory-sop-remove { justify-self: start; border-color: transparent; color: var(--yb-button-danger-text, var(--yb-danger)); background: transparent; }
+
+  & .factory-sop-compare { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; border-top: 1px solid var(--yb-border-soft); padding: 16px var(--sop-inset); }
+  & .factory-sop-compare-selectors, & .factory-sop-change > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding-bottom: 14px; }
+  & .factory-sop-compare p { padding-bottom: 12px; color: var(--yb-text-soft); }
+  & .factory-sop-compare p[role=status] { font-weight: 500; color: var(--yb-text); }
+  & .factory-sop-change { border-top: 1px solid var(--yb-border-soft); min-width: 0; }
+  & .factory-sop-change summary { font-size: 12px; font-weight: 500; }
+  & .factory-sop-change summary small { margin-left: auto; flex: none; }
+  & .factory-sop-change h3 { margin: 0 0 6px; font-size: 12px; color: var(--yb-text-soft); }
+  & .factory-sop-change pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--yb-control-bg); padding: 12px; border-radius: 8px; }
+  & .factory-sop-change > pre { margin-bottom: 12px; }
+}
+
+@media (max-width: 760px), (max-height: 620px) {
+  :root body .app-dialog-card.factory-page.factory-sop-dialog {
+    --sop-inset: 14px;
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px);
+    & .factory-sop-body { overflow-y: auto; display: block; }
+    & .factory-sop-metadata { grid-template-columns: 1fr; gap: 8px; }
+    & .factory-sop-metadata label { grid-template-columns: 76px minmax(0, 1fr); }
+    & .factory-sop-layout { grid-template-columns: minmax(0, 1fr); }
+    & .factory-sop-viewport { height: clamp(140px, 28dvh, 240px); }
+    & .factory-sop-properties { border: none; border-top: 1px solid var(--yb-border-soft); }
+    & .factory-sop-fields { overflow-y: visible; }
+    & .factory-sop-compare-selectors, & .factory-sop-change > div { grid-template-columns: minmax(0,1fr); gap: 10px; }
+    & .factory-sop-compare { overflow-y: visible; }
+    & .factory-sop-toolbar > div:last-child { margin-left: 0; }
+    & .app-dialog-actions { padding-block: 9px; }
+    & .app-dialog-actions button { padding-inline: 10px; }
+    & .factory-req-foot-note { flex-basis: 100%; flex-wrap: nowrap; }
+  }
+}

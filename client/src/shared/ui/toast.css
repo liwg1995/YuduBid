@@ -28,8 +28,8 @@
   overscroll-behavior: contain;
 }
 /* 确认框打开时让已有通知退到遮罩下，避免看不见按钮却能点到。 */
-:root[data-ui-appearance='modern'] body:has(
-  .app-action-dialog-overlay, .app-dialog-card > .app-dialog-card-head + .app-dialog-actions
+:root[data-ui-appearance='modern'] #notification-root:has(
+  ~ .app-action-dialog-overlay, ~ .app-dialog-card > .app-dialog-card-head + .app-dialog-actions
 ) .app-toast-viewport {
   z-index: 99;
 }

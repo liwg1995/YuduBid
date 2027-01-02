@@ -272,7 +272,8 @@ app
         },
       });
       let chats = 0,
-        images = 0;
+        images = 0,
+        imageStatus = 503;
       const aiService = {
         chat: async () => {
           chats++;
@@ -282,7 +283,9 @@ app
         getImageModelAvailability: () => ({ available: true }),
         generateImage: async () => {
           images++;
-          throw Error('模拟生图失败');
+          throw require('../electron/utils/imageRequestError.cjs').imageRequestError(
+            Object.assign(Error('模拟生图失败'), { status: imageStatus }), 'generate',
+          );
         },
       };
       const run = (generationOptions) =>
@@ -351,6 +354,7 @@ app
           contentGenerationTask: null,
         });
         images = 0;
+        imageStatus = 503;
         chats = 0;
         const opts = {
           ...options,
@@ -361,11 +365,16 @@ app
           maxAiImages: limit,
         };
         await run(opts);
-        assert.equal(images, limit * 3, '每张最多重试两次');
+        assert.equal(images, limit * 3, 'HTTP 503 每张最多重试两次');
         if (limit) assert.match(store.loadTechnicalPlan().contentGenerationTask.error, /2 个小节失败/);
         const old = chats;
+        const bodies = store.loadTechnicalPlan().outlineData.outline.map(item => item.content);
+        images = 0;
+        imageStatus = 401;
         await run(opts);
+        assert.equal(images, limit, 'HTTP 401 每张只请求一次');
         assert.equal(chats, old, '重试配图不能重写正文');
+        assert.deepEqual(store.loadTechnicalPlan().outlineData.outline.map(item => item.content), bodies);
       }
       for (const length of [900, 1100, 1200]) {
         store.updateTechnicalPlan({

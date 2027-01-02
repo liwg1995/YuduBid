@@ -1,6 +1,8 @@
+import UsagePreferences from '../components/UsagePreferences';
 import TextModelRoutingSettings from '../components/TextModelRoutingSettings';
 import ModelPresetSettings, { modelPresetName } from '../components/ModelPresetSettings';
-import TextModelAdvancedSettings from '../components/TextModelAdvancedSettings';
+import TextModelAdvancedSettings, { type ParameterFeedback } from '../components/TextModelAdvancedSettings';
+import { toChineseErrorMessage } from '../../../shared/utils/userFacingError';
 import { compareReleaseVersions } from '../../../shared/utils/releaseVersion.mjs';
 import { dismissStartupUpdate, getStoredUpdateSource, setStoredUpdateSource } from '../../../shared/updateSource';
 import ModelConnectionStatus from '../../../shared/ui/ModelConnectionStatus';
@@ -8,6 +10,8 @@ import ModelNamePicker from '../components/ModelNamePicker';
 import ModelPresetEditor from '../components/ModelPresetEditor';
 import SettingsDisclosure from '../components/SettingsDisclosure';
 import StorageSpaceDialog from '../components/StorageSpaceDialog';
+import ReleaseDetailDialog from '../components/ReleaseDetailDialog';
+import UpdateChannel, { ReleaseSource, UpdateChannelLabel } from '../components/UpdateChannel';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { PRODUCT_NAME, SOFTWARE_NAME } from '../../../shared/productName';
@@ -15,46 +19,41 @@ import AppIcon from '../../../shared/ui/AppIcon';
 import { ModernThemeOptions } from '../../../shared/ui/ModernThemeControls';
 import brandProducerLogo from '../../../assets/brand-producer-logo.svg';
 import { configurableFeatureModules } from '../../../app/menuConfig';
-import { FloatingToolbar, InputWithAction, MarkdownRenderer, useToast } from '../../../shared/ui';
-import type { FloatingToolbarGroup } from '../../../shared/ui';
-import { usageAmount } from '../../../shared/utils/usageAmount';
-import type { AiConfig, ClientConfig, FeatureModuleId, FeatureModuleSettings, FileParserProvider, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelStatus, LatestReleaseInfo, SkillSettings, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateProgressEvent, UpdateSource, UsageStatsSummary, UsageTrendRange } from '../../../shared/types';
+import { InputWithAction, useAppDialog, useToast } from '../../../shared/ui';
+import {
+  ArchiveIcon, CheckCircledIcon, ChevronRightIcon, CodeIcon, DownloadIcon,
+  Cross2Icon, CubeIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, InfoCircledIcon, LightningBoltIcon,
+  LockClosedIcon, ReaderIcon, ReloadIcon, RocketIcon, ShadowIcon,
+} from '@radix-ui/react-icons';
+import type { AiConfig, ClientConfig, FeatureModuleId, FeatureModuleSettings, ImageModelConfig, ImageModelProfiles, ImageModelProvider, ImageModelStatus, LatestReleaseInfo, SkillSettings, TextModelConfig, TextModelProfiles, TextModelProvider, UpdateProgressEvent, UpdateSource, UsageStatsSummary, UsageTrendRange } from '../../../shared/types';
 import type { SectionId } from '../../../shared/types/navigation';
 import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
 import type { ModelConnectionResult, ModelPreset, ModelPresets, SavedModelConnectionResult, TextModelPresetConfig } from '../../../shared/types/config';
-import type { ModelPresetDraft, SettingsPageState } from '../types';
+import type { ModelPresetDraft, ReleaseDownloadState, ReleaseHistoryItem, SettingsPageState } from '../types';
 import { getStoredModernThemePreference, getStoredUiThemePreference, setStoredUiThemePreference, UI_THEME_CHANGE_EVENT, type UiThemePreference } from '../../../shared/uiTheme';
 import { getStoredUiAppearance, setStoredUiAppearance, UI_APPEARANCE_CHANGE_EVENT, type UiAppearance } from '../../../shared/uiAppearance';
 import { getStoredReduceMotion, setStoredReduceMotion, REDUCE_MOTION_CHANGE_EVENT } from '../../../shared/motionPreference';
-import PluginManagementPanel from '../plugin-management/PluginManagementPanel';
-import SettingsLayout from '../components/SettingsLayout';
+import { PreferenceRow, RowSummary } from '../components/PreferenceRows';
+import { FeaturePreferences, SkillPreferences } from '../components/WorkspacePreferences';
+import FileParserPreferences from '../components/FileParserPreferences';
+import SettingsLayout, { settingsTabs, type SettingsTab } from '../components/SettingsLayout';
 import '../settingsAppearance.css';
 import '../settingsDesignSystem.css';
+import '../components/workspacePreferences.css';
+import '../components/settingsAbout.css';
 import '../modernThemePreview.css';
 
-type SettingsTab = 'appearance' | 'general' | 'features' | 'text-model' | 'image-model' | 'file-parser' | 'skills' | 'plugins' | 'usage' | 'about';
 type ModelPresetCollection = 'textPresets' | 'imagePresets';
 type ModelEditor = {
   [Kind in ModelPresetCollection]: { kind: Kind; previous: SettingsPageState[Kind]; returnFocus: HTMLElement | null };
 }[ModelPresetCollection];
 type ModelPresetChanges = Partial<Pick<SettingsPageState, ModelPresetCollection>>;
 
-type ReleaseDownloadStatus = 'idle' | 'downloading' | 'downloaded' | 'installing' | 'error';
-type ReleaseHistoryItem = Pick<LatestReleaseInfo, 'version' | 'name' | 'body' | 'published_at'>;
-type LocalModelHelpKind = 'ollama-text' | 'ollama-image' | 'comfyui';
-
-interface ReleaseDownloadState {
-  status: ReleaseDownloadStatus;
-  source?: Exclude<UpdateSource, 'auto'>;
-  percent: number;
-  transferred: number;
-  total: number;
-  bytesPerSecond: number;
-  fileName: string;
-  filePath: string;
-  version: string;
-  message: string;
-}
+const agnesAiCnRegisterUrl = 'https://platform.agnes-ai.cn';
+const agnesAiGlobalRegisterUrl = 'https://platform.agnes-ai.com';
+const agnesAiCnBaseUrl = 'https://api.agnes-ai.cn/v1';
+const agnesAiGlobalBaseUrl = 'https://apihub.agnes-ai.com/v1';
+type ModelHelpKind = 'agnes' | 'ollama-text' | 'ollama-image' | 'comfyui';
 
 const SETTINGS_ACTIVE_TAB_KEY = 'yibiao-settings-active-tab';
 const DEFAULT_SETTINGS_TAB: SettingsTab = 'text-model';
@@ -62,7 +61,17 @@ const officialReleasePage = 'https://github.com/liwg1995/YuduBid/releases/latest
 const githubReleaseDownloadPattern = /^https:\/\/github\.com\/liwg1995\/YuduBid\/releases\/download\/[^/]+\/[^/?#]+$/i;
 const gitcodeReleaseDownloadPattern = /^https:\/\/gitcode\.com\/oleime\/YuduBid\/releases\/download\/[^/]+\/[^/?#]+$/i;
 
-const localModelHelp: Record<LocalModelHelpKind, { title: string; description: string; sections: Array<{ title: string; content: string }> }> = {
+const modelHelp: Record<ModelHelpKind, { title: string; description: string; sections: Array<{ title: string; content: string }> }> = {
+  agnes: {
+    title: 'Agnes AI 国内站与国际站',
+    description: '两个站点的账户、API Key 和数据不互通，请核对注册站点与接口地址。',
+    sections: [
+      { title: '原国际站用户', content: `在中国大陆可将接口地址改为 ${agnesAiCnBaseUrl}，继续使用原有 API Key，无需重新注册。修改后请重启应用或服务。` },
+      { title: '国内站', content: `官网  https://agnes-ai.cn\nAPI 平台  ${agnesAiCnRegisterUrl}\nBase URL  ${agnesAiCnBaseUrl}` },
+      { title: '国际站', content: `官网  https://agnes-ai.com\nAPI 平台  ${agnesAiGlobalRegisterUrl}\nBase URL  ${agnesAiGlobalBaseUrl}` },
+      { title: '连接问题', content: '国内站新注册的密钥仅适用于国内站接口。遇到超时、401、403 或 Load failed 时，请核对密钥和接口地址，并参考对应站点的文档。' },
+    ],
+  },
   'ollama-text': {
     title: 'Ollama 文本模型使用说明',
     description: '通过本机 Ollama 的 OpenAI 兼容接口运行文本生成任务。',
@@ -111,31 +120,6 @@ function validateComfyUiWorkflowJson(value: string) {
   }
 }
 
-const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
-  { id: 'general', label: '通用' },
-  { id: 'appearance', label: '界面与外观' },
-  { id: 'text-model', label: '文本模型' },
-  { id: 'image-model', label: '生图模型' },
-  { id: 'file-parser', label: '文件解析' },
-  { id: 'features', label: '功能管理' },
-  { id: 'skills', label: '技能管理' },
-  { id: 'usage', label: '用量统计' },
-  { id: 'about', label: '关于' },
-];
-
-const settingsTabDescriptions: Record<SettingsTab, string> = {
-  general: '管理应用通用行为与开发选项。',
-  appearance: '选择习惯的工作方式。守矩与启象共享相同的功能与数据。',
-  'text-model': '配置文本生成服务与模型参数。',
-  'image-model': '配置图片生成服务与工作流。',
-  'file-parser': '选择本地或在线文件解析方式。',
-  features: '管理工作区功能入口。',
-  skills: '管理可供工作流使用的技能。',
-  plugins: '管理已连接的插件能力。',
-  usage: '查看本机记录的用量信息。',
-  about: '查看软件信息与版本更新。',
-};
-
 const textModelProviders: Array<{ value: TextModelProvider; label: string }> = [
   { value: 'agnes-ai-cn', label: 'agnes-ai【中国大陆】' },
   { value: 'agnes-ai-global', label: 'agnes-ai【国际站】' },
@@ -150,50 +134,8 @@ const textModelProviders: Array<{ value: TextModelProvider; label: string }> = [
 ];
 
 const oldXiaomiBaseUrl = 'https://api.xiaomimimo.com/v1';
-const agnesAiCnRegisterUrl = 'https://platform.agnes-ai.cn';
-const agnesAiGlobalRegisterUrl = 'https://platform.agnes-ai.com';
-const agnesAiCnBaseUrl = 'https://api.agnes-ai.cn/v1';
-const agnesAiGlobalBaseUrl = 'https://apihub.agnes-ai.com/v1';
 const hundredMilionSeekInfoUrl = 'https://100milionseek.top/?ref=ymrm5ehy';
 const senseNovaDocsUrl = 'https://platform.sensenova.cn/docs';
-const agnesAiNotice = `🔔 Agnes AI 国内站与国际站使用公告
-
-⚠️【重要说明】
-
-原国际站注册用户无需前往国内站重新注册，也无需更换原有 API Key。
-
-中国大陆用户如需继续使用原国际站账户及原有 API Key，只需将原接口 Endpoint 修改为以下地址：
-
-https://api.agnes-ai.cn/v1
-
-修改完成后，即可继续使用国际站原有的 API Key。
-
-【国际站】
-
-官网：https://agnes-ai.com
-API 平台：https://platform.agnes-ai.com
-国际 Base URL：
-https://apihub.agnes-ai.com/v1
-
-【国内站】
-
-官网：https://agnes-ai.cn
-API 平台：https://platform.agnes-ai.cn
-Base URL：https://api.agnes-ai.cn/v1
-
-【账户说明】
-
-1. 原国际站注册用户无需在国内站重新注册，可通过修改 Endpoint，继续使用原有 API Key。
-2. 国际站与国内站的账号、API Key 及账户数据不互通。
-3. 如需使用国内站的新账户体系，可自行前往国内站注册。
-4. 国内站新注册的 API Key 请使用国内站 Base URL，不能与国际站 Endpoint 混用。
-
-【注意事项】
-
-1. 修改 Endpoint 后，请重启应用或服务并重新发起请求。
-2. 国内站与国际站的接口文档可能存在差异，请以对应站点的最新文档为准。
-3. 如遇连接超时、401、403 或 Load failed 等问题，请首先检查 API Key 与 Endpoint 是否正确对应。`;
-
 const textProviderDefaults: TextModelProfiles = {
   'agnes-ai-cn': { api_key: '', base_url: agnesAiCnBaseUrl, model_name: 'agnes-2.5-flash' },
   'agnes-ai-global': { api_key: '', base_url: agnesAiGlobalBaseUrl, model_name: 'agnes-2.5-flash' },
@@ -305,19 +247,6 @@ function createInitialReleaseDownloadState(partial: Partial<ReleaseDownloadState
     message: '',
     ...partial,
   };
-}
-
-function formatBytes(value?: number): string {
-  const bytes = Number(value || 0);
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let size = bytes;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex += 1;
-  }
-  return `${size >= 10 || unitIndex === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[unitIndex]}`;
 }
 
 function findReleaseAssetSize(release: LatestReleaseInfo | null): number {
@@ -565,6 +494,13 @@ function resetModelTest<Model extends ModelConnectionResult>(config: Model): Mod
   };
 }
 
+function withTextParameters(current: TextModelPresetConfig, partial: Partial<TextModelConfig>) {
+  const config = { ...current, ...partial };
+  const limit = config.provider === 'sensenova' ? senseNovaOutputLimits[config.model_name] : undefined;
+  if (limit && Number(config.output_token_limit || 0) > limit) config.output_token_limit = limit;
+  return resetModelTest(config);
+}
+
 function formatImageTestTime(value?: string) {
   if (!value) {
     return '';
@@ -577,57 +513,6 @@ function formatImageTestTime(value?: string) {
 
   return date.toLocaleString('zh-CN', { hour12: false });
 }
-
-const fileParserProviders: Array<{ value: FileParserProvider; label: string }> = [
-  { value: 'local', label: '本地解析' },
-  { value: 'mineru-accurate-api', label: 'MinerU-精准解析 API' },
-  { value: 'mineru-agent-api', label: 'MinerU-Agent 轻量解析 API' },
-];
-
-const parserOptions = [
-  {
-    title: '本地解析',
-    badge: '推荐默认',
-    tone: 'primary',
-    summary: '覆盖大多数 Word 和带文字层 PDF，速度快、无调用限制。',
-    items: [
-      ['Token', '无需'],
-      ['解析速度', '快'],
-      ['支持格式', 'pdf、jpeg、png、docx、doc、wps、ofd'],
-      ['大小/页数', '无限制'],
-      ['解析质量', '高'],
-      ['扫描件', '不支持'],
-    ],
-  },
-  {
-    title: 'MinerU 精准解析 API',
-    badge: '扫描件兜底',
-    tone: 'accent',
-    summary: '解析质量高，适合本地解析失败或扫描件质量要求高的文档。',
-    items: [
-      ['Token', '需要'],
-      ['解析速度', '慢'],
-      ['支持格式', 'pdf、jpeg、png、docx'],
-      ['大小/页数', '≤ 200MB / ≤ 200 页'],
-      ['解析质量', '高'],
-      ['扫描件', '支持'],
-    ],
-  },
-  {
-    title: 'MinerU-Agent 轻量解析 API',
-    badge: '轻量备用',
-    tone: 'muted',
-    summary: '无需 Token 但存在 IP 限频，适合轻量文档的备用解析。',
-    items: [
-      ['Token', '无需（IP 限频）'],
-      ['解析速度', '中等'],
-      ['支持格式', 'pdf、jpeg、png、docx'],
-      ['大小/页数', '≤ 10MB / ≤ 20 页'],
-      ['解析质量', '中'],
-      ['扫描件', '质量差'],
-    ],
-  },
-];
 
 function initialPresetDraft<Model>(config: Model, models: string[] = [], presets?: ModelPresets<Model>): ModelPresetDraft<Model> {
   if (presets) return { ...presets, editingId: presets.active_id };
@@ -744,80 +629,6 @@ interface SettingsPageProps {
   onUpdateDialogRequestConsumed?: () => void;
 }
 
-const usageRangeLabels: Record<UsageTrendRange, string> = {
-  '1h': '近 1 小时', '6h': '近 6 小时', '1d': '近 1 天', '7d': '近 7 天', '14d': '近 14 天',
-};
-
-function usageTrendTime(date: string, compact = false) {
-  const [day, time] = date.split('T');
-  if (!time) return compact ? day.slice(5) || '—' : day;
-  const clock = time.length === 2 ? `${time}:00` : time;
-  return compact ? clock : `${day} ${clock}`;
-}
-
-function UsageTrendChart({ trend, range }: { trend: UsageStatsSummary['trend']; range: UsageTrendRange }) {
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const points = trend.length ? trend : Array.from({ length: 7 }, (_, index) => ({ date: `--${String(index + 1).padStart(2, '0')}`, requests: 0, prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, total_tokens: 0 }));
-  const width = 760;
-  const height = 230;
-  const padding = { top: 18, right: 24, bottom: 34, left: 42 };
-  const title = `${usageRangeLabels[range]} Token 趋势`;
-  const maxValue = Math.max(0, ...points.map((item) => Number(item.total_tokens || 0)));
-  // 限制横轴标签密度，保留每个数据点的悬浮提示和键盘焦点。
-  const labelStep = Math.ceil(points.length / 9);
-  const chartWidth = width - padding.left - padding.right;
-  const chartHeight = height - padding.top - padding.bottom;
-  const coordinate = (value: number, index: number) => ({
-    x: padding.left + (points.length === 1 ? chartWidth / 2 : (index / (points.length - 1)) * chartWidth),
-    y: padding.top + chartHeight - (value / (maxValue || 1)) * chartHeight,
-  });
-  const line = points.map((item, index) => coordinate(Number(item.total_tokens || 0), index)).map((point, index) => `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
-  const hoveredItem = hoveredIndex === null ? null : points[hoveredIndex];
-  const hoveredPoint = hoveredItem ? coordinate(Number(hoveredItem.total_tokens || 0), hoveredIndex as number) : null;
-  const tooltipWidth = 220;
-  const tooltipX = hoveredPoint ? Math.min(width - tooltipWidth - 4, Math.max(4, hoveredPoint.x - tooltipWidth / 2)) : 0;
-  const tooltipY = hoveredPoint ? (hoveredPoint.y > 72 ? hoveredPoint.y - 58 : hoveredPoint.y + 14) : 0;
-  return (
-    <div className="usage-trend-card">
-      <div className="usage-trend-head"><div><strong>{title}</strong><span>{range === '1h' ? '按 5 分钟聚合' : range === '6h' || range === '1d' ? '按小时聚合' : '按每日聚合'} · UTC</span></div><em>峰值 {maxValue.toLocaleString()}</em></div>
-      <svg className="usage-trend-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title}>
-        {[0, 0.5, 1].map((ratio) => { const y = padding.top + chartHeight * ratio; return <line key={ratio} x1={padding.left} x2={width - padding.right} y1={y} y2={y} className="usage-trend-grid" />; })}
-        <path d={line} className="usage-trend-line" />
-        {points.map((item, index) => {
-          const point = coordinate(Number(item.total_tokens || 0), index);
-          const total = Number(item.total_tokens || 0);
-          const timestamp = usageTrendTime(item.date);
-          return (
-            <g
-              key={item.date}
-              className="usage-trend-point-group"
-              tabIndex={0}
-              role="img"
-              aria-label={`${timestamp} UTC，消耗 ${total.toLocaleString()} Token`}
-              onMouseEnter={() => setHoveredIndex(index)}
-              onMouseLeave={() => setHoveredIndex(null)}
-              onFocus={() => setHoveredIndex(index)}
-              onBlur={() => setHoveredIndex(null)}
-            >
-              <title>{timestamp} UTC · {total.toLocaleString()} Token</title>
-              <circle cx={point.x} cy={point.y} r="13" className="usage-trend-hit" />
-              <circle cx={point.x} cy={point.y} r={hoveredIndex === index ? 6 : 4} className="usage-trend-point" />
-              {index % labelStep === 0 && <text x={point.x} y={height - 10} textAnchor="middle" className="usage-trend-label">{usageTrendTime(item.date, true)}</text>}
-            </g>
-          );
-        })}
-        {hoveredItem && hoveredPoint ? (
-          <g className="usage-trend-tooltip" aria-hidden="true">
-            <rect x={tooltipX} y={tooltipY} width={tooltipWidth} height="48" rx="9" />
-            <text x={tooltipX + 12} y={tooltipY + 19}>{usageTrendTime(hoveredItem.date)} UTC</text>
-            <text x={tooltipX + 12} y={tooltipY + 37} className="usage-trend-tooltip-value">消耗 {Number(hoveredItem.total_tokens || 0).toLocaleString()} Token</text>
-          </g>
-        ) : null}
-      </svg>
-    </div>
-  );
-}
-
 function getInitialSettingsTab(): SettingsTab {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS_TAB;
   const storedTab = window.localStorage.getItem(SETTINGS_ACTIVE_TAB_KEY) as SettingsTab | null;
@@ -875,7 +686,9 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const [savedConfig, setSavedConfig] = useState<ClientConfig | null>(null);
   const savedConfigRef = useRef(savedConfig);
   savedConfigRef.current = savedConfig;
-  const [loadingModelInfo, setLoadingModelInfo] = useState(false);
+  const [parameterResult, setParameterResult] = useState<ParameterFeedback & { config: TextModelPresetConfig }>();
+  const parameterFeedback = parameterResult?.config === textModel ? parameterResult : undefined;
+  const loadingModelInfo = parameterFeedback?.status === 'loading';
   const [reasoningEfforts, setReasoningEfforts] = useState<string[]>([]);
   const [loadingTextModels, setLoadingTextModels] = useState(false);
   const [loadingImageModels, setLoadingImageModels] = useState(false);
@@ -937,11 +750,9 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const [latestRelease, setLatestRelease] = useState<LatestReleaseInfo | null>(null);
   const [releaseDialogOpen, setReleaseDialogOpen] = useState(false);
   const [releaseHistory, setReleaseHistory] = useState<ReleaseHistoryItem[]>([]);
-  const [selectedReleaseVersion, setSelectedReleaseVersion] = useState('');
   const [releaseHistoryLoading, setReleaseHistoryLoading] = useState(false);
   const [releaseHistoryError, setReleaseHistoryError] = useState(false);
-  const [agnesNoticeOpen, setAgnesNoticeOpen] = useState(false);
-  const [localModelHelpKind, setLocalModelHelpKind] = useState<LocalModelHelpKind | null>(null);
+  const [modelHelpKind, setModelHelpKind] = useState<ModelHelpKind | null>(null);
   const [releaseDownloadState, setReleaseDownloadState] = useState<ReleaseDownloadState>(() => createInitialReleaseDownloadState());
   const releaseDownloading = releaseDownloadState.status === 'downloading';
   const releaseInstalling = releaseDownloadState.status === 'installing';
@@ -960,14 +771,21 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     }
   }, [updateDialogRequest?.id, modelEditor, updateCooldown, updateSource, checkingLatestRelease, releaseDownloading, releaseInstalling, latestRelease]);
   const [usageStats, setUsageStats] = useState<UsageStatsSummary | null>(null);
+  const [usageRevision, setUsageRevision] = useState(0);
   const [usageRange, setUsageRange] = useState<UsageTrendRange>('14d');
   const { showToast } = useToast();
+  const dialog = useAppDialog();
   useEffect(() => {
-    if (!releaseDialogOpen || uiAppearance !== 'modern' || !latestRelease?.version || !appVersion) return;
-    setSelectedReleaseVersion(latestRelease.version);
+    if (!releaseDialogOpen || !latestRelease?.version || !appVersion) return;
     setReleaseHistoryError(false);
     if (latestRelease.manifest) {
       setReleaseHistory(latestRelease.history ?? []);
+      setReleaseHistoryLoading(false);
+      return;
+    }
+    // 守矩沿用清单自带的历史，不为查看说明另发请求。
+    if (uiAppearance !== 'modern') {
+      setReleaseHistory([]);
       setReleaseHistoryLoading(false);
       return;
     }
@@ -991,13 +809,26 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   }, []);
 
   useEffect(() => {
-    void window.yibiao?.usageStats?.getSummary(usageRange).then(setUsageStats).catch(() => undefined);
-  }, [usageRange]);
+    if (activeTab !== 'usage') return;
+    setUsageStats(null);
+    let canceled = false;
+    void window.yibiao?.usageStats?.getSummary(usageRange)
+      .then(stats => { if (!canceled) setUsageStats(stats); })
+      .catch(() => { if (!canceled) showToast('读取本地用量失败', 'error'); });
+    return () => { canceled = true; };
+  }, [activeTab, usageRange, usageRevision, showToast]);
 
   const clearUsageStats = async () => {
+    const usage = window.yibiao?.usageStats;
+    if (!usage || !await dialog.confirm({
+      cardClassName: 'pref-dialog',
+      title: '清空本地用量统计？',
+      description: '将删除本机全部模型的请求次数、Token 统计和趋势记录。清空后无法恢复，项目和文档会保留。',
+      confirmLabel: '清空统计', danger: true,
+    })) return;
     try {
-      await window.yibiao?.usageStats?.clear();
-      setUsageStats(await window.yibiao?.usageStats?.getSummary(usageRange) || null);
+      await usage.clear();
+      setUsageRevision(value => value + 1);
       showToast('本地用量统计已清空', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '清空用量统计失败', 'error');
@@ -1010,18 +841,18 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         if (prev.status !== 'downloading' || (event.version && event.version !== prev.version)) {
           return prev;
         }
-        const percent = Math.max(0, Math.min(100, Number(event.percent || 0)));
+        const percent = Math.max(0, Math.min(100, Number(event.percent) || 0));
         return {
           ...prev,
           // 等主进程返回下载结果后再开放安装入口。
           status: 'downloading',
           percent,
-          transferred: Number(event.transferred || prev.transferred || 0),
-          total: Number(event.total || prev.total || 0),
+          transferred: Number(event.transferred ?? prev.transferred),
+          total: Number(event.total ?? prev.total),
           bytesPerSecond: Number(event.bytesPerSecond || 0),
           fileName: event.fileName || prev.fileName,
           version: event.version || prev.version,
-          message: percent >= 100 ? '安装包校验通过' : '正在下载安装包',
+          message: percent >= 100 ? '正在完成下载' : '正在下载安装包',
         };
       });
     });
@@ -1128,7 +959,6 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
     setReleaseDialogOpen(false);
     setLatestRelease(null);
     setReleaseHistory([]);
-    setSelectedReleaseVersion('');
     setReleaseHistoryLoading(false);
     setReleaseHistoryError(false);
     setReleaseDownloadState(createInitialReleaseDownloadState());
@@ -1269,7 +1099,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         filePath: result.path || prev.filePath,
         message: result.message || '安装包已下载完成',
       }));
-      showToast(`安装包已通过 ${result.source === 'gitcode' ? 'GitCode' : 'GitHub'} 下载完成，可立即安装`, 'success');
+      const source = result.source ?? latestRelease.source;
+      showToast(source ? `安装包已通过 ${source === 'gitcode' ? 'GitCode' : 'GitHub'} 下载完成，可立即安装` : '安装包已下载完成，可立即安装', 'success');
     } catch (error) {
       if (generation !== updateGeneration.current) return;
       const message = error instanceof Error ? error.message : '下载安装包失败';
@@ -1483,6 +1314,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   };
 
   const openModelEditor = (kind: ModelPresetCollection, presetId?: string) => {
+    setParameterResult(undefined);
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConfigSaveError('');
     setShowDuplicateError(false);
@@ -1538,12 +1370,9 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
 
     setState((prev) => ({
       ...prev,
-      textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => {
-        const config = { ...entry.config, ...partial };
-        const senseNovaLimit = config.provider === 'sensenova' ? senseNovaOutputLimits[config.model_name] : undefined;
-        if (senseNovaLimit && Number(config.output_token_limit || 0) > senseNovaLimit) config.output_token_limit = senseNovaLimit;
-        return { ...entry, config: resetModelTest(config), models: options.clearModels ? [] : entry.models };
-      }),
+      textPresets: updatePreset(prev.textPresets, textPreset.id, (entry) => ({
+        ...entry, config: withTextParameters(entry.config, partial), models: options.clearModels ? [] : entry.models,
+      })),
     }));
   };
 
@@ -1778,19 +1607,25 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   };
 
   const fillTextModelParameters = async () => {
+    if (loadingModelInfo || !modelEditor) return;
+    // 反馈只属于发起查询时的编辑窗口与配置。修改参数、取消或重新打开后，忽略旧请求的所有结果。
+    const isCurrent = () => {
+      const current = currentSettingsRef.current;
+      return current.mounted && current.modelEditor === modelEditor && current.textPreset.config === textModel;
+    };
     const modelName = textModel.model_name.trim();
     if (!modelName) {
-      showToast('请先填写文本模型名称', 'info');
+      setParameterResult({ config: textModel, status: 'info', message: '请先填写文本模型名称' });
       return;
     }
+    setParameterResult({ config: textModel, status: 'loading', message: '正在查询模型参数' });
     try {
-      setLoadingModelInfo(true);
       const result = await window.yibiao?.config.getModelInfo(modelName);
+      if (!isCurrent()) return;
       if (!result?.success || !result.model) {
-        showToast(result?.message || '未获取到模型信息', 'info');
+        setParameterResult({ config: textModel, status: 'info', message: result?.message || '未获取到模型信息，请手动录入' });
         return;
       }
-      if (currentSettingsRef.current.modelEditor !== modelEditor || currentSettingsRef.current.textPreset.config !== textModel) return;
       const model = result.model;
       const partial: Partial<TextModelConfig> = {
         output_token_limit: model.output,
@@ -1803,12 +1638,17 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       if (model.temperatureStatus === 'unsupported') partial.temperature_enabled = false;
       if (textModel.reasoning_effort && model.reasoningEfforts.length && !model.reasoningEfforts.includes(textModel.reasoning_effort)) partial.reasoning_effort = '';
       setReasoningEfforts(model.reasoningEfforts);
-      updateTextModelConfig(partial);
-      showToast('已获取并填写模型高级参数，请检查后保存', 'success');
+      const config = withTextParameters(textModel, partial);
+      const changed = (Object.keys(partial) as (keyof TextModelConfig)[]).some(key => config[key] !== textModel[key]);
+      if (changed) {
+        setState(prev => ({ ...prev, textPresets: updatePreset(prev.textPresets, textPreset.id,
+          entry => entry.config === textModel ? { ...entry, config } : entry) }));
+      }
+      setParameterResult({ config: changed ? config : textModel, status: 'success',
+        message: changed ? '已填充高级参数，请检查后保存' : '当前参数与查询结果一致，无需修改' });
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '获取模型参数失败', 'error');
-    } finally {
-      setLoadingModelInfo(false);
+      if (isCurrent()) setParameterResult({ config: textModel, status: 'error',
+        message: toChineseErrorMessage(error, '获取模型参数失败，请稍后重试') });
     }
   };
 
@@ -1953,7 +1793,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   const canSaveActiveTab = activeTab === 'general' || activeTab === 'file-parser' || activeTab === 'skills' || activeTab === 'features';
   const activeTabDirty = isActiveTabDirty();
   useEffect(() => {
-    if (uiAppearance !== 'modern' || !activeTabDirty) return undefined;
+    if (!activeTabDirty) return undefined;
     return registerNavigationBlocker((destination) => {
       if (destination === 'settings') return Promise.resolve(true);
       if (savingConfigRef.current) return Promise.resolve(false);
@@ -1963,7 +1803,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
         setPendingSection(destination);
       });
     });
-  }, [uiAppearance, activeTabDirty, pendingTab]);
+  }, [activeTabDirty, pendingTab]);
   useEffect(() => () => { pendingSectionResolveRef.current?.(false); pendingSectionResolveRef.current = null; }, []);
   const activateTab = (tab: SettingsTab) => {
     window.localStorage.setItem(SETTINGS_ACTIVE_TAB_KEY, tab);
@@ -1971,7 +1811,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
   };
   const requestTabChange = (tab: SettingsTab) => {
     if (tab === activeTab || modelEditor || pendingSection || savingConfigRef.current || configLoading) return;
-    if (getStoredUiAppearance() === 'modern' && activeTabDirty) {
+    if (activeTabDirty) {
       setPendingTab(tab);
       return;
     }
@@ -2028,64 +1868,26 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       showToast('JSON 格式错误，修正后才能格式化', 'error');
     }
   };
-  const settingsToolbarGroups: FloatingToolbarGroup[] = canSaveActiveTab
-    ? [
-        {
-          id: 'settings-save-state',
-          actions: [
-            {
-              id: 'save-state',
-              label: configLoading ? '读取中' : savingConfig ? '保存中' : configSaveError ? '保存失败' : activeTabDirty ? '未保存' : '已保存',
-              variant: 'ghost',
-              disabled: true,
-              onClick: () => undefined,
-            },
-          ],
-        },
-        {
-          id: 'settings-save-action',
-          actions: [
-            {
-              id: 'save',
-              label: '保存',
-              variant: 'primary',
-              disabled: configLoading || savingConfig || !savedConfig || !activeTabDirty,
-              tooltip: activeTabDirty ? '保存当前设置' : '当前设置已保存',
-              onClick: () => { void saveActiveTabConfig(); },
-            },
-          ],
-        },
-      ]
-    : [];
-
   const hasNewRelease = Boolean(latestRelease?.version && compareReleaseVersions(latestRelease.version, appVersion) > 0);
-  const availableReleaseHistory = latestRelease?.version
-    ? [...new Map([...releaseHistory, latestRelease].filter((release) => release.version && compareReleaseVersions(release.version, appVersion) > 0 && compareReleaseVersions(release.version, latestRelease.version) <= 0).map((release) => [release.version, release])).values()]
-      .sort((left, right) => compareReleaseVersions(left.version, right.version))
-    : [];
-  const displayedRelease = availableReleaseHistory.find((release) => release.version === selectedReleaseVersion) || latestRelease;
+  const badgeState = latestRelease?.syncPending ? 'sync' : releaseDownloading ? 'downloading'
+    : releaseInstalling ? 'installing' : releaseDownloadState.status === 'downloaded' ? 'ready' : 'new';
+  const badgeLabels = {
+    sync: '等待同步', installing: '启动中', ready: '待安装', new: '有新版本',
+    downloading: releaseDownloadState.total > 0 ? `下载中 ${Math.floor(releaseDownloadState.percent)}%` : '下载中',
+  };
+  const BadgeIcon = badgeState === 'new' ? RocketIcon : badgeState === 'ready' ? CheckCircledIcon
+    : badgeState === 'downloading' ? DownloadIcon : ReloadIcon;
   const latestDownloadUrl = hasNewRelease && !latestRelease?.syncPending && latestRelease?.download_url
     && isDirectReleaseDownloadUrl(latestRelease.download_url, updateSource) ? latestRelease.download_url : '';
-  const releaseDownloaded = releaseDownloadState.status === 'downloaded' || releaseDownloadState.status === 'installing';
-  const openLinuxPackage = releaseDownloaded && window.yibiao?.platform === 'linux';
-  const installTitle = openLinuxPackage ? '交给系统安装器打开，应用不会自动退出'
-    : releaseDownloaded && window.yibiao?.platform === 'darwin' ? '打开安装镜像并退出当前应用' : '下载并安装当前系统安装包';
-  const releaseProgressText = releaseDownloadState.total > 0
-    ? `${formatBytes(releaseDownloadState.transferred)} / ${formatBytes(releaseDownloadState.total)}`
-    : formatBytes(releaseDownloadState.transferred);
-  const releaseSpeedText = releaseDownloading && releaseDownloadState.bytesPerSecond > 0
-    ? `${formatBytes(releaseDownloadState.bytesPerSecond)}/s`
-    : '';
-
   return (
-    <div className={`settings-page${activeTab === 'appearance' ? ' is-appearance-page' : ''}`}>
+    <div className={`settings-page preferences${activeTab === 'appearance' ? ' is-appearance-page' : ''}`}>
       {storageOpen && <StorageSpaceDialog onClose={() => setStorageOpen(false)} />}
-      <SettingsLayout navigationDisabled={configLoading || savingConfig || switchingTab || Boolean(modelEditor)} activeTab={activeTab} tabs={settingsTabs} description={settingsTabDescriptions[activeTab]}
-        onTabChange={(id) => requestTabChange(id as SettingsTab)}
-        headerAction={uiAppearance === 'modern' && canSaveActiveTab ? (
-          <div className="modern-settings-save-control">
+      <SettingsLayout navigationDisabled={configLoading || savingConfig || switchingTab || Boolean(modelEditor)} activeTab={activeTab}
+        onTabChange={requestTabChange}
+        headerAction={canSaveActiveTab ? (
+          <div className="modern-settings-save-control" data-error={Boolean(configLoadError || configSaveError)}>
             <span className={activeTabDirty ? 'is-dirty' : ''} role="status">{configLoading ? '正在读取配置' : configLoadError ? '读取失败' : savingConfig ? '正在保存' : configSaveError ? '保存失败' : activeTabDirty ? '有未保存修改' : savedConfig ? '已保存' : '尚未读取配置'}</span>
-            <button type="button" disabled={configLoading || savingConfig || !savedConfig || !activeTabDirty} onClick={() => { void saveActiveTabConfig(); }}>{savingConfig ? '保存中…' : '保存设置'}</button>
+            <button type="button" disabled={configLoading || savingConfig || !savedConfig || !activeTabDirty} onClick={() => { void saveActiveTabConfig(); }}><CheckCircledIcon aria-hidden="true" />{savingConfig ? '保存中…' : '保存设置'}</button>
           </div>
         ) : undefined}>
 
@@ -2093,11 +1895,12 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       {configLoadError && <div className="settings-config-feedback is-error" role="alert"><p>{configLoadError} 本页修改仍保留，请重试。</p><button type="button" className="secondary-action" disabled={configLoading} onClick={() => void loadTextConfig()}>重新读取</button></div>}
       {configSaveError && !modelEditor && <div className="settings-config-feedback is-error" role="alert"><p>{configSaveError} 请重试。</p></div>}
       {activeTab === 'appearance' && (
-        <section className="settings-page-section appearance-selection" aria-labelledby="appearance-selection-title">
-          <div className="settings-section-title appearance-classic-title"><span /><strong id={uiAppearance === 'modern' ? 'appearance-selection-title' : undefined}>{uiAppearance === 'modern' ? '界面模式' : '界面与外观'}</strong></div>
-          {uiAppearance === 'modern' && <p className="modern-settings-effect-note">界面模式和颜色主题立即生效，无需额外保存。</p>}
+        <section className="settings-page-section pref-section appearance-selection" aria-labelledby="appearance-selection-title">
+          <div className="pref-section-heading">
+            <h2 id="appearance-selection-title">界面模式</h2>
+            <span className="pref-teal"><LightningBoltIcon aria-hidden="true" />立即生效</span>
+          </div>
           <div className="appearance-selection-content">
-            {uiAppearance !== 'modern' && <><h2 id="appearance-selection-title">选择界面模式</h2><p>切换后不影响已有项目、资料、后台任务和软件配置。守矩保留现有布局。</p></>}
             <div className="appearance-card-grid" role="radiogroup" aria-label="界面模式">
               {(['modern', 'classic'] as const).map((appearance) => (
                 <button
@@ -2125,14 +1928,14 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                         <span className="appearance-modern-nav"><b>{PRODUCT_NAME}</b><small>招投标</small><i className="is-active">方案生成　›</i><i>知识库　›</i></span>
                         <span className="appearance-modern-workspace">
                           <span className="appearance-modern-breadcrumb">工作空间　›　招投标　›　技术方案</span>
-                          <span className="appearance-modern-hero"><small>PROJECT WORKSPACE</small><b>项目工作区</b><i>继续处理文件、目录和正文</i></span>
-                          <span className="appearance-modern-columns"><span><small>WORKFLOW</small><b>01　上传文件</b><b>02　生成设置</b><b>03　生成正文</b></span><span><small>当前项目</small><b>技术方案工作台</b><i /><i /></span></span>
+                          <span className="appearance-modern-hero"><small>招投标</small><b>项目工作区</b><i>继续处理文件、目录和正文</i></span>
+                          <span className="appearance-modern-columns"><span><small>执行流程</small><b>01　上传文件</b><b>02　生成设置</b><b>03　生成正文</b></span><span><small>当前项目</small><b>技术方案工作台</b><i /><i /></span></span>
                         </span>
                       </>
                     )}
                   </span>
                   <span className="appearance-choice-summary">
-                    <span className="appearance-choice-name"><span className="appearance-radio-dot" aria-hidden="true" /><strong>{appearance === 'classic' ? '守矩 Classic' : '启象 Modern'}</strong>{appearance === 'modern' && <em>推荐</em>}</span>
+                    <span className="appearance-choice-name"><span className="appearance-radio-dot" aria-hidden="true" /><strong>{appearance === 'classic' ? '守矩' : '启象'}</strong>{appearance === uiAppearance && <em>使用中</em>}</span>
                     <span className="appearance-choice-description">{appearance === 'classic' ? '沿用熟悉的页面与操作路径' : '分层导航，聚焦当前项目与任务'}</span>
                   </span>
                 </button>
@@ -2142,7 +1945,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
               <div className="appearance-theme-setting">
                 <div>
                   <strong>守矩颜色主题</strong>
-                  <span>仅在守矩界面中生效；切换启象时会保留当前选择。</span>
+                  <span>仅在守矩中生效，切换到启象时保留当前选择。</span>
                 </div>
                 <select value={uiThemePreference} onChange={(event) => { const preference = event.target.value as UiThemePreference; setUiThemePreference(preference); setStoredUiThemePreference(preference); }}>
                   <option value="classic">经典</option>
@@ -2157,91 +1960,44 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       )}
 
       {activeTab === 'general' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>通用</strong>
-          </div>
-          {uiAppearance === 'modern' && <p className="modern-settings-effect-note">减少动态效果立即生效；其他配置修改后，请点击右上角“保存设置”。</p>}
-          <div className="settings-list">
-            <TextModelRoutingSettings providerLabel={provider => textModelProviders.find(item => item.value === provider)?.label || provider} value={state.general.text_model_routing} models={state.textPresets.entries} activeId={state.textPresets.active_id} onChange={text_model_routing => setState(prev => ({ ...prev, general: { ...prev.general, text_model_routing } }))} />
-            <div className="settings-row settings-action-row">
-              <div className="settings-row-copy"><strong>存储空间</strong><span>查看占用，预览方案文件，管理历史残留、页面缓存和开发日志</span></div>
-              <div className="settings-action-cell"><button type="button" className="inline-action" onClick={() => setStorageOpen(true)}>管理存储空间</button></div>
+        <section className="settings-page-section pref-section">
+          <div>
+            <h2 className="pref-section-heading">日常使用</h2>
+            <div className="pref-group-box">
+              <TextModelRoutingSettings providerLabel={provider => textModelProviders.find(item => item.value === provider)?.label || provider}
+                value={state.general.text_model_routing} models={state.textPresets.entries} activeId={state.textPresets.active_id}
+                onChange={text_model_routing => setState(prev => ({ ...prev, general: { ...prev.general, text_model_routing } }))} />
+              <PreferenceRow icon={<ArchiveIcon className="pref-blue" />} title="存储空间"
+                description="查看本机占用，预览方案文件，清理历史残留、页面缓存和日志。"
+                action={<button type="button" className="pref-button pref-storage-action" onClick={() => setStorageOpen(true)}>管理存储空间</button>} />
+              {uiAppearance === 'modern' && <PreferenceRow icon={<ShadowIcon className="pref-teal" />} title="减少动态效果" note="立即生效"
+                description="减少页面过渡、背景动画和逐字显示，同时遵循系统设置。" checked={reduceMotion}
+                onChange={enabled => { setReduceMotion(enabled); setStoredReduceMotion(enabled); }} />}
             </div>
-            {uiAppearance === 'modern' && (
-              <label className="settings-row">
-                <div className="settings-row-copy">
-                  <strong>减少动态效果</strong>
-                  <span>减少页面过渡、背景动画和逐字显示，适合性能较低的电脑；立即生效，也会遵循系统设置</span>
-                </div>
-                <span className="settings-switch-control">
-                  <input type="checkbox" checked={reduceMotion} onChange={(event) => { setReduceMotion(event.target.checked); setStoredReduceMotion(event.target.checked); }} />
-                  <span className="settings-switch-track" aria-hidden="true"><span className="settings-switch-thumb" /></span>
-                </span>
-              </label>
-            )}
-            <label className="settings-row">
-              <div className="settings-row-copy">
-                <strong>开发者模式</strong>
-                <span>会打乱既有工作流，生成大量日志占用磁盘空间，<strong>非专业人士请勿开启</strong></span>
-              </div>
-              <span className="settings-switch-control">
-                <input
-                  type="checkbox"
-                  checked={state.general.developer_mode}
-                  onChange={(event) => updateDeveloperMode(event.target.checked)}
-                />
-                <span className="settings-switch-track" aria-hidden="true">
-                  <span className="settings-switch-thumb" />
-                </span>
-              </span>
-            </label>
-            {state.general.developer_mode && (
-              <label className="settings-row">
-                <div className="settings-row-copy">
-                  <strong>Agent 工作台（内测）</strong>
-                  <span>在 8 个业务工作台显示 Agent 规划入口；保存后立即生效，原功能入口保持不变</span>
-                </div>
-                <span className="settings-switch-control">
-                  <input type="checkbox" checked={state.general.agent_settings.enabled} onChange={(event) => updateAgentEnabled(event.target.checked)} />
-                  <span className="settings-switch-track" aria-hidden="true"><span className="settings-switch-thumb" /></span>
-                </span>
-              </label>
-            )}
-            {state.general.developer_mode && (
-              <div className="settings-row settings-action-row">
-                <div className="settings-row-copy">
-                  <strong>配置文件夹</strong>
-                  <span>打开本机配置、工作区缓存和开发者日志所在目录</span>
-                </div>
-                <div className="settings-action-cell">
-                  <button type="button" className="inline-action" onClick={openConfigFolder}>
-                    打开配置文件夹
-                  </button>
-                </div>
-              </div>
-            )}
-            {state.general.developer_mode && (
-              <div className="settings-row settings-action-row">
-                <div className="settings-row-copy">
-                  <strong>应用日志</strong>
-                  <span>按日期和级别保存；普通与警告日志保留 3 天，错误日志长期保留</span>
-                </div>
-                <div className="settings-action-cell">
-                  <button type="button" className="inline-action" onClick={() => { void openLogDirectory(); }}>
-                    打开日志目录
-                  </button>
-                </div>
-              </div>
-            )}
+          </div>
+          <div>
+            <h2 className="pref-section-heading">开发选项</h2>
+            <div className="pref-group-box">
+              <PreferenceRow icon={<CodeIcon className="pref-gold" />} title="开发者模式"
+                description={<>开启会改变部分工作流，并产生大量本地日志。<b className="pref-gold">建议仅在调试时开启。</b></>}
+                checked={state.general.developer_mode} onChange={updateDeveloperMode} />
+              {state.general.developer_mode && <>
+                <PreferenceRow icon={<RocketIcon className="pref-rose" />} title="Agent 工作台（内测）"
+                  description="保存后在 8 个业务工作台显示 Agent 规划入口，保留原有功能入口。"
+                  checked={state.general.agent_settings.enabled} onChange={updateAgentEnabled} />
+                <PreferenceRow icon={<CubeIcon className="pref-blue" />} title="配置文件夹" description="包含本机配置、工作区缓存和开发者日志。"
+                  action={<button type="button" className="pref-button" onClick={openConfigFolder}>打开配置文件夹<ExternalLinkIcon /></button>} />
+                <PreferenceRow icon={<FileTextIcon className="pref-violet" />} title="应用日志" description="普通与警告日志保留 3 天，错误日志长期保留。"
+                  action={<button type="button" className="pref-button" onClick={() => { void openLogDirectory(); }}>打开日志目录<ExternalLinkIcon /></button>} />
+              </>}
+            </div>
           </div>
         </section>
       )}
 
       {activeTab === 'text-model' && (
         <ModelPresetSettings
-          label="文本模型"
+          kind="text" label="文本模型"
           presets={modelEditor?.kind === 'textPresets' ? modelEditor.previous : state.textPresets}
           disabled={configLoading || savingConfig || !savedConfig?.text_model_presets}
           testingId={testingTextModel || undefined}
@@ -2256,6 +2012,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       )}
       {activeTab === 'text-model' && modelEditor?.kind === 'textPresets' && (
         <ModelPresetEditor
+          kind="text"
+          model={textModel}
           title={modelEditor.previous.entries.some((entry) => entry.id === textPreset.id) ? '编辑文本模型' : '添加文本模型'}
           description="填写连接信息，可先检测，再保存方案。"
           name={textPreset.name}
@@ -2273,11 +2031,11 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 <div className="settings-provider-title">
                   <strong>服务提供商</strong>
                   {(textModel.provider === 'agnes-ai-cn' || textModel.provider === 'agnes-ai-global') && (
-                    <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setAgnesNoticeOpen(true)}>
+                    <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setModelHelpKind('agnes')}>
                       查看服务公告
                     </button>
                   )}
-                  {textModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-text')}>查看 Ollama 说明</button>}
+                  {textModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setModelHelpKind('ollama-text')}>查看 Ollama 说明</button>}
                 </div>
                 <span>选择服务商会自动使用预置 Base URL；自定义服务商和 Ollama 允许修改</span>
                 {textModel.provider === '100milionseek' && <span>
@@ -2385,7 +2143,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 {textPreset.id !== testingTextModel && textModel.status === 'unavailable' && textModel.last_error && <small>{textModel.last_error}</small>}
               </div>
             ) : null}
-            <TextModelAdvancedSettings model={textModel} reasoningEfforts={reasoningEfforts} loading={loadingModelInfo}
+            <TextModelAdvancedSettings model={textModel} reasoningEfforts={reasoningEfforts} feedback={parameterFeedback}
               onFill={() => { void fillTextModelParameters(); }} onChange={updateTextModelConfig} />
           </div>
         </ModelPresetEditor>
@@ -2393,7 +2151,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       {activeTab === 'image-model' && (
         <>
           <ModelPresetSettings
-            label="生图模型"
+            kind="image" label="生图模型"
             presets={modelEditor?.kind === 'imagePresets' ? modelEditor.previous : state.imagePresets}
             disabled={configLoading || savingConfig || !savedConfig?.image_model_presets}
             testingId={testingImageModel || undefined}
@@ -2418,6 +2176,8 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       )}
       {activeTab === 'image-model' && modelEditor?.kind === 'imagePresets' && (
         <ModelPresetEditor
+          kind="image"
+          model={imageModel}
           title={modelEditor.previous.entries.some((entry) => entry.id === imagePreset.id) ? '编辑生图模型' : '添加生图模型'}
           description="填写连接信息，可先生成测试图片，再保存方案。"
           name={imagePreset.name}
@@ -2444,12 +2204,12 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
                 <div className="settings-provider-title">
                   <strong>服务提供商</strong>
                   {(imageModel.provider === 'agnes-ai-cn' || imageModel.provider === 'agnes-ai-global') && (
-                    <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setAgnesNoticeOpen(true)}>
+                    <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setModelHelpKind('agnes')}>
                       查看服务公告
                     </button>
                   )}
-                  {imageModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('ollama-image')}>查看生图说明</button>}
-                  {imageModel.provider === 'comfyui' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setLocalModelHelpKind('comfyui')}>查看工作流说明</button>}
+                  {imageModel.provider === 'ollama' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setModelHelpKind('ollama-image')}>查看生图说明</button>}
+                  {imageModel.provider === 'comfyui' && <button type="button" className="settings-notice-link context-help-trigger" onClick={() => setModelHelpKind('comfyui')}>查看工作流说明</button>}
                 </div>
                 <span>各家生图接口不统一，先选择服务商再配置模型</span>
                 {(imageModel.provider === 'agnes-ai-cn' || imageModel.provider === 'agnes-ai-global') && (
@@ -2608,495 +2368,152 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
       )}
 
       {activeTab === 'file-parser' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>文件解析配置</strong>
-          </div>
-          <div className="settings-list">
-            <label className="settings-row">
-              <div className="settings-row-copy">
-                <strong>文件解析方式</strong>
-                <span>优先使用本地解析，复杂扫描件可尝试 MinerU 精准解析 API</span>
-              </div>
-              <select
-                value={state.fileParser.provider}
-                onChange={(event) => setState((prev) => ({
-                ...prev,
-                fileParser: { ...prev.fileParser, provider: event.target.value as FileParserProvider },
-              }))}
-            >
-              {fileParserProviders.map((provider) => (
-                  <option value={provider.value} key={provider.value}>{provider.label}</option>
-                ))}
-              </select>
-            </label>
-            {state.fileParser.provider === 'mineru-accurate-api' && (
-              <label className="settings-row">
-                <div className="settings-row-copy">
-                  <strong>MinerU Token</strong>
-                  <span>仅精准解析 API 需要 Token；轻量解析和本地解析无需填写</span>
-                </div>
-                <input
-                  type="password"
-                  value={state.fileParser.mineru_token || ''}
-                  placeholder="请输入 MinerU Token"
-                  onChange={(event) => setState((prev) => ({
-                    ...prev,
-                    fileParser: { ...prev.fileParser, mineru_token: event.target.value },
-                  }))}
-                />
-              </label>
-            )}
-          </div>
-
-          <div className="parser-compare">
-            {parserOptions.map((option) => (
-              <article className={`parser-card parser-card-${option.tone}`} key={option.title}>
-                <div className="parser-card-head">
-                  <div>
-                    <strong>{option.title}</strong>
-                    <p>{option.summary}</p>
-                  </div>
-                  <span>{option.badge}</span>
-                </div>
-                <dl className="parser-metrics">
-                  {option.items.map(([label, value]) => (
-                    <div key={`${option.title}-${label}`}>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </article>
-            ))}
-          </div>
-          <div className="parser-note">
-            招标文件大多数是 Word 或 Word 导出的带文字层 PDF，本地解析可以适应 95% 以上的情况；如果解析失败，再尝试 MinerU 精准解析 API。
-          </div>
-        </section>
+        <FileParserPreferences value={state.fileParser} onChange={patch =>
+          setState(prev => ({ ...prev, fileParser: { ...prev.fileParser, ...patch } }))} />
       )}
-
       {activeTab === 'features' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>功能管理</strong>
-          </div>
-          <div className="feature-manager-note">
-            默认显示全部模块。关闭后只隐藏侧边栏入口和首页快捷入口，不删除本机工作区数据，后续可随时重新开启。
-          </div>
-          <div className="settings-list">
-            {configurableFeatureModules.filter(module => uiAppearance === 'modern' || !module.modernOnly).map((module) => {
-              const enabled = state.featureModuleSettings.modules[module.id]?.enabled !== false;
-              return (
-                <label className="settings-row feature-module-row" key={module.id}>
-                  <div className="settings-row-copy">
-                    <strong>{module.label}</strong>
-                    <span>{module.description}</span>
-                  </div>
-                  <span className="settings-switch-control">
-                    <input
-                      type="checkbox"
-                      checked={enabled}
-                      onChange={(event) => updateFeatureModule(module.id, event.target.checked)}
-                    />
-                    <span className="settings-switch-track" aria-hidden="true">
-                      <span className="settings-switch-thumb" />
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </section>
+        <FeaturePreferences value={state.featureModuleSettings} modern={uiAppearance === 'modern'} onChange={updateFeatureModule} />
       )}
-
       {activeTab === 'skills' && (
-        <section className="settings-page-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>技能管理</strong>
-          </div>
-          <div className="skill-manager">
-            <article className={`skill-card ${state.skillSettings.skills['word-optimization'].enabled ? 'is-enabled' : ''}`}>
-              <div className="skill-card-main">
-                <div className="skill-card-head">
-                  <div>
-                    <strong>word-optimization</strong>
-                    <span>优化标书生成完成后的 Word 导出版式</span>
-                  </div>
-                  <em>{state.skillSettings.skills['word-optimization'].enabled ? '已启用' : '已停用'}</em>
-                </div>
-                <p>启用后，导出 Word 会统一正文、标题、表格、图片、题注、页码和常见编号缩进，便于后续直接制作目录和交付排版。</p>
-                <div className="skill-capability-grid">
-                  <span>正文两端对齐、首行缩进、固定 28 磅行距</span>
-                  <span>表格黑色边框、表头重复、按窗口自适应</span>
-                  <span>图片居中嵌入，并限制在页边距内</span>
-                  <span>自动生成图表题注和居中页码</span>
-                  <span>常见编号段落应用悬挂缩进</span>
-                  <span>标题应用黑体并接入多级编号</span>
-                </div>
-              </div>
-              <label className="skill-toggle">
-                <span className="settings-switch-control">
-                  <input
-                    type="checkbox"
-                    aria-label="启用 Word 导出版式优化"
-                    checked={state.skillSettings.skills['word-optimization'].enabled}
-                    onChange={(event) => updateWordOptimizationSkill(event.target.checked)}
-                  />
-                  <span className="settings-switch-track" aria-hidden="true">
-                    <span className="settings-switch-thumb" />
-                  </span>
-                </span>
-              </label>
-            </article>
-            <article className={`skill-card ${state.skillSettings.skills['technical-diagram'].enabled ? 'is-enabled' : ''}`}>
-              <div className="skill-card-main">
-                <div className="skill-card-head">
-                  <div>
-                    <strong>technical-diagram</strong>
-                    <span>为技术方案生成结构化技术图谱</span>
-                  </div>
-                  <em>{state.skillSettings.skills['technical-diagram'].enabled ? '已启用' : '已停用'}</em>
-                </div>
-                <p>启用后，正文生成和已有技术方案扩写会为适合的小节生成架构图、部署拓扑、数据流和复杂流程图，默认使用本地 SVG 技术图资产。</p>
-                <div className="skill-capability-grid">
-                  <span>系统架构、部署拓扑和模块关系图</span>
-                  <span>数据流、业务流程和运维流程图</span>
-                  <span>结构化节点、分层和箭头语义</span>
-                  <span>与 AI 生图、Mermaid 配图自动择优</span>
-                  <span>图片资产保存在本地工作区</span>
-                  <span>默认关闭，需手动启用后生效</span>
-                </div>
-              </div>
-              <label className="skill-toggle">
-                <span className="settings-switch-control">
-                  <input
-                    type="checkbox"
-                    aria-label="启用技术图谱生成"
-                    checked={state.skillSettings.skills['technical-diagram'].enabled}
-                    onChange={(event) => updateTechnicalDiagramSkill(event.target.checked)}
-                  />
-                  <span className="settings-switch-track" aria-hidden="true">
-                    <span className="settings-switch-thumb" />
-                  </span>
-                </span>
-              </label>
-            </article>
-          </div>
-        </section>
+        <SkillPreferences value={state.skillSettings} onChange={(id, enabled) => {
+          if (id === 'word-optimization') updateWordOptimizationSkill(enabled);
+          else updateTechnicalDiagramSkill(enabled);
+        }} />
       )}
-
-      {activeTab === 'plugins' && <PluginManagementPanel />}
-
       {activeTab === 'usage' && (
-        <section className="settings-page-section usage-stats-section">
-          <div className="settings-section-title usage-section-title">
-            <span />
-            <strong>本地用量统计</strong>
-            <button type="button" className="inline-action usage-clear-action" onClick={() => void clearUsageStats()} disabled={!usageStats?.totals.requests}>清空本地统计</button>
-          </div>
-          <div className="usage-kpi-grid">
-            {[
-              ['请求次数', '已完成文本请求', usageStats?.totals.requests || 0],
-              ['输入 Token', '提示词和上下文', usageStats?.totals.prompt_tokens || 0],
-              ['输出 Token', '模型返回内容', usageStats?.totals.completion_tokens || 0],
-              ['总 Token', '输入与输出合计', usageStats?.totals.total_tokens || 0],
-            ].map(([label, description, value]) => <article className="usage-kpi-card" key={String(label)}><span>{label}</span><strong>{Number(value).toLocaleString()}</strong><small>{description}</small></article>)}
-          </div>
-          <div className="usage-detail-layout">
-            <div className="usage-chart-column">
-              <div className="usage-range-control">
-                <label htmlFor="usage-trend-range">趋势范围</label>
-                <select id="usage-trend-range" value={usageRange} onChange={(event) => setUsageRange(event.target.value as UsageTrendRange)}>
-                  {Object.entries(usageRangeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </div>
-              <UsageTrendChart trend={usageStats?.trend || []} range={usageRange} />
-              <div className="usage-thinking-note">Thinking Token：{(usageStats?.totals.reasoning_tokens || 0).toLocaleString()}（仅服务商返回该字段时统计）</div>
-              <div className="usage-thinking-note">缓存命中 Token {usageAmount(usageStats?.totals.cached_tokens, usageStats?.totals.cache_reported_requests, usageStats?.totals.requests)}（仅计服务商返回值，部分缺失时显示已知下限）</div>
-            </div>
-            <div className="usage-model-column">
-              {uiAppearance === 'modern' && <div className="usage-model-heading"><strong>模型用量</strong><span>{usageStats?.by_model?.length || 0} 个模型</span></div>}
-              {usageStats?.by_model?.length ? (
-                <div className="settings-list">
-                  {usageStats.by_model.map((item) => <div className="settings-row" key={`${item.provider}-${item.model}`}><div className="settings-row-copy"><strong>{item.model}</strong><span>{item.provider} · {item.requests} 次请求</span></div><strong>{item.total_tokens.toLocaleString()} Token</strong></div>)}
-                </div>
-              ) : <div className="parser-note">暂无已记录的文本模型用量。</div>}
-            </div>
-          </div>
-        </section>
+        <UsagePreferences stats={usageStats} range={usageRange} onChange={setUsageRange} onClear={clearUsageStats} />
       )}
 
       {activeTab === 'about' && (
-        <section className="settings-page-section about-section">
-          <div className="settings-section-title">
-            <span />
-            <strong>关于</strong>
-          </div>
-          <div className="about-app-brand">
-            <AppIcon />
+        <section className="settings-page-section pref-section pref-about">
+          <div className="pref-group-box pref-identity">
+            <AppIcon className="pref-app-logo" />
             <div>
               <h2>{PRODUCT_NAME}</h2>
-              <p>{SOFTWARE_NAME}</p>
+              <p>{SOFTWARE_NAME} <span className="pref-violet">YuDuBid</span></p>
             </div>
+            <span className="pref-studio"><img src={brandProducerLogo} alt="禹都一只猫" />出品</span>
           </div>
-          <div className="about-update-source">
-            <label htmlFor="about-update-source">更新渠道</label>
-            <select
-              id="about-update-source"
-              value={updateSource}
-              disabled={releaseDownloading || releaseInstalling}
-              onChange={(event) => changeUpdateSource(event.target.value as UpdateSource)}
-            >
-              <option value="auto">自动</option>
-              <option value="gitcode">GitCode</option>
-              <option value="github">GitHub</option>
-            </select>
-          </div>
-          <div className="about-grid">
-            <div className="about-version-card">
-              <button
-                type="button"
-                className="about-version-check"
-                disabled={checkingLatestRelease || !!updateCooldown || releaseDownloading || releaseInstalling}
-                onClick={() => { void checkLatestRelease(); }}
-              >
-                {checkingLatestRelease ? '检测中...' : updateCooldown ? '稍后重试' : '检测版本'}
-              </button>
-              <span>当前版本</span>
-              <strong>
-                {appVersion || '...'}
-                {!updateCooldown && hasNewRelease && (
-                  <button
-                    type="button"
-                    className="version-new-badge"
-                    onClick={() => setReleaseDialogOpen(true)}
-                    aria-label={latestRelease?.syncPending ? '查看更新渠道同步状态' : '查看新版更新详情'}
-                  >
-                    {latestRelease?.syncPending ? '等待同步' : '有新版本'}
-                  </button>
-                )}
-              </strong>
-              {updateCooldown && (
-                <small className="about-update-cooldown" role="status">
-                  查询受限，{updateCooldown.version && `版本 ${updateCooldown.version} 待核验，`}{formatUpdateRetryTime(updateCooldown.retryAt)} 后可重试。
-                  <button type="button" className="settings-inline-link" onClick={() => { void openReleaseLink(officialReleasePage); }}>
-                    前往 GitHub 手动下载
-                  </button>
-                </small>
-              )}
-              {!updateCooldown && latestRelease?.version && (
-                <small className={`about-version-state ${hasNewRelease ? 'has-update' : 'is-latest'}`}>
-                  {latestRelease.syncPending ? (latestRelease.syncMessage || '更新渠道正在同步') : `${hasNewRelease ? `最新版本为：${latestRelease.version}` : '已是最新版'} · 来源：${latestRelease.source === 'gitcode' ? 'GitCode' : 'GitHub'}`}
-                </small>
-              )}
-            </div>
-            <div className="about-project-card">
-              <span>项目代号</span>
-              <strong>YuDuBid</strong>
-              <span className="about-brand-producer" aria-label="禹都一只猫出品">
-                <span className="about-brand-mark">
-                  <img src={brandProducerLogo} alt="禹都一只猫" />
-                  <sup className="about-brand-copyright" aria-hidden="true">©</sup>
-                </span>
-                <b>出品</b>
-              </span>
-            </div>
-          </div>
-          <Dialog.Root open={releaseDialogOpen} onOpenChange={setReleaseDialogOpen}>
-            <Dialog.Portal>
-              <Dialog.Overlay className="content-regenerate-modal" />
-              <Dialog.Content className={`release-detail-card${uiAppearance === 'modern' ? ' is-modern' : ''}`}>
-                <div className="release-detail-head">
-                  <span>{uiAppearance === 'modern' ? '版本更新' : 'NEW'}</span>
-                  <Dialog.Title>{latestRelease?.name || `新版 ${latestRelease?.version || ''}`}</Dialog.Title>
-                  <Dialog.Description>
-                    当前版本 {appVersion || '...'}，最新版本 {latestRelease?.version || '...'} · {releaseDownloaded ? (releaseDownloadState.source === 'gitcode' ? 'GitCode' : 'GitHub') : (latestRelease?.source === 'gitcode' ? 'GitCode' : 'GitHub')}
-                  </Dialog.Description>
-                  {uiAppearance === 'modern' && <div className="release-version-route" aria-label="版本变化">
-                    <span className="release-route-current"><small>当前版本</small><strong>v{appVersion || '...'}</strong></span>
-                    {availableReleaseHistory.map((release, index) => <div className="release-route-step" key={release.version}>
-                      <i aria-hidden="true">→</i>
-                      <button type="button" className={displayedRelease?.version === release.version ? 'is-active' : ''} aria-pressed={displayedRelease?.version === release.version} onClick={() => setSelectedReleaseVersion(release.version)}>
-                        <small>{index === availableReleaseHistory.length - 1 ? '最新版本' : '中间版本'}</small><strong>v{release.version}</strong>
-                      </button>
-                    </div>)}
-                    {releaseHistoryLoading && <small className="release-route-note">正在读取版本记录…</small>}
-                    {releaseHistoryError && <small className="release-route-note">历史版本暂不可用，仍可查看最新版</small>}
-                  </div>}
-                  <Dialog.Close className="release-detail-close" type="button" aria-label="关闭更新详情">×</Dialog.Close>
-                </div>
-                <div className="release-detail-body">
-                  {latestRelease?.syncPending ? (
-                    <p>{latestRelease.syncMessage || '更新渠道正在同步，请稍后刷新。'}</p>
-                  ) : displayedRelease?.body ? (
-                    <MarkdownRenderer key={displayedRelease.version} allowRawHtml={false}>{displayedRelease.body}</MarkdownRenderer>
-                  ) : (
-                    <p>该版本暂未填写更新详情。</p>
-                  )}
-                </div>
-                {latestRelease?.download_name && latestDownloadUrl && !releaseDownloaded && (
-                  <div className="release-detail-download-name">已匹配当前系统安装包：{latestRelease.download_name}</div>
-                )}
-                {latestRelease && !latestDownloadUrl && (
-                  <div className="release-detail-download-name release-detail-build-state">
-                    <span>{latestRelease.syncPending ? latestRelease.syncMessage : '当前系统安装包正在构建或上传，请稍后刷新状态。'}</span>
-                    <button type="button" onClick={() => { void checkLatestRelease(); }} disabled={checkingLatestRelease || !!updateCooldown}>
-                      {checkingLatestRelease ? '刷新中...' : '刷新状态'}
-                    </button>
-                  </div>
-                )}
-                {releaseDownloadState.status !== 'idle' && latestDownloadUrl && (
-                  <div className={`release-download-progress is-${releaseDownloadState.status}`}>
-                    <div className="release-download-progress-head">
-                      <strong>
-                        {releaseDownloaded ? '安装包已准备好' : releaseDownloading ? (releaseDownloadState.transferred ? '正在下载安装包' : '正在准备下载') : releaseDownloadState.status === 'error' ? '下载失败' : '安装包大小'}
-                      </strong>
-                      {!releaseDownloaded && <span>{Math.round(releaseDownloadState.percent)}%</span>}
-                    </div>
-                    {!releaseDownloaded && <>
-                      <div className="release-download-progress-track" aria-hidden="true">
-                        <span style={{ width: `${Math.max(0, Math.min(100, releaseDownloadState.percent))}%` }} />
-                      </div>
-                      <p>
-                        {releaseDownloadState.message || releaseProgressText}
-                        {releaseSpeedText ? ` · ${releaseSpeedText}` : ''}
-                      </p>
-                    </>}
-                    {releaseDownloaded && (
-                      <div className="release-download-path-row">
-                        <span title={releaseDownloadState.filePath || releaseDownloadState.fileName}>
-                          {releaseDownloadState.fileName || '安装包已下载完成'}
-                        </span>
-                        <button type="button" onClick={() => { void showDownloadedRelease(); }}>打开安装包位置</button>
-                      </div>
-                    )}
-                    {releaseDownloaded && window.yibiao?.platform === 'darwin' && releaseDownloadState.fileName.toLowerCase().endsWith('.dmg') && (
-                      <p>点击“立即安装”后应用将退出。打开安装镜像后，将应用拖入“应用程序”。</p>
-                    )}
-                    {openLinuxPackage && (
-                      <p>请先保存工作。打开安装包后，退出本应用，再在系统安装器中确认升级。若未自动打开，可点击“打开安装包位置”手动安装。</p>
-                    )}
-                  </div>
-                )}
-                <div className="release-detail-actions">
-                  <Dialog.Close className="secondary-action" type="button">稍后再说</Dialog.Close>
-                  <button
-                    type="button"
-                    className="secondary-action"
-                    disabled={checkingLatestRelease || !!updateCooldown || releaseDownloading || releaseInstalling}
-                    title="重新检测当前系统安装包是否已构建完成"
-                    onClick={() => { void checkLatestRelease(); }}
-                  >
-                    {checkingLatestRelease ? '刷新中...' : '刷新状态'}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-action"
-                    disabled={!latestDownloadUrl || checkingLatestRelease || releaseDownloading || releaseInstalling}
-                    title={latestDownloadUrl ? `在浏览器中通过 ${latestRelease?.source === 'gitcode' ? 'GitCode' : 'GitHub'} 下载安装包` : '当前系统安装包仍在构建或上传'}
-                    onClick={() => { void openReleaseLink(latestDownloadUrl); }}
-                  >
-                    浏览器下载
-                  </button>
-                  {releaseDownloading && (
+          <section>
+            <h2 className="pref-section-heading">版本与更新</h2>
+            <div className="pref-group-box">
+              <div className="pref-row pref-release">
+                <div className="pref-version">
+                  <span>当前版本</span>
+                  <strong className="pref-blue">{appVersion || '…'}</strong>
+                  {!updateCooldown && hasNewRelease && (
                     <button
                       type="button"
-                      className="secondary-action"
-                      title="取消当前安装包下载"
-                      onClick={() => { void cancelReleaseDownload(); }}
+                      className="version-new-badge"
+                      data-status={badgeState}
+                      onClick={() => setReleaseDialogOpen(true)}
+                      aria-haspopup="dialog"
+                      aria-label={`${badgeLabels[badgeState]}，${latestRelease?.syncPending ? '查看更新渠道同步状态' : '查看新版更新详情'}`}
                     >
-                      取消更新
+                      <BadgeIcon aria-hidden="true" />
+                      {badgeLabels[badgeState]}
+                      <ChevronRightIcon aria-hidden="true" />
                     </button>
                   )}
+                </div>
+                <div className="pref-update-actions">
+                  <UpdateChannel value={updateSource} disabled={releaseDownloading || releaseInstalling} onChange={changeUpdateSource} />
                   <button
                     type="button"
-                    className="primary-action"
-                    disabled={!latestDownloadUrl || checkingLatestRelease || releaseDownloading || releaseInstalling}
-                    title={latestDownloadUrl ? installTitle : '当前系统安装包仍在构建或上传'}
-                    onClick={() => {
-                      if (releaseDownloaded) {
-                        void installDownloadedRelease();
-                        return;
-                      }
-                      void downloadLatestRelease();
-                    }}
+                    className="pref-btn-main"
+                    disabled={checkingLatestRelease || !!updateCooldown || releaseDownloading || releaseInstalling}
+                    onClick={() => { void checkLatestRelease(); }}
                   >
-                    {releaseInstalling ? '启动中...' : openLinuxPackage ? '打开安装包' : releaseDownloaded ? '立即安装' : releaseDownloading ? '下载中...' : '下载更新'}
+                    <ReloadIcon aria-hidden="true" />
+                    {checkingLatestRelease ? '检测中…' : updateCooldown ? '稍后重试' : '检测版本'}
                   </button>
                 </div>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
-          <div className="privacy-statement">
-            <div className="privacy-statement-head">
-              <span>Privacy</span>
-              <strong>隐私声明</strong>
-              <p>本工具尽量把数据处理留在本机和你自行选择的服务商之间，只保留运行所必需的最少信息。</p>
+              </div>
+              {updateCooldown ? (
+                <div className="pref-row pref-release-state pref-gold" role="status">
+                  <InfoCircledIcon />
+                  查询受限，{updateCooldown.version && `版本 ${updateCooldown.version} 待核验，`}{formatUpdateRetryTime(updateCooldown.retryAt)} 后可重试。
+                  <button type="button" className="settings-inline-link" onClick={() => { void openReleaseLink(officialReleasePage); }}>
+                    <UpdateChannelLabel source="github" /> 手动下载
+                  </button>
+                </div>
+              ) : latestRelease?.version && (
+                <div className="pref-row pref-release-state" role="status">
+                  {latestRelease.syncPending ? <span className="pref-gold">{latestRelease.syncMessage || '更新渠道正在同步'}</span>
+                    : hasNewRelease ? <span className="pref-violet">最新版本 {latestRelease.version}</span>
+                    : <span className="pref-teal"><CheckCircledIcon />已是最新版</span>}
+                  <ReleaseSource className="pref-rose" releaseSource={latestRelease.source} downloadSource={releaseDownloadState.source} />
+                </div>
+              )}
             </div>
-            <div className="privacy-list">
-              <article className="privacy-item">
-                <span>01</span>
-                <strong>你的业务数据不会被我收集</strong>
-                <p>应用不会上传、收集或保存你配置的 API Key、导入的招标文件、解析后的文档内容、生成的方案正文、导出文件或其他业务结果。</p>
-              </article>
-              <article className="privacy-item">
-                <span>02</span>
-                <strong>线上 AI 请求只发送给你配置的服务商</strong>
-                <p>当你使用 OpenAI 兼容接口、MinerU 或其他线上 API 时，应用会把完成任务所需的内容发送给你自行配置的服务商。这是实现文档解析、内容生成、模型测试等功能的必要步骤；这些请求不经过我的服务器，我也不会额外留存任何请求内容或生成结果。</p>
-              </article>
-              <article className="privacy-item">
-                <span>03</span>
-                <strong>本地纯净版不做使用上报</strong>
-                <p>应用不会生成匿名统计 ID，也不会上报页面访问、功能使用次数或 AI 请求统计。除你主动配置或触发的模型 API、文件解析服务、版本更新检查等业务请求外，软件不连接项目自有统计服务。</p>
-              </article>
+          </section>
+          {latestRelease && (
+            <ReleaseDetailDialog
+              key={latestRelease.version}
+              open={releaseDialogOpen}
+              onOpenChange={setReleaseDialogOpen}
+              currentVersion={appVersion}
+              latest={latestRelease}
+              history={releaseHistory}
+              historyLoading={releaseHistoryLoading}
+              historyError={releaseHistoryError}
+              download={releaseDownloadState}
+              packageSize={findReleaseAssetSize(latestRelease)}
+              canDownload={Boolean(latestDownloadUrl)}
+              checking={checkingLatestRelease}
+              onRefresh={() => void checkLatestRelease()}
+              onBrowserDownload={() => void openReleaseLink(latestDownloadUrl)}
+              onDownload={downloadLatestRelease}
+              onCancel={cancelReleaseDownload}
+              onInstall={installDownloadedRelease}
+              onShowFile={showDownloadedRelease}
+            />
+          )}
+          <section>
+            <h2 className="pref-section-heading">隐私声明</h2>
+            <div className="pref-group-box">
+              <div className="pref-row">
+                <RowSummary icon={<LockClosedIcon className="pref-teal" />} title="本机保存配置与工作数据"
+                  description="API Key、工作区缓存与生成记录保存在本机。开发者不收集你的密钥、导入文件、文档内容或生成结果。" />
+              </div>
+              <div className="pref-row">
+                <RowSummary icon={<GlobeIcon className="pref-blue" />} title="在线请求直接发送至你选择的服务商"
+                  description="使用在线模型、连接测试或文件解析时，应用会将必要内容直接发送给你配置的服务商。请求不经项目服务器中转。" />
+              </div>
+              <div className="pref-row">
+                <RowSummary icon={<ReaderIcon className="pref-violet" />} title="用量统计仅在本机查看"
+                  description="本地纯净版不生成匿名统计 ID，也不上报页面访问、功能使用或 AI 请求统计。检查版本时会访问所选更新渠道。" />
+              </div>
             </div>
-          </div>
+          </section>
         </section>
       )}
-      <Dialog.Root open={agnesNoticeOpen} onOpenChange={setAgnesNoticeOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="release-detail-card agnes-notice-card">
-            <div className="release-detail-head">
-              <span>NOTICE</span>
-              <Dialog.Title>Agnes AI 国内站与国际站使用公告</Dialog.Title>
-              <Dialog.Description>请选择与账户对应的注册站点和 Base URL。</Dialog.Description>
-              <Dialog.Close className="release-detail-close" type="button" aria-label="关闭公告">×</Dialog.Close>
-            </div>
-            <pre className="agnes-notice-content">{agnesAiNotice}</pre>
-            <div className="release-detail-actions">
-              <Dialog.Close className="primary-action" type="button">知道了</Dialog.Close>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-      <Dialog.Root open={Boolean(localModelHelpKind)} onOpenChange={(open) => { if (!open) setLocalModelHelpKind(null); }}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="release-detail-card local-model-help-card">
-            {localModelHelpKind && <>
+      {modelHelpKind && (
+        <Dialog.Root open onOpenChange={open => { if (!open) setModelHelpKind(null); }}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="app-action-dialog-overlay pref-help-overlay" />
+            <Dialog.Content className="pref-dialog release-detail-card pref-help">
               <div className="release-detail-head">
-                <span>LOCAL MODEL</span>
-                <Dialog.Title>{localModelHelp[localModelHelpKind].title}</Dialog.Title>
-                <Dialog.Description>{localModelHelp[localModelHelpKind].description}</Dialog.Description>
-                <Dialog.Close className="release-detail-close" type="button" aria-label="关闭说明">×</Dialog.Close>
+                <Dialog.Title>{modelHelp[modelHelpKind].title}</Dialog.Title>
+                <Dialog.Description>{modelHelp[modelHelpKind].description}</Dialog.Description>
+                <Dialog.Close className="release-detail-close" type="button" aria-label="关闭说明"><Cross2Icon /></Dialog.Close>
               </div>
-              <div className="local-model-help-content">{localModelHelp[localModelHelpKind].sections.map((section) => <section key={section.title}><strong>{section.title}</strong><p>{section.content}</p></section>)}</div>
+              <div className="pref-help-body">
+                {modelHelp[modelHelpKind].sections.map(section => (
+                  <section key={section.title}><strong>{section.title}</strong><p>{section.content}</p></section>
+                ))}
+              </div>
               <div className="release-detail-actions"><Dialog.Close className="primary-action" type="button">知道了</Dialog.Close></div>
-            </>}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
       </>}
       </SettingsLayout>
       <Dialog.Root open={pendingTab !== null || pendingSection !== null} onOpenChange={(open) => { if (!open && !switchingTab) cancelPendingChange(); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="app-action-dialog-overlay" />
-          <Dialog.Content className="app-action-dialog-card" aria-describedby="settings-unsaved-description">
+          <Dialog.Content className="pref-dialog app-action-dialog-card" aria-describedby="settings-unsaved-description">
             <div className="app-action-dialog-head">
               <Dialog.Title>当前设置尚未保存</Dialog.Title>
               <Dialog.Description id="settings-unsaved-description">保存修改后继续，或放弃本次修改。保存失败时会留在当前分类。</Dialog.Description>
@@ -3109,7 +2526,7 @@ function SettingsPage({ onDeveloperModeChange, onFeatureModuleSettingsChange, up
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {uiAppearance !== 'modern' && <FloatingToolbar groups={settingsToolbarGroups} label="设置保存工具条" />}
+
     </div>
   );
 }

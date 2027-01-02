@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { dialog } = require('electron');
 const { parseDocumentWithConfig, resolveFileParser } = require('./fileService.cjs');
 const { getOfficialDocumentDir } = require('../utils/paths.cjs');
@@ -44,6 +45,9 @@ const documentTypeNotes = {
 
 const validDocumentTypes = new Set(Object.keys(documentTypeNotes));
 const validRelations = new Set(['上行', '下行', '平行', '面向公众']);
+// 与 createReviewPrompt 的审核依据保持一致。仅调整篇幅、语气等不影响已有检查。
+const reviewFields = ['documentType', 'audienceRelation', 'issuer', 'recipient', 'facts'];
+const revisionLabels = { draft: '生成版', polish: '润色版', rewrite: '改写版', manual: '手动版' };
 
 function now() {
   return new Date().toISOString();
@@ -112,23 +116,28 @@ function normalizeRevision(revision) {
 }
 
 function createRevision(type, content, input, summary) {
-  const timestamp = now();
   return {
-    id: `${type}-${Date.now()}`,
+    id: `${type}-${randomUUID()}`,
     type,
-    title: `${input.documentType}${type === 'polish' ? '润色版' : type === 'draft' ? '生成版' : '手动版'}`,
+    title: `${input.documentType}${revisionLabels[type]}`,
     summary: summary || `${input.documentType}｜${input.scenario || '未填写场景'}`,
-    content: String(content || '').trim(),
-    created_at: timestamp,
+    content,
+    created_at: now(),
   };
 }
 
-function appendRevision(state, revision) {
-  const normalized = normalizeRevision(revision);
-  if (!normalized) return state.revisions || [];
-  const current = Array.isArray(state.revisions) ? state.revisions : [];
-  const deduped = current.filter((item) => String(item.content || '').trim() !== normalized.content);
-  return [normalized, ...deduped].slice(0, 10);
+function appendRevision(revisions, revision) {
+  // 同一篇稿件再次手动存档或备份时，保留原有的类型、时间和身份。
+  const existing = revision.type === 'manual' && revisions.find(item => item.content === revision.content);
+  return [existing || revision, ...revisions.filter(item => item.content !== revision.content)].slice(0, 10);
+}
+
+function replaceDraft(state, type, draft, summary) {
+  let { revisions } = state;
+  if (state.draft.trim() && state.draft !== draft) {
+    revisions = appendRevision(revisions, createRevision('manual', state.draft, state.input, '替换前的原稿'));
+  }
+  return { draft, revisions: appendRevision(revisions, createRevision(type, draft, state.input, summary)) };
 }
 
 function recoverInterruptedTask(state) {
@@ -138,7 +147,7 @@ function recoverInterruptedTask(state) {
     task: {
       ...state.task,
       status: 'error',
-      progress: 100,
+      progress: 0,
       message: '上次任务未完成，请重新执行。',
       finished_at: now(),
     },
@@ -286,7 +295,7 @@ function buildExtractInputMessages(draft) {
         '}',
         '',
         '草稿：',
-        String(draft || '').slice(0, 60000),
+        draft,
       ].join('\n'),
     },
   ];
@@ -295,6 +304,12 @@ function buildExtractInputMessages(draft) {
 function createOfficialDocumentService({ app, aiService, configStore }) {
   const subscribers = new Set();
   let activeTask = null;
+  let importing = false;
+
+  function ensureIdle() {
+    if (activeTask) throw new Error('公文正在处理中，请等待任务结束后再操作。');
+    if (importing) throw new Error('正在导入草稿，请等待导入结束后再操作。');
+  }
 
   const dir = () => ensureDir(getOfficialDocumentDir(app));
   const statePath = () => path.join(dir(), 'state.json');
@@ -306,7 +321,9 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
       : initialState;
     const normalized = cloneState(activeTask ? state : recoverInterruptedTask(state));
     if (fs.existsSync(draftPath())) {
-      normalized.draft = fs.readFileSync(draftPath(), 'utf-8');
+      const content = fs.readFileSync(draftPath(), 'utf-8');
+      if (content !== normalized.draft) normalized.review = '';
+      normalized.draft = content;
     }
     if (!activeTask && state?.task?.status === 'running') {
       fs.writeFileSync(statePath(), JSON.stringify(normalized, null, 2), 'utf-8');
@@ -314,12 +331,18 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
     return normalized;
   }
 
-  function saveState(partial) {
-    const nextState = cloneState({ ...loadState(), ...partial, updated_at: now() });
-    ensureDir(path.dirname(statePath()));
-    if (nextState.draft) {
+  function saveState(partial, current = loadState()) {
+    const nextState = cloneState({ ...current, ...partial, updated_at: now() });
+    const draftChanged = nextState.draft !== current.draft;
+    if (draftChanged || reviewFields.some(key => nextState.input[key] !== current.input[key])) {
+      nextState.review = '';
+      if (!partial.task) nextState.task = undefined;
+    }
+    if (partial.input && partial.prompt === undefined) nextState.prompt = createPrompt(nextState.input);
+    if (!nextState.draft) nextState.importedFileName = '';
+    if (nextState.draft && (draftChanged || !fs.existsSync(draftPath()))) {
       fs.writeFileSync(draftPath(), nextState.draft, 'utf-8');
-    } else if (fs.existsSync(draftPath())) {
+    } else if (!nextState.draft && fs.existsSync(draftPath())) {
       fs.rmSync(draftPath(), { force: true });
     }
     fs.writeFileSync(statePath(), JSON.stringify(nextState, null, 2), 'utf-8');
@@ -327,7 +350,7 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
     return nextState;
   }
 
-  function broadcast(state = loadState()) {
+  function broadcast(state) {
     for (const webContents of subscribers) {
       if (!webContents || webContents.isDestroyed()) {
         subscribers.delete(webContents);
@@ -337,58 +360,12 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
     }
   }
 
-  function saveTaskProgress(taskId, progress, message) {
-    if (!activeTask || activeTask.id !== taskId) return;
-    activeTask = {
-      ...activeTask,
-      progress,
-      message,
-    };
-    saveState({ task: activeTask });
-  }
-
-  function startProgressPulse(taskId, checkpoints, options = {}) {
-    const intervalMs = options.intervalMs || 1200;
-    const ceiling = options.ceiling || 96;
-    const waitingMessages = options.waitingMessages || ['模型仍在处理，请稍候'];
-    let index = 0;
-    let waitIndex = 0;
-    const timer = setInterval(() => {
-      if (!activeTask || activeTask.id !== taskId) {
-        clearInterval(timer);
-        return;
-      }
-      const checkpoint = checkpoints[index];
-      if (checkpoint) {
-        index += 1;
-        saveTaskProgress(taskId, checkpoint.progress, checkpoint.message);
-        return;
-      }
-
-      const currentProgress = Number(activeTask.progress || 0);
-      if (currentProgress >= ceiling) {
-        const message = waitingMessages[waitIndex % waitingMessages.length];
-        waitIndex += 1;
-        saveTaskProgress(taskId, ceiling, message);
-        return;
-      }
-
-      const nextProgress = Math.min(ceiling, currentProgress + (currentProgress < 70 ? 3 : 1));
-      const message = waitingMessages[waitIndex % waitingMessages.length];
-      waitIndex += 1;
-      saveTaskProgress(taskId, nextProgress, message);
-    }, intervalMs);
-    return () => clearInterval(timer);
-  }
-
   function subscribe(webContents) {
     if (!webContents || webContents.isDestroyed()) return;
-    const isNewSubscriber = !subscribers.has(webContents);
+    if (subscribers.has(webContents)) return;
     subscribers.add(webContents);
-    if (isNewSubscriber) {
-      webContents.once('destroyed', () => subscribers.delete(webContents));
-    }
-    broadcast(loadState());
+    webContents.once('destroyed', () => subscribers.delete(webContents));
+    webContents.send('official-document:event', loadState());
   }
 
   function ensureTextModelReady(actionName) {
@@ -403,112 +380,119 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
     }
   }
 
-  async function generateDraft(payload = {}) {
-    if (activeTask) {
-      throw new Error('公文正在生成中，请稍后再试');
+  // 只记录真实的开始和结束状态。等待模型期间不反复读写长稿，也不伪造进度。
+  async function runTask(type, payload, action, successMessage, execute) {
+    ensureIdle();
+    const current = loadState();
+    const input = normalizeInput(payload.input || (type === 'draft' ? payload : current.input));
+    const draft = type === 'draft' ? current.draft : String(payload.draft ?? current.draft);
+    if (type !== 'draft') {
+      if (!draft.trim()) throw new Error('请先导入、生成或填写公文草稿。');
+      const limit = type === 'extract' ? 60000 : 120000;
+      if (draft.length > limit) throw new Error(`单次${action}最多支持 ${limit} 个字符，请分段处理。`);
     }
-
-    const input = normalizeInput(payload.input || payload);
-    const prompt = createPrompt(input);
-    ensureTextModelReady('生成公文草稿');
+    ensureTextModelReady(action);
     const task = {
-      id: `official-document-${Date.now()}`,
-      type: 'draft',
+      id: `official-document-${randomUUID()}`,
+      type,
       status: 'running',
-      progress: 8,
-      message: '正在准备公文起草任务',
+      progress: 0,
+      message: `正在${action}，请稍候…`,
       started_at: now(),
     };
-
     activeTask = task;
-    saveState({ input, prompt, task });
-
-    const stopProgress = startProgressPulse(task.id, [
-      { progress: 24, message: '正在整理文种规则和材料要点' },
-      { progress: 38, message: '正在生成正文结构和标题落款' },
-      { progress: 55, message: '正在补齐责任、时限和反馈路径' },
-      { progress: 72, message: '正在压缩空泛表达并降低 AI 味' },
-      { progress: 88, message: '正在做格式与事实自检' },
-      { progress: 94, message: '正在收尾整理公文草稿' },
-    ], {
-      waitingMessages: [
-        '文本模型仍在生成正文，材料越长耗时越久',
-        '正在等待模型返回完整草稿，请勿关闭窗口',
-        '模型仍在处理，完成后会自动保存到本机工作区',
-      ],
-    });
-
     try {
-      saveTaskProgress(task.id, 18, '正在请求文本模型生成草稿');
-      const draft = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是专业、克制、事实优先的中文公文写作助手。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.45,
-        logTitle: `公文写作-${input.documentType}`,
-      });
-      stopProgress();
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: '公文草稿已生成',
-        finished_at: now(),
-      };
-      activeTask = null;
-      const draftContent = String(draft || '').trim();
+      const started = saveState({ input, draft, task }, current);
+      const update = await execute(started);
+      const latest = loadState();
+      if (latest.draft !== draft || latest.task?.id !== task.id || latest.task?.status !== 'running') {
+        throw new Error('处理期间草稿已更改，请核对最新内容后重试。');
+      }
       return saveState({
-        input,
-        prompt,
-        draft: draftContent,
-        revisions: appendRevision(loadState(), createRevision('draft', draftContent, input, 'AI 生成公文草稿')),
-        task: finalTask,
-      });
+        ...update,
+        task: { ...task, status: 'success', progress: 100, message: successMessage, finished_at: now() },
+      }, latest);
     } catch (error) {
-      stopProgress();
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message: error?.message || '公文生成失败',
-        finished_at: now(),
-      };
-      activeTask = null;
-      saveState({ input, prompt, task: failedTask });
+      const latest = loadState();
+      if (latest.task?.id === task.id && latest.task.status === 'running') {
+        saveState({
+          task: { ...task, status: 'error', message: error?.message || `${action}失败`, finished_at: now() },
+        }, latest);
+      } else {
+        broadcast(latest);
+      }
       throw error;
+    } finally {
+      activeTask = null;
     }
+  }
+
+  async function requestText(system, prompt, temperature, logTitle) {
+    const text = await aiService.chat({
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: prompt },
+      ],
+      temperature,
+      logTitle,
+      reject_truncated_output: true,
+    });
+    if (typeof text !== 'string' || !text.trim()) throw new Error('模型没有返回有效内容，请重试。');
+    return text.trim();
+  }
+
+  function generateDraft(payload = {}) {
+    return runTask('draft', payload, '生成公文草稿', '公文草稿已生成', async (state) => {
+      const draft = await requestText(
+        '你是专业、克制、事实优先的中文公文写作助手。',
+        state.prompt, 0.45, `公文写作-${state.input.documentType}`,
+      );
+      return { ...replaceDraft(state, 'draft', draft, '生成公文草稿'), importedFileName: '' };
+    });
   }
 
   function saveInput(input) {
-    const normalized = normalizeInput(input);
-    return saveState({ input: normalized, prompt: createPrompt(normalized) });
+    ensureIdle();
+    return saveState({ input: normalizeInput(input) });
   }
 
   function saveDraft(draft) {
+    ensureIdle();
     return saveState({ draft: String(draft || '') });
   }
 
   function saveRevision(payload = {}) {
+    ensureIdle();
     const currentState = loadState();
     const input = normalizeInput(payload.input || currentState.input);
-    const content = normalizeString(payload.content ?? currentState.draft, 120000);
-    if (!content) throw new Error('请先填写公文草稿');
+    const content = String(payload.content ?? currentState.draft);
+    if (!content.trim()) throw new Error('请先填写公文草稿');
     return saveState({
       input,
       draft: content,
-      revisions: appendRevision(currentState, createRevision('manual', content, input, '手动保存版本')),
-    });
+      revisions: appendRevision(currentState.revisions, createRevision('manual', content, input, '手动保存版本')),
+    }, currentState);
   }
 
   async function importDraft() {
+    ensureIdle();
+    importing = true;
+    try {
+      return await chooseDraft();
+    } finally {
+      importing = false;
+    }
+  }
+
+  async function chooseDraft() {
+    const initialDraft = loadState().draft;
     const config = configStore ? configStore.load() : { file_parser: { provider: 'local' } };
     const provider = config.file_parser?.provider || 'local';
     const result = await dialog.showOpenDialog({
       title: '选择公文草稿',
       properties: ['openFile'],
       filters: [
-        { name: '公文草稿', extensions: ['docx', 'doc', 'pdf', 'md', 'markdown', 'txt'] },
+        { name: '公文草稿', extensions: ['docx', 'doc', 'wps', 'pdf', 'md', 'markdown', 'txt'] },
         { name: '所有文件', extensions: ['*'] },
       ],
     });
@@ -546,12 +530,12 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
     }
 
     const currentState = loadState();
-    const input = normalizeInput(currentState.input);
+    if (currentState.draft !== initialDraft) throw new Error('导入期间草稿已更改，请核对最新内容后重试。');
     const nextState = saveState({
-      draft,
+      ...replaceDraft(currentState, 'manual', draft, `导入草稿：${path.basename(filePath)}`),
       importedFileName: path.basename(filePath),
-      revisions: appendRevision(currentState, createRevision('manual', draft, input, `导入草稿：${path.basename(filePath)}`)),
-    });
+      task: undefined,
+    }, currentState);
     return {
       success: true,
       message: parser.fallbackToLocal ? '草稿已导入，当前格式已自动使用本地解析' : '草稿已导入',
@@ -561,289 +545,66 @@ function createOfficialDocumentService({ app, aiService, configStore }) {
     };
   }
 
-  async function extractInputFromDraft(payload = {}) {
-    if (activeTask) {
-      throw new Error('公文任务正在处理中，请稍后再试');
-    }
-
-    const currentState = loadState();
-    const currentInput = normalizeInput(payload.input || currentState.input);
-    const draft = normalizeString(payload.draft ?? currentState.draft, 120000);
-    if (!draft) throw new Error('请先导入、生成或填写公文草稿');
-    ensureTextModelReady('提取公文要素');
-
-    const task = {
-      id: `official-document-extract-${Date.now()}`,
-      type: 'extract',
-      status: 'running',
-      progress: 12,
-      message: '正在从草稿提取起草要素',
-      started_at: now(),
-    };
-
-    activeTask = task;
-    saveState({ input: currentInput, draft, task });
-
-    const stopProgress = startProgressPulse(task.id, [
-      { progress: 28, message: '正在识别文种和行文关系' },
-      { progress: 44, message: '正在提取主送机关和使用场景' },
-      { progress: 62, message: '正在整理事实、任务和时限' },
-      { progress: 80, message: '正在归并起草要素' },
-      { progress: 92, message: '正在校验提取结果' },
-    ], {
-      waitingMessages: [
-        '文本模型仍在抽取要素，长草稿可能需要更久',
-        '正在等待模型返回结构化结果',
-        '模型仍在处理，完成后会自动回填起草要素',
-      ],
-    });
-
-    try {
-      saveTaskProgress(task.id, 20, '正在识别文种、主送机关和材料要点');
+  function extractInputFromDraft(payload = {}) {
+    return runTask('extract', payload, '提取公文要素', '起草要素已提取', async ({ input, draft }) => {
       const extracted = await aiService.requestJson({
         logTitle: '公文要素提取',
         progressLabel: '公文要素提取',
         temperature: 0.2,
         timeout_ms: 300000,
         messages: buildExtractInputMessages(draft),
-        failureMessage: '公文要素提取 JSON 生成失败',
+        fail_on_truncated_output: true,
+        failureMessage: '未能提取起草要素，请检查正文后重试。',
       });
 
-      const nextInput = normalizeInput({
-        ...currentInput,
-        ...extracted,
-        needTitle: currentInput.needTitle,
-        needSignature: currentInput.needSignature,
-      });
-      stopProgress();
-      activeTask = null;
-      return saveState({
-        input: nextInput,
-        draft,
-        prompt: createPrompt(nextInput),
-        task: { ...task, status: 'success', progress: 100, message: '起草要素已提取', finished_at: now() },
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      saveState({
-        input: currentInput,
-        draft,
-        task: { ...task, status: 'error', progress: 100, message: error?.message || '起草要素提取失败', finished_at: now() },
-      });
-      throw error;
-    }
+      // 提取不到的字段不覆盖人工输入。标题和落款开关不属于提取结果。
+      const fields = {};
+      for (const key of Object.keys(initialInput)) {
+        const value = extracted?.[key];
+        if (typeof initialInput[key] !== 'string' || typeof value !== 'string' || !value.trim()) continue;
+        if (key === 'documentType' && !validDocumentTypes.has(value)) continue;
+        if (key === 'audienceRelation' && !validRelations.has(value)) continue;
+        fields[key] = value;
+      }
+      if (!Object.keys(fields).length) throw new Error('未提取到可用要素，请确认正文中是否有具体事项。');
+      return { input: { ...input, ...fields } };
+    });
   }
 
-  async function checkDraft(payload = {}) {
-    if (activeTask) {
-      throw new Error('公文任务正在处理中，请稍后再试');
-    }
-
-    const currentState = loadState();
-    const input = normalizeInput(payload.input || currentState.input);
-    const draft = normalizeString(payload.draft ?? currentState.draft, 120000);
-    if (!draft) throw new Error('请先生成或填写公文草稿');
-    ensureTextModelReady('检查公文草稿');
-
-    const task = {
-      id: `official-document-check-${Date.now()}`,
-      type: 'check',
-      status: 'running',
-      progress: 10,
-      message: '正在准备格式检查',
-      started_at: now(),
-    };
-
-    activeTask = task;
-    saveState({ input, draft, task });
-
-    const stopProgress = startProgressPulse(task.id, [
-      { progress: 24, message: '正在核对文种和行文关系' },
-      { progress: 40, message: '正在检查标题、主送和正文结构' },
-      { progress: 58, message: '正在识别事实密度和责任时限' },
-      { progress: 74, message: '正在定位空泛表达和 AI 痕迹' },
-      { progress: 88, message: '正在汇总修改建议' },
-      { progress: 95, message: '正在整理检查报告' },
-    ], {
-      waitingMessages: [
-        '文本模型仍在检查草稿，内容越长耗时越久',
-        '正在等待模型返回完整检查意见',
-        '模型仍在处理，完成后会自动显示检查结果',
-      ],
-    });
-
-    try {
-      saveTaskProgress(task.id, 18, '正在检查文种、格式和 AI 味问题');
-      const review = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是严谨、克制、面向实务修改的中文公文审核助手。' },
-          { role: 'user', content: createReviewPrompt(input, draft) },
-        ],
-        temperature: 0.25,
-        logTitle: `公文检查-${input.documentType}`,
-      });
-      stopProgress();
-      activeTask = null;
-      return saveState({
-        input,
-        draft,
-        review: String(review || '').trim(),
-        task: { ...task, status: 'success', progress: 100, message: '格式检查已完成', finished_at: now() },
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      saveState({
-        input,
-        draft,
-        task: { ...task, status: 'error', progress: 100, message: error?.message || '格式检查失败', finished_at: now() },
-      });
-      throw error;
-    }
+  function checkDraft(payload = {}) {
+    return runTask('check', payload, '检查公文草稿', '格式检查已完成', async ({ input, draft }) => ({
+      review: await requestText(
+        '你是严谨、克制、面向实务修改的中文公文审核助手。',
+        createReviewPrompt(input, draft), 0.25, `公文检查-${input.documentType}`,
+      ),
+    }));
   }
 
-  async function polishDraft(payload = {}) {
-    if (activeTask) {
-      throw new Error('公文任务正在处理中，请稍后再试');
-    }
-
-    const currentState = loadState();
-    const input = normalizeInput(payload.input || currentState.input);
-    const draft = normalizeString(payload.draft ?? currentState.draft, 120000);
-    if (!draft) throw new Error('请先生成或填写公文草稿');
-    ensureTextModelReady('润色公文草稿');
-
-    const task = {
-      id: `official-document-polish-${Date.now()}`,
-      type: 'polish',
-      status: 'running',
-      progress: 10,
-      message: '正在准备降 AI 味润色',
-      started_at: now(),
-    };
-
-    activeTask = task;
-    saveState({ input, draft, task });
-
-    const stopProgress = startProgressPulse(task.id, [
-      { progress: 24, message: '正在保留事实和责任边界' },
-      { progress: 40, message: '正在压缩套话和机械表达' },
-      { progress: 58, message: '正在优化段落功能和层次' },
-      { progress: 74, message: '正在校正文种语气和结尾' },
-      { progress: 88, message: '正在检查是否新增事实' },
-      { progress: 95, message: '正在整理润色版本' },
-    ], {
-      waitingMessages: [
-        '文本模型仍在润色草稿，长文稿可能需要更久',
-        '正在等待模型返回完整润色版本',
-        '模型仍在处理，完成后会自动替换为润色正文',
-      ],
+  function polishDraft(payload = {}) {
+    return runTask('polish', payload, '润色公文草稿', '公文润色已完成', async (state) => {
+      const draft = await requestText(
+        '你是专业、克制、事实优先的中文公文润色助手。',
+        createPolishPrompt(state.input, state.draft), 0.35, `公文润色-${state.input.documentType}`,
+      );
+      return replaceDraft(state, 'polish', draft, '润色后的正文');
     });
-
-    try {
-      saveTaskProgress(task.id, 18, '正在润色草稿并修正文种表达');
-      const polishedDraft = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是专业、克制、事实优先的中文公文润色助手。' },
-          { role: 'user', content: createPolishPrompt(input, draft) },
-        ],
-        temperature: 0.35,
-        logTitle: `公文润色-${input.documentType}`,
-      });
-      stopProgress();
-      activeTask = null;
-      const polishedContent = String(polishedDraft || '').trim();
-      return saveState({
-        input,
-        draft: polishedContent,
-        revisions: appendRevision(loadState(), createRevision('polish', polishedContent, input, '降 AI 味润色版本')),
-        task: { ...task, status: 'success', progress: 100, message: '降 AI 味润色已完成', finished_at: now() },
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      saveState({
-        input,
-        draft,
-        task: { ...task, status: 'error', progress: 100, message: error?.message || '润色失败', finished_at: now() },
-      });
-      throw error;
-    }
   }
 
   async function rewriteDraft(payload = {}) {
-    if (activeTask) {
-      throw new Error('公文任务正在处理中，请稍后再试');
-    }
-
-    const currentState = loadState();
-    const input = normalizeInput(payload.input || currentState.input);
-    const draft = normalizeString(payload.draft ?? currentState.draft, 120000);
-    const instruction = normalizeString(payload.instruction, 3000);
-    if (!draft) throw new Error('请先生成或填写公文草稿');
-    if (!instruction) throw new Error('请先填写改写要求');
-    ensureTextModelReady('改写公文草稿');
-
-    const task = {
-      id: `official-document-rewrite-${Date.now()}`,
-      type: 'rewrite',
-      status: 'running',
-      progress: 10,
-      message: '正在准备定向改写',
-      started_at: now(),
-    };
-
-    activeTask = task;
-    saveState({ input, draft, task });
-
-    const stopProgress = startProgressPulse(task.id, [
-      { progress: 24, message: '正在理解改写要求' },
-      { progress: 42, message: '正在保留原文事实边界' },
-      { progress: 60, message: '正在调整结构和文种表达' },
-      { progress: 78, message: '正在降低空泛和 AI 痕迹' },
-      { progress: 92, message: '正在整理改写版本' },
-    ], {
-      waitingMessages: [
-        '文本模型仍在按要求改写，长文稿可能需要更久',
-        '正在等待模型返回完整改写版本',
-        '模型仍在处理，完成后会自动更新正文',
-      ],
+    const instruction = String(payload.instruction || '').trim();
+    if (!instruction) throw new Error('请先填写改写要求。');
+    if (instruction.length > 3000) throw new Error('改写要求最多支持 3000 个字符，请精简后重试。');
+    return runTask('rewrite', payload, '改写公文草稿', '定向改写已完成', async (state) => {
+      const draft = await requestText(
+        '你是专业、克制、事实优先的中文公文改写助手。',
+        createRewritePrompt(state.input, state.draft, instruction), 0.35, `公文改写-${state.input.documentType}`,
+      );
+      return replaceDraft(state, 'rewrite', draft, `定向改写：${instruction.slice(0, 80)}`);
     });
-
-    try {
-      saveTaskProgress(task.id, 18, '正在按要求改写公文草稿');
-      const rewrittenDraft = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是专业、克制、事实优先的中文公文改写助手。' },
-          { role: 'user', content: createRewritePrompt(input, draft, instruction) },
-        ],
-        temperature: 0.35,
-        logTitle: `公文改写-${input.documentType}`,
-      });
-      stopProgress();
-      const rewrittenContent = String(rewrittenDraft || '').trim();
-      activeTask = null;
-      return saveState({
-        input,
-        draft: rewrittenContent,
-        revisions: appendRevision(loadState(), createRevision('rewrite', rewrittenContent, input, `定向改写：${instruction.slice(0, 80)}`)),
-        task: { ...task, status: 'success', progress: 100, message: '定向改写已完成', finished_at: now() },
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      saveState({
-        input,
-        draft,
-        task: { ...task, status: 'error', progress: 100, message: error?.message || '改写失败', finished_at: now() },
-      });
-      throw error;
-    }
   }
 
   function clear() {
-    activeTask = null;
+    ensureIdle();
     if (fs.existsSync(dir())) fs.rmSync(dir(), { recursive: true, force: true });
     return { success: true, state: saveState(initialState) };
   }

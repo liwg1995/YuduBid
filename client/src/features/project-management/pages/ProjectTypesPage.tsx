@@ -1,193 +1,139 @@
-import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react';
+import { Pencil1Icon, PlusIcon, TrashIcon } from '@radix-ui/react-icons';
+import { AppDialog, useAppDialog } from '../../../shared/ui';
 import { useToast } from '../../../shared/ui/ToastProvider';
+import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
+import WorkspaceLoading from '../../../shared/ui/WorkspaceLoading';
+import WorkspaceViewControl from '../../../shared/ui/WorkspaceViewControl';
+import CollectionPagination from '../../../shared/ui/CollectionPagination';
+import EmptyState from '../../../shared/ui/EmptyState';
+import { ProjectHeader, ProjectMenu } from '../components/ProjectManagementShell';
+import { builtInProjectTypes } from '../model/projectManagementPageModel';
 import type { ProjectManagementDictionaries } from '../types';
-import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import '../projectManagement.css';
 
-type DictionaryKind = keyof ProjectManagementDictionaries;
+type Kind = keyof ProjectManagementDictionaries;
+const views = [{ value: 'projectTypes', label: '项目类型' }, { value: 'projectGroups', label: '项目分组' }] as const;
+const perPage = 30;
 
-const emptyDictionaries: ProjectManagementDictionaries = {
-  projectTypes: [],
-  projectGroups: [],
-};
-
-function ProjectTypesPage() {
+export default function ProjectTypesPage() {
   const { showToast } = useToast();
-  const [dictionaries, setDictionaries] = useState<ProjectManagementDictionaries>(emptyDictionaries);
-  const [drafts, setDrafts] = useState<Record<DictionaryKind, string>>({ projectTypes: '', projectGroups: '' });
-  const [collapsed, setCollapsed] = useState<Record<DictionaryKind, boolean>>({ projectTypes: false, projectGroups: false });
-  const [editing, setEditing] = useState<{ kind: DictionaryKind; value: string } | null>(null);
-  const [editingValue, setEditingValue] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-  const [loadRevision, setLoadRevision] = useState(0);
+  const { confirm } = useAppDialog();
+  const [kind, setKind] = useState<Kind>('projectTypes');
+  const [data, setData] = useState<ProjectManagementDictionaries>();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const search = useDeferredValue(query.trim().toLowerCase());
+  const formId = useId();
+  const label = kind === 'projectTypes' ? '类型' : '分组';
+  const items = data?.[kind];
+  const name = draft.trim();
+  const duplicate = name !== editing && items?.includes(name);
+  const canSave = !busy && name && !duplicate && name !== editing;
 
   useEffect(() => {
-    setLoadError(''); setLoading(true);
+    if (!window.yibiao?.projectManagement) { setError('请在桌面客户端中打开项目协作'); return; }
     let alive = true;
-    window.yibiao?.projectManagement.readDictionaries()
-      .then((result) => {
-        if (alive && result) setDictionaries(result);
-      })
-      .catch((error) => { setLoadError(error instanceof Error ? error.message : String(error)); showToast(error instanceof Error ? error.message : '读取项目类型失败', 'error'); })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [showToast, loadRevision]);
+    window.yibiao!.projectManagement.readDictionaries().then(result => {
+      if (alive) setData(result);
+    }).catch(reason => { if (alive) setError(reason instanceof Error ? reason.message : '读取项目分类失败'); });
+    return () => { alive = false; };
+  }, [retry]);
 
-  async function saveItems(kind: DictionaryKind, items: string[]) {
-    const result = await window.yibiao?.projectManagement.saveDictionary({ kind, items });
-    if (result) setDictionaries(result);
+  const { custom, builtIn } = useMemo(() => {
+    const custom: string[] = [];
+    const builtIn: string[] = [];
+    for (const item of items || []) {
+      if (!item.toLowerCase().includes(search)) continue;
+      if (kind === 'projectTypes' && builtInProjectTypes.includes(item)) builtIn.push(item);
+      else custom.push(item);
+    }
+    return { custom, builtIn };
+  }, [items, kind, search]);
+  const current = Math.min(page, Math.max(1, Math.ceil(custom.length / perPage)));
+
+  function edit(value = '') {
+    setDraft(value);
+    setEditing(value);
   }
 
-  async function addItem(kind: DictionaryKind) {
-    const value = drafts[kind].trim();
-    if (!value) {
-      showToast('请先填写名称', 'info');
-      return;
-    }
-    if (dictionaries[kind].includes(value)) {
-      showToast('该名称已存在', 'info');
-      return;
-    }
+  async function update(values: string[]) {
+    setBusy(true);
     try {
-      await saveItems(kind, [...dictionaries[kind], value]);
-      setDrafts((current) => ({ ...current, [kind]: '' }));
-      showToast('已新增', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '新增失败', 'error');
-    }
-  }
-
-  async function removeItem(kind: DictionaryKind, value: string) {
-    try {
-      await saveItems(kind, dictionaries[kind].filter((item) => item !== value));
-      showToast('已删除', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '删除失败', 'error');
-    }
-  }
-
-  async function submitEdit() {
-    if (!editing) return;
-    const value = editingValue.trim();
-    if (!value) {
-      showToast('名称不能为空', 'info');
-      return;
-    }
-    const currentItems = dictionaries[editing.kind];
-    if (value !== editing.value && currentItems.includes(value)) {
-      showToast('该名称已存在', 'info');
-      return;
-    }
-    try {
-      await saveItems(editing.kind, currentItems.map((item) => (item === editing.value ? value : item)));
+      setData(await window.yibiao!.projectManagement.saveDictionary({ kind, items: values }));
       setEditing(null);
-      setEditingValue('');
-      showToast('已保存修改', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存修改失败', 'error');
+      if (name && editing !== null) {
+        if (!name.toLowerCase().includes(query.trim().toLowerCase())) setQuery('');
+        if (!editing) setPage(1);
+      }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '保存失败，请重试', 'error');
+    } finally {
+      setBusy(false);
     }
   }
 
-  function renderPanel(kind: DictionaryKind, title: string, description: string, placeholder: string) {
-    const isCollapsed = collapsed[kind];
-    return (
-      <section className="project-dictionary-panel">
-        <div className="project-dictionary-panel-head">
-          <div>
-            <span className="section-kicker">{title}</span>
-            <h3>{description}</h3>
-          </div>
-          <div className="project-dictionary-panel-actions">
-            <strong>{dictionaries[kind].length} 项</strong>
-            <button type="button" className="secondary-action" onClick={() => setCollapsed((current) => ({ ...current, [kind]: !current[kind] }))}>
-              {isCollapsed ? '展开' : '收起'}
-            </button>
-          </div>
+  async function remove(value: string) {
+    if (!items || busy || !await confirm({
+      title: `移除${label}？`, description: `“${value}”将从可选项中移除，已保存的项目不受影响。`,
+      danger: true, confirmLabel: '确认移除',
+    })) return;
+    await update(items.filter(item => item !== value));
+  }
+
+  if (error) return <WorkspaceLoadError message={error} onRetry={() => { setError(''); setRetry(n => n + 1); }} />;
+  if (!items) return <WorkspaceLoading title="正在读取项目分类" />;
+  return <div className="pm-index pm-categories">
+    <ProjectHeader title={<WorkspaceViewControl label="分类管理" value={kind} options={views}
+      onChange={next => { if (!busy) { setKind(next); setQuery(''); setPage(1); } }} />}
+      search={query} placeholder={`搜索${label}名称`} onSearch={value => { setQuery(value); setPage(1); }}
+      actions={<button type="button" className="primary-action" disabled={busy} onClick={() => edit()}><PlusIcon />新增{label}</button>} />
+    <div className="pm-sheet pm-index-body">
+      {custom.length || builtIn.length ? <>
+        <div className="pm-index-scroll" key={`${kind}-${current}-${search}`}>
+          {custom.length > 0 && <h2 className="pm-column-labels">
+            {kind === 'projectTypes' ? '自定义类型' : '分组名称'} <span className="yb-figure" data-tone="accent">({custom.length})</span>
+          </h2>}
+          {custom.slice((current - 1) * perPage, current * perPage).map(item =>
+            <div key={item} className="pm-category-row">
+              <span>{item}</span>
+              <ProjectMenu label={`管理${item}`} disabled={busy} actions={[
+                { label: '重命名', icon: <Pencil1Icon />, run: () => edit(item) },
+                { label: '移除', danger: true, icon: <TrashIcon />, run: () => void remove(item) },
+              ]} />
+            </div>)}
+          {builtIn.length > 0 && <>
+            <h2 className="pm-column-labels">内置类型 <span className="yb-figure" data-tone="accent">({builtIn.length})</span></h2>
+            <ul className="pm-built-ins" aria-label="内置类型">{builtIn.map(item => <li key={item}>{item}</li>)}</ul>
+          </>}
         </div>
-        {!isCollapsed ? (
-          <>
-            <div className="project-dictionary-add">
-              <input value={drafts[kind]} onChange={(event) => setDrafts((current) => ({ ...current, [kind]: event.target.value }))} placeholder={placeholder} />
-              <button type="button" className="primary-action" onClick={() => void addItem(kind)}>新增</button>
-            </div>
-            <div className="project-dictionary-list">
-              {dictionaries[kind].length ? dictionaries[kind].map((item) => (
-                <article key={item}>
-                  {editing?.kind === kind && editing.value === item ? (
-                    <>
-                      <input value={editingValue} onChange={(event) => setEditingValue(event.target.value)} />
-                      <button type="button" className="secondary-action" onClick={() => void submitEdit()}>保存</button>
-                      <button type="button" className="secondary-action" onClick={() => setEditing(null)}>取消</button>
-                    </>
-                  ) : (
-                    <>
-                      <span>{item}</span>
-                      <button type="button" className="secondary-action" onClick={() => { setEditing({ kind, value: item }); setEditingValue(item); }}>编辑</button>
-                      <button type="button" className="secondary-action danger-action" onClick={() => void removeItem(kind, item)}>删除</button>
-                    </>
-                  )}
-                </article>
-              )) : <p>{kind === 'projectGroups' ? '暂无分组，可按地域、客户类型、业务线等自行创建。' : '暂无项目类型。'}</p>}
-            </div>
-          </>
-        ) : null}
-      </section>
-    );
-  }
-
-  function renderModernPanel(kind: DictionaryKind, number: string, title: string, description: string, placeholder: string) {
-    return (
-      <section className="modern-dictionary-column" key={kind}>
-        <header><span>{number} / CATEGORY</span><strong>{title}</strong><p>{description}</p></header>
-        <div className="modern-dictionary-count"><b>{dictionaries[kind].length}</b><span>当前条目</span></div>
-        <div className="modern-dictionary-add"><input value={drafts[kind]} onChange={(event) => setDrafts((current) => ({ ...current, [kind]: event.target.value }))} placeholder={placeholder} aria-label={`新增${title}`} /><button type="button" onClick={() => void addItem(kind)}>＋ 新增</button></div>
-        <div className="modern-dictionary-items">
-          {dictionaries[kind].length ? dictionaries[kind].map((item, index) => (
-            <article key={item}><span>{String(index + 1).padStart(2, '0')}</span>
-              {editing?.kind === kind && editing.value === item ? <><input value={editingValue} onChange={(event) => setEditingValue(event.target.value)} aria-label="编辑名称" /><button type="button" onClick={() => void submitEdit()}>保存</button><button type="button" onClick={() => setEditing(null)}>取消</button></>
-                : <><strong>{item}</strong><button type="button" onClick={() => { setEditing({ kind, value: item }); setEditingValue(item); }}>编辑</button><button type="button" className="is-danger" onClick={() => void removeItem(kind, item)}>删除</button></>}
-            </article>
-          )) : <p>{kind === 'projectGroups' ? '暂无分组，可按地域、客户类型或业务线创建。' : '暂无项目类型。'}</p>}
-        </div>
-      </section>
-    );
-  }
-
-  if (loadError) return <WorkspaceLoadError message={loadError} onRetry={() => setLoadRevision(value => value + 1)} />;
-
-  if (loading) {
-    return <div className="project-dictionary-page"><section className="project-dictionary-hero">正在读取项目类型...</section></div>;
-  }
-
-  if (getStoredUiAppearance() === 'modern') {
-    return <div className="modern-dictionary-page">
-      <header className="modern-dictionary-heading"><span>PROJECT CONFIGURATION / DICTIONARY</span><h1>项目类型与分组</h1><p>维护创建项目时使用的分类。修改后会同步到项目管理功能。</p></header>
-      <div className="modern-dictionary-columns">
-        {renderModernPanel('projectTypes', '01', '项目类型', '区分项目的交付形态', '例如：数据治理项目')}
-        {renderModernPanel('projectGroups', '02', '项目分组', '按照业务需要整理项目', '例如：华东区域 / 重点客户')}
-      </div>
-    </div>;
-  }
-
-  return (
-    <div className="project-dictionary-page">
-      <section className="project-dictionary-hero">
-        <div>
-          <span className="section-kicker">项目类型</span>
-          <h2>管理创建项目时可选的类型和分组</h2>
-          <p>项目类型内置常见交付类型；项目分组不预设默认值，可按地域、客户类型、业务线或内部管理口径自行维护。</p>
-        </div>
-      </section>
-      {renderPanel('projectTypes', '项目类型', '用于区分项目交付形态', '例如：数据治理项目')}
-      {renderPanel('projectGroups', '项目分组', '完全由用户自定义的项目分类', '例如：华东区域 / 重点客户 / 金融行业')}
+        <CollectionPagination page={current} pageSize={perPage} total={custom.length} onChange={setPage} />
+      </> : search ? <EmptyState title={`没有找到匹配的${label}`}>
+        <button type="button" className="secondary-action" onClick={() => setQuery('')}>清空搜索</button>
+      </EmptyState> : <EmptyState title={`还没有项目${label}`} hint="可按地区或团队建立分组，也可以在项目档案里直接添加。" />}
     </div>
-  );
+    {editing !== null && <AppDialog open title={`${editing ? '重命名' : '新增'}${label}`} cardClassName="pm-dialog pm-category-dialog"
+      description={editing ? '仅修改可选项，已保存的项目保留原名称。' : <span className="pm-visually-hidden">可在项目档案中选择。</span>}
+      preventClose={busy} onOpenChange={open => { if (!open) setEditing(null); }} actions={<>
+        <button type="button" className="secondary-action" disabled={busy} onClick={() => setEditing(null)}>取消</button>
+        <button type="submit" form={formId} className="primary-action" disabled={!canSave}>{editing ? '保存' : '添加'}</button>
+      </>}>
+      <form className="pm-form" id={formId} onSubmit={event => {
+        event.preventDefault();
+        if (canSave) void update(editing ? items.map(item => item === editing ? name : item) : [name, ...items]);
+      }}>
+        <label className="pm-field pm-wide">
+          <span>{label}名称</span>
+          <input autoFocus required maxLength={80} value={draft} disabled={busy} aria-invalid={Boolean(duplicate)}
+            onChange={event => setDraft(event.target.value)} placeholder={kind === 'projectTypes' ? '例如，平台升级' : '例如，华东片区'} />
+        </label>
+        {duplicate && <span className="pm-wide pm-warning" role="alert">这个{label}名称已存在</span>}
+      </form>
+    </AppDialog>}
+  </div>;
 }
-
-export default ProjectTypesPage;

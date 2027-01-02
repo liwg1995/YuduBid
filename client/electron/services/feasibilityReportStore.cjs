@@ -27,6 +27,8 @@ const DEFAULT_CONTENT_GENERATION_OPTIONS = {
   maxAiImages: 6,
   useMermaidImages: true,
   useTechnicalDiagrams: true,
+  useSvgImages: false,
+  useVisioImages: false,
   autoReview: false,
 };
 
@@ -83,6 +85,8 @@ function normalizeContentGenerationOptions(value) {
     maxAiImages: Math.max(0, Math.min(100, Number.isFinite(requestedMaxAiImages) ? Math.round(requestedMaxAiImages) : DEFAULT_CONTENT_GENERATION_OPTIONS.maxAiImages)),
     useMermaidImages: Boolean(source.useMermaidImages ?? DEFAULT_CONTENT_GENERATION_OPTIONS.useMermaidImages),
     useTechnicalDiagrams: Boolean(source.useTechnicalDiagrams ?? DEFAULT_CONTENT_GENERATION_OPTIONS.useTechnicalDiagrams),
+    useSvgImages: source.useSvgImages === true,
+    useVisioImages: source.useVisioImages === true,
     autoReview: Boolean(source.autoReview ?? DEFAULT_CONTENT_GENERATION_OPTIONS.autoReview),
   };
 }
@@ -290,9 +294,16 @@ function createFeasibilityReportStore({ app, db }) {
 
   function saveProjectInfo(projectInfo, options = {}) {
     const normalized = normalizeProjectInfo(projectInfo);
-    const current = normalizeProjectInfo(safeJsonParse(ensureMetaRow().project_info_json, DEFAULT_PROJECT_INFO));
-    const changed = JSON.stringify(current) !== JSON.stringify(normalized);
-    updateMeta({ project_info_json: JSON.stringify(normalized) });
+    normalized.projectName = normalized.projectName.trim();
+    const meta = ensureMetaRow();
+    const current = normalizeProjectInfo(safeJsonParse(meta.project_info_json, DEFAULT_PROJECT_INFO));
+    // 工作区与项目列表的更名语义一致。仅修改名称时保留已编制的内容和配图。
+    const changed = Object.keys(normalized).some(key => key !== 'projectName' && current[key] !== normalized[key]);
+    const patch = { project_info_json: JSON.stringify(normalized) };
+    if (meta.outline_project_name && current.projectName !== normalized.projectName) {
+      patch.outline_project_name = normalized.projectName;
+    }
+    updateMeta(patch);
     if (changed && options.clearDownstream !== false) clearAnalysisAndAfter();
     return loadFeasibilityReport();
   }
@@ -514,13 +525,14 @@ function createFeasibilityReportStore({ app, db }) {
     return loadFeasibilityReport();
   }
 
-  function saveGeneratedChapterContent({ nodeId, content }) {
+  function saveGeneratedChapterContent({ nodeId, content, reviewed = false }) {
     const id = String(nodeId || '').trim();
     const markdown = String(content || '').trim();
     if (!id || !markdown) throw new Error('生成的正文小节内容无效');
     const timestamp = now();
     const save = db.transaction(() => {
-      const result = db.prepare("UPDATE feasibility_report_outline_nodes SET content = ?, content_source = 'ai', updated_at = ? WHERE node_id = ?").run(markdown, timestamp, id);
+      const result = db.prepare('UPDATE feasibility_report_outline_nodes SET content = ?, content_source = ?, updated_at = ? WHERE node_id = ?')
+        .run(markdown, reviewed ? 'humanized' : 'ai', timestamp, id);
       if (!result.changes) throw new Error('正文小节不存在或已被删除');
       db.prepare(`INSERT INTO feasibility_report_content_sections (node_id, status, error, updated_at) VALUES (?, 'success', NULL, ?)
         ON CONFLICT(node_id) DO UPDATE SET status = 'success', error = NULL, updated_at = excluded.updated_at`).run(id, timestamp);
@@ -588,4 +600,4 @@ function createFeasibilityReportStore({ app, db }) {
   };
 }
 
-module.exports = { createFeasibilityReportStore, normalizeOutlineConfig, DEFAULT_PROJECT_INFO, DEFAULT_CONTENT_GENERATION_OPTIONS };
+module.exports = { createFeasibilityReportStore, normalizeOutlineConfig, normalizeContentGenerationOptions, DEFAULT_PROJECT_INFO, DEFAULT_CONTENT_GENERATION_OPTIONS };

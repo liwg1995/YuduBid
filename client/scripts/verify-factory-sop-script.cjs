@@ -3,7 +3,7 @@ const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs'
 const {createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs');
 const {ordered}=require('../electron/services/factorySopTemplates.cjs');
 const {validateScript}=require('../electron/services/factorySopScript.cjs');
-const {factorySopModelReply}=require('./factory-sop-model-fixture.cjs');
+const {factorySopModelReply,advanceDevelopmentFixture}=require('./factory-sop-model-fixture.cjs');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'脚本节点 中文路径-'));
@@ -21,7 +21,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  }
  function create(workflowId){return requirements.create({title:'脚本真实执行',description:'实现加法并执行自定义检查',workflowId,sourceMode:'new'});}
  async function wait(id,predicate=value=>value.status!=='running'){
-  for(let n=0;n<1000;n++){const value=requirements.get(id);if(predicate(value))return value;await delay(20);}throw Error('任务等待超时');
+  for(let n=0;n<1000;n++){const value=requirements.get(id);if(!advanceDevelopmentFixture(requirements,value)&&predicate(value))return value;await delay(20);}throw Error('任务等待超时');
  }
  try{
   const good=script("const assert=require('node:assert/strict');assert.equal(require('./sum.cjs')(2,3),5);assert.equal(process.argv[1],'中文 空格 $(no-shell)');assert.equal(process.env.FACTORY_FAKE_SECRET,undefined);console.log('脚本验证通过');",{args:['中文 空格 $(no-shell)']});

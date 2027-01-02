@@ -36,6 +36,41 @@ const {runFactoryModelCoding}=require('../electron/services/factoryModelCoding.c
   tools:{skill:()=>({content:'前端规范'}),write:({path})=>path.endsWith('Failed.vue')?{error:'写入失败'}:{file:path,hash:path}}});
  assert(frontendSteps.some(step=>step.action==='delivery-check'&&!step.success));
  assert.deepEqual(frontendSteps.filter(step=>step.action==='skill-usage').map(step=>step.content),['调整错误反馈的层级']);
+ assert.deepEqual(frontendSteps.filter(step=>step.action==='skill'&&step.phase==='completed').map(step=>step.skillLoadMode),['preload','reuse']);
+ assert.equal(steps.find(step=>step.action==='skill'&&step.phase==='completed').skillLoadMode,'tool');
+ assert.deepEqual(frontendSteps.find(step=>step.action==='skill-usage').skillEvidence,{action:'write',turn:5,target:'source/frontend/Feedback.vue'});
+ const evidenceSteps=[],pathOfSpec='.factory-skills/'+frontendSkill.id+'-v1/references/upstream-skill.md';
+ const skillUsage=[{id:frontendSkill.id,purpose:'核对 design.md 中的交互反馈'}];
+ const attempts=[
+  {action:'mkdir',path:'source',skillUsage},
+  {action:'read',path:pathOfSpec,skillUsage},
+  {action:'read_many',files:[{path:'empty.md'},{path:'missing.md'}],skillUsage},
+  {action:'run',script:'test',skillUsage},
+  {action:'read',path:'design.md'},
+  {action:'finish',summary:'只在结束时报告用途',skillUsage},
+ ];
+ let retried=false;
+ await runFactoryModelCoding({request:'开发设计',artifactPath:'design.md',skillCatalog:[frontendSkill],allowScripts:true,signal:new AbortController().signal,
+  onStep:step=>evidenceSteps.push(step),aiService:{chat:async({messages})=>{
+    assert(messages[0].content.includes('"action":"read","path":"design.md","refresh":true,"skillUsage":[{"id":"'+frontendSkill.id+'"'));
+    if(attempts.length)return JSON.stringify(attempts.shift());
+    if(!retried){
+      retried=true;
+      const feedback=messages.at(-1).content;
+      assert.match(feedback,/不能放在 finish/);
+      const retry=JSON.parse(feedback.match(/格式示例：(\{.*\})。将 purpose/)[1]);
+      assert.equal(retry.path,'design.md');
+      assert.equal(retry.skillUsage[0].id,frontendSkill.id);
+      return JSON.stringify({...retry,skillUsage});
+    }
+    assert.equal(JSON.parse(messages.at(-1).content).toolResult.content,'设计内容');
+    return JSON.stringify({action:'finish',summary:'已核验'});
+  }},tools:{
+   skill:()=>({content:'技能指令'}),mkdir:()=>({created:true}),run:()=>({status:'passed',exitCode:0,reused:true}),
+   read:file=>{if(file==='missing.md')throw Error('不存在');return {content:file==='empty.md'?'':'设计内容',hash:'current'};},
+  }});
+ assert.equal(retried,true);
+ assert.deepEqual(evidenceSteps.filter(step=>step.action==='skill-usage').map(step=>step.skillEvidence),[{action:'read',turn:7,target:'design.md'}]);
  const fixture=path.join(root,'mcp-fixture.cjs');fs.writeFileSync(fixture,`const rl=require('node:readline').createInterface({input:process.stdin});let lists=0;rl.on('line',line=>{const m=JSON.parse(line);if(m.id===undefined)return;let result;if(m.method==='initialize')result={protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:true}}};else if(m.method==='tools/list')result={tools:[{name:'lookup',description:'catalog-'+(++lists),inputSchema:{type:'object'},annotations:{readOnlyHint:true}}]};else {process.stdout.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/tools/list_changed'})+'\\n');result={content:[{type:'text',text:'changed'}]};}process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');});`,'utf8');
  stdio=require('../electron/services/factoryMcpClient.cjs').createFactoryMcpClient({transport:'stdio',command:process.execPath,args:[fixture]},{timeoutMs:2000});const catalog=await stdio.listTools();assert.equal((await stdio.listTools())[0].description,catalog[0].description,'支持变更通知的连接复用完整目录');await stdio.callTool('change',{});assert.notEqual((await stdio.listTools())[0].description,catalog[0].description,'服务变更通知使缓存失效');const refreshed=(await stdio.listTools({fresh:true}))[0].description;assert.notEqual(refreshed,'catalog-2','写入前强制核对最新定义');stdio.close();
  let turns=0,overflow=false;const original='继续原始目标，不重复执行命令';await runFactoryModelCoding({request:original,checkpoint:{operations:[{action:'command',command:'already-executed',success:true}]},signal:new AbortController().signal,onStep:s=>{if(s.action==='context-overflow-retry')overflow=true;},aiService:{chat:async({messages})=>{assert.equal(JSON.parse(messages[1].content).task,original);if(turns++<3)return JSON.stringify({action:'read',path:'file'+turns});if(turns===4)throw Error('maximum context length exceeded');return JSON.stringify({action:'finish',summary:'续接完成'});}},tools:{read:()=>({content:'原文',hash:'stable'})}});assert(overflow,'提供方确认超限后进行有限压缩重试');

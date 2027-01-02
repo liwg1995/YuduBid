@@ -34,6 +34,23 @@ async function verify() {
     assert.ok(!nativeImage.createFromBuffer(png).isEmpty(), name + ' 下一张图未生成');
     console.log(name + ' 隐藏窗口中断后，排队任务已重建窗口并输出图片');
   }
+  const chart = 'graph LR; A[申请]-->B[审核]';
+  app.once('browser-window-created', (_event, win) => {
+    win.webContents.once('dom-ready', () => win.destroy());
+  });
+  const [, preview, exported] = await Promise.all([
+    assert.rejects(mermaid.previewMermaid(chart), { code: 'RENDER_WINDOW_FAILED' }),
+    mermaid.previewMermaid(chart, true),
+    mermaid.renderMermaidToDataUrl(chart),
+  ]);
+  assert.match(preview, /^data:image\/svg\+xml;base64,/);
+  const svg = Buffer.from(preview.split(',')[1], 'base64').toString('utf8');
+  assert.match(svg, /<svg\b/);
+  assert.match(svg, /审核/);
+  assert.ok(!nativeImage.createFromDataURL(exported).isEmpty());
+  await assert.rejects(mermaid.previewMermaid('a'.repeat(50001)), /最多支持/);
+  mermaid.dispose();
+  console.log('图表预览中断后可恢复，独立的 Word 绘图队列仍能正常输出');
 }
 
 app.whenReady().then(verify).then(() => app.exit(0)).catch(error => {

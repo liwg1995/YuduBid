@@ -1,3 +1,6 @@
+import { bidDocumentComponents } from '../../../shared/ui/bidDocumentComponents';
+import { BidEmptyArt, BidFileTarget, BidMark } from '../../../shared/ui/BidVisuals';
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
 import { normalizeReviewOptions as normalizeCheckOptions, reviewVersion, reviewModes, resultMode, reviewScopeSummary } from '../../../shared/utils/rejectionModes.mjs';
 import { reviewMismatch } from '../../../shared/utils/rejectionRelevance.mjs';
 import { isLegacyExtractionNote, requirementRisk, separateFindings } from '../../../shared/utils/rejectionRisk.mjs';
@@ -20,7 +23,7 @@ import './rejectionDesign.css';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import { handleTabListKeyDown } from '../../../shared/utils/keyboardTabs';
-import { FloatingToolbar, isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { FloatingToolbar, isLibreOfficeRequiredMessage, MarkdownEditor, MarkdownPreview, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import type { FloatingToolbarGroup } from '../../../shared/ui';
 import type {
   LogicCheckFinding,
@@ -513,9 +516,9 @@ function FindingDetailBlock({ label, content }: { label: string; content: string
     <div className="rejection-finding-detail-block">
       <strong>{label}</strong>
       <div className="markdown-viewer rejection-finding-markdown">
-        <MarkdownRenderer allowRawHtml={false}>
+        <MarkdownPreview>
           {content || '未提供'}
-        </MarkdownRenderer>
+        </MarkdownPreview>
       </div>
     </div>
   );
@@ -777,6 +780,12 @@ function RejectionCheckPage() {
   const typoCountText = `${typoStats.groupCount} 类疑似问题，${typoStats.locatedCount} 处已定位${typoStats.unlocatedCount ? `，${typoStats.unlocatedCount} 条待确认定位` : ''}${typoStats.conflictCount ? `（${typoStats.conflictCount} 处存在不同修改建议）` : ''}`;
   const visibleLogicCheckStatus: RejectionCheckRunStatus = checkOptions.logicCheck && logicCheckMatchesInput ? logicCheckResult.status : 'idle';
   const visibleLogicFindings = logicCheckMatchesInput ? logicCheckResult.findings : [];
+  const resultPageOptions = { resetKey: currentRejectionCheckInputSignature, scrollListIntoView: true };
+  const risks = useCollectionPage(filteredRejectionFindings, { ...resultPageOptions, label: '废标风险' });
+  const scores = useCollectionPage(filteredScoringMatrix, { ...resultPageOptions, label: '评分响应' });
+  const facts = useCollectionPage(filteredFactConsistencyChecks, { ...resultPageOptions, label: '关键事实' });
+  const typos = useCollectionPage(typoStats.groups, { label: '错别字', resetKey: bidSignature, scrollListIntoView: true });
+  const logic = useCollectionPage(visibleLogicFindings, { label: '逻辑问题', resetKey: bidSignature, scrollListIntoView: true });
   const rejectionCheckRunning = rejectionCheckResult.status === 'running';
   const typoCheckRunning = typoCheckResult.status === 'running';
   const logicCheckRunning = logicCheckResult.status === 'running';
@@ -1683,8 +1692,8 @@ function RejectionCheckPage() {
             </button>
           </div>
         ) : visibleTypoFindings.length ? (
-          <div className="rejection-finding-list">
-            {typoStats.groups.map((group) => <TypoFindingGroup key={group.id} group={group} onIgnore={(ids) => void ignoreTypoGroup(ids)} onCopyWrong={() => void copyTypoWrong({ ...group.occurrences[0], wrongText: group.wrongText })} renderOccurrence={(finding, index) => (
+          <><div className="rejection-finding-list">
+            {typos.items.map((group) => <TypoFindingGroup key={group.id} group={group} onIgnore={(ids) => void ignoreTypoGroup(ids)} onCopyWrong={() => void copyTypoWrong({ ...group.occurrences[0], wrongText: group.wrongText })} renderOccurrence={(finding, index) => (
               <section className="typo-occurrence" key={finding.id}>
                 <header><div><strong>{finding.verified ? `位置 ${index + 1}` : `待确认定位 ${index + 1}`}</strong><small>{[finding.sourceFile, finding.locationHint].filter(Boolean).join(' · ')}</small></div>
                 <div className="rejection-finding-actions"><button type="button" className="rejection-finding-copy" onClick={() => void copyTypoOriginal(finding)}>复制本处原文</button><button type="button" className="rejection-finding-delete" onClick={() => removeTypoRecords(finding.ids)}>忽略此处</button></div></header>
@@ -1693,6 +1702,7 @@ function RejectionCheckPage() {
               </section>
             )} />)}
           </div>
+          {typos.pagination}</>
         ) : (
           <div className="markdown-empty-state rejection-finding-empty">
             <strong>{visibleTypoCheckStatus === 'stopped' ? '检查未完成' : visibleTypoCheckStatus === 'success' ? '暂未发现错别字' : hasStaleTypoCheckResult ? '投标文件已变化' : '等待错别字检查'}</strong>
@@ -1730,8 +1740,8 @@ function RejectionCheckPage() {
             </button>
           </div>
         ) : visibleLogicFindings.length ? (
-          <div className="rejection-finding-list">
-            {visibleLogicFindings.map((finding) => (
+          <><div className="rejection-finding-list">
+            {logic.items.map((finding) => (
               <LogicFindingItem
                 key={finding.id}
                 finding={finding}
@@ -1741,6 +1751,7 @@ function RejectionCheckPage() {
               />
             ))}
           </div>
+          {logic.pagination}</>
         ) : (
           <div className="markdown-empty-state rejection-finding-empty">
             <strong>{visibleLogicCheckStatus === 'stopped' ? '检查未完成' : visibleLogicCheckStatus === 'success' ? '暂未发现逻辑谬误' : hasStaleLogicCheckResult ? '投标文件已变化' : '等待逻辑谬误检查'}</strong>
@@ -1934,12 +1945,12 @@ function RejectionCheckPage() {
               ) : activeCheckResult.id === 'facts' ? (
                 <>
                   <div className="rejection-finding-summary"><div><span className="section-kicker">全文一致性</span><h3>关键事实检查</h3><p>{visibleRejectionCheckStatus === 'success' ? `${visibleFactConsistencyChecks.filter((item) => item.status === 'conflict').length} 个事实冲突 · ${visibleFactConsistencyChecks.filter((item) => item.status === 'unclear').length} 项待核验。` : '核对同一事实的取值和出现位置。'}</p></div><CheckStatusBadge status={paused && visibleRejectionCheckStatus === 'running' ? 'paused' : visibleRejectionCheckStatus} /></div>
-                  {visibleRejectionCheckStatus === 'running' ? <CheckRunningCard taskStatus={checkTask?.status} fileName={bidDocument?.fileName} updates={checkTask?.logs} title="关键事实检查进行中" message={rejectionCheckResult.progressMessage || '正在比对项目、金额、日期、人员和设备参数。'} description="检查将建立要求清单、检索全文证据，再逐项复核。" stages={['建立要求清单', '检索全文证据', '缺项复核与定稿']} activeStage={getRejectionCheckRound(rejectionCheckResult.progressMessage)} /> : filteredFactConsistencyChecks.length ? <div className="rejection-fact-list">{filteredFactConsistencyChecks.map((item) => <article className={`rejection-fact-item is-${item.status}`} key={item.id}>
+                  {visibleRejectionCheckStatus === 'running' ? <CheckRunningCard taskStatus={checkTask?.status} fileName={bidDocument?.fileName} updates={checkTask?.logs} title="关键事实检查进行中" message={rejectionCheckResult.progressMessage || '正在比对项目、金额、日期、人员和设备参数。'} description="检查将建立要求清单、检索全文证据，再逐项复核。" stages={['建立要求清单', '检索全文证据', '缺项复核与定稿']} activeStage={getRejectionCheckRound(rejectionCheckResult.progressMessage)} /> : filteredFactConsistencyChecks.length ? <><div className="rejection-fact-list">{facts.items.map((item) => <article className={`rejection-fact-item is-${item.status}`} key={item.id}>
                     <header><div><span>{item.category}</span><strong>{item.label}</strong></div><em>{item.status === 'conflict' ? '存在冲突' : '待复核'}</em></header>
                     {item.canonicalValue && <p className="rejection-fact-canonical"><span>建议统一值</span><strong>{item.canonicalValue}</strong></p>}
                     {item.risk && <p className="rejection-fact-advice">{item.risk}</p>}
                     <footer className="rejection-fact-actions"><span>{({ pending: '待处理', processing: '处理中', resolved: '已修改，需复查', accepted: '接受风险' } as const)[visibleResolutions[item.id]?.status || 'pending']}{item.occurrences.length ? ` · ${item.occurrences.length} 处证据` : ''}</span><CheckResolutionDialog title={item.label} fields={[{ label: '建议统一值', text: item.canonicalValue }, ...item.occurrences.map((entry, index) => ({ label: `证据 ${index + 1}`, text: `${entry.value}\n${entry.sourceFile ? `${entry.sourceFile} · ` : ''}${entry.location}` })), { label: '风险', text: item.risk }, { label: '建议', text: item.suggestion }]} value={visibleResolutions[item.id] || { status: 'pending' }} onChange={patch => updateResolution(item.id, patch)} label="详情 / 处理" /></footer>
-                  </article>)}</div> : <div className="markdown-empty-state rejection-finding-empty"><strong>{visibleRejectionCheckStatus === 'success' && resolutionFilter === 'all' ? '未识别到可比较的关键事实' : resolutionFilter !== 'all' ? '当前筛选条件下没有任务' : coreInterrupted ? '本次检查未完成' : '等待关键事实检查'}</strong><p>运行废标项检查后，将同步生成全文事实一致性结果。</p></div>}
+                  </article>)}</div>{facts.pagination}</> : <div className="markdown-empty-state rejection-finding-empty"><strong>{visibleRejectionCheckStatus === 'success' && resolutionFilter === 'all' ? '未识别到可比较的关键事实' : resolutionFilter !== 'all' ? '当前筛选条件下没有任务' : coreInterrupted ? '本次检查未完成' : '等待关键事实检查'}</strong><p>运行废标项检查后，将同步生成全文事实一致性结果。</p></div>}
                 </>
               ) : activeCheckResult.id === 'format' ? (
                 <>
@@ -1959,10 +1970,10 @@ function RejectionCheckPage() {
                   {visibleRejectionCheckStatus === 'running' ? (
                     <CheckRunningCard taskStatus={checkTask?.status} fileName={bidDocument?.fileName} updates={checkTask?.logs} title="评分覆盖检查进行中" message={rejectionCheckResult.progressMessage || '正在对照招标评分规则和投标响应。'} description="检查将建立要求清单、检索全文证据，再逐项复核。" stages={['建立要求清单', '检索全文证据', '缺项复核与定稿']} activeStage={getRejectionCheckRound(rejectionCheckResult.progressMessage)} />
                   ) : filteredScoringMatrix.length ? (
-                    <div className="rejection-scoring-table-wrap">
+                    <><div className="rejection-scoring-table-wrap">
                       <table className="rejection-scoring-table"><colgroup><col style={{ width: '17%' }} /><col style={{ width: '14%' }} /><col style={{ width: '18%' }} /><col style={{ width: '21%' }} /><col style={{ width: '14%' }} /><col style={{ width: '16%' }} /></colgroup>
                         <thead><tr>{scoringColumns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-                        <tbody>{filteredScoringMatrix.map((item) => (
+                        <tbody>{scores.items.map((item) => (
                           <tr key={item.id}>
                             <td>{requirementRisk({ ...item, kind: "format", requirement: `${item.scoringItem}\n${item.scoringRule}` }).rejectionRisk && <span className="rejection-star-risk is-risk">{requirementRisk({ ...item, kind: "format", requirement: `${item.scoringItem}\n${item.scoringRule}` }).label}</span>}<small>{item.category}</small><strong>{item.scoringItem}</strong></td>
                             <td>{item.estimatedScore !== undefined ? `可核算 ${item.estimatedScore}` : '待核算 / 评审'}<small>最高分：{item.maxScore ?? '待确认'}</small>{item.scoreBasis && <small className="rejection-cell-text">{item.scoreBasis}</small>}</td>
@@ -1974,6 +1985,7 @@ function RejectionCheckPage() {
                         ))}</tbody>
                       </table>
                     </div>
+                    {scores.pagination}</>
                   ) : (
                     <div className="markdown-empty-state rejection-finding-empty"><strong>{visibleRejectionCheckStatus === 'success' && resolutionFilter === 'all' ? '招标文件未找到相关内容，请手动查验' : resolutionFilter !== 'all' ? '当前筛选条件下没有任务' : coreInterrupted ? '本次检查未完成' : '等待评分项覆盖检查'}</strong><p>运行废标项检查后，将同步生成评分矩阵。</p></div>
                   )}
@@ -2004,7 +2016,7 @@ function RejectionCheckPage() {
                             await startChecks(checkOptions,{...checkOptions,rejectionCheck:true,typoCheck:false,logicCheck:false},id);
                         }} mode={checkOptions.mode} compliance={visibleComplianceMatrix.filter((item) => item.kind !== 'format')} qualification={visibleQualificationChecks} complete={visibleRejectionCheckStatus === 'success'} resolutions={visibleResolutions} onResolutionChange={updateResolution} />
                       {filteredRejectionFindings.length > 0 && <div className="rejection-finding-list">
-                        {filteredRejectionFindings.map((finding) => (
+                        {risks.items.map((finding) => (
                           <RejectionFindingItem
                             key={finding.id}
                             finding={finding}
@@ -2016,6 +2028,7 @@ function RejectionCheckPage() {
                           />
                         ))}
                       </div>}
+                      {risks.pagination}
                       {visibleRejectionFindings.length > 0 && filteredRejectionFindings.length === 0 && resolutionFilter !== 'all' && <div className="markdown-empty-state rejection-finding-empty"><strong>当前筛选条件下没有任务</strong><p>可切换为“全部”或“仅看未处理”查看其他整改项。</p></div>}
                     </>
                   ) : (
@@ -2206,21 +2219,21 @@ function RejectionCheckPage() {
       <nav className="modern-rejection-steps" aria-label="废标项检查步骤">{steps.map((item, index) => <button type="button" key={item} className={step === item ? 'is-active' : ''} aria-current={step === item ? 'step' : undefined} disabled={(item !== 'documents' && !canGoNext) || mutationDisabled} onClick={() => switchStep(item)}><span>{String(index + 1).padStart(2, '0')}</span>{stepLabels[item]}</button>)}<strong role="status">{extractionRunning ? '条款解析中' : checkRunning ? phaseText : '本地项目检查'}</strong></nav>
       <div className="modern-rejection-body">
         {step === 'documents' && <div className="modern-rejection-documents">
-          <header className="modern-rejection-page-head"><div><h2>选择标书</h2><p>准备招标文件与投标文件，检查所需资料会保存在当前工作区。</p></div><div><strong>{Number(Boolean(tenderDocument)) + Number(Boolean(bidDocument))}/2</strong><small>已准备文件</small></div></header>
+          <header className="modern-rejection-page-head"><div><h2><BidMark kind="rejection" />选择标书</h2><p>准备招标文件与投标文件，检查所需资料会保存在当前工作区。</p></div><div><strong>{Number(Boolean(tenderDocument)) + Number(Boolean(bidDocument))}/2</strong><small>已准备文件</small></div></header>
           <div className="modern-rejection-documents-grid">
             <section className="modern-rejection-sources">
-              <article><header><div><h3>招标文件</h3><p>识别无效投标条款、响应格式与强制性要求。</p></div></header>{tenderDocument ? <ModernDocumentRow disabled={mutationDisabled} document={tenderDocument} onRemove={() => removeDocument('tender')} /> : <div className="modern-rejection-source-empty">尚未准备招标文件</div>}<div className="modern-rejection-source-actions"><button type="button" onClick={() => void openTechnicalPlanImportDialog('tender')} disabled={mutationDisabled}>从技术方案读取</button><button type="button" className="is-primary" onClick={() => void importParsedDocument('tender')} disabled={mutationDisabled}>{busy === 'tender-upload' ? '解析中…' : tenderDocument ? '替换文件' : '上传文件'}</button></div></article>
-              <article><header><div><h3>投标文件</h3><p>可读取已生成方案，也可上传一份或合并多份文件。</p></div></header>{bidDocument ? <><ModernDocumentRow disabled={mutationDisabled} document={bidDocument} onRemove={() => removeDocument('bid')} />{bidDocuments.length > 1 && <small className="modern-rejection-combined">已合并 {bidDocuments.length} 份文件，结果会保留证据来源。</small>}</> : <div className="modern-rejection-source-empty">尚未准备投标文件</div>}<div className="modern-rejection-source-actions"><button type="button" onClick={() => void importGeneratedPlanForCurrentTender()} disabled={mutationDisabled}>{busy === 'technical-plan' ? '读取中…' : '读取生成方案'}</button><button type="button" className="is-primary" onClick={() => void importParsedDocument('bid')} disabled={mutationDisabled}>{busy === 'bid-upload' ? '解析中…' : bidDocument ? '替换文件' : '上传文件'}</button><button type="button" onClick={() => void importMultipleBidDocuments()} disabled={mutationDisabled}>{busy === 'bid-multi-upload' ? '解析中…' : '多文件导入'}</button></div></article>
+              <article><header><div><h3>招标文件</h3><p>识别无效投标条款、响应格式与强制性要求。</p></div></header>{tenderDocument ? <ModernDocumentRow disabled={mutationDisabled} document={tenderDocument} onRemove={() => removeDocument('tender')} /> : <BidFileTarget label="选择招标文件" onSelect={() => void importParsedDocument('tender')} disabled={mutationDisabled} />}<div className="modern-rejection-source-actions"><button type="button" onClick={() => void openTechnicalPlanImportDialog('tender')} disabled={mutationDisabled}>从技术方案读取</button><button type="button" className="is-primary" onClick={() => void importParsedDocument('tender')} disabled={mutationDisabled}>{busy === 'tender-upload' ? '解析中…' : tenderDocument ? '替换文件' : '上传文件'}</button></div></article>
+              <article><header><div><h3>投标文件</h3><p>可读取已生成方案，也可上传一份或合并多份文件。</p></div></header>{bidDocument ? <><ModernDocumentRow disabled={mutationDisabled} document={bidDocument} onRemove={() => removeDocument('bid')} />{bidDocuments.length > 1 && <small className="modern-rejection-combined">已合并 {bidDocuments.length} 份文件，结果会保留证据来源。</small>}</> : <BidFileTarget label="选择投标文件" onSelect={() => void importParsedDocument('bid')} disabled={mutationDisabled} />}<div className="modern-rejection-source-actions"><button type="button" onClick={() => void importGeneratedPlanForCurrentTender()} disabled={mutationDisabled}>{busy === 'technical-plan' ? '读取中…' : '读取生成方案'}</button><button type="button" className="is-primary" onClick={() => void importParsedDocument('bid')} disabled={mutationDisabled}>{busy === 'bid-upload' ? '解析中…' : bidDocument ? '替换文件' : '上传文件'}</button><button type="button" onClick={() => void importMultipleBidDocuments()} disabled={mutationDisabled}>{busy === 'bid-multi-upload' ? '解析中…' : '多文件导入'}</button></div></article>
             </section>
-            <section className="modern-rejection-reader"><div className="modern-rejection-reader-head"><div><h3>{documentLabels[activeDocumentTab]}正文</h3><small>{activeDocument ? `${activeDocument.fileName} · ${sourceLabels[activeDocument.source]}` : '等待导入'}</small></div><div role="tablist" aria-label="文档预览" onKeyDown={handleTabListKeyDown}>{documentTabs.map((tab) => <button type="button" role="tab" key={tab} id={`modern-rejection-document-tab-${tab}`} aria-controls="modern-rejection-document-panel" aria-selected={activeDocumentTab === tab} tabIndex={activeDocumentTab === tab ? 0 : -1} className={activeDocumentTab === tab ? 'is-active' : ''} onClick={() => setActiveDocumentTab(tab)}>{documentLabels[tab]}</button>)}</div></div><div className="modern-rejection-reader-content" id="modern-rejection-document-panel" role="tabpanel" aria-labelledby={`modern-rejection-document-tab-${activeDocumentTab}`}>{activeDocument ? <div className="markdown-viewer"><MarkdownRenderer>{activeDocument.content}</MarkdownRenderer></div> : <div className="modern-rejection-empty"><strong>等待{documentLabels[activeDocumentTab]}</strong><p>文件准备完成后可在这里阅读解析后的正文。</p></div>}</div></section>
+            <section className="modern-rejection-reader"><div className="modern-rejection-reader-head"><div><h3>{documentLabels[activeDocumentTab]}正文</h3><small>{activeDocument ? `${activeDocument.fileName} · ${sourceLabels[activeDocument.source]}` : '等待导入'}</small></div><div role="tablist" aria-label="文档预览" onKeyDown={handleTabListKeyDown}>{documentTabs.map((tab) => <button type="button" role="tab" key={tab} id={`modern-rejection-document-tab-${tab}`} aria-controls="modern-rejection-document-panel" aria-selected={activeDocumentTab === tab} tabIndex={activeDocumentTab === tab ? 0 : -1} className={activeDocumentTab === tab ? 'is-active' : ''} onClick={() => setActiveDocumentTab(tab)}>{documentLabels[tab]}</button>)}</div></div><div className="modern-rejection-reader-content" id="modern-rejection-document-panel" role="tabpanel" aria-labelledby={`modern-rejection-document-tab-${activeDocumentTab}`}>{activeDocument ? <div className="markdown-viewer"><MarkdownPreview components={bidDocumentComponents}>{activeDocument.content}</MarkdownPreview></div> : <div className="modern-rejection-empty"><BidEmptyArt kind="plan" /><strong>等待{documentLabels[activeDocumentTab]}</strong><p>文件准备完成后可在这里阅读解析后的正文。</p></div>}</div></section>
           </div>
         </div>}
         {step === 'items' && <div className="modern-rejection-items">
-          <header className="modern-rejection-page-head modern-rejection-results-head"><div><h2>无效与废标项</h2><p>从招标文件提取检查依据，并补充项目自己的检查口径。</p></div><div className="modern-rejection-result-tools">{extractionTask?.status === 'running' && <div className="modern-rejection-inline-progress"><TaskProgressSummary label="条款解析" percent={extractionTask.progress} status="active" /></div>}<button type="button" className="modern-rejection-head-action" onClick={() => void prepareInvalidBidAndRejectionItems(Boolean(visibleExtractionContent.trim()) || visibleExtractionStatus === 'error')} disabled={!tenderDocument || mutationDisabled}>{extractionRunning ? '解析中…' : visibleExtractionContent.trim() || visibleExtractionStatus === 'error' ? '重新解析' : '开始解析'}</button></div></header>
-          <div className="modern-rejection-items-workspace"><aside className="modern-rejection-items-context"><span>提取状态</span><strong className={`is-${visibleExtractionStatus}`}>{extractionStatusLabels[visibleExtractionStatus]}</strong><p>{resultSourceLabel}</p><div><span>检查依据</span><strong>{tenderDocument?.fileName || '尚未选择招标文件'}</strong></div><div><span>补充内容</span><strong>{customCheckItems.trim() ? '已填写自定义检查项' : '可选'}</strong></div></aside><main className="modern-rejection-items-main"><div className="modern-rejection-items-tabs" role="tablist" aria-label="条款内容" onKeyDown={handleTabListKeyDown}>{resultTabs.map((tab) => <button type="button" role="tab" key={tab.id} id={`modern-rejection-items-tab-${tab.id}`} aria-controls="modern-rejection-items-panel" aria-selected={activeResultTab === tab.id} tabIndex={activeResultTab === tab.id ? 0 : -1} className={activeResultTab === tab.id ? 'is-active' : ''} onClick={() => setActiveResultTab(tab.id)}>{tab.label}</button>)}</div><div className="modern-rejection-items-content" id="modern-rejection-items-panel" role="tabpanel" aria-labelledby={`modern-rejection-items-tab-${activeResultTab}`}>{activeResultTab === 'analysis' ? extractionRunning || visibleExtractionStatus === 'running' ? <CheckRunningCard fileName={tenderDocument?.fileName} updates={extractionTask?.logs} title="条款解析进行中" message="正在提取无效投标、废标项和潜在风险。" description="解析完成后将在这里显示检查依据。" /> : visibleExtractionContent.trim() ? <div className="markdown-viewer"><MarkdownRenderer>{visibleExtractionContent}</MarkdownRenderer></div> : <div className="modern-rejection-empty"><strong>{visibleExtractionStatus === 'error' ? invalidBidAndRejectionItems.error || '解析失败' : '等待条款解析'}</strong><p>点击“开始解析”后可在这里查看结果。</p></div> : <MarkdownEditor className="rejection-custom-editor" value={customCheckItems} onChange={setCustomCheckItems} disabled={customCheckItemsDisabled} placeholder="输入自定义检查项，例如：\n- 关注资格证明材料有效期\n- 关注技术偏离表的关键参数响应" />}</div></main></div>
+          <header className="modern-rejection-page-head modern-rejection-results-head"><div><h2><BidMark kind="rejection" />无效与废标项</h2><p>从招标文件提取检查依据，并补充项目自己的检查口径。</p></div><div className="modern-rejection-result-tools">{extractionTask?.status === 'running' && <div className="modern-rejection-inline-progress"><TaskProgressSummary label="条款解析" percent={extractionTask.progress} status="active" /></div>}<button type="button" className="modern-rejection-head-action" onClick={() => void prepareInvalidBidAndRejectionItems(Boolean(visibleExtractionContent.trim()) || visibleExtractionStatus === 'error')} disabled={!tenderDocument || mutationDisabled}>{extractionRunning ? '解析中…' : visibleExtractionContent.trim() || visibleExtractionStatus === 'error' ? '重新解析' : '开始解析'}</button></div></header>
+          <div className="modern-rejection-items-workspace"><aside className="modern-rejection-items-context"><span>提取状态</span><strong className={`is-${visibleExtractionStatus}`}>{extractionStatusLabels[visibleExtractionStatus]}</strong><p>{resultSourceLabel}</p><div><span>检查依据</span><strong>{tenderDocument?.fileName || '尚未选择招标文件'}</strong></div><div><span>补充内容</span><strong>{customCheckItems.trim() ? '已填写自定义检查项' : '可选'}</strong></div></aside><main className="modern-rejection-items-main"><div className="modern-rejection-items-tabs" role="tablist" aria-label="条款内容" onKeyDown={handleTabListKeyDown}>{resultTabs.map((tab) => <button type="button" role="tab" key={tab.id} id={`modern-rejection-items-tab-${tab.id}`} aria-controls="modern-rejection-items-panel" aria-selected={activeResultTab === tab.id} tabIndex={activeResultTab === tab.id ? 0 : -1} className={activeResultTab === tab.id ? 'is-active' : ''} onClick={() => setActiveResultTab(tab.id)}>{tab.label}</button>)}</div><div className="modern-rejection-items-content" id="modern-rejection-items-panel" role="tabpanel" aria-labelledby={`modern-rejection-items-tab-${activeResultTab}`}>{activeResultTab === 'analysis' ? extractionRunning || visibleExtractionStatus === 'running' ? <CheckRunningCard fileName={tenderDocument?.fileName} updates={extractionTask?.logs} title="条款解析进行中" message="正在提取无效投标、废标项和潜在风险。" description="解析完成后将在这里显示检查依据。" /> : visibleExtractionContent.trim() ? <div className="markdown-viewer"><MarkdownPreview>{visibleExtractionContent}</MarkdownPreview></div> : <div className="modern-rejection-empty"><strong>{visibleExtractionStatus === 'error' ? invalidBidAndRejectionItems.error || '解析失败' : '等待条款解析'}</strong><p>点击“开始解析”后可在这里查看结果。</p></div> : <MarkdownEditor className="rejection-custom-editor" value={customCheckItems} onChange={setCustomCheckItems} disabled={customCheckItemsDisabled} placeholder="输入自定义检查项，例如：\n- 关注资格证明材料有效期\n- 关注技术偏离表的关键参数响应" />}</div></main></div>
         </div>}
         {step === 'results' && <div className="modern-rejection-results">
-          <header className="modern-rejection-page-head modern-rejection-results-head"><div><h2>检查结果</h2><p title={`${bidDocument?.fileName || '尚未选择投标文件'} · ${tenderDocument?.fileName || '缺少招标文件'}`}>{bidDocument?.sourceProjectName || bidDocument?.fileName || '尚未选择投标文件'} · {tenderDocument?.fileName || '缺少招标文件'}</p></div><div className="modern-rejection-result-tools">
+          <header className="modern-rejection-page-head modern-rejection-results-head"><div><h2><BidMark kind="rejection" />检查结果</h2><p title={`${bidDocument?.fileName || '尚未选择投标文件'} · ${tenderDocument?.fileName || '缺少招标文件'}`}>{bidDocument?.sourceProjectName || bidDocument?.fileName || '尚未选择投标文件'} · {tenderDocument?.fileName || '缺少招标文件'}</p></div><div className="modern-rejection-result-tools">
             {taskProgress ? <div className="modern-rejection-inline-progress">{taskProgress}</div> : lastTiming}
             <div className="modern-rejection-result-actions">{checkRunning ? checkControls : <>
               <button type="button" onClick={() => switchStep('documents')} disabled={mutationDisabled}>更换文件</button>
@@ -2344,9 +2357,9 @@ function RejectionCheckPage() {
 
             {activeDocument ? (
               <div className="markdown-viewer rejection-markdown-viewer">
-                <MarkdownRenderer>
+                <MarkdownPreview>
                   {activeDocument.content}
-                </MarkdownRenderer>
+                </MarkdownPreview>
               </div>
             ) : (
               <div className="markdown-empty-state rejection-empty-reader">
@@ -2410,9 +2423,9 @@ function RejectionCheckPage() {
             {activeResultTab === 'analysis' ? (
               visibleExtractionContent.trim() ? (
                 <div className="markdown-viewer rejection-markdown-viewer rejection-result-viewer">
-                  <MarkdownRenderer>
+                  <MarkdownPreview>
                     {visibleExtractionContent}
-                  </MarkdownRenderer>
+                  </MarkdownPreview>
                 </div>
               ) : (
                 <div className="markdown-empty-state rejection-empty-reader">

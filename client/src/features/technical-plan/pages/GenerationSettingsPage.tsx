@@ -1,3 +1,4 @@
+import { neutralText } from '../../../shared/utils/neutralText.mjs';
 import { knowledgeFolders } from '../services/knowledgeFolders';
 import BidderMaterialPicker from '../components/BidderMaterialPicker';
 import type { BidDocumentTool } from '../components/BidDocumentTools';
@@ -9,7 +10,7 @@ import EnterpriseUiProvider from '../../../shared/ui/EnterpriseUiProvider';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
-import { AppSwitch, MarkdownRenderer, useToast } from '../../../shared/ui';
+import { AppSwitch, MarkdownPreview, useToast } from '../../../shared/ui';
 import type { KnowledgeBaseIndex } from '../../knowledge-base/types';
 import type { ImageModelStatus } from '../../../shared/types';
 import type { BidExportTemplateRecord } from '../../../shared/types/exportFormat';
@@ -354,7 +355,7 @@ export default function GenerationSettingsPage({ chapters, openKnowledge, option
             onChange={(event) => setDraft((current) => ({ ...current, bidderCompanyId: event.target.value || undefined, bidderMaterials: undefined }))}>
             <option value="">{bidderCompaniesStatus === 'loading' ? '正在读取企业…' : '不引用企业资料（待填写）'}</option>
             {savedBidderMissing && <option value={draft.bidderCompanyId} disabled>{bidderCompaniesStatus === 'ready' ? '原企业已不可用，请重新选择' : '已保存企业，等待读取'}</option>}
-            {bidderCompanies.map((company) => <option key={company.companyId} value={company.companyId}>{company.companyName.replace(/易标|yibiao/gi, '投标工具')}</option>)}
+            {bidderCompanies.map((company) => <option key={company.companyId} value={company.companyId}>{neutralText(company.companyName)}</option>)}
           </select>
         </div>
       )}
@@ -401,7 +402,7 @@ export default function GenerationSettingsPage({ chapters, openKnowledge, option
         </button>
       </div>
     </div>
-    {originalPlanMarkdown && <DeferredDetails className="generation-original-preview" summary="预览原方案"><div className="markdown-viewer"><MarkdownRenderer allowRawHtml={false}>{originalPlanMarkdown}</MarkdownRenderer></div></DeferredDetails>}
+    {originalPlanMarkdown && <DeferredDetails className="generation-original-preview" summary="预览原方案"><div className="markdown-viewer"><MarkdownPreview>{originalPlanMarkdown}</MarkdownPreview></div></DeferredDetails>}
   </section>;
 
   if (getStoredUiAppearance() === 'modern') {

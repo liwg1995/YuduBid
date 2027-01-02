@@ -1,19 +1,20 @@
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import type { Components } from 'react-markdown';
+import type { Root } from 'mdast';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import remarkSafeHtmlTables from '../utils/remarkSafeHtmlTables';
 import { mermaidAppearance, mermaidRenderCandidates } from '../utils/mermaidSource.mjs';
 import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import useResolvedUiPalette from './useResolvedUiPalette';
+import useNearViewport from './useNearViewport';
 
-interface MarkdownRendererProps {
-  children: string;
+type MarkdownRendererProps = {
   components?: Components;
   allowRawHtml?: boolean;
   enableGfm?: boolean;
   enableMermaid?: boolean;
-}
+} & ({ children: string; parsedTree?: never } | { parsedTree: Root; children?: never });
 
 function markdownUrlTransform(value: string) {
   return value.startsWith('yibiao-asset://') ? value : defaultUrlTransform(value);
@@ -38,7 +39,7 @@ function openExternal(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-function stripIllustrationMarkers(markdown: string) {
+export function stripIllustrationMarkers(markdown: string) {
   return markdown.replace(/<!--\s*yibiao-illustration:[\w-]+\s*-->[ \t]*(?:\r?\n)?/gi, '');
 }
 
@@ -67,8 +68,26 @@ const defaultMarkdownComponents: Components = {
 };
 
 let mermaidRenderQueue: Promise<unknown> = Promise.resolve();
+// 只在当前窗口保留最近预览，切换阶段不用重新绘制。大图不进入缓存。
+const previewCache = new Map<string, string>();
+async function previewDiagram(code: string, dark: boolean) {
+  const key = (dark ? 'dark:' : 'light:') + code;
+  let url = previewCache.get(key);
+  if (!url) url = await window.yibiao!.previewMermaid(code, dark);
+  if (url.length <= 512_000) {
+    previewCache.delete(key);
+    previewCache.set(key, url);
+    if (previewCache.size > 16) previewCache.delete(previewCache.keys().next().value!);
+  }
+  const image = new Image();
+  image.alt = '文稿图表';
+  image.src = url;
+  await image.decode();
+  return image;
+}
 
 function MermaidBlock({ code }: { code: string }) {
+  const { ref, ready } = useNearViewport<HTMLElement>(true);
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState('');
@@ -78,23 +97,24 @@ function MermaidBlock({ code }: { code: string }) {
   const diagramPalette = appearance.theme ?? palette;
 
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     const container = containerRef.current;
-    const candidates = mermaidRenderCandidates(code);
-    if (!candidates.length) {
-      setStatus('error');
-      setErrorMessage('Mermaid 图代码为空');
-      return undefined;
-    }
     setStatus('loading');
     setErrorMessage('');
     container?.replaceChildren();
 
     const request = mermaidRenderQueue.then(async () => {
-      const { default: mermaid } = await import('mermaid');
       if (cancelled || !container?.isConnected) return;
       const colorScheme = getComputedStyle(container).colorScheme;
       const dark = colorScheme === 'dark' || (colorScheme !== 'light' && document.documentElement.dataset.uiTheme === 'dark');
+      if (window.yibiao?.previewMermaid) return previewDiagram(code, dark);
+
+      // 纯浏览器预览和仍在运行的旧版桌面窗口没有绘图桥接。
+      const candidates = mermaidRenderCandidates(code);
+      if (!candidates.length) throw new Error('Mermaid 图代码为空');
+      const { default: mermaid } = await import('mermaid');
+      if (cancelled || !container.isConnected) return;
       mermaid.initialize({
         startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict',
         htmlLabels: false, flowchart: { htmlLabels: false },
@@ -116,7 +136,8 @@ function MermaidBlock({ code }: { code: string }) {
     request
       .then(result => {
         if (cancelled || !container || !result) return;
-        container.innerHTML = result.svg;
+        if (result instanceof HTMLImageElement) container.replaceChildren(result);
+        else container.innerHTML = result.svg;
         setStatus('success');
       })
       .catch((error) => {
@@ -128,10 +149,10 @@ function MermaidBlock({ code }: { code: string }) {
       cancelled = true;
       if (container) container.innerHTML = '';
     };
-  }, [code, appearance, diagramPalette]);
+  }, [ready, code, appearance, diagramPalette]);
 
   return (
-    <figure className={`mermaid-preview-card is-${status}`}>
+    <figure ref={ref} className={`mermaid-preview-card is-${status}`}>
       {status === 'loading' && <span>正在渲染 Mermaid 图...</span>}
       {status === 'error' && <div className="mermaid-preview-error"><strong>Mermaid 图渲染失败</strong><small>{errorMessage}</small><details><summary>查看 Mermaid 源码</summary><pre>{code}</pre></details></div>}
       <div ref={containerRef} className="mermaid-preview-canvas" aria-hidden={status !== 'success'}
@@ -156,13 +177,17 @@ function mergeMarkdownComponents(components?: Components, enableMermaid = false)
   return { ...defaultMarkdownComponents, ...mermaidComponents, ...(components || {}) };
 }
 
-function MarkdownRenderer({ children, components, allowRawHtml = false, enableGfm = true, enableMermaid = true }: MarkdownRendererProps) {
-  const visibleMarkdown = stripIllustrationMarkers(children);
+function MarkdownRenderer({ children, components, allowRawHtml = false, enableGfm = true, enableMermaid = true, parsedTree }: MarkdownRendererProps) {
+  const visibleMarkdown = parsedTree ? '' : stripIllustrationMarkers(children);
   const resolvedComponents = useMemo(() => mergeMarkdownComponents(components, enableMermaid), [components, enableMermaid]);
 
   return (
     <ReactMarkdown
-      remarkPlugins={[...(enableGfm ? [remarkGfm] : []), ...(!allowRawHtml ? [remarkSafeHtmlTables] : [])]}
+      remarkPlugins={[
+        ...(enableGfm ? [remarkGfm] : []),
+        ...(parsedTree ? [() => () => parsedTree] : []),
+        ...(!allowRawHtml ? [remarkSafeHtmlTables] : []),
+      ]}
       rehypePlugins={allowRawHtml ? [rehypeRaw] : []}
       urlTransform={markdownUrlTransform}
       components={resolvedComponents}

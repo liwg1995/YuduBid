@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
-import { AppDialog, useToast } from '../../../shared/ui';
+import BidImageViewer from '../../../shared/ui/BidImageViewer';
+import { useToast } from '../../../shared/ui';
 
 export interface CredentialImageItemView {
   id: string;
@@ -38,7 +39,10 @@ function CredentialImageField({
   const gridId = useId();
   const [unreadable, setUnreadable] = useState<Set<string>>(() => new Set());
   useEffect(() => setExpanded(images.length > 0), [images.length]);
-  const [preview, setPreview] = useState<CredentialImageItemView | null>(null);
+  const [previewId, setPreviewId] = useState<string>();
+  const availableImages = images.filter(image => !unreadable.has(image.id));
+  const previewIndex = availableImages.findIndex(image => image.id === previewId);
+  const preview = availableImages[previewIndex];
 
   /** 接收文件选择器或拖拽得到的图片。 */
   const acceptFiles = (files: File[]) => {
@@ -89,7 +93,7 @@ function CredentialImageField({
         {images.map((image) => (
           <article className="credential-image-item" key={image.id}>
             <button type="button" className="credential-image-preview" disabled={unreadable.has(image.id)}
-              onClick={() => setPreview(image)} aria-label={'预览 ' + image.name}>
+              onClick={() => setPreviewId(image.id)} aria-label={'预览 ' + image.name}>
               {unreadable.has(image.id) ? <strong>图片无法预览</strong> : <>
                 <img src={image.url} alt={image.customName || image.name} onError={() => {
                   setUnreadable(current => new Set(current).add(image.id));
@@ -134,16 +138,12 @@ function CredentialImageField({
         }}
       />
 
-      <AppDialog
-        open={Boolean(preview)}
-        onOpenChange={(open) => !open && setPreview(null)}
-        kicker="原图预览"
-        title={preview?.customName || preview?.name || '资信图片'}
-        cardClassName="credential-image-preview-dialog"
-        actions={<button type="button" className="secondary-action" onClick={() => setPreview(null)}>关闭</button>}
-      >
-        {preview ? <img src={preview.url} alt={preview.customName || preview.name} /> : null}
-      </AppDialog>
+      {preview && <BidImageViewer
+        src={preview.url}
+        title={preview.customName || preview.name}
+        gallery={{ index: previewIndex, total: availableImages.length, onChange: index => setPreviewId(availableImages[index].id) }}
+        onClose={() => setPreviewId(undefined)}
+      />}
     </section>
   );
 }

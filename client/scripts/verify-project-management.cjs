@@ -99,6 +99,114 @@ function createMockApp(userDataDir) {
   return { getPath: () => userDataDir };
 }
 
+async function verifyProjectDirectory(app, configStore) {
+  const service = createProjectManagementService({ app, configStore, aiService: { chat: async () => '  ' } });
+  const first = service.createProject({ projectName: '一号园区' }).state.projectId;
+  const longText = '# 原有风险记录\n\n' + '保留已有内容'.repeat(10000);
+  const receipt = service.saveDraft({ projectId: first, changes: {
+    riskResult: longText, planningInput: { background: '整合停车场' }, reportingInput: { completedWork: '已签约' },
+    task: { status: 'running' }, latestPrompt: '不能由草稿覆盖', projectId: 'wrong',
+  } });
+  assert.equal(receipt.projectId, first);
+  assert.ok(!JSON.stringify(receipt).includes('原有风险记录'));
+  const second = service.createProject({ projectName: '二号园区' }).state.projectId;
+  assert.throws(() => service.saveDraft({ projectId: first, changes: { riskResult: '延迟写入' } }), /已切换/);
+  assert.throws(() => service.clear(first), /已切换/);
+  await assert.rejects(service.generateStage({ projectId: first, moduleId: 'risk' }), /已切换/);
+  assert.throws(() => service.generateStage({ projectId: second, moduleId: 'unknown' }), /有效的项目阶段/);
+  assert.throws(() => service.loadState('missing'), /不存在/);
+  assert.equal(service.loadState().riskResult, '');
+  const history = service.loadState(first);
+  assert.equal(history.riskResult, longText);
+  assert.equal(history.planningInput.background, '整合停车场');
+  assert.equal(history.reportingInput.completedWork, '已签约');
+  assert.equal(history.latestPrompt, '');
+  assert.ok(!history.task);
+  assert.equal(service.loadState().projectId, second);
+
+  const dir = getProjectManagementDir(app);
+  const file = path.join(dir, 'index.json');
+  const index = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  for (const project of index.projects) delete project.summary;
+  fs.writeFileSync(file, JSON.stringify(index), 'utf-8');
+  const migrated = await service.listProjectsForView();
+  assert.equal(migrated.projects.filter(p => p.hasContent).length, 2);
+  assert.deepEqual(migrated.projects.find(p => p.id === first).completedModules, ['risk']);
+  assert.ok(migrated.projects.every(p => !('state' in p)));
+  assert.ok(!fs.readFileSync(file, 'utf-8').includes('原有风险记录'));
+  const read = fs.readFileSync;
+  let opened = 0;
+  try {
+    fs.readFileSync = (target, ...args) => {
+      if (path.dirname(String(target)) === path.join(dir, 'projects')) opened++;
+      return read(target, ...args);
+    };
+    assert.deepEqual(await service.listProjectsForView(), migrated);
+    assert.equal(opened, 0, '再次列出项目不应读取正文文件');
+  } finally {
+    fs.readFileSync = read;
+  }
+  service.switchProject(first);
+  await assert.rejects(service.generateStage({ projectId: first, moduleId: 'risk' }), /未返回有效内容/);
+  assert.equal(service.loadState().riskResult, longText);
+  const third = service.createProject({ projectName: '三号园区' }).state.projectId;
+  const afterDelete = service.deleteProjects([third, first, first, 'missing']);
+  assert.equal(afterDelete.state.projectId, second);
+  assert.deepEqual(afterDelete.projects.projects.filter(p => p.hasContent).map(p => p.id), [second]);
+  assert.equal(service.clear(second).state.profile.projectName, '');
+  assert.ok(service.listProjects().projects.every(p => !p.hasContent));
+}
+
+async function verifyStorageFailures(app) {
+  const service = createProjectManagementService({ app, aiService: {} });
+  const first = service.createProject({ profile: { projectName: '原档案', projectGroup: '历史分组' } }).state;
+  service.saveDictionary('projectGroups', []);
+  service.saveDraft({ projectId: first.projectId, changes: { profile: { ...first.profile, clientName: '新客户' } } });
+  assert.deepEqual(service.readDictionaries().projectGroups, []);
+  assert.equal(service.loadState().profile.projectGroup, '历史分组');
+  const dir = getProjectManagementDir(app);
+  const index = path.join(dir, 'index.json');
+  const file = path.join(dir, 'projects', first.projectId + '.json');
+  const before = fs.readFileSync(file, 'utf-8');
+  const rename = fs.renameSync;
+  try {
+    fs.renameSync = (src, dest) => {
+      if (dest === file) throw new Error('模拟目标文件被占用');
+      return rename(src, dest);
+    };
+    assert.throws(() => service.saveDraft({ projectId: first.projectId, changes: { planningResult: '未成功写入' } }), /被占用/);
+    assert.equal(fs.readFileSync(file, 'utf-8'), before);
+  } finally { fs.renameSync = rename; }
+
+  const second = service.createProject({ projectName: '测试批量删除' }).state;
+  const third = service.createProject({ projectName: '保留未选中的项目' }).state;
+  const remove = fs.rmSync;
+  try {
+    fs.rmSync = (target, ...args) => {
+      if (target === file) throw new Error('模拟文件锁');
+      return remove(target, ...args);
+    };
+    assert.throws(() => service.deleteProjects([first.projectId, second.projectId]), /1 个项目未能删除/);
+  } finally { fs.rmSync = remove; }
+  const ids = service.listProjects().projects.map(p => p.id);
+  assert.ok(ids.includes(first.projectId) && !ids.includes(second.projectId) && ids.includes(third.projectId));
+  assert.equal(service.loadState(first.projectId).profile.clientName, '新客户');
+  fs.rmSync(index);
+  assert.ok((await service.listProjectsForView()).projects.some(p => p.name === '原档案'));
+  assert.equal(fs.readFileSync(file, 'utf-8'), before);
+  const truncated = '{"profile":{"projectName":"截断内容"';
+  fs.writeFileSync(file, truncated, 'utf-8');
+  assert.throws(() => service.switchProject(first.projectId), /无法读取/);
+  assert.equal(fs.readFileSync(file, 'utf-8'), truncated);
+  assert.equal(service.loadState(third.projectId).profile.projectName, '保留未选中的项目');
+  fs.writeFileSync(file, '{}', 'utf-8');
+  assert.throws(() => service.loadState(first.projectId), /不完整/);
+  fs.writeFileSync(file, JSON.stringify({ riskResult: '早期的风险清单' }), 'utf-8');
+  assert.equal(service.loadState(first.projectId).riskResult, '早期的风险清单');
+  fs.writeFileSync(file, JSON.stringify({ planningInput: { background: '上次输入的材料' } }), 'utf-8');
+  assert.equal(service.loadState(first.projectId).planningInput.background, '上次输入的材料');
+}
+
 async function main() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-project-management-'));
   const userDataDir = path.join(tempRoot, '用户数据');
@@ -120,6 +228,8 @@ async function main() {
   const service = createProjectManagementService({ app, aiService, configStore });
 
   try {
+    await verifyProjectDirectory(createMockApp(path.join(tempRoot, '项目摘要与草稿')), configStore);
+    await verifyStorageFailures(createMockApp(path.join(tempRoot, '写入失败与索引恢复')));
     const normalizedProfile = normalizeProfile({
       projectName: '  状态模型验证  ',
       projectType: '',

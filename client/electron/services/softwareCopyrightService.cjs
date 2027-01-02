@@ -36,17 +36,13 @@ const {
 const {
   DEFAULT_CLEAN_OPTIONS,
   LINES_PER_PAGE,
-  buildCodeMaterial,
   normalizeCleanOptions,
-  readSourceFile,
 } = require('./softwareCopyrightCodePipeline.cjs');
 const { createSoftwareCopyrightDraftHistory } = require('./softwareCopyrightDraftHistory.cjs');
 const { createSoftwareCopyrightCaseStore } = require('./softwareCopyrightCaseStore.cjs');
 const { detectProjectTechnologies } = require('./softwareProjectTechnologyDetector.cjs');
 
-const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.scss', '.less', '.html', '.htm', '.xml', '.vue', '.svelte', '.astro', '.py', '.java', '.kt', '.kts', '.go', '.rs', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.swift', '.m', '.mm', '.php', '.rb', '.dart', '.lua', '.scala', '.sql', '.sh']);
-const SKIP_DIRS = new Set(['.git', '.hg', '.svn', '.idea', '.vscode', 'node_modules', 'dist', 'build', 'release', 'coverage', 'archive', '软件著作权申请资料']);
-const SKIP_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'tsconfig.tsbuildinfo']);
+const { categoryPriority, prepareCodeMaterial, scanProject } = require('./softwareCopyrightSource.cjs');
 const SPLIT_PAGES = 60;
 const CORE_CODE_CATEGORIES = ['入口', '路由', '页面', '业务服务', '状态数据', '组件', '通用能力'];
 const CATEGORY_SELECTION_WEIGHT = {
@@ -376,11 +372,6 @@ function sanitizeFilename(value, fallback = '软著资料') {
     .slice(0, 120) || fallback;
 }
 
-function readText(filePath, limit) {
-  const { text } = readSourceFile(filePath);
-  return limit ? text.slice(0, limit) : text;
-}
-
 function writeJson(filePath, data) {
   ensureDir(path.dirname(filePath));
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
@@ -417,54 +408,6 @@ function normalizeVersion(value) {
   return /^v/i.test(raw) ? raw.toUpperCase().replace(/^V/, 'V') : `V${raw}`;
 }
 
-function rel(filePath, root) {
-  return path.relative(root, filePath).split(path.sep).join('/');
-}
-
-function isSkipped(filePath) {
-  const parts = filePath.split(path.sep);
-  if (parts.some((part) => SKIP_DIRS.has(part))) return true;
-  const name = path.basename(filePath);
-  if (SKIP_FILES.has(name)) return true;
-  if (name.endsWith('.map') || name.endsWith('.min.js') || name.endsWith('.min.css')) return true;
-  return false;
-}
-
-function walkFiles(root, results = []) {
-  const entries = fs.readdirSync(root, { withFileTypes: true });
-  for (const entry of entries) {
-    const filePath = path.join(root, entry.name);
-    if (isSkipped(filePath)) continue;
-    if (entry.isDirectory()) {
-      walkFiles(filePath, results);
-    } else if (entry.isFile() && CODE_EXTS.has(path.extname(entry.name).toLowerCase())) {
-      const stat = fs.statSync(filePath);
-      if (stat.size > 900_000 || stat.size <= 0) continue;
-      results.push({ filePath, size: stat.size });
-    }
-  }
-  return results;
-}
-
-function classifyFile(relativePath) {
-  const r = relativePath.toLowerCase();
-  const name = path.basename(r);
-  if (['main.ts', 'main.tsx', 'main.js', 'main.jsx', 'app.tsx', 'app.vue', 'index.tsx', 'index.jsx'].includes(name)) return '入口';
-  if (r.includes('/router') || r.includes('/routes') || name.includes('router') || name.includes('route')) return '路由';
-  if (r.includes('/pages/') || r.includes('/views/') || r.includes('/screens/') || r.includes('/app/')) return '页面';
-  if (r.includes('/services/') || r.includes('/api/') || r.includes('/ipc/') || r.includes('/handlers/') || r.includes('/controllers/') || r.includes('/middleware/') || r.includes('/models/') || r.includes('/repositories/')) return '业务服务';
-  if (r.includes('/components/')) return '组件';
-  if (r.includes('/store') || r.includes('/stores') || r.includes('/redux')) return '状态数据';
-  if (r.includes('/utils/') || r.includes('/shared/') || r.includes('/hooks/')) return '通用能力';
-  if (['.css', '.scss', '.less'].includes(path.extname(r))) return '样式';
-  return '源码';
-}
-
-function categoryPriority(category) {
-  const index = ['入口', '路由', '页面', '业务服务', '状态数据', '组件', '通用能力', '源码', '样式'].indexOf(category);
-  return index >= 0 ? index : 99;
-}
-
 function scoreCodeCandidate(item, index = 0) {
   const normalizedPath = String(item.path || '').toLowerCase();
   const fileName = path.basename(normalizedPath);
@@ -499,49 +442,6 @@ function pickRepresentativeCodeFile(items) {
   return items.find((item) => item.line_count >= 20 && item.line_count <= 520)
     || items.find((item) => item.line_count <= 900)
     || [...items].sort((a, b) => a.line_count - b.line_count || b.selection_score - a.selection_score)[0];
-}
-
-function analyzeProject(projectDir) {
-  const files = walkFiles(projectDir).map((item) => {
-    const relativePath = rel(item.filePath, projectDir);
-    const text = readText(item.filePath, 400_000);
-    const lineCount = text.split(/\r?\n/).length;
-    const category = classifyFile(relativePath);
-    return {
-      path: relativePath,
-      file_path: item.filePath,
-      extension: path.extname(item.filePath).toLowerCase(),
-      size: item.size,
-      line_count: lineCount,
-      category,
-    };
-  });
-
-  files.sort((a, b) => categoryPriority(a.category) - categoryPriority(b.category) || b.line_count - a.line_count);
-  const technology = detectProjectTechnologies(projectDir, files);
-  const packageJson = technology.packageJson;
-  const lineCount = files.reduce((sum, item) => sum + item.line_count, 0);
-  const languages = Array.from(new Set(files.map((item) => item.extension.replace('.', '')).filter(Boolean))).slice(0, 8);
-
-  return {
-    projectRoot: projectDir,
-    projectName: path.basename(projectDir),
-    packageName: packageJson.name || '',
-    packageVersion: packageJson.version || '',
-    scripts: packageJson.scripts || {},
-    frameworks: technology.frameworks,
-    languages,
-    fileCount: files.length,
-    lineCount,
-    candidates: files.map(({ file_path, ...item }) => item),
-    readmeExcerpt: readReadme(projectDir),
-  };
-}
-
-function readReadme(projectDir) {
-  const readme = ['README.md', 'README.zh.md', 'readme.md'].map((name) => path.join(projectDir, name)).find((candidate) => fs.existsSync(candidate));
-  if (!readme) return '';
-  return readText(readme, 5000).split(/\r?\n/).slice(0, 80).join('\n');
 }
 
 function createInitialFieldsFromAnalysis(analysis, currentFields = {}) {
@@ -618,8 +518,7 @@ function selectCodeFiles(analysis, excludedPaths = [], includedPaths = []) {
   return selected.length ? selected : candidates.slice(0, 20);
 }
 
-function createCodeMaterial(projectDir, selectedFiles, fields, draftDir) {
-  const material = buildCodeMaterial(projectDir, selectedFiles, fields, fields.codeClean);
+function writeCodeMaterial(projectDir, material, fields, draftDir) {
   const { pages, files, audit, cleanOptions, totalLines, truncated } = material;
 
   const softwareName = fields.softwareName || '软件';
@@ -687,7 +586,7 @@ function createCodeMaterial(projectDir, selectedFiles, fields, draftDir) {
   return { manifest, outputs };
 }
 
-async function generateBusinessContext(aiService, analysis, fields) {
+async function generateBusinessContext(aiService, analysis, fields, useTemplate) {
   const fallback = {
     product_positioning: `${fields.softwareName || analysis.projectName}是一套面向实际业务场景的软件系统。`,
     industry: fields.industry || '通用软件',
@@ -700,6 +599,7 @@ async function generateBusinessContext(aiService, analysis, fields) {
     manual_modules: [],
   };
 
+  if (!aiService) return useTemplate('业务理解', fallback);
   try {
     const result = await aiService.requestJson({
       logTitle: '软著-业务理解',
@@ -709,10 +609,13 @@ async function generateBusinessContext(aiService, analysis, fields) {
       messages: buildBusinessContextMessages({ analysis, fields }),
       failureMessage: '软著业务理解 JSON 生成失败',
     });
-    return { ...fallback, ...result };
+    if (result && typeof result === 'object' && !Array.isArray(result) && Object.keys(result).length) {
+      return { ...fallback, ...result };
+    }
   } catch {
-    return fallback;
+    // 模型不可用时沿用首份草稿的离线能力；重试时由调用方保护已有草稿。
   }
+  return useTemplate('业务理解', fallback);
 }
 
 function asArrayText(value, fallback = []) {
@@ -790,7 +693,8 @@ function backfillGeneratedFieldsFromDrafts(state) {
   const applicationPath = state.drafts?.application || path.join(state.draftDir, '申请表信息.md');
   if (fs.existsSync(applicationPath)) {
     const application = fs.readFileSync(applicationPath, 'utf-8');
-    const extract = (label) => application.match(new RegExp(`^➤${label}：(.*)$`, 'mu'))?.[1]?.trim() || '';
+    const records = applicationRecords(application);
+    const extract = (label) => records.find(row => row.startsWith(`➤${label}：`))?.slice(label.length + 2).trim() || '';
     if (!fields.mainFunctions) fields.mainFunctions = normalizeGeneratedField(extract('软件的主要功能'), 200);
     if (!fields.technicalFeatures) fields.technicalFeatures = normalizeGeneratedField(extract('软件的技术特点'), 100);
   }
@@ -813,7 +717,7 @@ function backfillGeneratedFieldsFromDrafts(state) {
 
 function backfillAnalysisTechnologies(state) {
   const projectDir = state?.project?.path || state?.analysis?.projectRoot;
-  if (!projectDir || !fs.existsSync(projectDir) || state?.analysis?.frameworks?.length) return { state, changed: false };
+  if (!projectDir || !fs.existsSync(projectDir) || state?.analysis?.technologiesScanned || state?.analysis?.frameworks?.length) return { state, changed: false };
   const technology = detectProjectTechnologies(projectDir, state.analysis?.candidates || []);
   if (!technology.frameworks.length) return { state, changed: false };
   return {
@@ -863,6 +767,12 @@ function createApplicationMarkdown(fields, business, manifest) {
     '',
   ];
   return lines.join('\n');
+}
+
+// Only a new field marker ends a value. The registration form accepts paragraphs.
+function applicationRecords(markdown) {
+  return String(markdown || '').split(/\r?\n(?=➤)/)
+    .filter(row => row.startsWith('➤')).map(row => row.trimEnd());
 }
 
 function syncApplicationCodeStats(markdown, fields, manifest) {
@@ -939,9 +849,9 @@ function manualModulesFromBusiness(business, analysis) {
     }));
 }
 
-async function createManualMarkdown(aiService, analysis, fields, business) {
+async function createManualMarkdown(aiService, analysis, fields, business, useTemplate) {
   const modules = manualModulesFromBusiness(business, analysis);
-  const fallback = buildManualMarkdown(fields, business, modules);
+  if (!aiService) return useTemplate('操作手册', buildManualMarkdown(fields, business, modules));
   try {
     const text = await aiService.chat({
       logTitle: '软著-操作手册',
@@ -949,10 +859,11 @@ async function createManualMarkdown(aiService, analysis, fields, business) {
       timeout_ms: 300000,
       messages: buildManualMarkdownMessages({ fields, business, modules }),
     });
-    return text && text.includes('截图预留') ? text : fallback;
+    if (typeof text === 'string' && text.includes('截图预留')) return text;
   } catch {
-    return fallback;
+    // 模板内容必须标明来源，不能无提示地覆盖已核对的手册。
   }
+  return useTemplate('操作手册', buildManualMarkdown(fields, business, modules));
 }
 
 function buildManualMarkdown(fields, business, modules) {
@@ -1754,6 +1665,21 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
   const subscribers = new Set();
   let activeTask = null;
 
+  // An open directory dialog or an outstanding worker may outlive the
+  // original case. Never apply the result to a different or newer workspace.
+  function guardWorkspace(state) {
+    if (activeTask?.status === 'running') throw new Error('当前有软著任务正在运行，请稍后再试');
+    const caseId = caseStore.ensureMigrated(state).activeCaseId;
+    const revision = () => fs.statSync(statePath, { bigint: true, throwIfNoEntry: false })?.mtimeNs;
+    const startedAt = revision();
+    return () => {
+      if (caseId !== caseStore.ensureMigrated(state).activeCaseId
+        || startedAt !== revision() || activeTask?.status === 'running') {
+        throw new Error('项目已变更，请重新操作');
+      }
+    };
+  }
+
   function loadState() {
     ensureDir(rootDir);
     const migration = migrateSoftwareCopyrightState(readJson(statePath, null), { hasActiveTask: activeTask?.status === 'running' });
@@ -1822,7 +1748,11 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
           available: true,
           project: codeGenerationMaterials.project,
           confirmedAt: codeGenerationMaterials.confirmedAt,
-          summary: codeGenerationMaterials.summary,
+          summary: {
+            selectedCount: codeGenerationMaterials.summary.selectedCount,
+            selectedLineCount: codeGenerationMaterials.summary.selectedLineCount,
+            estimatedPages: codeGenerationMaterials.summary.estimatedPages,
+          },
         }
         : {
           available: false,
@@ -1833,8 +1763,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     };
   }
 
-  function saveState(partial) {
-    const previous = loadState();
+  function saveState(partial, previous = loadState()) {
     const next = {
       ...previous,
       ...partial,
@@ -1842,6 +1771,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       options: { ...previous.options, ...(partial.options || {}) },
       updated_at: now(),
     };
+    if (next.step === 'result' && !next.outputDir && !next.draftConfirmed) next.step = next.draftDir ? 'draft' : 'setup';
     writeJson(statePath, next);
     caseStore.touch(next);
     return next;
@@ -1923,6 +1853,25 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     return normalizedFilePath;
   }
 
+  function syncRegistrationFields(state, fields) {
+    if (!state.drafts?.application || !fs.existsSync(state.drafts.application)) return;
+    const file = getDraftPath(state, 'application');
+    const original = fs.readFileSync(file, 'utf-8');
+    // Update whole records so an edited continuation cannot be overwritten.
+    const entries = values => applicationRecords(createApplicationMarkdown(values, {}, {}));
+    const before = entries(state.fields);
+    const after = entries(fields);
+    const replacements = new Map(before.map((old, index) => [old, after[index]]));
+    const result = original.split(/(\r?\n)(?=➤)/).map(row => {
+      const next = replacements.get(row.trimEnd());
+      return next === undefined || next === row.trimEnd() ? row : next + row.slice(row.trimEnd().length);
+    }).join('');
+    if (result !== original) {
+      draftHistory.capture(state, 'application', original, '同步登记信息前');
+      fs.writeFileSync(file, result, 'utf-8');
+    }
+  }
+
   function createConfirmedSnapshot(state) {
     const snapshotId = `${new Date().toISOString().replace(/\D/g, '').slice(0, 17)}-${crypto.randomUUID()}`;
     const snapshotDir = path.join(state.outputRoot || rootDir, '确认快照', snapshotId);
@@ -1994,18 +1943,32 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     return readJson(snapshot.stateFile, null);
   }
 
-  function listExportBatches(state = loadState()) {
-    return (state.exportBatches || []).map((batch) => {
+  async function verifyBatches(batches) {
+    const results = [];
+    for (const batch of batches) {
       let status = 'pass';
       for (const item of batch.files || []) {
-        if (!fs.existsSync(item.path)) {
+        try {
+          const hash = crypto.createHash('sha256');
+          for await (const chunk of fs.createReadStream(item.path)) hash.update(chunk);
+          if (hash.digest('hex') !== item.sha256) status = 'changed';
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
           status = 'missing';
           break;
         }
-        if (sha256File(item.path) !== item.sha256) status = 'changed';
       }
-      return { ...batch, status };
-    });
+      results.push({ ...batch, status });
+    }
+    return results;
+  }
+
+  // Submission readiness only depends on its own confirmation. Historical
+  // delivery packages are checked on demand, never on every stage change.
+  function verifyLatest(state) {
+    const id = state.confirmedSnapshot?.id;
+    const batch = id && state.exportBatches?.find(item => item.snapshotId === id);
+    return verifyBatches(batch ? [batch] : []);
   }
 
   function validateDraftCompleteness(state = loadState()) {
@@ -2121,12 +2084,13 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     }
 
     const applicationContent = draftContents.application || '';
+    const records = new Set(applicationRecords(applicationContent));
     const manualContent = draftContents.manual || '';
     const identityValues = [fields.softwareName, fields.version, fields.copyrightOwner, fields.developmentCompletedDate].map((value) => String(value || '').trim());
     const identityLabels = ['软件全称', '版本号', '著作权人', '开发完成日期'];
     const identityReady = identityValues.every(Boolean);
     const applicationIdentityMatches = identityReady && Boolean(applicationContent)
-      && identityValues.every((value, index) => applicationContent.includes(`➤${identityLabels[index]}：${value}`));
+      && identityValues.every((value, index) => records.has(`➤${identityLabels[index]}：${value}`));
     recordConsistency({
       id: 'application-identity',
       label: '申请表登记信息',
@@ -2167,7 +2131,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     const pageCount = Number(fields.pageCount);
     const manifestPageCount = Number(manifest?.total_pages);
     const pageCountReady = Number.isFinite(pageCount) && pageCount > 0 && Number.isFinite(manifestPageCount) && manifestPageCount > 0 && Boolean(applicationContent);
-    const pageCountMatches = pageCountReady && pageCount === manifestPageCount && applicationContent.includes(`➤页数：${pageCount}`);
+    const pageCountMatches = pageCountReady && pageCount === manifestPageCount && records.has(`➤页数：${pageCount}`);
     recordConsistency({
       id: 'page-count',
       label: '代码材料页数',
@@ -2180,7 +2144,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
 
     const sourceLineCount = Number(fields.sourceLineCount);
     const sourceLineReady = Number.isFinite(sourceLineCount) && sourceLineCount > 0 && Boolean(applicationContent);
-    const sourceLineMatches = sourceLineReady && applicationContent.includes(`➤源程序量：${sourceLineCount}`);
+    const sourceLineMatches = sourceLineReady && records.has(`➤源程序量：${sourceLineCount}`);
     recordConsistency({
       id: 'source-line-count',
       label: '源程序量',
@@ -2203,12 +2167,21 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     const state = loadState();
     const sourceMode = payload.sourceMode || state.options.sourceMode || 'project';
     const codeGenerationMaterials = sourceMode === 'code-generation' ? codeGenerationService?.getConfirmedMaterials?.() : null;
-    const projectDir = codeGenerationMaterials?.project?.path || state.project?.path;
+    const projectDir = sourceMode === 'code-generation' ? codeGenerationMaterials?.project?.path : state.project?.path;
     if (!projectDir || !fs.existsSync(projectDir)) {
-      throw new Error(sourceMode === 'code-generation' ? '请先在源码准备中确认当前项目的源码材料' : '请先选择有效的源码目录');
+      throw new Error(sourceMode === 'code-generation' ? '请返回“项目源码”，在“筛选与排序”中应用文件范围' : '请先选择有效的源码目录');
     }
-    const outRoot = ensureDir(path.join(rootDir, 'outputs', new Date().toISOString().replace(/[:.]/g, '-')));
-    const draftDir = ensureDir(path.join(outRoot, '草稿'));
+    const templateOnly = payload.useLocalTemplate === true;
+    const templateParts = [];
+    function useTemplate(name, value) {
+      if (!templateOnly && state.draftDir) {
+        const error = new Error(`模型未返回有效的${name}，已保留原草稿。请检查模型后重试。`);
+        error.canUseTemplate = true;
+        throw error;
+      }
+      templateParts.push(name);
+      return value;
+    }
     const logs = [];
     const push = (message, progress, extra = {}) => {
       logs.push(message);
@@ -2216,31 +2189,13 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     };
 
     push('正在分析项目源码', 8);
-    const analysis = codeGenerationMaterials?.analysis || analyzeProject(projectDir);
+    const analysis = codeGenerationMaterials?.analysis || await scanProject(projectDir);
     let fields = createInitialFieldsFromAnalysis(analysis, { ...state.fields, ...(payload.fields || {}) });
-    saveState({
-      analysis,
-      fields,
-      step: 'generating',
-      drafts: {},
-      draftConfirmed: false,
-      draftConfirmedAt: '',
-      confirmedSnapshot: null,
-      draftDir,
-      outputRoot: outRoot,
-      outputDir: '',
-      outputs: [],
-      draftMeta: null,
-    });
-
+    // Publish the replacement only once all draft files have been written.
+    // A failed retry leaves the previous draft and its confirmation available.
     push('正在生成业务理解', 22);
-    const business = await generateBusinessContext(aiService, analysis, fields);
+    const business = await generateBusinessContext(templateOnly ? null : aiService, analysis, fields, useTemplate);
     fields = enrichFieldsFromBusiness(fields, business, analysis);
-    saveState({ fields, generatedFieldsSourceDraftDir: draftDir });
-    writeJson(path.join(draftDir, '业务理解.json'), business);
-    const businessMarkdown = createBusinessMarkdown(business);
-    fs.writeFileSync(path.join(draftDir, '业务理解.md'), normalizeDraftContent('business', businessMarkdown), 'utf-8');
-
     push('正在抽取真实源码材料', 40);
     const codeExcludedPaths = normalizePathList(payload.codeExcludedPaths || state.options.codeExcludedPaths);
     const codeIncludedPaths = normalizePathList(payload.codeIncludedPaths || state.options.codeIncludedPaths);
@@ -2248,24 +2203,39 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       ? codeGenerationMaterials.selectedFiles.filter((item) => !codeExcludedPaths.includes(item.path))
       : selectCodeFiles(analysis, codeExcludedPaths, codeIncludedPaths);
     const codeClean = normalizeCleanOptions(payload.codeClean || state.options.codeClean);
-    const { manifest, outputs: codeMarkdownFiles } = createCodeMaterial(projectDir, selectedFiles, { ...fields, codeExcludedPaths, codeIncludedPaths, codeClean }, draftDir);
-    const nextFields = { ...fields, sourceLineCount: fields.sourceLineCount || String(analysis.lineCount), pageCount: String(manifest.total_pages) };
-
-    push('正在整理申请表信息草稿', 55);
-    const applicationMarkdown = createApplicationMarkdown(nextFields, business, manifest);
-    fs.writeFileSync(path.join(draftDir, '申请表信息.md'), applicationMarkdown, 'utf-8');
+    const material = await prepareCodeMaterial(projectDir, selectedFiles, fields, codeClean);
+    if (!material.pages.length) throw new Error('没有可用的源码行，请检查文件范围或清洗设置');
+    const nextFields = { ...fields, sourceLineCount: fields.sourceLineCount || String(analysis.lineCount), pageCount: String(material.pages.length) };
 
     push('正在生成操作手册草稿', 70);
-    const manualMarkdown = await createManualMarkdown(aiService, analysis, nextFields, business);
+    const manualMarkdown = await createManualMarkdown(templateOnly ? null : aiService, analysis, nextFields, business, useTemplate);
+    const notice = templateParts.length ? `${templateParts.join('、')}使用本地模板，请按软件实际功能核实内容。` : '';
+    if (notice) logs.push(notice);
+
+    // Only start a new output directory after all model and extraction work succeeds.
+    push('正在整理申请表和草稿文件', 88);
+    const outRoot = ensureDir(path.join(rootDir, 'outputs', new Date().toISOString().replace(/[:.]/g, '-')));
+    const draftDir = ensureDir(path.join(outRoot, '草稿'));
+    writeJson(path.join(draftDir, '业务理解.json'), business);
+    const businessMarkdown = createBusinessMarkdown(business);
+    fs.writeFileSync(path.join(draftDir, '业务理解.md'), normalizeDraftContent('business', businessMarkdown), 'utf-8');
+
+    const { manifest, outputs: codeMarkdownFiles } = writeCodeMaterial(projectDir, material, { ...fields, codeExcludedPaths, codeIncludedPaths }, draftDir);
+    const applicationMarkdown = createApplicationMarkdown(nextFields, business, manifest);
+    fs.writeFileSync(path.join(draftDir, '申请表信息.md'), applicationMarkdown, 'utf-8');
     fs.writeFileSync(path.join(draftDir, '操作手册.md'), manualMarkdown, 'utf-8');
     writeJson(path.join(draftDir, '操作手册自检记录.json'), {
       rounds: [
         { name: '章节完整性检查', result: '已生成相关文档、说明、功能特点、系统要求、核心功能、常见问题和术语表。' },
-        { name: '真实性检查', result: '核心模块来自项目分析和模型业务理解，代码材料来自真实源码。' },
+        { name: '真实性检查', result: notice || '核心模块来自项目分析和模型业务理解，代码材料来自真实源码。' },
         { name: '表达检查', result: '已尽量避免技术实现细节和营销套话。' },
       ],
     });
-    fs.writeFileSync(path.join(draftDir, '操作手册自检记录.md'), '# 操作手册自检记录\n\n- 已检查章节完整性。\n- 已检查项目证据和功能表述。\n- 已检查技术化表达和套话。\n', 'utf-8');
+    fs.writeFileSync(path.join(draftDir, '操作手册自检记录.md'), [
+      '# 操作手册自检记录', '',
+      ...(notice ? [`> ${notice}`, ''] : []),
+      '- 已检查章节完整性。', '- 请对照实际软件核实项目证据和功能表述。', '- 请复核技术化表达和套话。', '',
+    ].join('\n'), 'utf-8');
 
     const drafts = {
       business: path.join(draftDir, '业务理解.md'),
@@ -2277,13 +2247,17 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     codeMarkdownFiles.forEach((filePath, index) => {
       drafts[`code${index + 1}`] = filePath;
     });
-    updateTask({ status: 'success', progress: 100, logs: [...logs, '软著草稿生成完成，请检查确认后导出正式资料'] }, {
+    updateTask({ status: 'success', progress: 100, notice, logs: [...logs, '软著草稿生成完成，请检查确认后导出正式资料'] }, {
       step: 'draft',
       analysis,
       project: codeGenerationMaterials?.project || state.project,
       fields: nextFields,
-      options: { codeClean },
+      options: { sourceMode, codeClean, codeExcludedPaths, codeIncludedPaths },
+      codeMaterialOutdated: false,
       drafts,
+      generatedFieldsSourceDraftDir: draftDir,
+      manualPlaceholders: Array.from(new Set(extractScreenshotPlaceholders(manualMarkdown))),
+      manualAssetReview: initialState.manualAssetReview,
       draftConfirmed: false,
       draftConfirmedAt: '',
       confirmedSnapshot: null,
@@ -2332,7 +2306,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     if (exportItems.application) {
       const applicationMarkdown = fs.readFileSync(applicationPath, 'utf-8');
       const applicationTxtPath = path.join(finalDir, '申请表信息.txt');
-      fs.writeFileSync(applicationTxtPath, applicationMarkdown.split(/\r?\n/).filter((line) => line.startsWith('➤')).join('\n') + '\n', 'utf-8');
+      fs.writeFileSync(applicationTxtPath, applicationRecords(applicationMarkdown).join('\n') + '\n', 'utf-8');
       finalOutputs.push(applicationTxtPath);
     }
 
@@ -2494,7 +2468,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
   return {
     subscribe,
     loadState,
-    getSubmissionReview() {
+    async getSubmissionReview() {
       const state = loadState();
       const guideDir = path.join(state.outputRoot || rootDir, '申报辅助');
       const latestGuide = fs.existsSync(guideDir)
@@ -2506,7 +2480,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
           })
           .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))[0] || null
         : null;
-      return { ...buildSubmissionReview(state, listExportBatches(state)), latestGuide };
+      return { ...buildSubmissionReview(state, await verifyLatest(state)), latestGuide };
     },
     saveManualReview(payload = {}) {
       const state = loadState();
@@ -2527,9 +2501,11 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       emit(next);
       return next.manualReview;
     },
-    generateSubmissionGuide() {
+    async generateSubmissionGuide() {
       const state = loadState();
-      const review = buildSubmissionReview(state, listExportBatches(state));
+      const check = guardWorkspace(state);
+      const review = buildSubmissionReview(state, await verifyLatest(state));
+      check();
       const guideDir = ensureDir(path.join(state.outputRoot || rootDir, '申报辅助'));
       const softwareName = sanitizeFilename(state.fields?.softwareName || '软件著作权');
       const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17);
@@ -2547,7 +2523,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       return caseStore.list(loadState(), includeArchived);
     },
     listExportBatches() {
-      return listExportBatches();
+      return verifyBatches(loadState().exportBatches || []);
     },
     async openExportBatch(id) {
       const batch = (loadState().exportBatches || []).find((item) => item.id === id);
@@ -2555,34 +2531,39 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       await shell.openPath(batch.directory);
       return { success: true, path: batch.directory };
     },
-    createCase(payload = {}) {
+    async createCase(payload = {}) {
       const state = loadState();
       if (activeTask?.status === 'running' || state.task?.status === 'running') throw new Error('当前有软著任务正在运行，暂时不能新建项目');
-      caseStore.create(state, initialState, payload.name);
+      const fields = {
+        ...initialFields,
+        softwareName: String(payload.softwareName || '').trim(),
+        version: String(payload.version || '').trim() || initialFields.version,
+      };
+      await caseStore.create(state, { ...initialState, fields }, payload.name);
       const next = loadState();
       emit(next);
       return { state: next, cases: caseStore.list(next) };
     },
-    switchCase(id) {
+    async switchCase(id) {
       const state = loadState();
       if (activeTask?.status === 'running' || state.task?.status === 'running') throw new Error('当前有软著任务正在运行，暂时不能切换项目');
-      caseStore.switchTo(state, id);
+      await caseStore.switchTo(state, id);
       const next = loadState();
       emit(next);
       return { state: next, cases: caseStore.list(next) };
     },
-    duplicateCase(payload = {}) {
+    async duplicateCase(payload = {}) {
       const state = loadState();
       if (activeTask?.status === 'running' || state.task?.status === 'running') throw new Error('当前有软著任务正在运行，暂时不能复制项目');
-      caseStore.duplicate(state, payload.id, payload.name);
+      await caseStore.duplicate(state, payload.id, payload.name);
       const next = loadState();
       emit(next);
       return { state: next, cases: caseStore.list(next) };
     },
-    deleteCase(id) {
+    async deleteCase(id) {
       const state = loadState();
       if (activeTask?.status === 'running' || state.task?.status === 'running') throw new Error('当前有软著任务正在运行，暂时不能删除项目');
-      const item = caseStore.remove(state, initialState, id);
+      const item = await caseStore.remove(state, initialState, id);
       const next = loadState();
       emit(next);
       return { item, state: next, cases: caseStore.list(next) };
@@ -2599,17 +2580,30 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       return { item, cases: caseStore.list(state) };
     },
     async selectProject() {
+      const current = loadState();
+      const check = guardWorkspace(current);
       const result = await dialog.showOpenDialog({ properties: ['openDirectory'], title: '选择需要生成软著资料的项目目录' });
       if (result.canceled || !result.filePaths?.[0]) {
         return { success: false, message: '已取消选择', state: loadState() };
       }
       const projectDir = result.filePaths[0];
-      const analysis = analyzeProject(projectDir);
+      const analysis = await scanProject(projectDir);
+      check();
+      if (!analysis.fileCount) throw new Error('未找到可用源码，请选择包含项目源文件的目录');
       const state = saveState({
         step: 'setup',
         project: { path: projectDir, name: path.basename(projectDir) },
         analysis,
-        fields: createInitialFieldsFromAnalysis(analysis, loadState().fields),
+        fields: createInitialFieldsFromAnalysis(analysis, {
+          ...current.fields,
+          programmingLanguage: current.fields.programmingLanguage === current.analysis?.languages?.join('、') ? '' : current.fields.programmingLanguage,
+          sourceLineCount: '',
+          pageCount: '',
+        }),
+        options: { sourceMode: 'project', codeExcludedPaths: [], codeIncludedPaths: [] },
+        codeMaterialOutdated: false,
+        manualPlaceholders: [],
+        manualAssetReview: initialState.manualAssetReview,
         task: undefined,
         drafts: {},
         draftConfirmed: false,
@@ -2622,24 +2616,34 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         draftMeta: null,
         generatedFieldsSourceDraftDir: '',
         codeMaterialReview: initialState.codeMaterialReview,
-      });
+      }, current);
       return { success: true, state };
     },
     saveFields(fields) {
       const current = loadState();
+      if (activeTask?.status === 'running') throw new Error('请等待当前任务结束后再修改登记信息');
       const nextFields = { ...current.fields, ...(fields || {}) };
       const changed = JSON.stringify(nextFields) !== JSON.stringify(current.fields);
+      if (!changed) return current;
+      syncRegistrationFields(current, nextFields);
+      const identityChanged = current.draftDir && (nextFields.softwareName !== current.fields.softwareName || nextFields.version !== current.fields.version);
       return saveState({
         fields: nextFields,
-        ...(changed ? { draftConfirmed: false, draftConfirmedAt: '', confirmedSnapshot: null, outputDir: '', outputs: [] } : {}),
-      });
+        ...(identityChanged ? { codeMaterialOutdated: true, codeMaterialReview: initialState.codeMaterialReview } : {}),
+        draftConfirmed: false, draftConfirmedAt: '', confirmedSnapshot: null, outputDir: '', outputs: [],
+      }, current);
     },
     async generateTechnicalFeatures(payload = {}) {
       const current = loadState();
       if (activeTask?.status === 'running' || current.task?.status === 'running') throw new Error('当前有软著任务正在运行，请稍后再生成技术特点');
-      if (!current.analysis) throw new Error('请先选择源码目录并完成项目分析');
+      const check = guardWorkspace(current);
+      const analysis = current.options.sourceMode === 'code-generation'
+        ? codeGenerationService?.getConfirmedMaterials?.()?.analysis : current.analysis;
+      if (!analysis) throw new Error('请先选择源码目录并完成项目分析');
       const fields = { ...current.fields, ...(payload.fields || {}) };
-      const technicalFeatures = await generateTechnicalFeaturesField(aiService, current.analysis, fields);
+      const technicalFeatures = await generateTechnicalFeaturesField(aiService, analysis, fields);
+      check();
+      syncRegistrationFields(current, { ...fields, technicalFeatures });
       const next = saveState({
         fields: { ...fields, technicalFeatures },
         draftConfirmed: false,
@@ -2653,10 +2657,23 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     saveOptions(options) {
       const current = loadState();
-      const nextOptions = { ...current.options, ...(options || {}) };
+      const { fileSelection, ...changes } = options || {};
+      const nextOptions = { ...current.options, ...changes };
+      if (fileSelection) {
+        if (activeTask?.status === 'running') throw new Error('请等待当前任务结束后再调整源码范围');
+        if (!current.project || !current.analysis || !codeGenerationService) throw new Error('请先选择源码目录');
+        codeGenerationService.confirmProjectSelection(current.project, current.analysis, fileSelection);
+        nextOptions.sourceMode = 'code-generation';
+      }
+      const sourceChanged = Boolean(fileSelection) || current.options.sourceMode !== nextOptions.sourceMode;
+      if (sourceChanged) {
+        nextOptions.codeExcludedPaths = [];
+        nextOptions.codeIncludedPaths = [];
+      }
+      if (!fileSelection && JSON.stringify(current.options) === JSON.stringify(nextOptions)) return current;
       const screenshotModeChanged = nextOptions.screenshotMode !== current.options.screenshotMode
         || Boolean(nextOptions.useAiImages) !== Boolean(current.options.useAiImages);
-      const codeMaterialOptionsChanged = JSON.stringify({
+      const codeMaterialOptionsChanged = sourceChanged || JSON.stringify({
         codeExcludedPaths: nextOptions.codeExcludedPaths || [],
         codeIncludedPaths: nextOptions.codeIncludedPaths || [],
         codeClean: normalizeCleanOptions(nextOptions.codeClean),
@@ -2667,10 +2684,10 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       });
       return saveState({
         options: nextOptions,
-        ...(codeMaterialOptionsChanged ? { codeMaterialReview: initialState.codeMaterialReview } : {}),
+        ...(codeMaterialOptionsChanged ? { codeMaterialReview: initialState.codeMaterialReview, codeMaterialOutdated: Boolean(current.draftDir) } : {}),
         ...(screenshotModeChanged ? { manualAssetReview: initialState.manualAssetReview } : {}),
         ...(screenshotModeChanged || codeMaterialOptionsChanged ? { draftConfirmed: false, draftConfirmedAt: '', confirmedSnapshot: null, outputDir: '', outputs: [] } : {}),
-      });
+      }, fileSelection ? loadState() : current);
     },
     saveManualAssetReview(payload = {}) {
       const current = loadState();
@@ -2745,6 +2762,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     restoreDraftVersion({ key, versionId } = {}) {
       const state = loadState();
+      if (state.task?.status === 'running') throw new Error('请等待当前任务结束后再还原草稿');
       const filePath = getDraftPath(state, key);
       const currentContent = fs.readFileSync(filePath, 'utf-8');
       const version = draftHistory.readVersion(state, key, versionId);
@@ -2753,6 +2771,8 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       const content = normalizeDraftContent(key, version.content);
       fs.writeFileSync(filePath, content, 'utf-8');
       const next = saveState({
+        ...(key.startsWith('code') ? { codeMaterialReview: initialState.codeMaterialReview } : {}),
+        ...(key === 'manual' ? { manualAssetReview: initialState.manualAssetReview } : {}),
         draftConfirmed: false,
         draftConfirmedAt: '',
         confirmedSnapshot: null,
@@ -2770,8 +2790,9 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         state: next,
       };
     },
-    regenerateCodeMaterial(payload = {}) {
+    async regenerateCodeMaterial(payload = {}) {
       const state = loadState();
+      const check = guardWorkspace(state);
       if (activeTask?.status === 'running' || state.task?.status === 'running') {
         throw new Error('当前有软著任务正在运行，请稍后再重新抽取代码材料');
       }
@@ -2781,12 +2802,12 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
 
       const sourceMode = payload.sourceMode || state.options.sourceMode || 'project';
       const codeGenerationMaterials = sourceMode === 'code-generation' ? codeGenerationService?.getConfirmedMaterials?.() : null;
-      const projectDir = codeGenerationMaterials?.project?.path || state.project?.path;
+      const projectDir = sourceMode === 'code-generation' ? codeGenerationMaterials?.project?.path : state.project?.path;
       if (!projectDir || !fs.existsSync(projectDir)) {
-        throw new Error(sourceMode === 'code-generation' ? '请先在源码准备中确认当前项目的源码材料' : '请先选择有效的源码目录');
+        throw new Error(sourceMode === 'code-generation' ? '请返回“项目源码”，在“筛选与排序”中应用文件范围' : '请先选择有效的源码目录');
       }
 
-      const analysis = codeGenerationMaterials?.analysis || analyzeProject(projectDir);
+      const analysis = codeGenerationMaterials?.analysis || await scanProject(projectDir);
       const fields = createInitialFieldsFromAnalysis(analysis, { ...state.fields, ...(payload.fields || {}) });
       const codeExcludedPaths = normalizePathList(payload.codeExcludedPaths || state.options.codeExcludedPaths);
       const codeIncludedPaths = normalizePathList(payload.codeIncludedPaths || state.options.codeIncludedPaths);
@@ -2794,10 +2815,13 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         ? codeGenerationMaterials.selectedFiles.filter((item) => !codeExcludedPaths.includes(item.path))
         : selectCodeFiles(analysis, codeExcludedPaths, codeIncludedPaths);
       const codeClean = normalizeCleanOptions(payload.codeClean || state.options.codeClean);
+      const material = await prepareCodeMaterial(projectDir, selectedFiles, fields, codeClean);
+      check();
+      if (!material.pages.length) throw new Error('没有可用的源码行，请检查文件范围或清洗设置');
       Object.entries(state.drafts || {})
         .filter(([key, filePath]) => (key === 'application' || key.startsWith('code')) && filePath && fs.existsSync(filePath))
         .forEach(([key, filePath]) => draftHistory.capture(state, key, fs.readFileSync(filePath, 'utf-8'), '重新抽取代码前'));
-      const { manifest, outputs: codeMarkdownFiles } = createCodeMaterial(projectDir, selectedFiles, { ...fields, codeExcludedPaths, codeIncludedPaths, codeClean }, state.draftDir);
+      const { manifest, outputs: codeMarkdownFiles } = writeCodeMaterial(projectDir, material, { ...fields, codeExcludedPaths, codeIncludedPaths }, state.draftDir);
       const nextFields = {
         ...fields,
         sourceLineCount: fields.sourceLineCount || String(analysis.lineCount || manifest.material_line_count || ''),
@@ -2823,7 +2847,8 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         analysis,
         project: codeGenerationMaterials?.project || state.project,
         fields: nextFields,
-        options: { codeClean },
+        options: { sourceMode, codeClean, codeExcludedPaths, codeIncludedPaths },
+        codeMaterialOutdated: false,
         drafts: nextDrafts,
         draftConfirmed: false,
         draftConfirmedAt: '',
@@ -2843,6 +2868,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     saveCodeMaterialReview(payload = {}) {
       const state = loadState();
+      if (state.codeMaterialOutdated) throw new Error('源码范围或清洗设置已变更，请先重新抽取代码');
       const manifestPath = state.draftMeta?.manifestPath || (state.draftDir ? path.join(state.draftDir, '代码提取清单.json') : '');
       if (!manifestPath || !fs.existsSync(manifestPath)) throw new Error('请先生成代码鉴别材料');
       const manifest = readJson(manifestPath, null);
@@ -2875,12 +2901,18 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     saveDraft({ key, content }) {
       const state = loadState();
+      if (state.task?.status === 'running') throw new Error('请等待当前任务结束后再保存草稿');
       const filePath = getDraftPath(state, key);
       const previousContent = fs.readFileSync(filePath, 'utf-8');
       const nextContent = normalizeDraftContent(key, content);
-      if (previousContent !== nextContent) draftHistory.capture(state, key, previousContent, '保存前自动备份');
+      if (previousContent === nextContent) {
+        return { key, name: path.basename(filePath), path: filePath, content: nextContent, updatedAt: fs.statSync(filePath).mtime.toISOString(), state };
+      }
+      draftHistory.capture(state, key, previousContent, '保存前自动备份');
       fs.writeFileSync(filePath, nextContent, 'utf-8');
       const next = saveState({
+        ...(key.startsWith('code') ? { codeMaterialReview: initialState.codeMaterialReview } : {}),
+        ...(key === 'manual' ? { manualAssetReview: initialState.manualAssetReview } : {}),
         draftConfirmed: false,
         draftConfirmedAt: '',
         confirmedSnapshot: null,
@@ -2905,8 +2937,9 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       if (activeTask?.status === 'running') {
         return activeTask;
       }
+      const previous = loadState();
       activeTask = createTask('software-copyright-draft-generation');
-      const state = saveState({ task: activeTask, step: 'generating' });
+      const state = saveState({ task: activeTask, step: 'generating' }, previous);
       emit(state);
       runDraftGeneration(payload).catch((error) => {
         const message = error.message || '软著草稿生成失败';
@@ -2914,9 +2947,10 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
           status: 'error',
           progress: 100,
           error: message,
+          canUseTemplate: Boolean(error.canUseTemplate),
           recovery: createRecovery('draft', message),
           logs: [...(activeTask.logs || []), message],
-        }, { step: loadState().draftDir ? 'draft' : 'setup' });
+        }, { step: previous.outputDir ? 'result' : previous.draftDir ? 'draft' : 'setup' });
       }).finally(() => {
         activeTask = null;
       });
@@ -2951,6 +2985,10 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       return next;
     },
     async importManualScreenshots() {
+      const current = loadState();
+      const check = guardWorkspace(current);
+      const remaining = 30 - current.manualScreenshots.length;
+      if (remaining <= 0) throw new Error('最多保留 30 张截图，请先移除不需要的图片');
       const result = await dialog.showOpenDialog({
         title: '选择操作手册界面截图',
         properties: ['openFile', 'multiSelections'],
@@ -2959,13 +2997,18 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       if (result.canceled || !result.filePaths?.length) {
         return { success: false, message: '已取消选择', state: loadState() };
       }
+      check();
       ensureDir(manualScreenshotsDir);
       const imported = [];
       const skipped = [];
       for (const sourcePath of result.filePaths) {
+        if (imported.length >= remaining) {
+          skipped.push(path.basename(sourcePath));
+          continue;
+        }
         try {
           const extension = path.extname(sourcePath).toLowerCase();
-          const stat = fs.statSync(sourcePath);
+          const stat = await fs.promises.stat(sourcePath);
           if (!['.png', '.jpg', '.jpeg'].includes(extension) || stat.size <= 0 || stat.size > 15 * 1024 * 1024) {
             skipped.push(path.basename(sourcePath));
             continue;
@@ -2973,8 +3016,10 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
           const id = crypto.randomUUID();
           const fileName = `${id}${extension === '.jpeg' ? '.jpg' : extension}`;
           const targetPath = path.join(manualScreenshotsDir, fileName);
-          fs.copyFileSync(sourcePath, targetPath);
-          const size = getSafeImageDimensions(fs.readFileSync(targetPath), { maxBytes: 15 * 1024 * 1024 });
+          const data = await fs.promises.readFile(sourcePath);
+          const size = getSafeImageDimensions(data, { maxBytes: 15 * 1024 * 1024 });
+          check();
+          await fs.promises.writeFile(targetPath, data);
           imported.push({
             id,
             name: path.basename(sourcePath),
@@ -2990,14 +3035,14 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         }
       }
       if (!imported.length) throw new Error('未导入有效截图，请选择不超过 15MB 的 PNG 或 JPG 文件');
-      const current = loadState();
+      check();
       const state = screenshotStateUpdate({
-        manualScreenshots: [...(current.manualScreenshots || []), ...imported].slice(0, 30),
+        manualScreenshots: [...current.manualScreenshots, ...imported],
         options: { screenshotMode: 'manual', useAiImages: false },
       });
       return {
         success: true,
-        message: skipped.length ? `已导入 ${imported.length} 张，跳过 ${skipped.length} 张无效图片` : `已导入 ${imported.length} 张截图`,
+        message: skipped.length ? `已导入 ${imported.length} 张，跳过 ${skipped.length} 张无效或超出上限的图片` : `已导入 ${imported.length} 张截图`,
         state,
       };
     },
@@ -3037,6 +3082,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     async generateAiIllustrationPrompt(payload = {}) {
       const current = loadState();
+      const check = guardWorkspace(current);
       if (activeTask?.status === 'running' || current.task?.status === 'running') throw new Error('当前有软著任务正在运行，请稍后再生成提示词');
       if (!current.analysis) throw new Error('请先选择源码目录并完成项目分析');
       const businessPath = current.draftDir ? path.join(current.draftDir, '业务理解.json') : '';
@@ -3065,6 +3111,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         .replace(/[\r\n]+/g, ' ')
         .trim()
         .slice(0, 2000);
+      check();
       if (!prompt) throw new Error('文本模型未返回有效提示词，请重试');
       const next = saveState({ aiIllustrationSettings: { prompt, style } });
       emit(next);
@@ -3072,6 +3119,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     async generateAiIllustration(payload = {}) {
       const current = loadState();
+      const check = guardWorkspace(current);
       const availability = aiService.getImageModelAvailability();
       if (!availability.available) throw new Error(availability.message || '生图模型不可用');
       if ((current.aiIllustrations || []).length >= 6) throw new Error('最多保留 6 张 AI 示意图，请先移除不需要的图片');
@@ -3085,6 +3133,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         size: '1024x1024',
         logTitle: `软著-操作手册示意图-${(current.aiIllustrations || []).length + 1}`,
       });
+      check();
       if (!generated?.success || !generated.file_path || !fs.existsSync(generated.file_path)) {
         throw new Error(generated?.message || '生图服务未返回有效图片');
       }
@@ -3120,6 +3169,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
     },
     async regenerateAiIllustration(payload = {}) {
       const current = loadState();
+      const check = guardWorkspace(current);
       const existing = managedAiIllustration(current, payload.id).item;
       const availability = aiService.getImageModelAvailability();
       if (!availability.available) throw new Error(availability.message || '生图模型不可用');
@@ -3133,6 +3183,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         size: '1024x1024',
         logTitle: `软著-重新生成插图-${existing.caption || existing.name}`,
       });
+      check();
       if (!generated?.success || !generated.file_path || !fs.existsSync(generated.file_path)) {
         throw new Error(generated?.message || '生图服务未返回有效图片');
       }
@@ -3199,7 +3250,8 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       if (!validation.valid) {
         throw new Error(`提交前总检未通过：${validation.issues.slice(0, 3).map((issue) => issue.message).join('；')}`);
       }
-      const submissionReview = buildSubmissionReview(current, listExportBatches(current));
+      // The delivery being created does not depend on earlier ZIP files.
+      const submissionReview = buildSubmissionReview(current, []);
       if (!submissionReview.readyToSubmit) {
         const unresolved = submissionReview.checks
           .filter((item) => item.status !== 'pass')
@@ -3230,7 +3282,7 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
         && current.manualReview?.confirmedAt
         && current.manualReview?.snapshotId === current.confirmedSnapshot.id,
       );
-      if (!manualReviewCurrent) throw new Error('请先在“申报辅助”中完成人工复核与证据链确认');
+      if (!manualReviewCurrent) throw new Error('请在“复核导出”中点击“开始复核”，核实权属和源码证据');
       activeTask = createTask('software-copyright-final-export');
       const state = saveState({
         task: activeTask,
@@ -3253,8 +3305,11 @@ function createSoftwareCopyrightService({ app, aiService, configStore, codeGener
       return activeTask;
     },
     clear() {
+      if (activeTask?.status === 'running') throw new Error('请等待当前任务结束后再清空项目');
+      codeGenerationService?.clear?.();
       const next = { ...initialState, updated_at: now(), imageModel: aiService.getImageModelAvailability() };
       writeJson(statePath, next);
+      caseStore.touch(next);
       const state = loadState();
       emit(state);
       return { success: true, state };

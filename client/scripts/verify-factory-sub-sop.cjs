@@ -3,7 +3,7 @@ const {createFactoryProjects}=require('../electron/services/factoryProjects.cjs'
 const {createFactoryRequirements}=require('../electron/services/factoryRequirements.cjs');
 const {ordered}=require('../electron/services/factorySopTemplates.cjs');
 const {freezeSubSops}=require('../electron/services/factorySubSop.cjs');
-const {factorySopModelReply}=require('./factory-sop-model-fixture.cjs');
+const {factorySopModelReply,advanceDevelopmentFixture}=require('./factory-sop-model-fixture.cjs');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'子流程 共享中文工作区-')),app={getPath:()=>root};
@@ -20,8 +20,26 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   draft.workflow.nodes.find(node=>node.type==='approval').rejectTo='child_flow';publish(id,draft);return id;
  }
  const create=workflowId=>requirements.create({title:'父子流程验收',description:'从零实现加法，复用子流程并交接',workflowId,sourceMode:'new'});
+ let testedDelay=false;
+ async function advance(value){
+  if(advanceDevelopmentFixture(requirements,value))return true;
+  const child=value.children?.at(-1);
+  if(value.status!=='running'||!child||!['paused','running'].includes(child.status))return false;
+  if(!testedDelay&&child.status==='paused'){
+   testedDelay=true;await delay(350);
+   const parentTask=requirements.get(value.id);
+   assert.equal(parentTask.status,'running',parentTask.error||'父流程须等待子流程开发计划确认');
+  }
+  return advance(requirements.get(child.id));
+ }
  async function wait(id,test=value=>value.status!=='running'){
-  for(let n=0;n<1200;n++){const value=requirements.get(id);if(test(value))return value;await delay(15);}throw Error('父子流程等待超时');
+  for(let n=0;n<1200;n++){
+   const value=requirements.get(id);
+   if(!await advance(value)&&test(value))return value;
+   if(value.status==='failed')throw Error(value.error);
+   await delay(15);
+  }
+  throw Error('父子流程等待超时');
  }
  try{
   const childId=child(),parentId=parent(childId),id=create(parentId);
@@ -61,7 +79,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
   const checkpointed=create(parentId);requirements.start({id:checkpointed});await wait(checkpointed,value=>value.children?.some(item=>item.status==='waiting'));const checkpoint=await requirements.pause({id:checkpointed}),copy=await requirements.restoreCheckpoint({id:checkpointed,checkpointId:checkpoint.id});const frozenChild=requirements.get(copy).children[0].id;requirements.start({id:copy});await wait(copy,value=>value.children?.some(item=>item.status==='waiting'));assert.equal(requirements.get(copy).children.length,1);assert.equal(requirements.get(copy).children[0].id,frozenChild);await requirements.pause({id:copy});requirements.handoff({id:copy});fs.writeFileSync(path.join(requirements.get(copy).workspace.root,'source/takeover.txt'),'接管后的新源码','utf8');requirements.start({id:copy});await wait(copy,value=>value.children?.length===2&&value.children.at(-1).status==='waiting');assert.notEqual(requirements.get(copy).children.at(-1).id,frozenChild,'接管返工不能续用旧子流程');requirements.stop({id:copy});await delay(180);
   const deep=create(parent(parentId));requirements.start({id:deep});
-  for(let n=0;n<1200;n++){const current=requirements.get(deep);if(current.status==='completed')break;if(current.status==='failed')throw Error(current.error);for(const waiting of requirements.list().filter(item=>item.status==='waiting'&&(item.id===deep||item.parentRequirementId))){await requirements.review({id:waiting.id,decision:'approve'});}await delay(15);}
+  for(let n=0;n<1200;n++){const current=requirements.get(deep);if(await advance(current))continue;if(current.status==='completed')break;if(current.status==='failed')throw Error(current.error);for(const waiting of requirements.list().filter(item=>item.status==='waiting'&&(item.id===deep||item.parentRequirementId))){await requirements.review({id:waiting.id,decision:'approve'});}await delay(15);}
   assert.equal(requirements.get(deep).status,'completed');assert.equal(requirements.get(deep).children.length,1);assert.equal(requirements.get(requirements.get(deep).children[0].id).children.length,1);
   const invalid=templates.get(parentId);invalid.draft.workflow.nodes.find(node=>node.type==='sop').subflow={workflowId:parentId,version:1,input:'',output:'delivery.md'};let bad=templates.save({id:parentId,expectedRevision:invalid.revision,draft:invalid.draft});assert.throws(()=>templates.publish({id:parentId,expectedRevision:bad.revision}),/循环/);
   invalid.draft.workflow.nodes.find(node=>node.type==='sop').subflow={workflowId:childId,version:999,input:'',output:'delivery.md'};bad=templates.save({id:parentId,expectedRevision:bad.revision,draft:invalid.draft});assert.throws(()=>templates.publish({id:parentId,expectedRevision:bad.revision}),/发布|版本/);

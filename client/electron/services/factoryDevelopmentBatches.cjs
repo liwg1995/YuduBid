@@ -1,7 +1,10 @@
 const {randomUUID}=require('node:crypto');
+const { posix } = require('node:path');
 const { normalizeLayers } = require('./factoryDevelopmentSkills.cjs');
 const { isVerificationFailure } = require('./factoryExecutionRecovery.cjs');
+const { sourceKind, changedFiles } = require('./factoryStageEvidence.cjs');
 const planPath='development-plan.md';
+const wholeProject=/^(?:test|e2e|test[:.-](?:all|e2e|integration|full)|(?:e2e|test)[:.-]ci)$/i;
 function parsePlan(content){
  const fenced=content.match(/```json\s*([\s\S]*?)```/i);let data;try{data=JSON.parse(fenced?fenced[1]:content.trim());}catch{throw Error('开发计划格式无效，请重新生成模块清单。');}
  if(!Array.isArray(data.modules)||!data.modules.length||data.modules.length>12)throw Error('开发计划需要包含1至12个模块。');
@@ -10,15 +13,16 @@ function parsePlan(content){
   const id=String(item.id||'module-'+(index+1));if(!/^[a-zA-Z0-9_-]{1,50}$/.test(id)||ids.has(id))throw Error('模块编号无效或重复。');
   const dependencies=item.dependencies||[];if(!Array.isArray(dependencies)||dependencies.some(value=>!ids.has(value)))throw Error('模块依赖必须指向前面已定义的模块。');ids.add(id);
   const previewRoute=typeof item.previewRoute==='string'&&/^\/(?!\/)[a-zA-Z0-9_./:-]{0,199}$/.test(item.previewRoute)?item.previewRoute:undefined;
-  const checks=item.checks||[];
-  if(!Array.isArray(checks)||checks.length>5||checks.some(check=>typeof check!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,79}$/.test(check)))throw Error('模块检查必须是 package.json 中的脚本名称。');
+ const checks=Array.isArray(item.checks)?item.checks.map(check=>typeof check==='string'
+  ? check.trim().replace(/^npm\s+(?:run\s+([\w:.-]+)|(test|start))$/, '$1$2') : check):item.checks??[];
+ if(!Array.isArray(checks)||checks.length>5||checks.some(check=>typeof check!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,79}$/.test(check)))throw Error('模块「'+item.name+'」的 checks 只能填写 package.json 中的脚本名，例如 ["test"]。不要填写命令、参数或说明。');
   const previewEntry=typeof item.previewEntry==='string'&&item.previewEntry.length<240&&/^source\/(?:[a-zA-Z0-9_-]+\/)*(?:dist|build)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.html$/.test(item.previewEntry)?item.previewEntry:undefined;
   const parallelFile=typeof item.parallelFile==='string'&&item.parallelFile.length<=180&&/^source\/src\/(?:[a-zA-Z0-9_-]+\/)+[a-zA-Z0-9_-]+\.(?:ts|tsx|js|jsx|cjs|mjs|vue|css)$/.test(item.parallelFile)?item.parallelFile:undefined;
   return {id,layers:normalizeLayers(item.layers),previewRoute,previewEntry,parallelFile,checks:[...new Set(checks)],humanReview:item.humanReview===true,name:item.name.trim().slice(0,100),scope:item.scope.trim().slice(0,2000),acceptance:item.acceptance.trim().slice(0,1500),dependencies:[...new Set(dependencies)],status:'pending'};
  });
  return {revision:1,status:'ready',mode:'step',modules,batches:[],queuedModuleIds:[]};
 }
-function planningRequest(task){return '请为以下任务制定分批开发计划，读取 requirement.md、design.md、test-cases.md 和现有 source/ 后，仅写入 '+planPath+'。已有代码必须保留，计划覆盖剩余开发及现有模块核验，不重新从零实现。按业务模块或前后端合理拆成1至12个可验证的小步骤，避免单个模块覆盖整个大型系统。每步必须有可见结果及验收方式，并用 layers 数组声明本模块实际开发或核验的技术范围，前端为 frontend，后端为 backend，前后端都修改则同时填写。仅验证已有构建基线或文档时可为空。页面仅调用既有接口仍为 frontend。如果已确认需求或设计要求浏览器界面，计划必须覆盖前端页面和前后端联调。在必要的基础依赖完成后，优先安排一条可预览的端到端业务路径，写清页面、所接接口和预览验收方式。已有后端接口的核验不能代替缺失页面。彼此独立的模块不要添加串行依赖。有页面产出的模块必须用 previewRoute 标出与实际路由配置一致的页面路径。为能自动核验的模块声明 checks 数组，优先填写本模块专用脚本，例如 test:students。全项目测试应安排在测试验证阶段，不能用全量测试替代模块级验收。界面预览模块还需提供 previewEntry，例如 source/frontend/dist/index.html，要求构建并通过真实交互验收脚本。确需人工决定的模块设 humanReview=true。对于仅需新增一个独立源码文件、可使用已有项目脚本检查、无需人工决定的模块，可以声明 parallelFile（source/src/<子目录>/<文件名>）。不要虚构已运行的预览、测试或精确工时。文件使用单个json代码块：{"modules":[{"id":"foundation","name":"基础与数据层","scope":"具体工作","acceptance":"如何预览/验证，后端可使用接口示例","layers":["backend"],"dependencies":[]}]}。依赖仅指向前面的模块。当前阶段禁止改源码。任务：'+task.description;}
+function planningRequest(task){return '请为以下任务制定分批开发计划，读取 requirement.md、design.md、test-cases.md 和现有 source/ 后，仅写入 '+planPath+'。已有代码必须保留，计划覆盖剩余开发及现有模块核验，不重新从零实现。按业务模块或前后端合理拆成1至12个可验证的小步骤，避免单个模块覆盖整个大型系统。单个小功能（例如纯函数及对应测试）只规划一个模块，将实现、配套用例和运行入口一起交付，不按文件拆成多个模块。验收命令依赖的脚本和配置必须已存在或由本模块提供，不要依赖未来模块。每步必须有可见结果及验收方式，并用 layers 数组声明本模块实际开发或核验的技术范围，前端为 frontend，后端为 backend，前后端都修改则同时填写。仅验证已有构建基线或文档时可为空。页面仅调用既有接口仍为 frontend。如果已确认需求或设计要求浏览器界面，计划必须覆盖前端页面和前后端联调。在必要的基础依赖完成后，优先安排一条可预览的端到端业务路径，写清页面、所接接口和预览验收方式。已有后端接口的核验不能代替缺失页面。彼此独立的模块不要添加串行依赖。有页面产出的模块必须用 previewRoute 标出与实际路由配置一致的页面路径。为能自动核验的模块声明 checks 数组，优先填写本模块专用脚本，例如 test:students。全项目测试应安排在测试验证阶段，不能用全量测试替代模块级验收。界面预览模块还需提供 previewEntry，例如 source/frontend/dist/index.html，要求构建并通过真实交互验收脚本。确需人工决定的模块设 humanReview=true。对于仅需新增一个独立源码文件、可使用已有项目脚本检查、无需人工决定的模块，可以声明 parallelFile（source/src/<子目录>/<文件名>）。不要虚构已运行的预览、测试或精确工时。文件使用单个json代码块：{"modules":[{"id":"foundation","name":"基础与数据层","scope":"具体工作","acceptance":"如何预览/验证，后端可使用接口示例","layers":["backend"],"dependencies":[]}]}。依赖仅指向前面的模块。当前阶段禁止改源码。任务：'+task.description;}
 function selectBatch(plan,{mode,moduleIds,note=''}){
  if(!['step','selected','all'].includes(mode))throw Error('请选择开发执行方式。');
  if(typeof note!=='string'||note.length>4000)throw Error('补充要求不能超过4000字。');
@@ -89,7 +93,6 @@ function batchChecks(task, batch, projectScripts = []) {
  const modules=task.developmentPlan.modules.filter(item=>batch.moduleIds.includes(item.id));
  const declared=[...new Set(modules.flatMap(item=>item.checks||[]))];
  const previous=batch.checksToRetry||[];
- const wholeProject=/^(?:test|e2e|test[:.-](?:all|e2e|integration|full)|(?:e2e|test)[:.-]ci)$/i;
  const hasFinalTest=task.runtime!=='docker'&&task.workflow.nodes.some(node=>node.id==='test'&&node.type==='agent');
  if(!hasFinalTest)return {scripts:declared,retry:previous,deferred:[]};
  const deferred=[...new Set([...declared,...previous,...projectScripts.map(item=>item.name)].filter(script=>wholeProject.test(script)))];
@@ -98,6 +101,48 @@ function batchChecks(task, batch, projectScripts = []) {
  const previewBuild=modules.some(item=>item.previewEntry||item.previewRoute)&&projectScripts.some(({name})=>name==='build')?['build']:[];
  return {scripts:[...new Set([...declared.filter(script=>!deferred.includes(script)),...scoped,...previewBuild])],
   retry:previous.filter(script=>!deferred.includes(script)),deferred};
+}
+// 续跑或退回修复时，最后一次执行可能只补报告。只存路径，后续批次无需反复读取旧执行详情。
+function implementationFiles(task, project, batch, run) {
+ const batches=new Map(task.developmentPlan.batches.map(item=>[item.id,item]));
+ const ids=new Set([batch.id]),runIds=new Set(),files=new Set();
+ for(const id of ids){
+  const item=batches.get(id);
+  if(item?.runId)runIds.add(item.runId);
+  if(item?.revisionOf)ids.add(item.revisionOf);
+  if(item?.resumedFrom)ids.add(item.resumedFrom);
+ }
+ for(const attempt of task.attempts||[])if(attempt.nodeId==='implement'&&ids.has(attempt.batchId))runIds.add(attempt.runId);
+ const add=execution=>{
+  for(const file of changedFiles(execution))if(sourceKind(file)==='implementation')files.add(posix.normalize(file));
+ };
+ if(run)add(run);
+ for(const execution of project.runs)if(execution.id!==run?.id&&runIds.has(execution.id))add(execution);
+ return [...files];
+}
+// 只在编码完成后按实际写入求交集。依赖关系或共同修改 package.json 不代表两个模块改了同一份实现。
+function regressionChecks(task, project, files, checks) {
+ const result=new Map(),plan=task.developmentPlan,changed=new Set(files);
+ if(!changed.size||task.runtime==='docker')return result;
+ const runs=new Map(project.runs.map(item=>[item.id,item]));
+ const scripts=new Map(project.scripts.map(item=>[item.name,item]));
+ const wholeScripts=['test',...checks.deferred,...[...scripts.keys()].filter(name=>wholeProject.test(name))];
+ for(const prior of plan.batches){
+  if(prior.status!=='completed'||!prior.verification?.length)continue;
+  const previous=prior.execution?.implementationFiles||implementationFiles(task,project,prior);
+  for(const {script,status,exitCode,runId,regressionFile,parallelFiles} of prior.verification){
+   const file=(parallelFiles||previous).find(item=>changed.has(item));
+   if(!file)continue;
+   // 补跑的检查不转成新模块自己的检查，避免之后改动无关文件时层层扩散。
+   if(status!=='passed'||exitCode!=null&&exitCode!==0||regressionFile||result.has(script)||checks.scripts.includes(script))continue;
+   if(!/^test:.+/.test(script)||wholeProject.test(script)||checks.deferred.includes(script)||prior.deferredChecks?.includes(script))continue;
+   const available=scripts.get(script),verified=runs.get(runId);
+   if(!available||verified?.command&&verified.command!==available.command)continue;
+   if(deferredScriptForOperation(available,wholeScripts)||/^\s*(?:node\s+--test|(?:npx\s+)?(?:jest|vitest(?:\s+run)?))\s*$/.test(available.command))continue;
+   result.set(script,file);
+  }
+ }
+ return result;
 }
 function deferredChecks(task) {
  return [...new Set((task.developmentPlan?.batches||[]).flatMap(batch=>batch.deferredChecks||[]))];
@@ -265,4 +310,4 @@ function actionForTask(task, nodeId) {
  }
  if(task.developmentPlan?.status==='review')return 'review';
 }
-module.exports={batchChecks,deferredChecks,checkpointForModule,deferredScriptForOperation,resumeForNode,hasFrontendWrites,pageModule,actionForTask,planPath,parsePlan,planningRequest,selectBatch,startQueuedBatch,parkBatch,autoVerifyBatch,retryRevision,batchRequest,baselineModule,baselineReport,completeBatch,failedChecks,reviewBatch};
+module.exports={batchChecks,implementationFiles,regressionChecks,deferredChecks,checkpointForModule,deferredScriptForOperation,resumeForNode,hasFrontendWrites,pageModule,actionForTask,planPath,parsePlan,planningRequest,selectBatch,startQueuedBatch,parkBatch,autoVerifyBatch,retryRevision,batchRequest,baselineModule,baselineReport,completeBatch,failedChecks,reviewBatch};

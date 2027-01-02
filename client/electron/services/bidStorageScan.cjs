@@ -227,7 +227,14 @@ function scan(root) {
     for (const name of names(reports)) {
       if (name.endsWith('.md')) textFile(path.join(reports, name), '可研报告');
     }
-    for (const { workspace, name } of projectWorkspaces(root, watch)) {
+    // 新版可研正文按项目存入 SQLite，同样引用共享的 SVG、Visio 和 AI 配图。
+    const reportRoot = path.join(root, 'feasibility-report-projects');
+    const reportWorkspaces = [];
+    for (const id of names(reportRoot)) {
+      const dir = path.join(reportRoot, id);
+      if (watch(dir).isDirectory()) reportWorkspaces.push({ workspace: path.join(dir, 'workspace'), name: '可研报告' });
+    }
+    for (const { workspace, name } of [...projectWorkspaces(root, watch), ...reportWorkspaces]) {
       project = name;
       const entries = names(workspace);
       if (!entries.length) continue;

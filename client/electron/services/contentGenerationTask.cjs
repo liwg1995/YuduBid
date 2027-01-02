@@ -15,6 +15,7 @@ const {
 } = require('../../src/shared/prompts/contentWriting.cjs');
 const { assertCurrentMaterials, bidScope, scopedAi, readGenerationOriginalPlan, usesOriginalPlanForChapter } = require('./bidScopeWorkflow.cjs');
 const { enabledIllustrationTypes } = require('./contentImagePolicy.cjs');
+const { generateImageWithRetry } = require('./imageGenerationRetry.cjs');
 const { countReadableWords } = require('../utils/wordCount.cjs');
 const fs = require('node:fs');
 const fsPromises = require('node:fs/promises');
@@ -1981,21 +1982,15 @@ function createInitialSections(leaves, existingSections) {
   return next;
 }
 
-function progressFor(leaves, sections) {
-  if (!leaves.length) {
-    return 0;
+function summarizeSections(chapters, sections) {
+  const result = { total: chapters.length, succeeded: 0, failed: 0, pending: 0 };
+  for (const { item } of chapters) {
+    const status = sections[item.id]?.status;
+    if (status === 'success') result.succeeded++;
+    else if (status === 'error') result.failed++;
+    else result.pending++;
   }
-
-  const done = leaves.filter(({ item }) => ['success', 'error'].includes(sections[item.id]?.status)).length;
-  return Math.round((done / leaves.length) * 100);
-}
-
-function taskStatusFor(leaves, sections) {
-  if (leaves.some(({ item }) => sections[item.id]?.status !== 'success')) {
-    return 'error';
-  }
-
-  return 'success';
+  return result;
 }
 
 function now() {
@@ -2101,6 +2096,13 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   }
   const writable = ({ item }) => !isBookProtected(item) && !skipsOverview(item, generationOptions.overviewOverrides);
   let leaves = allChapters.filter(writable);
+  // 全文任务可能在运行中扩充目录。仅局部任务固定目标，暂停恢复也沿用原选择。
+  const selectedIds = failureRetry ? new Set(retryItems.keys()) : expandOnly ? expandTargetItemIds
+    : targetItemId ? new Set([targetItemId]) : null;
+  const selectedChapters = selectedIds && leaves.filter(({ item }) => selectedIds.has(item.id));
+  if (selectedIds && (!selectedChapters.length || selectedChapters.length !== selectedIds.size)) {
+    throw new Error(targetItemId ? '未找到要重新生成的正文小节' : '部分所选小节不存在或已设为不写，请重新选择。');
+  }
   const factPolicy = storedPlan.contentGenerationOptions?.missingFactPolicy || 'infer';
   const generatedFactPolicy = storedPlan.globalFactsTask?.stats?.globalFactsPolicy;
   if (generatedFactPolicy && generatedFactPolicy !== factPolicy) {
@@ -2201,6 +2203,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
   const expansionFailedItemIds = new Set();
   const contentStats = {
     phase: retryFigures ? 'illustrating' : 'planning',
+    scope: failureRetry ? 'retry' : expandOnly ? 'expand' : targetItemId ? 'single' : 'full',
     ...(failureRetry && { retry_mode:failureRetry.mode, retry_total:retryItems.size }),
     planning_total: 0,
     planning_completed: 0,
@@ -2299,10 +2302,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     const targetSection = sections[targetItemId];
     tasksToRun = resume && targetSection?.status === 'success' && touchedItemIds.has(targetItemId)
       ? []
-      : leaves.filter(({ item }) => item.id === targetItemId);
-    if (!tasksToRun.length && (!resume || targetSection?.status !== 'success')) {
-      throw new Error('未找到要重新生成的正文小节');
-    }
+      : selectedChapters;
   }
 
   // 尚未开始的重试保留原错误，暂停、停止和编排失败都不会丢失重试入口。
@@ -2566,6 +2566,18 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     return work;
   }
 
+  function progressFor(chapters, results) {
+    // 重试和扩写开始前就有失败状态或旧稿，不能据此把本次工作量算作已完成。
+    if (failureRetry) return Math.round(100 * retryDone.size / retryItems.size);
+    if (expandOnly) {
+      if (contentRuntime.expansion_text_complete) return 100;
+      return Math.round(100 * expansionCompletedItemIds.size / selectedIds.size);
+    }
+    const targets = selectedChapters || chapters;
+    const done = targets.filter(({ item }) => ['success', 'error'].includes(results[item.id]?.status)).length;
+    return targets.length ? Math.round(100 * done / targets.length) : 0;
+  }
+
   function statsSnapshot() {
     contentStats.generation_total = generationTargets.length;
     contentStats.generation_completed = generationTargets.filter(({ item }) => ['success', 'error'].includes(sections[item.id]?.status)).length;
@@ -2676,7 +2688,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     updateTask(done, saved);
     return;
   }
-  if (!failureRetry && !tasksToRun.length) {
+  if (!selectedIds && !tasksToRun.length) {
     logs = [...logs, '正文已全部生成，将继续执行已启用的字数、审计、配图和版式检查。'];
   }
 
@@ -4182,29 +4194,28 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
 
     try {
-      let generatedImage;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        try {
-          generatedImage = await aiService.generateImage({
-            title: contentPlan.image.title,
-            logTitle: `AI生图-${item.id}-${contentPlan.image.title || item.title || '未命名章节'}${attempt ? `-重试${attempt}` : ''}`,
-            prompt: contentPlan.image.prompt,
-            style: requestedImageStyle || contentPlan.image.style,
-          });
-          await assertGeneratedImageSaved(generatedImage, 'AI 配图');
-          break;
-        } catch (error) {
-          if (attempt === 2) throw error;
-          logs = [...logs, `AI 配图暂时失败：${item.id}，正在重试（${attempt + 1}/2）：${error.message || '生图失败'}`];
+      const generatedImage = await generateImageWithRetry(aiService, {
+        signal: taskControl?.signal,
+        title: contentPlan.image.title,
+        logTitle: `AI生图-${item.id}-${contentPlan.image.title || item.title || '未命名章节'}`,
+        prompt: contentPlan.image.prompt,
+        style: requestedImageStyle || contentPlan.image.style,
+      }, {
+        interrupted: isPauseRequested,
+        onRetry(message) {
+          logs = [...logs, `${item.id} ${message}`];
           updateTask({ status: 'running', progress: progressFor(leaves, sections), logs, stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
-        }
-      }
+        },
+      });
+      if (isStopRequested()) return;
+      await assertGeneratedImageSaved(generatedImage, 'AI 配图');
       const content = appendGeneratedImageMarkdown(baseContent, contentPlan.image, generatedImage);
       imageStats.ai.success += 1;
       contentStats.illustration_completed += 1;
       logs = [...logs, `AI 配图完成：${item.id} ${contentPlan.image.title}`];
       saveSection(item, { status: 'success', content, error: undefined }, content, { logs });
     } catch (imageError) {
+      if (isPauseRequested()) return;
       imageStats.ai.failed += 1;
       contentStats.illustration_completed += 1;
       const message = `AI 配图失败：${imageError.message || '生图失败'}`;
@@ -4658,8 +4669,8 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
     pauseIfRequested();
 
     contentStats.phase = 'validating-images';
-    const validationTargets = leaves.filter(({ item }) => (!failureRetry || retryItems.has(item.id)) && (!targetItemId || item.id === targetItemId)
-      && (!expandOnly || expandTargetItemIds.has(item.id)) && sections[item.id]?.status === 'success');
+    const taskChapters = selectedChapters || leaves;
+    const validationTargets = taskChapters.filter(({ item }) => sections[item.id]?.status === 'success');
     validationTotal = validationTargets.length;
     let validationUpdate = Date.now();
     updateTask({ stats: statsSnapshot() }, workspaceStore.loadTechnicalPlan());
@@ -4689,12 +4700,13 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       }
     }
 
-    const failedCount = leaves.filter(({ item }) => sections[item.id]?.status === 'error').length;
-    const pendingCount = leaves.filter(({ item }) => !['success', 'error'].includes(sections[item.id]?.status)).length;
+    const document = summarizeSections(leaves, sections);
+    contentStats.document = document;
+    const { failed: failedCount, pending: pendingCount } = selectedChapters ? summarizeSections(taskChapters, sections) : document;
     const finalProgress = progressFor(leaves, sections);
     // 继续扩写失败时旧正文依然有效，不能把它标成待整节重写，也不能据此宣告扩写成功。
     const failedExpansions = expandOnly ? [...expansionFailedItemIds] : [];
-    const finalStatus = failedExpansions.length ? 'error' : taskStatusFor(leaves, sections);
+    const finalStatus = failedExpansions.length || failedCount || pendingCount ? 'error' : 'success';
     contentStats.phase = 'done';
     const finalWords = countTotalContentWords();
     if ((!failureRetry || (retryText && retried > 0)) && !targetItemId && !expandOnly) {
@@ -4705,7 +4717,7 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
         logs = [...logs, contentStats.word_limit_warning];
       }
     }
-    const failedIds = leaves.filter(({ item }) => sections[item.id]?.status === 'error').map(({ item }) => item.id);
+    const failedIds = taskChapters.filter(({ item }) => sections[item.id]?.status === 'error').map(({ item }) => item.id);
     if (failureRetry) contentStats.retry_success = retried;
     const followUp = !retried ? '' : retryFigures ? '，请复核版式' : '，请复核篇幅、一致性、配图和版式';
     const retrySummary = failureRetry ? `${retryFigures ? '配图' : '正文'}重试成功 ${retried}/${retryItems.size} 节${followUp}` : '';
@@ -4715,13 +4727,9 @@ async function runContentGenerationTask({ app, aiService, technicalDiagramServic
       pendingCount ? `${pendingCount} 个小节尚未完成` : '',
       failedCount ? `${failedCount} 个小节失败（${failedIds.slice(0, 5).join('、')}${failedCount > 5 ? '等' : ''}），请筛选“生成失败”查看原因，配图异常可在配图管理中处理。` : '',
     ].filter(Boolean).join('。') || undefined;
-    logs = [...logs, failureRetry ? (finalError || retrySummary) : pendingCount
-      ? `仍有 ${pendingCount} 个小节未完成，任务不能标记为成功；请继续生成正文。`
-      : expandOnly
-        ? (finalError || '继续扩写完成。')
-        : targetItemId
-          ? (failedCount ? `小节重新生成结束，当前整体进度 ${finalProgress}%，${failedCount} 个小节失败。` : `小节重新生成完成，当前整体进度 ${finalProgress}%。`)
-          : (failedCount ? `正文生成完成，${failedCount} 个小节失败。` : '正文生成完成。')];
+    const summary = finalError || retrySummary || (expandOnly ? '继续扩写完成' : targetItemId ? '小节重新生成完成' : '正文生成完成');
+    const overall = selectedIds ? `全文已完成 ${document.succeeded}/${document.total} 节，${document.failed} 节失败，${document.pending} 节待写。` : '';
+    logs = [...logs, `${summary.replace(/。$/, '')}。${overall}`];
     technicalPlan = workspaceStore.updateTechnicalPlan({
       outlineData,
       contentGenerationSections: sections,

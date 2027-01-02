@@ -1,10 +1,13 @@
+import ProjectCreateDialog from '../../../shared/ui/ProjectCreateDialog';
+import ProjectList from '../../../shared/ui/ProjectList';
 import { isCurrentWordExportEvent, requireWordExportSuccess, lastWordExportPercent } from '../../../shared/utils/wordExportFeedback';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BidExportTemplateRecord, BidWordExportMode, OutlineItem, WordExportProgressEvent } from '../../../shared/types';
-import { AppDialog, FloatingToolbar, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useAppDialog } from '../../../shared/ui';
-import DockedActionBar from '../../../shared/ui/DockedActionBar';
+import { AppDialog, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useAppDialog } from '../../../shared/ui';
+import { CheckIcon, ArrowLeftIcon, ReloadIcon } from '@radix-ui/react-icons';
+import ReportActionMenu from '../components/ReportActionMenu';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import {
   FEASIBILITY_STEPS,
@@ -24,7 +27,7 @@ import { isTaskRunning } from '../components/TaskProgressCard';
 import '../feasibilityReport.css';
 import './modernFeasibilityReport.css';
 import './feasibilityDesign.css';
-import FeasibilityProjectTable from '../components/FeasibilityProjectTable';
+import './reportWorkspace.css';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
 import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
 
@@ -58,14 +61,13 @@ function countMermaidDiagrams(items: OutlineItem[]) {
   return collectLeafItems(items).reduce((total, item) => total + (String(item.content || '').match(/```mermaid[\s\S]*?```/gi) || []).length, 0);
 }
 
-const stageCopy: Record<FeasibilityReportStep, { title: string; description: string }> = {
-  materials: { title: '建立项目编制边界', description: '填写项目类型、建设单位、建设地点、建设内容、周期、投资额和资金来源。' },
-  sources: { title: '汇集项目支撑资料', description: '批量导入项目建议书、批复、规划、测算和其他支撑文件，并预览解析后的 Markdown。' },
-  analysis: { title: '形成资料分析底稿', description: '区分材料事实、合理推导和待确认信息，为目录与正文生成提供可靠依据。' },
-  outline: { title: '组织可研报告目录', description: '选择适用大纲和目标字数，生成最多三级目录，并支持手动编辑和 AI 调整。' },
-  parameters: { title: '统一全文关键口径', description: '集中校对投资、周期、建设规模、资金来源和效益指标，避免章节之间相互矛盾。' },
-  content: { title: '生成并审校报告正文', description: '按目录叶子小节生成正文，支持暂停恢复、缺失补写、手动编辑、自然化审校和 Word 导出。' },
-};
+function requirement(step: FeasibilityReportStep, state: FeasibilityReportState) {
+  if (step === 'outline' && !state.analysisMarkdown.trim()) return '请先完成资料分析';
+  if (step === 'parameters' && !state.outlineData?.outline.length) return '请先生成并保存报告目录';
+  if (step === 'content' && !state.outlineData?.outline.length) return '请先保存报告目录';
+  if (step === 'content' && !state.keyParametersMarkdown.trim()) return '请先确认并保存关键参数';
+  return '';
+}
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error || '未知错误');
@@ -75,12 +77,6 @@ function getFeasibilityBridge() {
   const bridge = window.yibiao?.feasibilityReport;
   if (!bridge) throw new Error('可研报告本地服务尚未就绪，请重启客户端后重试');
   return bridge;
-}
-
-function formatUpdatedAt(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '时间未知';
-  return date.toLocaleString('zh-CN', { hour12: false });
 }
 
 function getStepLabel(step?: FeasibilityReportStep) {
@@ -113,22 +109,22 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
   const [actionError, setActionError] = useState('');
   const [resetting, setResetting] = useState(false);
   const stepRequestRef = useRef(false);
-  const titleRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { titleRef.current?.focus(); }, []);
 
   const confirmUnsavedChanges = useCallback(() => confirm({
     title: contentDirty ? '本节正文尚未保存' : parametersDirty ? '关键参数尚未保存' : outlineDirty ? '目录修改尚未保存' : analysisDirty ? '分析底稿尚未保存' : '项目资料尚未保存',
     description: contentDirty ? '继续后，本节正文的未保存修改会丢失。' : parametersDirty ? '继续后，这次关键参数的修改会丢失。' : outlineDirty ? '继续后，目录草稿、调整要求或未保存配置会丢失。' : analysisDirty ? '继续后，这次分析底稿的修改会丢失。' : '继续后，这次填写的项目资料修改会丢失。',
-    confirmLabel: '放弃修改并继续',
+    confirmLabel: '放弃修改并继续', cancelLabel: '继续编辑', danger: true,
   }), [confirm, analysisDirty, outlineDirty, parametersDirty, contentDirty]);
 
   useEffect(() => {
-    if (!unsavedChanges && !pendingPanelOperation) return undefined;
+    if (!unsavedChanges && !pendingPanelOperation && !savingStep && !resetting) return undefined;
     return registerNavigationBlocker(destination => {
-      if (pendingPanelOperation) { showToast('工作区操作尚未完成，请稍候再离开', 'info'); return Promise.resolve(false); }
+      if (pendingPanelOperation || savingStep || resetting) { showToast('工作区操作尚未完成，请稍候再离开', 'info'); return Promise.resolve(false); }
       return destination === 'feasibility-report' ? Promise.resolve(true) : confirmUnsavedChanges();
     });
-  }, [unsavedChanges, pendingPanelOperation, confirmUnsavedChanges, showToast]);
+  }, [unsavedChanges, pendingPanelOperation, savingStep, resetting, confirmUnsavedChanges, showToast]);
 
   useEffect(() => {
     let disposed = false;
@@ -142,7 +138,7 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
         setReportState(state); setActiveStep(state.step);
         let version = 0;
         unsubscribe = bridge.onTaskEvent(event => {
-          if (!disposed && (event.task.project_id === project.id || event.feasibilityReport.projectId === project.id)) { version++; setReportState(event.feasibilityReport); }
+          if (!disposed && event.feasibilityReport.projectId === project.id && (!event.task.project_id || event.task.project_id === project.id)) { version++; setReportState(event.feasibilityReport); }
         });
         const beforeReplay = version;
         try {
@@ -158,11 +154,8 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
 
   const changeStep = async (step: FeasibilityReportStep) => {
     if (step === activeStep || workflowBusy || stepRequestRef.current) return;
-    if (reportState) {
-      if (step === 'outline' && !reportState.analysisMarkdown.trim()) { showToast('请先完成资料分析', 'info'); return; }
-      if (step === 'parameters' && !reportState.outlineData) { showToast('请先生成报告目录', 'info'); return; }
-      if (step === 'content' && !reportState.keyParametersMarkdown.trim()) { showToast('请先生成并确认关键参数', 'info'); return; }
-    }
+    const reason = reportState && requirement(step, reportState);
+    if (reason) { showToast(reason, 'info'); return; }
     if (unsavedChanges && !await confirmUnsavedChanges()) return;
     const previousStep = activeStep;
     stepRequestRef.current = true; setActionError('');
@@ -180,7 +173,6 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
   };
 
   const activeDefinition = FEASIBILITY_STEPS.find((step) => step.id === activeStep) || FEASIBILITY_STEPS[0];
-  const copy = stageCopy[activeStep];
   const activeIndex = FEASIBILITY_STEPS.findIndex((step) => step.id === activeStep);
   const previousDefinition = FEASIBILITY_STEPS[activeIndex - 1];
   const nextDefinition = FEASIBILITY_STEPS[activeIndex + 1];
@@ -188,24 +180,21 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
   const backgroundTaskRunning = Boolean(reportState && [reportState.analysisTask, reportState.outlineTask, reportState.outlineAdjustmentTask, reportState.parametersTask, reportState.contentTask, reportState.humanWritingTask].some(isTaskRunning));
   const contentLeaves = useMemo(() => collectLeafItems(reportState?.outlineData?.outline || []), [reportState?.outlineData]);
   const completedContentCount = useMemo(() => contentLeaves.filter((item) => String(item.content || '').trim()).length, [contentLeaves]);
-  const isNextDisabled = workflowBusy
-    || !nextDefinition
-    || (activeStep === 'analysis' && !reportState?.analysisMarkdown.trim())
-    || (activeStep === 'outline' && !reportState?.outlineData)
-    || (activeStep === 'parameters' && !reportState?.keyParametersMarkdown.trim());
-  const nextTooltip = loading
-    ? '正在读取项目工作区'
-    : savingStep
-      ? '正在保存当前步骤'
-      : activeStep === 'analysis' && !reportState?.analysisMarkdown.trim()
-        ? '完成资料分析后才能进入报告目录'
-        : activeStep === 'outline' && !reportState?.outlineData
-          ? '生成报告目录后才能进入关键参数'
-          : activeStep === 'parameters' && !reportState?.keyParametersMarkdown.trim()
-            ? '生成并确认关键参数后才能进入正文生成'
-            : !nextDefinition
-              ? '当前已经是最后一步'
-              : `进入${nextDefinition.label}`;
+  const nextBlock = reportState && nextDefinition ? requirement(nextDefinition.id, reportState) : '';
+  const stepDone = {
+    materials: Boolean(reportState?.projectInfo.projectName.trim() && reportState.projectInfo.constructionContent.trim()),
+    sources: Boolean(reportState?.sourceFiles.length),
+    analysis: Boolean(reportState?.analysisMarkdown.trim()),
+    outline: Boolean(reportState?.outlineData?.outline.length),
+    parameters: Boolean(reportState?.keyParametersMarkdown.trim()),
+    content: Boolean(completedContentCount && completedContentCount === contentLeaves.length),
+  };
+  const status = loadError ? '工作区读取失败' : loading ? '正在读取工作区' : resetting ? '正在重置报告'
+    : materialsSaving ? '正在保存项目资料' : panelBusy ? '正在处理，请稍候' : savingStep ? '正在切换步骤'
+    : unsavedChanges ? '有未保存的修改，切换前请先保存' : backgroundTaskRunning ? '任务正在后台运行'
+    : nextBlock || (activeStep === 'sources' ? (reportState?.sourceFiles.length ? `已导入 ${reportState.sourceFiles.length} 份资料` : '无附件时可直接使用项目资料分析')
+      : activeStep === 'content' ? (completedContentCount ? `导出前请核对图表和关键参数` : '保存至少一节正文后即可导出')
+      : activeDefinition.description);
   const resetReport = async () => {
     if (workflowBusy) return;
     if (backgroundTaskRunning) {
@@ -279,6 +268,7 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
         project_name: reportState.projectInfo.projectName || reportState.projectName,
         construction_unit: reportState.projectInfo.constructionUnit,
         feasibility_options: {
+          project_id: reportState.projectId,
           includePreparationNotes,
           includeAppendixTables,
           project_info: reportState.projectInfo,
@@ -311,102 +301,41 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
     }
   };
 
-  const navigationActions = activeStep === 'content'
-    ? [
-      {
-        id: 'previous-step',
-        label: '上一步',
-        icon: <ToolbarArrowLeftIcon />,
-        disabled: workflowBusy || !previousDefinition,
-        tooltip: previousDefinition ? `返回${previousDefinition.label}` : '当前已经是第一步',
-        onClick: () => { if (previousDefinition) void changeStep(previousDefinition.id); },
-      },
-      {
-        id: 'export-word',
-        label: exportProgress.running ? '导出中...' : '导出 Word',
-        icon: <ToolbarDocumentIcon />,
-        variant: 'primary' as const,
-        disabled: workflowBusy || contentDirty || backgroundTaskRunning || exportProgress.running || !completedContentCount,
-        tooltip: backgroundTaskRunning
-          ? '正文生成或审校任务运行期间不能导出'
-          : exportProgress.running
-            ? 'Word 正在导出，请稍候'
-            : completedContentCount
-              ? '导出当前可行性研究报告正文'
-              : '请先生成正文再导出',
-        onClick: () => setExportChoiceOpen(true),
-      },
-    ]
-    : [
-      {
-        id: 'previous-step',
-        label: '上一步',
-        icon: <ToolbarArrowLeftIcon />,
-        disabled: workflowBusy || !previousDefinition,
-        tooltip: previousDefinition ? `返回${previousDefinition.label}` : '当前已经是第一步',
-        onClick: () => { if (previousDefinition) void changeStep(previousDefinition.id); },
-      },
-      {
-        id: 'next-step',
-        label: '下一步',
-        icon: <ToolbarArrowRightIcon />,
-        variant: 'primary' as const,
-        disabled: isNextDisabled,
-        tooltip: nextTooltip,
-        onClick: () => { if (nextDefinition) void changeStep(nextDefinition.id); },
-      },
-    ];
-  const toolbarGroups = [{
-    id: 'feasibility-report-reset',
-    actions: [
-      {
-        id: 'reset',
-        label: '重置',
-        variant: 'danger' as const,
-        disabled: workflowBusy || backgroundTaskRunning,
-        tooltip: backgroundTaskRunning ? '后台任务运行期间不能重置' : '清空当前项目的可研报告内容',
-        onClick: () => void resetReport(),
-      },
-      {
-        id: 'home',
-        label: '首页',
-        variant: activeStep === 'materials' ? 'primary' as const : 'secondary' as const,
-        disabled: workflowBusy,
-        tooltip: '回到项目资料步骤',
-        onClick: () => void changeStep('materials'),
-      },
-    ],
-  }, {
-    id: 'feasibility-report-navigation',
-    actions: navigationActions,
-  }];
-
+  const modern = getStoredUiAppearance() === 'modern';
+  const goBack = async () => {
+    if (unsavedChanges && !await confirmUnsavedChanges()) return;
+    onBack();
+  };
+  const name = reportState?.projectInfo.projectName || reportState?.projectName || project.name;
   return (
-    <div className={getStoredUiAppearance() === 'modern' ? 'modern-feasibility-workbench' : 'page-stack technical-workbench feasibility-workbench'}>
-      <section className={getStoredUiAppearance() === 'modern' ? 'modern-feasibility-context' : 'technical-project-context feasibility-project-context'}>
-        <div>
-          <span className="section-kicker">当前项目</span>
-          <strong ref={titleRef} tabIndex={-1}>{reportState?.projectName || project.name}</strong>
-        </div>
-        <button type="button" className="secondary-action" disabled={savingStep || pendingPanelOperation || resetting} onClick={() => { void (async () => { if (unsavedChanges && !await confirmUnsavedChanges()) return; onBack(); })(); }}>返回项目列表</button>
-      </section>
-
-      {getStoredUiAppearance() === 'modern' && <aside className="modern-feasibility-steps"><div><strong>编制流程</strong><small>{activeIndex + 1} / {FEASIBILITY_STEPS.length}</small></div><nav aria-label="可研报告步骤">{FEASIBILITY_STEPS.map((step, index) => <button key={step.id} type="button" className={activeStep === step.id ? 'is-active' : ''} aria-current={activeStep === step.id ? 'step' : undefined} onClick={() => void changeStep(step.id)} disabled={workflowBusy}><span>{String(index + 1).padStart(2, '0')}</span><strong>{step.label}</strong></button>)}</nav><p>{loading ? '读取中' : loadError ? '读取失败' : savingStep ? '保存中' : actionError ? '操作未完成' : '当前步骤已读取'}</p></aside>}
-
-      <main className={getStoredUiAppearance() === 'modern' ? 'modern-feasibility-stage' : 'plan-step-body feasibility-step-page'}>
-        <header className="content-generation-command-bar feasibility-step-command-bar">
-          <div>
-            <span className="section-kicker">STEP {String(activeIndex + 1).padStart(2, '0')} · {activeDefinition.label}</span>
-            <strong>{copy.title}</strong>
-            <p>{copy.description}</p>
-          </div>
-          <div className="feasibility-step-summary" aria-live="polite">
-            <span>当前步骤</span>
-            <strong>{activeIndex + 1} / {FEASIBILITY_STEPS.length}</strong>
-            <small>{loading ? '读取中' : loadError ? '读取失败' : savingStep ? '保存中' : actionError ? '操作未完成' : '当前步骤已读取'}</small>
-          </div>
-        </header>
-
+    <div className={`fr-workspace ${modern ? 'modern-feasibility-workbench' : 'feasibility-workbench'}`}>
+      <header className="fr-context">
+        <button className="secondary-action fr-back" type="button" aria-label="返回项目列表" title="返回项目列表"
+          disabled={savingStep || pendingPanelOperation || resetting} onClick={() => void goBack()}>
+          <ArrowLeftIcon aria-hidden /><span>项目列表</span>
+        </button>
+        <h1 ref={titleRef} title={name} tabIndex={-1}>{name}</h1>
+        <ReportActionMenu label="项目操作" disabled={workflowBusy} actions={[
+          { label: '查看项目资料', disabled: activeStep === 'materials', onSelect: () => void changeStep('materials') },
+          { label: '重置报告', danger: true, disabled: backgroundTaskRunning, onSelect: () => void resetReport() },
+        ]}/>
+      </header>
+      <nav aria-label="可研报告步骤" className="fr-steps">
+        {FEASIBILITY_STEPS.map((step, index) => {
+          const current = step.id === activeStep;
+          const reason = reportState && requirement(step.id, reportState);
+          const done = !current && stepDone[step.id];
+          return <button key={step.id} type="button" title={reason || step.description}
+            aria-label={step.label + (reason ? '，' + reason : done ? '，已完成' : '')}
+            aria-current={current ? 'step' : undefined} className={done ? 'is-done' : undefined}
+            aria-disabled={Boolean(reason)} disabled={workflowBusy} onClick={() => void changeStep(step.id)}>
+            <span className="yb-step-number" data-state={current ? 'current' : done ? 'done' : undefined} aria-hidden>
+              {done ? <CheckIcon /> : index + 1}
+            </span>{step.label}
+          </button>;
+        })}
+      </nav>
+      <main className={modern ? 'modern-feasibility-stage' : 'feasibility-step-page'}>
         <div className="feasibility-step-content">
           {actionError && <div className="feasibility-operation-error" role="alert"><strong>操作未完成</strong><span>{actionError}</span></div>}
           {loadError ? <div className="feasibility-workspace-load-error" role="alert"><strong>项目工作区读取失败</strong><p>{loadError}</p><button type="button" className="secondary-action" onClick={() => setLoadRevision(value => value + 1)}>重新读取工作区</button></div> : loading ? <div role="status">正在读取项目工作区…</div> : reportState && activeStep === 'materials' ? (
@@ -428,9 +357,22 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
             </section>
           )}
         </div>
-        {getStoredUiAppearance() === 'modern' && (
-          <DockedActionBar label="可研报告步骤操作" leading={toolbarGroups[0].actions} trailing={toolbarGroups[1].actions} status={loadError ? '工作区读取失败' : loading ? '读取工作区中' : materialsSaving ? '项目资料保存中' : materialsDirty ? '项目资料未保存' : panelBusy ? '工作区处理中' : analysisDirty ? '分析底稿未保存' : outlineDirty ? '目录修改未保存' : parametersDirty ? '关键参数未保存' : contentDirty ? '本节正文未保存' : savingStep ? '保存步骤中' : actionError ? '操作未完成' : '项目已读取'} />
-        )}
+        <footer className="fr-footer" aria-label="可研报告步骤操作">
+          <span role="status" className={loadError ? 'is-error' : unsavedChanges ? 'is-dirty' : backgroundTaskRunning ? 'is-running' : undefined}>{status}</span>
+          {previousDefinition && <button type="button" className="secondary-action" disabled={workflowBusy}
+            title={`返回${previousDefinition.label}`} onClick={() => void changeStep(previousDefinition.id)}>
+            <ToolbarArrowLeftIcon />上一步
+          </button>}
+          {nextDefinition ? <button type="button" className="primary-action" disabled={workflowBusy || Boolean(nextBlock)}
+            title={nextBlock || `进入${nextDefinition.label}`} onClick={() => void changeStep(nextDefinition.id)}>
+            下一步<span> · {nextDefinition.label}</span><ToolbarArrowRightIcon />
+          </button> : <button type="button" className="primary-action"
+            disabled={workflowBusy || unsavedChanges || backgroundTaskRunning || !completedContentCount}
+            title={contentDirty ? '请先保存本节' : !completedContentCount ? '尚无正文可导出' : status}
+            onClick={() => setExportChoiceOpen(true)}>
+            <ToolbarDocumentIcon />{exportProgress.running ? '正在导出…' : '导出 Word'}
+          </button>}
+        </footer>
       </main>
       <BidWordExportDialog
         open={exportChoiceOpen}
@@ -439,7 +381,7 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
         onConfirm={exportWord}
         title="导出可行性研究报告"
         kicker="可研报告 Word 导出"
-        description="选择正文排版，并决定是否加入编制信息页和项目基本情况附表。"
+        description="选择正文排版和附加页。Visio 图会嵌入可编辑对象，请在支持的桌面版 Word 中打开。"
         extraOptions={<div className="bid-export-choice-list" aria-label="可研报告附加内容">
           <label className="bid-export-choice"><input type="checkbox" checked={includePreparationNotes} onChange={(event) => setIncludePreparationNotes(event.target.checked)} /><span><strong>编制信息页</strong><small>列出项目名称、建设单位及待填写的编制人员信息。</small></span></label>
           <label className="bid-export-choice"><input type="checkbox" checked={includeAppendixTables} onChange={(event) => setIncludeAppendixTables(event.target.checked)} /><span><strong>项目基本情况附表</strong><small>汇总当前项目资料中的规模、周期、投资和资金来源。</small></span></label>
@@ -499,7 +441,6 @@ function FeasibilityWorkbench({ project, onBack }: { project: FeasibilityProject
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {getStoredUiAppearance() !== 'modern' && <FloatingToolbar groups={toolbarGroups} label="可研报告步骤工具条" />}
     </div>
   );
 }
@@ -514,9 +455,6 @@ function FeasibilityReportHome() {
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [dialogError, setDialogError] = useState('');
-  const [searchText, setSearchText] = useState('');
-  const [page, setPage] = useState(1);
-  const [sortOrder, setSortOrder] = useState<'ascend' | 'descend' | null>('descend');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [renameTarget, setRenameTarget] = useState<FeasibilityProjectRecord | null>(null);
@@ -550,25 +488,22 @@ function FeasibilityReportHome() {
     if (source) source.focus({ preventScroll: true });
     else rootRef.current.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
     returnProjectId.current = '';
-    const classicList = rootRef.current.querySelector<HTMLElement>('.feasibility-project-list');
-    if (classicList) classicList.scrollTop = scrollPosition.current;
   }, [activeProject, loading, busy, projectList]);
 
-  const filteredProjects = useMemo(() => projectList.projects.filter(project => project.name.toLocaleLowerCase('zh-CN').includes(searchText.trim().toLocaleLowerCase('zh-CN'))), [projectList.projects, searchText]);
   const beginOperation = () => { if (busyRef.current) return false; busyRef.current = true; setBusy(true); setDialogError(''); setActionError(''); return true; };
   const finishOperation = () => { busyRef.current = false; setBusy(false); };
   const openCreate = () => { dialogReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setDialogError(''); setCreateDialogOpen(true); };
   const openRename = (project: FeasibilityProjectRecord) => { rememberActionFocus(project); setDialogError(''); setRenameTarget(project); setRenameValue(project.name); };
   const openDelete = (project: FeasibilityProjectRecord) => { rememberActionFocus(project); setDialogError(''); setPendingDeleteProject(project); };
 
-  const createProject = async () => {
-    if (busyRef.current) return;
-    if (!projectName.trim()) { setDialogError('请填写可研项目名称'); nameRef.current?.focus(); return; }
+  const createProject = async (name: string, enter: boolean) => {
     if (!beginOperation()) return;
     try {
-      const result = await getFeasibilityBridge().createProject({ projectName: projectName.trim() });
-      setProjectList(result.projects); setProjectName(''); setCreateDialogOpen(false); setPage(1); setSearchText('');
-      returnProjectId.current = result.project.id; setActiveProject(result.project);
+      const result = await getFeasibilityBridge().createProject({ projectName: name });
+      setProjectList(result.projects); setProjectName(''); setCreateDialogOpen(false);
+      scrollPosition.current = 0;
+      returnProjectId.current = result.project.id;
+      if (enter) setActiveProject(result.project);
       showToast('可研项目已创建', 'success');
     } catch (error) { setDialogError(getErrorMessage(error)); showToast(`创建项目失败：${getErrorMessage(error)}`, 'error'); }
     finally { finishOperation(); }
@@ -598,24 +533,35 @@ function FeasibilityReportHome() {
     } catch (error) { setDialogError(getErrorMessage(error)); showToast(`删除项目失败：${getErrorMessage(error)}`, 'error'); }
     finally { finishOperation(); }
   };
-  const modern = getStoredUiAppearance() === 'modern';
   const dialogNotice = dialogError ? <div className="feasibility-operation-error" role="alert">{dialogError}</div> : null;
   return <>
-    <div ref={rootRef} style={activeProject ? { display: 'none' } : undefined} className={modern ? 'modern-feasibility-projects' : 'page-stack feasibility-report-page feasibility-project-page'}>
-      <header className="feasibility-projects-heading yb-project-list-header"><div><h1>可研报告</h1><p>项目资料、分析、目录与正文保存在各自的本地工作区。</p></div><div className="yb-project-list-header-actions"><button type="button" className="secondary-action" disabled={busy || loading} onClick={() => void loadProjects()}>刷新</button><button type="button" className="primary-action" disabled={busy || loading} onClick={openCreate}>新建项目</button></div></header>
-      {loadError && <div className="feasibility-operation-error" role="alert"><strong>项目列表读取失败</strong><span>{loadError}</span><button type="button" className="secondary-action" onClick={() => void loadProjects()}>重新读取项目</button></div>}
-      {actionError && <div className="feasibility-operation-error" role="alert"><strong>操作未完成</strong><span>{actionError}</span></div>}
-      {modern ? <FeasibilityProjectTable projects={projectList.projects} query={searchText} page={page} sortOrder={sortOrder} loading={loading} error={loadError} disabled={busy || loading} active={!activeProject} scrollPosition={scrollPosition} onQueryChange={setSearchText} onPageChange={setPage} onSortChange={setSortOrder} onEnter={project => void enterProject(project)} onRename={openRename} onDelete={openDelete} onCreate={openCreate} /> : <>
-        <section className="feasibility-project-toolbar"><label><span className="sr-only">搜索可研项目名称</span><input value={searchText} onChange={event => setSearchText(event.target.value)} placeholder="搜索项目名称" /></label><span>{loadError && !projectList.projects.length ? '项目尚未读取' : loading ? '正在读取项目' : `${filteredProjects.length} 个项目`}</span></section>
-        <section className="feasibility-project-list" aria-label="可研项目列表" onScroll={event => { scrollPosition.current = event.currentTarget.scrollTop; }}>
-          {!loading && !loadError && !filteredProjects.length && <div className="feasibility-project-empty"><strong>{searchText.trim() ? '没有匹配的可研项目' : '还没有可研项目'}</strong><button className={searchText.trim() ? 'secondary-action' : 'primary-action'} type="button" onClick={searchText.trim() ? () => setSearchText('') : openCreate}>{searchText.trim() ? '清除搜索' : '新建可研项目'}</button></div>}
-          {filteredProjects.map(project => <article className="feasibility-project-card" key={project.id}><div className="feasibility-project-card-copy"><button type="button" className="feasibility-project-title" data-project-id={project.id} disabled={busy || loading} onClick={() => void enterProject(project)}>{project.name}</button><p>当前步骤：{getStepLabel(project.step)} · 更新于 {formatUpdatedAt(project.updated_at)}</p></div><div className="feasibility-project-actions"><button type="button" className="secondary-action" disabled={busy || loading} onClick={() => openRename(project)}>重命名</button><button type="button" className="danger-action" disabled={busy || loading} onClick={() => openDelete(project)}>删除</button></div></article>)}
-        </section>
-      </>}
-      <AppDialog onCloseAutoFocus={restoreDialogFocus} open={createDialogOpen} onOpenChange={open => { if (!busy) { setCreateDialogOpen(open); if (!open) setProjectName(''); } }} preventClose={busy} title="新建可研项目" description="项目保存在独立的本地工作区。" actions={<><button type="button" className="secondary-action" disabled={busy} onClick={() => { setCreateDialogOpen(false); setProjectName(''); }}>取消</button><button type="submit" form="feasibility-create-form" className="primary-action" disabled={busy}>{busy ? '正在创建…' : '创建并进入'}</button></>}>
-        <form id="feasibility-create-form" onSubmit={event => { event.preventDefault(); void createProject(); }}>{dialogNotice}<label className="feasibility-create-field"><span>项目名称</span><input ref={nameRef} value={projectName} disabled={busy} aria-required="true" aria-invalid={Boolean(dialogError && !projectName.trim())} onChange={event => { setProjectName(event.target.value); if (dialogError === '请填写可研项目名称') setDialogError(''); }} placeholder="例如：某某产业园建设项目" autoFocus /></label></form>
-      </AppDialog>
-      <AppDialog onCloseAutoFocus={restoreDialogFocus} open={Boolean(renameTarget)} onOpenChange={open => { if (!open && !busy) setRenameTarget(null); }} preventClose={busy} title="重命名可研项目" actions={<><button type="button" className="secondary-action" disabled={busy} onClick={() => setRenameTarget(null)}>取消</button><button type="submit" form="feasibility-rename-form" className="primary-action" disabled={busy}>{busy ? '正在保存…' : '保存名称'}</button></>}>
+    <div ref={rootRef} style={activeProject ? { display: 'none' } : undefined} className="modern-feasibility-projects">
+      <ProjectList title="可研报告" moduleId="presales" description="整理项目资料，编制报告目录、正文和投资测算。"
+        headerClass="feasibility-projects-heading" bodyClass="feasibility-project-table-scroll" nameClass="feasibility-project-title"
+        visible={!activeProject} scrollPosition={scrollPosition} progressLabel="编写进度" placeholder="搜索可研项目名称"
+        busy={busy} loading={loading} emptyTitle={loadError ? '项目列表未能读取' : '还没有可研项目'}
+        onCreate={openCreate} actions={<button type="button" className="secondary-action" disabled={busy || loading}
+          onClick={() => void loadProjects()}><ReloadIcon aria-hidden />刷新</button>}
+        notice={<>
+          {loadError && <div className="feasibility-operation-error" role="alert"><strong>项目列表读取失败</strong><span>{loadError}</span><button type="button" className="secondary-action" onClick={() => void loadProjects()}>重新读取项目</button></div>}
+          {actionError && <div className="feasibility-operation-error" role="alert"><strong>操作未完成</strong><span>{actionError}</span></div>}
+        </>}
+        entries={projectList.projects.map(project => ({
+          id: project.id, name: project.name, createdAt: project.created_at, updatedAt: project.updated_at,
+          active: project.isActive || project.id === projectList.activeProjectId, stage: getStepLabel(project.step),
+          progress: { value: project.contentCompleted || 0, total: project.contentTotal || 0, unit: '节' },
+          open: () => void enterProject(project),
+          actions: [
+            { key: 'rename', label: '重命名', onClick: () => openRename(project) },
+            { key: 'delete', label: '删除项目', danger: true, onClick: () => openDelete(project) },
+          ],
+        }))} />
+      {createDialogOpen && <ProjectCreateDialog title="新建可研项目" formId="feasibility-create-form"
+        description="项目名称将用作报告标题，后续可在项目资料中修改。" placeholder="例如，滨江科创园建设项目"
+        name={projectName} onNameChange={setProjectName} busy={busy} error={dialogError}
+        onCreate={createProject} onCloseAutoFocus={restoreDialogFocus}
+        onCancel={() => { setCreateDialogOpen(false); setProjectName(''); }} />}
+      <AppDialog onCloseAutoFocus={restoreDialogFocus} open={Boolean(renameTarget)} onOpenChange={open => { if (!open && !busy) setRenameTarget(null); }} preventClose={busy} title="重命名可研项目" cardClassName="fr-name-dialog" description="项目列表和报告标题将同时更新，已生成的正文保持原样。" actions={<><button type="button" className="secondary-action" disabled={busy} onClick={() => setRenameTarget(null)}>取消</button><button type="submit" form="feasibility-rename-form" className="primary-action" disabled={busy}>{busy ? '正在保存…' : '保存名称'}</button></>}>
         <form id="feasibility-rename-form" onSubmit={event => { event.preventDefault(); void renameProject(); }}>{dialogNotice}<label className="feasibility-create-field"><span>项目名称</span><input ref={nameRef} value={renameValue} disabled={busy} aria-required="true" onChange={event => { setRenameValue(event.target.value); if (dialogError === '项目名称不能为空') setDialogError(''); }} autoFocus /></label></form>
       </AppDialog>
       <AppDialog onCloseAutoFocus={restoreDialogFocus} open={Boolean(pendingDeleteProject)} onOpenChange={open => { if (!open && !busy) setPendingDeleteProject(null); }} preventClose={busy} title="确认删除可研项目" description={`将永久删除“${pendingDeleteProject?.name || ''}”及其本地资料、目录和正文，删除后无法恢复。`} actions={<><button type="button" className="secondary-action" disabled={busy} onClick={() => setPendingDeleteProject(null)}>取消</button><button type="button" className="danger-action" disabled={busy} onClick={() => void deleteProject()}>{busy ? '正在删除…' : '确认删除'}</button></>}>{dialogNotice}</AppDialog>

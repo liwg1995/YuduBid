@@ -102,10 +102,12 @@ async function verify() {
     assert.deepEqual(written.outlineData.outline.slice(1),start.outlineData.outline.slice(1));
     assert.equal(written.contentGenerationSections[3].status,'idle');
     assert.equal(written.contentGenerationSections[4].error,error);
-    assert.equal(written.contentGenerationTask.status,'error');
+    assert.equal(written.contentGenerationTask.status,'success',written.contentGenerationTask.error);
+    assert.equal(written.contentGenerationTask.progress,100);
+    assert.deepEqual(written.contentGenerationTask.stats.content.document,{total:64,succeeded:59,failed:4,pending:1});
     assert.equal(calls.filter(call=>call?.startsWith('正文生成-1-')).length,2);
     assert(!calls.some(call=>/审计|配图|精简|补写/.test(call)),JSON.stringify(calls));
-    console.log('通过 仅写失败正文、失败保留旧稿、跳过空白节及图片校验异常、其他失败不误报成功');
+    console.log('通过 仅写失败正文、失败保留旧稿、所选重试成功且全文统计保留其他失败项与空白节');
     fail = true;
     service.retryContentGeneration(request('figure',['4']));
     const missed = await settled();
@@ -124,6 +126,8 @@ async function verify() {
     const resumed = await settled();
     assert.equal(calls.length,3);
     assert.equal(resumed.contentGenerationTask.stats.content.retry_completed,3);
+    assert.equal(resumed.contentGenerationTask.status,'success',resumed.contentGenerationTask.error);
+    assert.deepEqual(resumed.contentGenerationTask.stats.content.document,{total:64,succeeded:62,failed:1,pending:1});
     assert.equal(resumed.contentGenerationRuntime,undefined);
     for (const id of [4,5,6]) assert.equal(resumed.contentGenerationSections[id].status,'success');
     assert.equal(resumed.contentGenerationSections[2].status,'error');

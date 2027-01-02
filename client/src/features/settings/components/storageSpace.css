@@ -1,48 +1,127 @@
-.storage-space-dialog {
-  width: min(600px, calc(100vw - 32px));
+/* 阻止通用弹窗给列表和工具栏再次添加大块内边距。 */
+:root[data-ui-appearance] .app-dialog-card.storage-space-dialog {
+  --storage-pad: 22px;
+  box-sizing: border-box;
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  padding: 0;
+  gap: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  -webkit-app-region: no-drag;
+  & > .app-dialog-card-head { gap: 6px; padding: 16px var(--storage-pad); border-bottom: 1px solid var(--pref-line); }
+  & > .app-dialog-card-head p { font-size: 12px; line-height: 1.6; color: var(--yb-text-soft); }
+  & > :is(.storage-space-body, .bid-storage-list) { padding: 0; font-size: inherit; line-height: inherit; }
+  & > .bid-storage-filter { padding: 14px var(--storage-pad) 10px; font-size: inherit; }
+  & > .bid-storage-summary { padding: 0 var(--storage-pad) 10px; color: var(--yb-text-soft); font-size: 12px; }
+  & > .yb-collection-pagination { padding: 6px var(--storage-pad); font-size: 12px; }
+  & > .bid-storage-warning { padding: 10px var(--storage-pad); color: var(--yb-indicator-warning); font-size: 13px; }
+  & > .bid-storage-warning.is-error { color: var(--yb-indicator-danger); background: var(--yb-indicator-danger-bg); }
+  & > .app-dialog-actions {
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--pref-line);
+    padding: 12px var(--storage-pad);
+    background: var(--yb-surface);
+  }
+  & .app-dialog-actions button, & .storage-space-group-head .danger-action {
+    gap: 5px;
+    padding: 5px 11px;
+    min-height: 32px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+  & .app-dialog-actions .primary-action {
+    background: var(--yb-indicator-active-bg);
+    border-color: transparent;
+    color: var(--yb-indicator-active-text);
+  }
+  & .app-dialog-actions .primary-action:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--yb-indicator-active-bg) 90%, var(--yb-text));
+  }
+  & .danger-action:not(:disabled) {
+    color: var(--yb-indicator-danger);
+    background: transparent;
+    border-color: color-mix(in srgb, currentColor 26%, transparent);
+  }
+  & .danger-action:hover:not(:disabled) { background: var(--yb-indicator-danger-bg); }
+  @media (max-height: 620px), (max-width: 620px) {
+    --storage-pad: 14px;
+    & > .app-dialog-card-head { padding-block: 10px; }
+    & > .app-dialog-actions { padding-block: 10px; gap: 6px; }
+    & .app-dialog-actions button { padding-inline: 8px; }
+    & .storage-space-group-head .danger-action { padding-inline: 4px; }
+  }
 }
-
-.storage-space-body {
-  display: grid;
-  gap: 12px;
-  min-height: 0;
+.storage-space-dialog .app-dialog-title-row { align-items: center; }
+.storage-space-dialog .app-dialog-title-row h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+.storage-space-dialog .app-dialog-title-row h2 svg { width: 19px; height: 19px; color: var(--pref-violet); }
+.storage-space-dialog .app-dialog-actions > :first-child { margin-right: auto; }
+.storage-space-dialog :focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 1px; }
+.storage-space-dialog .storage-space-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.storage-space-dialog .storage-space-overview strong { margin-left: 4px; color: var(--yb-text); font-size: 18px; font-weight: 650; }
+.storage-space-overview b { margin-left: 4px; color: var(--pref-teal); font-size: 14px; font-weight: 600; }
+.storage-space-meter {
+  display: flex;
+  flex-basis: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--yb-indicator-track);
+}
+.storage-space-dialog .is-legacy { --group-color: var(--pref-gold); }
+.storage-space-dialog .is-temporary { --group-color: var(--pref-blue); }
+.storage-space-dialog .is-protected { --group-color: var(--pref-violet); }
+.storage-space-meter > span { background: var(--group-color); opacity: .84; }
+.storage-space-dialog.app-dialog-card .storage-space-body,
+.storage-space-dialog .bid-storage-list {
+  min-height: 100px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--yb-surface);
 }
-
 .storage-space-status {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 160px;
+  min-height: 120px;
   color: var(--yb-text-soft);
   font-size: 13px;
 }
-
-.storage-space-group {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  background: var(--yb-surface);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: var(--yb-radius-lg);
-}
-
+.storage-space-group + .storage-space-group { border-top: 1px solid var(--pref-line); }
 .storage-space-group-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 80px;
   align-items: center;
-  gap: 12px;
+  gap: 20px;
+  padding-inline: var(--storage-pad);
 }
-
-/* 整个标题行（箭头、说明、大小）都可点击展开，删除按钮在行外，点击不影响折叠状态。 */
 .storage-space-group-toggle {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 0;
+  padding: 15px 0;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -50,174 +129,153 @@
   border: 0;
   cursor: pointer;
 }
-
-.storage-space-group-toggle:focus-visible {
-  border-radius: var(--yb-radius-md);
-  outline: 2px solid var(--yb-primary);
-  outline-offset: 4px;
-}
-
+.storage-space-group-toggle:focus-visible { outline-offset: -2px; border-radius: 7px; }
+.storage-space-dialog .storage-space-group-head:has(.storage-space-group-toggle:hover) { background: var(--pref-subtle); }
 .storage-space-group-chevron {
   width: 16px;
   height: 16px;
-  color: var(--yb-text-muted);
-  transition: transform var(--yb-duration-fast) ease, color var(--yb-duration-fast) ease;
-}
-
-.storage-space-group.is-expanded .storage-space-group-chevron {
-  color: var(--yb-primary);
-  transform: rotate(90deg);
-}
-
-.storage-space-group-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.storage-space-group-copy strong {
-  color: var(--yb-text);
-  font-size: 15px;
-}
-
-.storage-space-group-copy span,
-.storage-space-item-copy small {
   color: var(--yb-text-soft);
-  font-size: 12px;
-  line-height: 1.6;
+  transition: transform var(--yb-duration-fast) ease;
 }
-
-.storage-space-size {
-  color: var(--yb-text);
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.storage-space-group.is-expanded .storage-space-group-chevron { color: var(--group-color); transform: rotate(90deg); }
+.storage-space-group-icon {
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  color: var(--group-color);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  border-radius: 9px;
 }
-
-.storage-space-group-head .storage-space-size {
-  font-size: 15px;
-}
-
-.storage-space-group-head .danger-action {
-  min-width: 72px;
-}
-
+.storage-space-group-copy, .storage-space-item-copy { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.storage-space-group-copy strong { color: var(--yb-text); font-size: 14px; font-weight: 600; }
+.storage-space-group-copy span, .storage-space-item-copy small { color: var(--yb-text-soft); font-size: 12px; }
+.storage-space-size { color: var(--group-color); font-weight: 600; white-space: nowrap; }
+.storage-protected-label { text-align: center; font-size: 12px; color: var(--pref-violet); }
 .storage-space-items {
-  display: grid;
-  gap: 0;
   margin: 0;
-  padding: 0;
+  padding: 3px var(--storage-pad) 3px calc(var(--storage-pad) + 68px);
+  background: var(--pref-subtle);
   list-style: none;
 }
-
 .storage-space-items li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 8px 0;
-  border-top: 1px solid var(--yb-border-soft);
 }
+.storage-space-items li + li { border-top: 1px solid var(--pref-line); }
+.storage-space-items .storage-space-size { font-weight: 500; font-size: 12px; }
 
-.storage-space-item-copy {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-
-.storage-space-item-copy span {
-  color: var(--yb-text);
-  font-size: 13px;
-}
-
-.storage-space-items .storage-space-size {
-  color: var(--yb-text-soft);
-  font-weight: 600;
-}
-
-.storage-space-body { max-height: 60vh; }
-
-.app-dialog-card.bid-storage-dialog {
-  width: min(720px, calc(100vw - 32px));
-  box-sizing: border-box;
-  gap: 12px;
-  font-size: 13px;
-}
-.bid-storage-dialog .app-dialog-actions { padding-top: 4px; }
-.bid-storage-dialog .app-dialog-actions > :first-child { margin-right: auto; }
+/* 文件选择、搜索、分页和确认操作始终围绕同一份可滚动清单。 */
+:root[data-ui-appearance] .app-dialog-card.bid-storage-dialog { width: min(760px, calc(100vw - 32px)); }
 .bid-storage-filter, .bid-storage-summary {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
 }
-.bid-storage-filter { justify-content: space-between; }
 .bid-storage-filter > div {
   display: flex;
-  border-radius: var(--yb-radius-md);
-  background: var(--yb-control-bg);
+  flex-wrap: wrap;
+  gap: 3px;
   padding: 3px;
+  border-radius: 9px;
+  background: var(--pref-subtle);
+  border: 1px solid var(--pref-line);
+}
+.bid-storage-filter button, .bid-storage-summary label, .bid-storage-origin strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .bid-storage-filter button {
   background: transparent;
   font: inherit;
-  padding: 7px 12px;
-  border-radius: var(--yb-radius-sm);
+  padding: 4px 10px;
+  border-radius: 6px;
   color: var(--yb-text-soft);
   border: 0;
   cursor: pointer;
 }
-.bid-storage-filter button[aria-pressed=true] {
-  color: var(--yb-primary);
-  font-weight: 600;
-  background: var(--yb-surface);
-  box-shadow: 0 1px 4px rgba(0,0,0,.1);
-}
-.bid-storage-filter input {
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  padding: 0 10px;
+.bid-storage-filter button:is(:hover, [aria-pressed=true]) { color: var(--yb-indicator-accent); }
+.bid-storage-filter button[aria-pressed=true] { background: var(--yb-indicator-accent-bg); font-weight: 600; }
+.bid-storage-query { position: relative; min-width: 0; flex: 0 1 240px; }
+.bid-storage-query svg { position: absolute; inset: 50% auto auto 10px; transform: translateY(-50%); color: var(--yb-text-soft); pointer-events: none; }
+.bid-storage-dialog .bid-storage-query input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px 0 31px;
   font: inherit;
   color: var(--yb-text);
   background: var(--yb-control-bg);
-  border-radius: var(--yb-radius-md);
-  border: 1px solid var(--yb-border);
+  border-radius: 8px;
+  border: 1px solid var(--yb-control-border);
 }
-.bid-storage-summary { color: var(--yb-text-soft); font-variant-numeric: tabular-nums; }
-.bid-storage-summary strong { margin-left: auto; color: var(--yb-primary); }
-.bid-storage-summary label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.bid-storage-summary label { cursor: pointer; }
+.bid-storage-summary strong { margin-left: auto; color: var(--yb-text-soft); font-weight: 550; }
+.bid-storage-dialog .bid-storage-summary strong[data-selected=true] { color: var(--pref-teal); }
 .bid-storage-dialog input[type=checkbox] {
   width: 16px;
   height: 16px;
-  flex: 0 0 auto;
+  margin: 0;
+  flex: none;
   cursor: pointer;
   accent-color: var(--yb-primary);
 }
-.bid-storage-list {
-  min-height: 76px;
-  max-height: 46vh;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border-block: 1px solid var(--yb-border-soft);
-}
-.bid-storage-item {
+.bid-storage-dialog .bid-storage-list { max-height: 46dvh; border-top: 1px solid var(--pref-line); }
+.bid-storage-list:focus-visible { outline-offset: -2px; }
+.bid-storage-dialog .bid-storage-list .bid-storage-item {
   display: flex;
-  gap: 10px;
-  padding: 12px 6px;
+  gap: 11px;
+  padding: 12px var(--storage-pad);
+  background: var(--yb-surface);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.bid-storage-item + .bid-storage-item { border-top: 1px solid var(--yb-border-soft); }
-.bid-storage-item[data-selected=true] { background: color-mix(in srgb,var(--yb-primary) 9%,transparent); }
+.bid-storage-item + .bid-storage-item { border-top: 1px solid var(--pref-line); }
+.bid-storage-dialog .bid-storage-item:hover { background: var(--pref-subtle); }
+.bid-storage-dialog .bid-storage-item[data-selected=true] {
+  background: color-mix(in srgb, var(--yb-primary) 10%, var(--yb-surface));
+  box-shadow: inset 3px 0 var(--yb-primary);
+}
 .bid-storage-item > div { flex: 1; min-width: 0; }
-.bid-storage-item > div > span { color: var(--yb-text-soft); font-size: 12px; }
+.bid-storage-item > :is(input[type=checkbox], svg) { margin-top: 2px; }
+.bid-storage-item > svg { flex: none; color: var(--pref-teal); }
+.bid-storage-origin { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; color: var(--yb-text-soft); font-size: 12px; margin-bottom: 3px; }
+.bid-storage-dialog .bid-storage-origin strong { color: var(--pref-violet); font-weight: 600; }
+.bid-storage-dialog .bid-storage-origin .is-temporary { color: var(--pref-gold); }
 .bid-storage-file { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; }
-.bid-storage-file span:last-child { font-variant-numeric: tabular-nums; }
-.bid-storage-warning { overflow-wrap: anywhere; color: var(--yb-text); }
-.bid-storage-dialog :focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 1px; }
-@media (max-height: 620px), (max-width: 620px) {
-  .app-dialog-card.bid-storage-dialog { padding: 16px; gap: 9px; }
-  .bid-storage-dialog .app-dialog-actions { gap: 6px; }
+.bid-storage-file span:last-child { color: var(--pref-blue); font-size: 12px; }
+.bid-storage-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  background: var(--yb-indicator-warning-bg);
+  overflow-wrap: anywhere;
+}
+.bid-storage-warning svg { flex: none; margin-top: 3px; }
+:root[data-ui-appearance] .app-action-dialog-card.storage-confirm-dialog {
+  & .app-action-dialog-head h2 { font-size: 16px; }
+  & .app-action-dialog-head p { font-size: 13px; line-height: 1.7; }
+  & .app-action-dialog-actions button { min-height: 32px; padding: 5px 12px; font-size: 13px; }
+}
+@media (max-width: 560px) {
+  .storage-space-group-head { grid-template-columns: minmax(0, 1fr) 66px; gap: 8px; }
+  .storage-space-group-toggle { grid-template-columns: auto minmax(0, 1fr); gap: 3px 8px; padding-block: 10px; }
+  .storage-space-group-icon { display: none; }
+  .storage-space-group-chevron { color: var(--group-color); }
+  .storage-space-group-copy { display: contents; }
+  .storage-space-group-copy span { grid-column: 2; }
+  .storage-space-group-head .storage-space-size { grid-column: 2; }
+  .storage-space-items { padding-left: calc(var(--storage-pad) + 24px); }
+  .storage-space-items li { padding-block: 5px; }
+  .bid-storage-query { flex: 1 1 100%; }
+  .bid-storage-filter button { font-size: 12px; padding-inline: 7px; }
+  .bid-storage-summary { gap: 4px 12px; }
+  .bid-storage-summary strong { margin-left: 0; }
+  .storage-space-dialog .app-dialog-actions svg { display: none; }
 }

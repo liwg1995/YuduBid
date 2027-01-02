@@ -1,199 +1,124 @@
-import { useReducer } from 'react';
-import type {
-  ProjectManagementCommercialInput,
-  ProjectManagementComplianceInput,
-  ProjectManagementDeliveryInput,
-  ProjectManagementDiscoveryInput,
-  ProjectManagementExecutionInput,
-  ProjectManagementPlanningInput,
-  ProjectManagementProfile,
-  ProjectManagementReportingInput,
-  ProjectManagementRetrospectiveInput,
-  ProjectManagementRiskInput,
-  ProjectManagementStakeholderInput,
-  ProjectManagementState,
-} from '../types';
-import {
-  defaultCommercialInput,
-  defaultComplianceInput,
-  defaultDeliveryInput,
-  defaultDiscoveryInput,
-  defaultExecutionInput,
-  defaultPlanningInput,
-  defaultProfile,
-  defaultReportingInput,
-  defaultRetrospectiveInput,
-  defaultRiskInput,
-  defaultStakeholderInput,
-} from '../model/projectManagementPageModel';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
+import { useAppDialog } from '../../../shared/ui';
+import { useToast } from '../../../shared/ui/ToastProvider';
+import type { ProjectDraft, ProjectManagementProfile, ProjectManagementState } from '../types';
 
-type ModuleId = 'planning' | 'discovery' | 'execution' | 'risk' | 'stakeholder'
-  | 'delivery' | 'reporting' | 'commercial' | 'retrospective' | 'compliance';
-type ResultMode = 'edit' | 'preview';
-type InputKey = 'planningInput' | 'discoveryInput' | 'executionInput' | 'riskInput'
-  | 'stakeholderInput' | 'deliveryInput' | 'reportingInput' | 'commercialInput'
-  | 'retrospectiveInput' | 'complianceInput';
-type ResultKey = 'planningResult' | 'discoveryResult' | 'executionResult' | 'riskResult'
-  | 'stakeholderResult' | 'deliveryResult' | 'reportingResult' | 'commercialResult'
-  | 'retrospectiveResult' | 'complianceResult';
+export type SaveStatus = 'saved' | 'pending' | 'saving' | 'failed';
 
-interface WorkspaceState {
-  state: ProjectManagementState | null;
-  profile: ProjectManagementProfile;
-  planningInput: ProjectManagementPlanningInput;
-  planningResult: string;
-  discoveryInput: ProjectManagementDiscoveryInput;
-  discoveryResult: string;
-  executionInput: ProjectManagementExecutionInput;
-  executionResult: string;
-  riskInput: ProjectManagementRiskInput;
-  riskResult: string;
-  stakeholderInput: ProjectManagementStakeholderInput;
-  stakeholderResult: string;
-  deliveryInput: ProjectManagementDeliveryInput;
-  deliveryResult: string;
-  reportingInput: ProjectManagementReportingInput;
-  reportingResult: string;
-  commercialInput: ProjectManagementCommercialInput;
-  commercialResult: string;
-  retrospectiveInput: ProjectManagementRetrospectiveInput;
-  retrospectiveResult: string;
-  complianceInput: ProjectManagementComplianceInput;
-  complianceResult: string;
-  resultModes: Record<ModuleId, ResultMode>;
-}
+export function useProjectManagementWorkspaceState(initial: ProjectManagementState) {
+  const { projectId } = initial;
+  const { showToast, dismissToast } = useToast();
+  const failureToast = useRef<number | undefined>(undefined);
+  const { confirm } = useAppDialog();
+  const [state, setState] = useState(initial);
+  const [status, setStatus] = useState<SaveStatus>('saved');
+  const pending = useRef<ProjectDraft>({});
+  const timer = useRef<number | undefined>(undefined);
+  const saving = useRef<Promise<boolean> | undefined>(undefined);
+  const mounted = useRef(false);
 
-type WorkspaceAction =
-  | { type: 'apply'; state: ProjectManagementState }
-  | { type: 'update-profile'; key: keyof ProjectManagementProfile; value: string }
-  | { type: 'update-input'; inputKey: InputKey; fieldKey: string; value: string }
-  | { type: 'set-result'; resultKey: ResultKey; value: string }
-  | { type: 'toggle-result-mode'; moduleId: ModuleId }
-  | { type: 'show-result-editor'; moduleId: ModuleId };
+  const apply = useCallback((next: ProjectManagementState) => {
+    if (next.projectId !== projectId || !mounted.current) return;
+    const local = pending.current;
+    setState(current => next.updated_at < current.updated_at ? current : { ...next, ...local });
+  }, [projectId]);
 
-const initialResultModes: Record<ModuleId, ResultMode> = {
-  planning: 'edit',
-  discovery: 'edit',
-  execution: 'edit',
-  risk: 'edit',
-  stakeholder: 'edit',
-  delivery: 'edit',
-  reporting: 'edit',
-  commercial: 'edit',
-  retrospective: 'edit',
-  compliance: 'edit',
-};
+  // 阶段间切换不等待磁盘。同一时刻只写一批，回执不能覆盖较新的输入。
+  const flush = useCallback((): Promise<boolean> => {
+    window.clearTimeout(timer.current);
+    if (saving.current) return saving.current;
+    if (!Object.keys(pending.current).length) return Promise.resolve(true);
 
-const initialWorkspaceState: WorkspaceState = {
-  state: null,
-  profile: defaultProfile,
-  planningInput: defaultPlanningInput,
-  planningResult: '',
-  discoveryInput: defaultDiscoveryInput,
-  discoveryResult: '',
-  executionInput: defaultExecutionInput,
-  executionResult: '',
-  riskInput: defaultRiskInput,
-  riskResult: '',
-  stakeholderInput: defaultStakeholderInput,
-  stakeholderResult: '',
-  deliveryInput: defaultDeliveryInput,
-  deliveryResult: '',
-  reportingInput: defaultReportingInput,
-  reportingResult: '',
-  commercialInput: defaultCommercialInput,
-  commercialResult: '',
-  retrospectiveInput: defaultRetrospectiveInput,
-  retrospectiveResult: '',
-  complianceInput: defaultComplianceInput,
-  complianceResult: '',
-  resultModes: initialResultModes,
-};
+    async function drain() {
+      if (mounted.current) setStatus('saving');
+      try {
+        while (Object.keys(pending.current).length) {
+          const changes = pending.current;
+          const receipt = await window.yibiao!.projectManagement.saveDraft({ projectId, changes });
+          if (receipt.projectId !== projectId) throw new Error('当前项目已切换');
+          const rest = { ...pending.current };
+          for (const key of Object.keys(changes) as (keyof ProjectDraft)[]) {
+            if (rest[key] === changes[key]) delete rest[key];
+          }
+          pending.current = rest;
+          if (mounted.current) setState(current => ({ ...current, updated_at: receipt.updated_at }));
+        }
+        if (mounted.current) {
+          if (failureToast.current !== undefined) dismissToast(failureToast.current);
+          failureToast.current = undefined;
+          setStatus('saved');
+        }
+        return true;
+      } catch (error) {
+        if (mounted.current) {
+          setStatus('failed');
+          if (failureToast.current !== undefined) dismissToast(failureToast.current);
+          failureToast.current = showToast(error instanceof Error ? error.message : '保存失败，草稿仍在当前页面', 'error');
+        }
+        return false;
+      } finally {
+        saving.current = undefined;
+      }
+    }
+    saving.current = drain();
+    return saving.current;
+  }, [projectId, showToast, dismissToast]);
 
-function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
-  switch (action.type) {
-    case 'apply':
-      return {
-        ...state,
-        state: action.state,
-        profile: action.state.profile || defaultProfile,
-        planningInput: action.state.planningInput || defaultPlanningInput,
-        planningResult: action.state.planningResult || '',
-        discoveryInput: action.state.discoveryInput || defaultDiscoveryInput,
-        discoveryResult: action.state.discoveryResult || '',
-        executionInput: action.state.executionInput || defaultExecutionInput,
-        executionResult: action.state.executionResult || '',
-        riskInput: action.state.riskInput || defaultRiskInput,
-        riskResult: action.state.riskResult || '',
-        stakeholderInput: action.state.stakeholderInput || defaultStakeholderInput,
-        stakeholderResult: action.state.stakeholderResult || '',
-        deliveryInput: action.state.deliveryInput || defaultDeliveryInput,
-        deliveryResult: action.state.deliveryResult || '',
-        reportingInput: action.state.reportingInput || defaultReportingInput,
-        reportingResult: action.state.reportingResult || '',
-        commercialInput: action.state.commercialInput || defaultCommercialInput,
-        commercialResult: action.state.commercialResult || '',
-        retrospectiveInput: action.state.retrospectiveInput || defaultRetrospectiveInput,
-        retrospectiveResult: action.state.retrospectiveResult || '',
-        complianceInput: action.state.complianceInput || defaultComplianceInput,
-        complianceResult: action.state.complianceResult || '',
-      };
-    case 'update-profile':
-      return { ...state, profile: { ...state.profile, [action.key]: action.value } };
-    case 'update-input':
-      return {
-        ...state,
-        [action.inputKey]: {
-          ...(state[action.inputKey] as unknown as Record<string, string>),
-          [action.fieldKey]: action.value,
-        },
-      } as WorkspaceState;
-    case 'set-result':
-      return { ...state, [action.resultKey]: action.value };
-    case 'toggle-result-mode':
-      return {
-        ...state,
-        resultModes: {
-          ...state.resultModes,
-          [action.moduleId]: state.resultModes[action.moduleId] === 'edit' ? 'preview' : 'edit',
-        },
-      };
-    case 'show-result-editor':
-      return {
-        ...state,
-        resultModes: { ...state.resultModes, [action.moduleId]: 'edit' },
-      };
+  const leave = useCallback(async () => {
+    if (await flush()) return true;
+    const discard = await confirm({
+      title: '修改还没有保存', description: '留在当前页面可以重试保存。离开将丢失本次未保存的内容。',
+      cancelLabel: '留在本页', confirmLabel: '放弃修改并离开', danger: true,
+    });
+    if (discard) pending.current = {};
+    return discard;
+  }, [confirm, flush]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = window.yibiao!.projectManagement.onEvent(apply, initial.updated_at);
+    const unregister = registerNavigationBlocker(leave);
+    const save = () => { void flush(); };
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (!document.querySelector('[role="dialog"]')) save();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    window.addEventListener('blur', save);
+    window.addEventListener('pagehide', save);
+    return () => {
+      mounted.current = false;
+      unregister();
+      unsubscribe();
+      window.removeEventListener('keydown', shortcut);
+      window.removeEventListener('blur', save);
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [apply, flush, leave, initial.updated_at]);
+
+  const change = useCallback((changes: ProjectDraft) => {
+    pending.current = { ...pending.current, ...changes };
+    setState(current => ({ ...current, ...changes }));
+    setStatus('pending');
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void flush(), 550);
+  }, [flush]);
+
+  async function saveProfile(profile: ProjectManagementProfile) {
+    if (!await flush()) return false;
+    try {
+      const receipt = await window.yibiao!.projectManagement.saveDraft({ projectId, changes: { profile } });
+      if (mounted.current) setState(current => ({ ...current, ...receipt }));
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '项目档案保存失败', 'error');
+      return false;
+    }
   }
-}
 
-export function useProjectManagementWorkspaceState() {
-  const [workspace, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
-
-  return {
-    ...workspace,
-    applyState: (state: ProjectManagementState) => dispatch({ type: 'apply', state }),
-    updateProfileField: (key: keyof ProjectManagementProfile, value: string) => dispatch({ type: 'update-profile', key, value }),
-    updatePlanningInputField: (key: keyof ProjectManagementPlanningInput, value: string) => dispatch({ type: 'update-input', inputKey: 'planningInput', fieldKey: key, value }),
-    updateDiscoveryInputField: (key: keyof ProjectManagementDiscoveryInput, value: string) => dispatch({ type: 'update-input', inputKey: 'discoveryInput', fieldKey: key, value }),
-    updateExecutionInputField: (key: keyof ProjectManagementExecutionInput, value: string) => dispatch({ type: 'update-input', inputKey: 'executionInput', fieldKey: key, value }),
-    updateRiskInputField: (key: keyof ProjectManagementRiskInput, value: string) => dispatch({ type: 'update-input', inputKey: 'riskInput', fieldKey: key, value }),
-    updateStakeholderInputField: (key: keyof ProjectManagementStakeholderInput, value: string) => dispatch({ type: 'update-input', inputKey: 'stakeholderInput', fieldKey: key, value }),
-    updateDeliveryInputField: (key: keyof ProjectManagementDeliveryInput, value: string) => dispatch({ type: 'update-input', inputKey: 'deliveryInput', fieldKey: key, value }),
-    updateReportingInputField: (key: keyof ProjectManagementReportingInput, value: string) => dispatch({ type: 'update-input', inputKey: 'reportingInput', fieldKey: key, value }),
-    updateCommercialInputField: (key: keyof ProjectManagementCommercialInput, value: string) => dispatch({ type: 'update-input', inputKey: 'commercialInput', fieldKey: key, value }),
-    updateRetrospectiveInputField: (key: keyof ProjectManagementRetrospectiveInput, value: string) => dispatch({ type: 'update-input', inputKey: 'retrospectiveInput', fieldKey: key, value }),
-    updateComplianceInputField: (key: keyof ProjectManagementComplianceInput, value: string) => dispatch({ type: 'update-input', inputKey: 'complianceInput', fieldKey: key, value }),
-    setPlanningResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'planningResult', value }),
-    setDiscoveryResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'discoveryResult', value }),
-    setExecutionResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'executionResult', value }),
-    setRiskResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'riskResult', value }),
-    setStakeholderResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'stakeholderResult', value }),
-    setDeliveryResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'deliveryResult', value }),
-    setReportingResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'reportingResult', value }),
-    setCommercialResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'commercialResult', value }),
-    setRetrospectiveResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'retrospectiveResult', value }),
-    setComplianceResult: (value: string) => dispatch({ type: 'set-result', resultKey: 'complianceResult', value }),
-    toggleResultMode: (moduleId: ModuleId) => dispatch({ type: 'toggle-result-mode', moduleId }),
-    showResultEditor: (moduleId: ModuleId) => dispatch({ type: 'show-result-editor', moduleId }),
-  };
+  return { state, status, apply, change, saveProfile, flush, leave };
 }

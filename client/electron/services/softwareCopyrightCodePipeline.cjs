@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { isUtf8 } = require('node:buffer');
 const chardet = require('chardet');
 const iconv = require('iconv-lite');
 
@@ -31,6 +32,9 @@ function normalizeCleanOptions(value = {}) {
 }
 
 function detectEncoding(buffer) {
+  // Most source files are UTF-8. Keep UTF-16 (also valid as ASCII
+  // when it contains zero bytes) and legacy encodings on the detector.
+  if (!buffer.includes(0) && isUtf8(buffer)) return 'utf-8';
   const detected = String(chardet.detect(buffer) || 'UTF-8').toLowerCase();
   if (detected.includes('gb') || detected.includes('big5')) return detected.includes('big5') ? 'big5' : 'gb18030';
   if (detected.includes('utf-16le')) return 'utf16-le';
@@ -44,58 +48,68 @@ function readSourceFile(filePath) {
   return { text: iconv.decode(buffer, encoding), encoding };
 }
 
-function widthOf(value) {
-  return Array.from(String(value || '')).reduce((sum, character) => sum + (character.codePointAt(0) > 0x2e7f ? 2 : 1), 0);
+function countSourceLines(text) {
+  // Count the final line only when it has content after the last newline.
+  let lines = 0;
+  for (let offset = 0; offset < text.length;) {
+    lines++;
+    const next = text.indexOf('\n', offset);
+    if (next === -1) break;
+    offset = next + 1;
+  }
+  return lines;
 }
+
+function widthOf(value) {
+  let width = 0;
+  for (const character of value) width += character.codePointAt(0) > 0x2e7f ? 2 : 1;
+  return width;
+}
+
+const breakRules = [
+  (previous) => /[\s,;]/u.test(previous),
+  (previous, next) => /[:(){}[\]=+*/|-]/u.test(previous) || next === '.',
+  (_previous, next) => next === '_',
+];
 
 function wrapLine(value, maxWidth) {
   const text = String(value || '');
-  const leadingIndent = text.match(/^[\t ]*/u)?.[0] || '';
-  const continuationIndent = `${leadingIndent}    `;
+  const characters = Array.from(text);
+  const leading = text.match(/^[\t ]*/u)?.[0] || '';
+  const indent = (leading + '    ').slice(0, Math.max(0, maxWidth - 12));
   const result = [];
-  let remaining = text;
-  let firstLine = true;
+  let offset = 0;
 
-  while (widthOf(`${firstLine ? '' : continuationIndent}${remaining}`) > maxWidth) {
-    const prefix = firstLine ? '' : continuationIndent;
-    const availableWidth = Math.max(12, maxWidth - widthOf(prefix));
-    const characters = Array.from(remaining);
-    let currentWidth = 0;
-    let limit = 0;
-    for (; limit < characters.length; limit += 1) {
-      const nextWidth = widthOf(characters[limit]);
-      if (limit > 0 && currentWidth + nextWidth > availableWidth) break;
-      currentWidth += nextWidth;
+  // Advance one cursor. Rebuilding the entire suffix on each wrap is
+  // prohibitively expensive on a long unminified string or generated line.
+  while (true) {
+    const prefix = offset ? indent : '';
+    const available = Math.max(12, maxWidth - prefix.length);
+    let limit = offset;
+    let width = 0;
+    while (limit < characters.length) {
+      width += characters[limit].codePointAt(0) > 0x2e7f ? 2 : 1;
+      if (width > available) break;
+      limit += 1;
     }
-
-    const minimumNaturalBreak = Math.max(1, Math.floor(limit * 0.55));
-    let breakAt = limit;
-    let foundNaturalBreak = false;
-    const breakRules = [
-      (previous) => /[\s,;]/u.test(previous),
-      (previous, next) => /[:(){}[\]=+*/|-]/u.test(previous) || next === '.',
-      (_previous, next) => next === '_',
-    ];
-    for (const matchesBreak of breakRules) {
-      for (let index = limit; index > minimumNaturalBreak; index -= 1) {
-        const previous = characters[index - 1] || '';
-        const next = characters[index] || '';
-        if (matchesBreak(previous, next)) {
-          breakAt = index;
-          foundNaturalBreak = true;
-          break;
+    if (limit === characters.length) {
+      result.push(prefix + characters.slice(offset).join(''));
+      return result;
+    }
+    const minimum = offset + Math.max(1, Math.floor((limit - offset) * 0.55));
+    let end = limit;
+    findBreak: for (const rule of breakRules) {
+      for (let index = limit; index > minimum; index -= 1) {
+        if (rule(characters[index - 1], characters[index])) {
+          end = index;
+          break findBreak;
         }
       }
-      if (foundNaturalBreak) break;
     }
-
-    result.push(`${prefix}${characters.slice(0, breakAt).join('')}`.replace(/\s+$/u, ''));
-    remaining = characters.slice(breakAt).join('').replace(/^\s+/u, '');
-    firstLine = false;
+    result.push((prefix + characters.slice(offset, end).join('')).trimEnd());
+    offset = end;
+    while (offset < characters.length && /\s/u.test(characters[offset])) offset += 1;
   }
-
-  result.push(`${firstLine ? '' : continuationIndent}${remaining}`);
-  return result;
 }
 
 function maskSensitiveText(value) {
@@ -263,7 +277,7 @@ function createAudit({ pages, files, fields, cleanOptions, totalLines, truncated
   if (!fields.softwareName || !fields.version) items.push({ status: 'fail', name: '页眉信息不完整', detail: '软件全称和版本号必须完整填写。', recommendation: '补全申请字段中的软件全称和版本号，然后重新抽取代码材料。' });
   else items.push({ status: 'pass', name: '页眉信息完整', detail: `将使用“${title} 源程序”作为代码材料页眉。` });
 
-  if (!pages.length) items.push({ status: 'fail', name: '没有有效源码', detail: '所选文件清洗后没有可提交的代码内容。', recommendation: '返回源码准备工作台补充核心源码，或关闭过度清洗规则后重新抽取。' });
+  if (!pages.length) items.push({ status: 'fail', name: '没有有效源码', detail: '所选文件清洗后没有可提交的代码内容。', recommendation: '在“项目源码”中补充核心源码，或调整“抽取设置”后重新抽取。' });
   else {
     const shortPages = pages.slice(0, -1).filter((page) => page.lines.length < LINES_PER_PAGE);
     items.push(shortPages.length
@@ -309,7 +323,11 @@ function createAudit({ pages, files, fields, cleanOptions, totalLines, truncated
 
 function buildCodeMaterial(projectDir, selectedFiles, fields, cleanOptions) {
   const normalizedOptions = normalizeCleanOptions(cleanOptions);
-  const stream = [];
+  // Keep at most the first and last 30 pages, even for a large selection.
+  const half = MAX_MATERIAL_LINES / 2;
+  const front = [];
+  const tail = [];
+  let totalLines = 0;
   const files = [];
   for (const item of selectedFiles) {
     const filePath = path.resolve(projectDir, item.path);
@@ -317,17 +335,21 @@ function buildCodeMaterial(projectDir, selectedFiles, fields, cleanOptions) {
     if (!filePath.startsWith(`${rootPath}${path.sep}`) || !fs.existsSync(filePath)) continue;
     const { text, encoding } = readSourceFile(filePath);
     const cleaned = cleanSource(text, path.extname(item.path), normalizedOptions);
-    const start = stream.length + 1;
-    for (const line of cleaned.lines) stream.push({ text: line, file: item.path });
+    const start = totalLines + 1;
+    for (const text of cleaned.lines) {
+      if (totalLines < half) front.push({ text, file: item.path });
+      else tail[totalLines % half] = { text, file: item.path };
+      totalLines += 1;
+    }
     files.push({
       path: item.path,
       category: item.category,
       selection_score: item.selection_score,
       encoding,
-      source_line_count: text.split(/\r?\n/).length,
+      source_line_count: countSourceLines(text),
       cleaned_line_count: cleaned.lines.length,
       material_line_start: start,
-      material_line_end: stream.length,
+      material_line_end: totalLines,
       removed_comments: cleaned.removedComments,
       removed_blank_lines: cleaned.removedBlankLines,
       masked_count: cleaned.maskedCount,
@@ -337,10 +359,9 @@ function buildCodeMaterial(projectDir, selectedFiles, fields, cleanOptions) {
     });
   }
 
-  const truncated = stream.length > MAX_MATERIAL_LINES;
-  const selectedStream = truncated
-    ? [...stream.slice(0, MAX_MATERIAL_LINES / 2), ...stream.slice(-MAX_MATERIAL_LINES / 2)]
-    : stream;
+  const truncated = totalLines > MAX_MATERIAL_LINES;
+  const split = truncated ? totalLines % half : 0;
+  const selectedStream = front.concat(tail.slice(split), tail.slice(0, split));
   const pages = [];
   for (let index = 0; index < selectedStream.length; index += LINES_PER_PAGE) {
     const chunk = selectedStream.slice(index, index + LINES_PER_PAGE);
@@ -352,8 +373,8 @@ function buildCodeMaterial(projectDir, selectedFiles, fields, cleanOptions) {
       segment: truncated && pages.length >= MAX_PAGES / 2 ? 'back' : 'front',
     });
   }
-  const audit = createAudit({ pages, files, fields, cleanOptions: normalizedOptions, totalLines: stream.length, truncated });
-  return { pages, files, audit, cleanOptions: normalizedOptions, totalLines: stream.length, truncated };
+  const audit = createAudit({ pages, files, fields, cleanOptions: normalizedOptions, totalLines, truncated });
+  return { pages, files, audit, cleanOptions: normalizedOptions, totalLines, truncated };
 }
 
 module.exports = {
@@ -362,6 +383,7 @@ module.exports = {
   MAX_PAGES,
   buildCodeMaterial,
   cleanSource,
+  countSourceLines,
   normalizeCleanOptions,
   readSourceFile,
   wrapLine,

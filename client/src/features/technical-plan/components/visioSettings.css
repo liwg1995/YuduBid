@@ -72,7 +72,12 @@
 
 .vs-tabs { position:sticky; top:-4px; z-index:1; display:flex; gap:6px; padding:4px 0 8px; background:var(--yb-panel-bg,var(--yb-control-bg)); }
 .vs-tabs button { flex:1; }
-.vs-tabs button[aria-pressed=true] { color:var(--yb-primary); border-color:var(--yb-primary); }
+:root body .vs-dialog .vs-tabs button.secondary-action[aria-pressed=true] {
+  color: var(--modern-link, var(--yb-primary));
+  background: var(--modern-selected, color-mix(in srgb, var(--yb-primary) 10%, var(--yb-surface)));
+  border-color: currentColor;
+  font-weight: 600;
+}
 .vs-controls .vs-actions button { flex:1; }
 @container visio (min-width:310px) {
   .vs-controls .visio-panel .svg-style-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }

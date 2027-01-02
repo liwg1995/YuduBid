@@ -28,11 +28,24 @@ function ensureDir(dir) {
   return dir;
 }
 
-function safeJsonParse(value, fallback) {
+function readJson(file, label) {
   try {
-    return JSON.parse(String(value || ''));
+    const value = JSON.parse(fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, ''));
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   } catch {
-    return fallback;
+    // 无法读取的已有文件不能当作空项目写回。
+  }
+  throw new Error(`无法读取${label}，请检查文件是否完整、是否有读取权限。`);
+}
+
+function writeJson(file, value) {
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(value, null, 2), 'utf-8');
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try { fs.rmSync(temporary, { force: true }); } catch { /* 保留原始错误 */ }
+    throw error;
   }
 }
 
@@ -54,12 +67,13 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
 
   function readIndexFile() {
     if (!fs.existsSync(indexPath())) return null;
-    const index = safeJsonParse(fs.readFileSync(indexPath(), 'utf-8'), null);
-    return index && typeof index === 'object' ? index : null;
+    const index = readJson(indexPath(), '项目列表');
+    if (!Array.isArray(index.projects) || index.projects.some(item => !item?.id)) throw new Error('项目列表不完整，请检查索引文件。');
+    return index;
   }
 
   function writeIndexFile(index) {
-    fs.writeFileSync(indexPath(), JSON.stringify(index, null, 2), 'utf-8');
+    writeJson(indexPath(), index);
   }
 
   function normalizeDictionaryItems(items = []) {
@@ -70,10 +84,10 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
 
   function readDictionaries() {
     const stored = fs.existsSync(dictionariesPath())
-      ? safeJsonParse(fs.readFileSync(dictionariesPath(), 'utf-8'), {})
+      ? readJson(dictionariesPath(), '项目分类')
       : {};
     const dictionaries = {
-      projectTypes: normalizeDictionaryItems([...(stored.projectTypes || []), ...defaultProjectTypes]),
+      projectTypes: normalizeDictionaryItems([...normalizeDictionaryItems(stored.projectTypes), ...defaultProjectTypes]),
       projectGroups: normalizeDictionaryItems(stored.projectGroups || []),
     };
     return dictionaries;
@@ -88,7 +102,7 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
         ? normalizeDictionaryItems([...defaultProjectTypes, ...items])
         : normalizeDictionaryItems(items),
     };
-    fs.writeFileSync(dictionariesPath(), JSON.stringify(next, null, 2), 'utf-8');
+    writeJson(dictionariesPath(), next);
     return next;
   }
 
@@ -111,22 +125,49 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
     });
   }
 
-  function completedCountFromState(state) {
-    return [
-      'planningResult', 'discoveryResult', 'executionResult', 'riskResult', 'stakeholderResult',
-      'deliveryResult', 'reportingResult', 'commercialResult', 'retrospectiveResult', 'complianceResult',
-    ].filter((key) => String(state?.[key] || '').trim()).length;
+  const moduleIds = Object.keys(initialState).filter(key => key.endsWith('Result')).map(key => key.slice(0, -6));
+
+  // 索引只保存列表需要的字段，不复制档案详情、正文、输入材料和提示词。
+  function indexEntry(state) {
+    const { projectId, created_at, updated_at, profile } = state;
+    const completedModules = moduleIds.filter(id => state[`${id}Result`].trim());
+    return {
+      id: projectId, created_at, updated_at,
+      summary: {
+        name: profile.projectName || '未命名项目',
+        clientName: profile.clientName,
+        vendorName: profile.vendorName,
+        projectType: profile.projectType,
+        projectGroup: profile.projectGroup,
+        currentStage: profile.currentStage,
+        completedModules,
+        hasContent: Boolean(completedModules.length || state.task || state.latestPrompt ||
+          Object.keys(profile).some(key => profile[key] !== initialState.profile[key]) ||
+          moduleIds.some(id => Object.values(state[`${id}Input`]).some(Boolean))),
+      },
+    };
   }
 
   function ensureProjectIndex() {
-    ensureDir(dir());
-    ensureDir(projectsDir());
+    projectsDir();
     let index = readIndexFile();
     const projects = Array.isArray(index?.projects) ? index.projects : [];
 
     if (!projects.length) {
+      // 先找回现有项目，防止索引丢失时用早期的单项目文件覆盖已有正文。
+      const existing = fs.readdirSync(projectsDir()).filter(name => /^[a-zA-Z0-9_-]{1,120}\.json$/.test(name));
+      if (existing.length) {
+        const recovered = existing.map(name => {
+          const id = path.basename(name, '.json');
+          const stamp = fs.statSync(statePath(id)).mtime.toISOString();
+          return { id, created_at: stamp, updated_at: stamp };
+        }).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        const restored = { activeProjectId: recovered[0].id, projects: recovered };
+        writeIndexFile(restored);
+        return restored;
+      }
       const legacyState = fs.existsSync(legacyStatePath())
-        ? safeJsonParse(fs.readFileSync(legacyStatePath(), 'utf-8'), initialState)
+        ? readJson(legacyStatePath(), '历史项目文件')
         : initialState;
       const projectId = normalizeProjectId(legacyState.projectId || 'default');
       const normalized = normalizeState({
@@ -136,48 +177,51 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
         created_at: legacyState.created_at || legacyState.updated_at || now(),
         updated_at: legacyState.updated_at || now(),
       });
-      fs.writeFileSync(statePath(projectId), JSON.stringify(normalized, null, 2), 'utf-8');
+      writeJson(statePath(projectId), normalized);
       index = {
         activeProjectId: projectId,
-        projects: [{ id: projectId, created_at: normalized.created_at, updated_at: normalized.updated_at }],
+        projects: [indexEntry(normalized)],
       };
       writeIndexFile(index);
       return index;
     }
 
-    const normalizedProjects = projects
-      .map((project) => ({
-        id: normalizeProjectId(project.id),
-        created_at: normalizeString(project.created_at, 80) || now(),
-        updated_at: normalizeString(project.updated_at, 80) || now(),
-      }))
-      .filter((project, indexInList, list) => project.id && list.findIndex((item) => item.id === project.id) === indexInList);
-    const activeProjectId = normalizedProjects.some((project) => project.id === index.activeProjectId)
-      ? index.activeProjectId
-      : normalizedProjects[0].id;
+    const seen = new Set();
+    const normalizedProjects = [];
+    let repaired = false;
+    for (const project of projects) {
+      const id = normalizeProjectId(project.id);
+      if (seen.has(id)) { repaired = true; continue; }
+      seen.add(id);
+      const created_at = normalizeString(project.created_at, 80) || now();
+      const updated_at = normalizeString(project.updated_at, 80) || now();
+      repaired ||= id !== project.id || created_at !== project.created_at || updated_at !== project.updated_at;
+      normalizedProjects.push({ id, created_at, updated_at, summary: project.summary });
+    }
+    const activeProjectId = seen.has(index.activeProjectId) ? index.activeProjectId : normalizedProjects[0].id;
     const nextIndex = { activeProjectId, projects: normalizedProjects };
-    if (JSON.stringify(nextIndex) !== JSON.stringify(index)) writeIndexFile(nextIndex);
+    if (repaired || activeProjectId !== index.activeProjectId) writeIndexFile(nextIndex);
     return nextIndex;
   }
 
-  function updateProjectIndexEntry(projectId, state) {
-    const index = ensureProjectIndex();
-    const nextProjects = index.projects.filter((project) => project.id !== projectId);
-    nextProjects.unshift({
-      id: projectId,
-      created_at: state.created_at || now(),
-      updated_at: state.updated_at || now(),
-    });
-    writeIndexFile({ ...index, activeProjectId: projectId, projects: nextProjects });
+  function updateProjectIndexEntry(index, state) {
+    const projects = [indexEntry(state), ...index.projects.filter(project => project.id !== state.projectId)];
+    writeIndexFile({ ...index, activeProjectId: state.projectId, projects });
   }
 
   function loadState(projectId) {
     const index = ensureProjectIndex();
-    const activeProjectId = normalizeProjectId(projectId || index.activeProjectId || index.projects[0]?.id);
+    if (projectId && !index.projects.some(item => item.id === projectId)) throw new Error('项目不存在，请刷新项目列表');
+    return readProject(index, projectId || index.activeProjectId, Boolean(projectId));
+  }
+
+  function readProject(index, activeProjectId, readOnly = false) {
     const filePath = statePath(activeProjectId);
-    const storedState = fs.existsSync(filePath)
-      ? safeJsonParse(fs.readFileSync(filePath, 'utf-8'), initialState)
-      : initialState;
+    const storedState = readJson(filePath, '项目文件');
+    // 早期项目可能只保存了阶段材料，仍然要能打开并补全档案。
+    if (!storedState.profile && !storedState.projectId && !moduleIds.some(id =>
+      typeof storedState[id + 'Result'] === 'string' || (storedState[id + 'Input'] && typeof storedState[id + 'Input'] === 'object')
+    )) throw new Error('项目文件不完整，无法打开。');
     const activeTask = getActiveTask();
     const stateWithRuntimeTask = {
       ...clone(initialState),
@@ -190,50 +234,91 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
         ? stateWithRuntimeTask
         : recoverInterruptedTask(stateWithRuntimeTask),
     );
-    if (!fs.existsSync(filePath) || normalized.task?.status !== storedState.task?.status) {
-      fs.writeFileSync(filePath, JSON.stringify(normalized, null, 2), 'utf-8');
+    if (!readOnly && normalized.task?.status !== storedState.task?.status) {
+      writeJson(filePath, normalized);
     }
     return normalized;
   }
 
-  function saveState(partial = {}) {
+  function saveState(partial = {}, expectedProjectId, origin) {
     const index = ensureProjectIndex();
-    const projectId = normalizeProjectId(index.activeProjectId || index.projects[0]?.id);
-    const current = loadState(projectId);
+    const projectId = index.activeProjectId;
+    if (expectedProjectId && expectedProjectId !== projectId) throw new Error('当前项目已切换，请重新打开项目');
+    const current = readProject(index, projectId);
     const nextState = normalizeState({ ...current, ...partial, projectId, created_at: current.created_at || now(), updated_at: now() });
-    fs.writeFileSync(statePath(projectId), JSON.stringify(nextState, null, 2), 'utf-8');
-    updateProjectIndexEntry(projectId, nextState);
-    onStateChange(nextState);
+    if (partial.profile) {
+      // 只登记本次新增/变更的选项，旧档案中的分类可能已被用户移除或重命名。
+      if (nextState.profile.projectType !== current.profile.projectType) upsertDictionaryItem('projectTypes', nextState.profile.projectType);
+      if (nextState.profile.projectGroup !== current.profile.projectGroup) upsertDictionaryItem('projectGroups', nextState.profile.projectGroup);
+    }
+    writeJson(statePath(projectId), nextState);
+    updateProjectIndexEntry(index, nextState);
+    onStateChange(nextState, origin);
     return nextState;
   }
 
-  function projectRecordFromState(state) {
-    return {
-      id: state.projectId,
-      name: state?.profile?.projectName || '未命名项目',
-      clientName: state.profile.clientName,
-      vendorName: state.profile.vendorName,
-      projectType: state.profile.projectType,
-      projectGroup: state.profile.projectGroup,
-      currentStage: state.profile.currentStage,
-      completedCount: completedCountFromState(state),
-      created_at: state.created_at,
-      updated_at: state.updated_at,
-      isActive: state.projectId === ensureProjectIndex().activeProjectId,
-      state,
-    };
+  function listProjects() {
+    return projectList(ensureProjectIndex());
   }
 
-  function listProjects() {
+  function needsSummary(entry) {
+    return !Array.isArray(entry.summary?.completedModules) || typeof entry.summary.hasContent !== 'boolean';
+  }
+
+  function readSummary(index, id) {
+    try {
+      return indexEntry(readProject(index, id, true)).summary;
+    } catch {
+      // 一个文件暂不可读时，其他项目仍可使用。下次刷新再尝试补齐。
+      return null;
+    }
+  }
+
+  async function listProjectsForView() {
     const index = ensureProjectIndex();
-    const projects = index.projects
-      .map((project) => loadState(project.id))
-      .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
-      .map(projectRecordFromState);
-    return { activeProjectId: index.activeProjectId, projects };
+    const missing = index.projects.filter(needsSummary);
+    if (!missing.length) return projectList(index);
+
+    // 旧索引补齐期间允许窗口继续响应。只读旧文件；切换、保存或删除过的条目以最新索引为准。
+    const entries = new Map();
+    let start = performance.now();
+    for (const { id } of missing) {
+      entries.set(id, readSummary(index, id));
+      if (performance.now() - start >= 6) {
+        await new Promise(resolve => setImmediate(resolve));
+        start = performance.now();
+      }
+    }
+    const latest = ensureProjectIndex();
+    return projectList(latest, entries);
+  }
+
+  function projectList(index, entries = new Map()) {
+    // 升级前的项目第一次列出时补齐摘要，沿用同一份索引，只回写一次。
+    let upgraded = false;
+    const projects = index.projects.map(entry => {
+      if (needsSummary(entry)) {
+        const summary = entries.has(entry.id) ? entries.get(entry.id) : readSummary(index, entry.id);
+        if (summary) {
+          entry.summary = summary;
+          upgraded = true;
+        } else {
+          entry = { ...entry, summary: {
+            name: `暂时无法读取的项目（${entry.id}）`, clientName: '', vendorName: '', projectType: '',
+            projectGroup: '', currentStage: '', completedModules: [], hasContent: true,
+          } };
+        }
+      }
+      const { id, created_at, updated_at, summary } = entry;
+      return { ...summary, id, created_at, updated_at, isActive: id === index.activeProjectId,
+        completedCount: summary.completedModules.length };
+    }).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    if (upgraded) writeIndexFile(index);
+    return { activeProjectId: index.activeProjectId, running: Boolean(getActiveTask()), projects };
   }
 
   function createProject(payload = {}) {
+    const index = ensureProjectIndex();
     const projectId = createProjectId();
     const profile = normalizeProfile({
       ...(payload.profile || {}),
@@ -242,65 +327,77 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
     upsertDictionaryItem('projectTypes', profile.projectType);
     upsertDictionaryItem('projectGroups', profile.projectGroup);
     const nextState = createBlankState(projectId, profile);
-    fs.writeFileSync(statePath(projectId), JSON.stringify(nextState, null, 2), 'utf-8');
-    const index = ensureProjectIndex();
-    writeIndexFile({
+    writeJson(statePath(projectId), nextState);
+    const nextIndex = {
       activeProjectId: projectId,
-      projects: [{ id: projectId, created_at: nextState.created_at, updated_at: nextState.updated_at }, ...index.projects],
-    });
+      projects: [indexEntry(nextState), ...index.projects],
+    };
+    writeIndexFile(nextIndex);
     onStateChange(nextState);
-    return { state: nextState, projects: listProjects() };
+    return { state: nextState, projects: projectList(nextIndex) };
   }
 
   function switchProject(projectId) {
     const targetProjectId = normalizeProjectId(projectId);
     const index = ensureProjectIndex();
     if (!index.projects.some((project) => project.id === targetProjectId)) throw new Error('未找到要进入的项目');
-    writeIndexFile({ ...index, activeProjectId: targetProjectId });
-    const state = loadState(targetProjectId);
+    const nextIndex = { ...index, activeProjectId: targetProjectId };
+    const state = readProject(nextIndex, targetProjectId);
+    if (index.activeProjectId !== targetProjectId) writeIndexFile(nextIndex);
     onStateChange(state);
     return state;
   }
 
   function deleteProject(projectId) {
-    const targetProjectId = normalizeProjectId(projectId);
+    return deleteProjects([projectId], true);
+  }
+
+  function deleteProjects(projectIds = [], requireMatch = false) {
+    const ids = new Set(Array.isArray(projectIds) ? projectIds.filter(id => typeof id === 'string' && id) : []);
+    if (!ids.size) throw new Error('请选择要删除的项目');
     const index = ensureProjectIndex();
-    if (!index.projects.some((project) => project.id === targetProjectId)) throw new Error('未找到要删除的项目');
-    const nextProjects = index.projects.filter((project) => project.id !== targetProjectId);
-    if (fs.existsSync(statePath(targetProjectId))) fs.rmSync(statePath(targetProjectId), { force: true });
-    if (!nextProjects.length) {
-      const nextState = createBlankState(createProjectId());
-      fs.writeFileSync(statePath(nextState.projectId), JSON.stringify(nextState, null, 2), 'utf-8');
-      writeIndexFile({
-        activeProjectId: nextState.projectId,
-        projects: [{ id: nextState.projectId, created_at: nextState.created_at, updated_at: nextState.updated_at }],
-      });
-      onStateChange(nextState);
-      return { success: true, state: nextState, projects: listProjects() };
+    const remaining = index.projects.filter(item => !ids.has(item.id));
+    if (remaining.length === index.projects.length) {
+      if (requireMatch) throw new Error('未找到要删除的项目');
+      return { success: true, state: readProject(index, index.activeProjectId), projects: projectList(index) };
     }
-    const activeProjectId = index.activeProjectId === targetProjectId ? nextProjects[0].id : index.activeProjectId;
-    writeIndexFile({ activeProjectId, projects: nextProjects });
-    const state = loadState(activeProjectId);
+
+    let state;
+    if (!remaining.length) {
+      state = createBlankState(createProjectId());
+      writeJson(statePath(state.projectId), state);
+      remaining.push(indexEntry(state));
+    }
+    const activeProjectId = ids.has(index.activeProjectId) ? remaining[0].id : index.activeProjectId;
+    const nextIndex = { activeProjectId, projects: remaining };
+    state ||= readProject(nextIndex, activeProjectId);
+    // 先确保新索引可写，删除时仅处理已登记且明确选中的项目。
+    writeIndexFile(nextIndex);
+    const failed = new Set();
+    for (const entry of index.projects) {
+      if (!ids.has(entry.id)) continue;
+      try { fs.rmSync(statePath(entry.id), { force: true }); }
+      catch { failed.add(entry.id); }
+    }
+    if (failed.size) {
+      const kept = index.projects.filter(entry => !ids.has(entry.id) || failed.has(entry.id));
+      const active = kept.some(entry => entry.id === index.activeProjectId) ? index.activeProjectId : kept[0].id;
+      writeIndexFile({ activeProjectId: active, projects: kept });
+      if (!index.projects.some(entry => entry.id === state.projectId)) fs.rmSync(statePath(state.projectId), { force: true });
+      throw new Error(`有 ${failed.size} 个项目未能删除，已保留在列表。请检查文件占用或写入权限后重试。`);
+    }
     onStateChange(state);
-    return { success: true, state, projects: listProjects() };
+    return { success: true, state, projects: projectList(nextIndex) };
   }
 
-  function deleteProjects(projectIds = []) {
-    const ids = normalizeDictionaryItems(projectIds).map(normalizeProjectId);
-    if (!ids.length) throw new Error('请选择要删除的项目');
-    let result = null;
-    for (const id of ids) {
-      const index = ensureProjectIndex();
-      if (index.projects.some((project) => project.id === id)) result = deleteProject(id);
-    }
-    return result || { success: true, state: loadState(), projects: listProjects() };
-  }
-
-  function clear() {
-    const current = loadState();
-    const nextState = normalizeState({ ...clone(initialState), projectId: current.projectId, created_at: current.created_at, updated_at: now() });
-    fs.writeFileSync(statePath(current.projectId), JSON.stringify(nextState, null, 2), 'utf-8');
-    updateProjectIndexEntry(current.projectId, nextState);
+  function clear(expectedProjectId) {
+    const index = ensureProjectIndex();
+    if (expectedProjectId && expectedProjectId !== index.activeProjectId) throw new Error('当前项目已切换，请重新打开项目');
+    const current = readProject(index, index.activeProjectId);
+    const nextState = createBlankState(current.projectId);
+    nextState.created_at = current.created_at;
+    writeJson(statePath(current.projectId), nextState);
+    updateProjectIndexEntry(index, nextState);
     onStateChange(nextState);
     return { success: true, state: nextState };
   }
@@ -311,6 +408,7 @@ function createProjectManagementStore({ app, getActiveTask = () => null, onState
     deleteProject,
     deleteProjects,
     listProjects,
+    listProjectsForView,
     loadState,
     readDictionaries,
     saveDictionary,

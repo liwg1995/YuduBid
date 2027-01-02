@@ -246,3 +246,26 @@
   --blind-warning-deep: #eac580; --blind-warning-soft: #302b25; --blind-warning-border: #64543b;
   --blind-success: #83d6b1; --blind-success-soft: #1c302e; --blind-success-border: #32594e;
 }
+
+.blind-modern-steps button[aria-current] .blind-modern-step-index {
+  background: var(--yb-indicator-active-bg);
+  border-color: transparent;
+  color: var(--yb-indicator-active-text);
+}
+.blind-modern-upload-grid .blind-modern-dropzone { position: relative; background: color-mix(in srgb, var(--yb-indicator-accent-bg) 32%, var(--yb-surface)); }
+.blind-modern-upload-grid .blind-modern-dropzone-icon { background: var(--yb-indicator-accent-bg); color: var(--yb-indicator-accent); }
+.blind-modern-upload-grid .blind-modern-dropzone > button::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  content: "";
+}
+.blind-modern-dropzone:has(button:focus-visible) { outline: 2px solid var(--yb-indicator-accent); outline-offset: 2px; }
+.blind-modern-upload-detail .blind-modern-upload-notes span {
+  padding: 0 5px;
+  border-radius: 4px;
+  align-self: flex-start;
+  color: var(--yb-indicator-accent);
+  background: var(--yb-indicator-accent-bg);
+  font-weight: 600;
+}

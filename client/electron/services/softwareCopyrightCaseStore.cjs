@@ -44,7 +44,9 @@ function createSoftwareCopyrightCaseStore({ rootDir }) {
   }
 
   function saveIndex(index) {
-    writeJson(indexPath, index);
+    const temp = `${indexPath}.writing`;
+    writeJson(temp, index);
+    fs.renameSync(temp, indexPath);
     return index;
   }
 
@@ -90,89 +92,138 @@ function createSoftwareCopyrightCaseStore({ rootDir }) {
     return index;
   }
 
-  function snapshotActive(state) {
-    const index = touch(state);
-    const id = index.activeCaseId;
-    const target = caseDir(id);
-    const staging = `${target}.staging-${crypto.randomUUID()}`;
-    fs.rmSync(staging, { recursive: true, force: true });
-    if (fs.existsSync(rootDir)) fs.cpSync(rootDir, staging, { recursive: true });
-    else ensureDir(staging);
-    fs.rmSync(target, { recursive: true, force: true });
-    fs.renameSync(staging, target);
-    return index;
+  // A pending index still points at the original case. If the process exits
+  // between the two renames, put that case back before reading state.json.
+  function rollbackSwitch({ pendingSwitch, ...index }) {
+    const incoming = `${caseDir(pendingSwitch)}.incoming`;
+    const previous = caseDir(index.activeCaseId);
+    if (!fs.existsSync(incoming)) fs.renameSync(rootDir, incoming);
+    if (fs.existsSync(previous)) fs.renameSync(previous, rootDir);
+    saveIndex(index);
+    return incoming;
   }
 
-  function restoreWorkspace(id) {
-    const source = caseDir(id);
-    if (!fs.existsSync(source)) throw new Error('软著项目档案不存在或已损坏');
-    const staging = `${rootDir}.restore-${crypto.randomUUID()}`;
-    fs.rmSync(staging, { recursive: true, force: true });
-    fs.cpSync(source, staging, { recursive: true });
-    fs.rmSync(rootDir, { recursive: true, force: true });
-    fs.renameSync(staging, rootDir);
+  const interrupted = readIndex();
+  if (interrupted.pendingSwitch) {
+    assertSafePaths();
+    const staging = rollbackSwitch(interrupted);
+    fs.promises.rm(staging, { recursive: true, force: true }).catch(error => console.warn('软著临时目录清理失败', error.code));
+  }
+
+  // Prepare the incoming copy off the main thread. Keep the previous project
+  // in place until copying succeeds, then exchange directories on one volume.
+  let switching = false;
+  async function activate(index, next, { blank, source, deleting = false }) {
+    if (switching) throw new Error('正在切换软著项目，请稍后再试');
+    const previous = caseDir(index.activeCaseId);
+    const pending = { ...index, pendingSwitch: crypto.randomUUID() };
+    const incoming = `${caseDir(pending.pendingSwitch)}.incoming`;
+    const backup = `${previous}.previous-${pending.pendingSwitch}`;
+    const revision = () => {
+      const { mtimeNs, ino } = fs.statSync(indexPath, { bigint: true });
+      return `${ino}:${mtimeNs}`;
+    };
+    const started = revision();
+    switching = true;
+    try {
+      if (blank) {
+        writeJson(path.join(incoming, 'state.json'), { ...blank, updated_at: new Date().toISOString() });
+      } else {
+        if (!source || !fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) throw new Error('软著项目档案不存在或已损坏');
+        await fs.promises.cp(source, incoming, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
+      }
+      if (started !== revision()) throw new Error('复制期间项目已更新，请重新操作');
+      ensureDir(rootDir);
+      // A former snapshot of the active project can be stale. Never remove
+      // the live workspace to make room for a new one.
+      const replace = fs.existsSync(previous);
+      if (replace) fs.renameSync(previous, backup);
+      saveIndex(pending);
+      try {
+        fs.renameSync(rootDir, previous);
+        fs.renameSync(incoming, rootDir);
+        saveIndex(next);
+      } catch (error) {
+        rollbackSwitch(pending);
+        throw error;
+      }
+      if (replace) await fs.promises.rm(backup, { recursive: true, force: true, maxRetries: 3 })
+        .catch(error => console.warn('软著旧快照清理失败', error.code));
+      if (deleting) await fs.promises.rm(previous, { recursive: true, force: true, maxRetries: 3 });
+    } finally {
+      switching = false;
+      if (fs.existsSync(incoming) && !readIndex().pendingSwitch) await fs.promises.rm(incoming, { recursive: true, force: true });
+    }
+  }
+
+  // A new installation has an empty active slot for legacy single-project
+  // callers. Reuse it only if neither the workspace nor source prep has data.
+  function isFirstUse(index) {
+    const item = index.cases[0];
+    if (index.cases.length !== 1 || item.archived || item.name !== '未命名软著项目'
+      || item.projectPath || item.softwareName || item.step !== 'setup' || fs.existsSync(caseDir(item.id))) return false;
+    if (!fs.existsSync(rootDir)) return true;
+    return fs.readdirSync(rootDir).every(name => name === 'code-generation'
+      && fs.statSync(path.join(rootDir, name), { throwIfNoEntry: false })?.isDirectory()
+      && fs.readdirSync(path.join(rootDir, name)).length === 0);
   }
 
   function list(state, includeArchived = true) {
-    const index = touch(state);
+    const index = ensureMigrated(state);
     return {
       activeCaseId: index.activeCaseId,
+      firstUse: isFirstUse(index),
       cases: index.cases
         .filter((item) => includeArchived || !item.archived)
         .sort((a, b) => Number(a.archived) - Number(b.archived) || String(b.updatedAt).localeCompare(String(a.updatedAt))),
     };
   }
 
-  function create(state, blankState, name) {
-    let index = snapshotActive(state);
+  async function create(state, blankState, name) {
+    const index = ensureMigrated(state);
     const metadata = createMetadata(blankState, { name: String(name || '').trim().slice(0, 80) || '未命名软著项目' });
-    const target = caseDir(metadata.id);
-    ensureDir(target);
-    writeJson(path.join(target, 'state.json'), { ...blankState, updated_at: new Date().toISOString() });
-    index = {
-      activeCaseId: metadata.id,
-      cases: [...index.cases, metadata],
-    };
-    saveIndex(index);
-    restoreWorkspace(metadata.id);
+    if (isFirstUse(index) && blankState.fields.softwareName) {
+      metadata.id = index.activeCaseId;
+      writeJson(path.join(rootDir, 'state.json'), { ...blankState, updated_at: new Date().toISOString() });
+      saveIndex({ activeCaseId: metadata.id, cases: [metadata] });
+      return metadata;
+    }
+    await activate(index, { activeCaseId: metadata.id, cases: [...index.cases, metadata] }, { blank: blankState });
     return metadata;
   }
 
-  function switchTo(state, id) {
-    let index = snapshotActive(state);
+  async function switchTo(state, id) {
+    const index = ensureMigrated(state);
     const target = index.cases.find((item) => item.id === id);
     if (!target || target.archived) throw new Error('目标软著项目不存在或已归档');
     if (id === index.activeCaseId) return target;
-    restoreWorkspace(id);
-    index = { ...index, activeCaseId: id };
-    saveIndex(index);
+    await activate(index, { ...index, activeCaseId: id }, { source: caseDir(id) });
     return target;
   }
 
-  function duplicate(state, id, name) {
-    let index = snapshotActive(state);
+  async function duplicate(state, id, name) {
+    const index = ensureMigrated(state);
     const sourceMeta = index.cases.find((item) => item.id === id);
     if (!sourceMeta) throw new Error('待复制的软著项目不存在');
-    const source = caseDir(id);
+    const source = id === index.activeCaseId ? rootDir : caseDir(id);
     const metadata = createMetadata(readJson(path.join(source, 'state.json'), {}), {
       name: String(name || '').trim().slice(0, 80) || `${sourceMeta.name} 副本`,
     });
-    fs.cpSync(source, caseDir(metadata.id), { recursive: true });
-    index = { activeCaseId: metadata.id, cases: [...index.cases, metadata] };
-    saveIndex(index);
-    restoreWorkspace(metadata.id);
+    await activate(index, { activeCaseId: metadata.id, cases: [...index.cases, metadata] }, { source });
     return metadata;
   }
 
-  function remove(state, blankState, id) {
-    let index = snapshotActive(state);
+  async function remove(state, blankState, id) {
+    if (switching) throw new Error('正在切换软著项目，请稍后再试');
+    const index = ensureMigrated(state);
     const target = index.cases.find((item) => item.id === id);
     if (!target) throw new Error('待删除的软著项目不存在');
 
     const remainingCases = index.cases.filter((item) => item.id !== id);
     if (id !== index.activeCaseId) {
-      fs.rmSync(caseDir(id), { recursive: true, force: true });
+      const source = caseDir(id);
       saveIndex({ ...index, cases: remainingCases });
+      await fs.promises.rm(source, { recursive: true, force: true });
       return target;
     }
 
@@ -187,22 +238,17 @@ function createSoftwareCopyrightCaseStore({ rootDir }) {
     }
 
     if (!nextActive) {
-      const replacement = createMetadata(blankState, { name: '未命名软著项目' });
-      const replacementDir = caseDir(replacement.id);
-      ensureDir(replacementDir);
-      writeJson(path.join(replacementDir, 'state.json'), { ...blankState, updated_at: new Date().toISOString() });
-      nextCases = [replacement];
-      nextActive = replacement;
+      nextActive = createMetadata(blankState, { name: '未命名软著项目' });
+      nextCases = [nextActive];
     }
-
-    fs.rmSync(caseDir(id), { recursive: true, force: true });
-    saveIndex({ activeCaseId: nextActive.id, cases: nextCases });
-    restoreWorkspace(nextActive.id);
+    await activate(index, { activeCaseId: nextActive.id, cases: nextCases }, {
+      deleting: true, ...(!remainingCases.length ? { blank: blankState } : { source: caseDir(nextActive.id) }),
+    });
     return target;
   }
 
   function rename(state, id, name) {
-    const index = touch(state);
+    const index = ensureMigrated(state);
     const nextName = String(name || '').trim().slice(0, 80);
     if (!nextName) throw new Error('项目名称不能为空');
     if (!index.cases.some((item) => item.id === id)) throw new Error('软著项目不存在');
@@ -212,7 +258,7 @@ function createSoftwareCopyrightCaseStore({ rootDir }) {
   }
 
   function setArchived(state, id, archived) {
-    let index = snapshotActive(state);
+    const index = ensureMigrated(state);
     const target = index.cases.find((item) => item.id === id);
     if (!target) throw new Error('软著项目不存在');
     if (archived && id === index.activeCaseId) throw new Error('当前项目不能直接归档，请先切换到其他项目');

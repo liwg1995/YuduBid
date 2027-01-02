@@ -20,8 +20,13 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     service.prepare({ id, projectId: 'original' }); let preview = await wait(); assert.equal(preview.status, 'prepared', preview.error); assert(preview.diff.includes('实际修改')); assert(preview.stat.includes('remove.txt')); assert(!preview.diff.includes('不可交付环境配置')); assert(!preview.diff.includes('private.tmp')); assert(!('directory' in preview));
     assert.equal(git(original, 'rev-parse', 'HEAD'), base); assert.equal(git(original, 'status', '--porcelain'), ''); assert.equal(git(root, 'ls-remote', remote, 'refs/heads/' + preview.branch), '');
     fs.writeFileSync(path.join(source, 'keep.txt'), '复核后改动', 'utf8'); service.publish({ id, previewId: preview.previewId }); let result = await wait(); assert.equal(result.status, 'failed'); assert(result.error.includes('源码')); assert(!result.pushedAt);
+    assert.equal(service.summary(id).category, 'attention');
+    const missing = await service.refresh({id});
+    assert.equal(missing.remoteStatus.branchExists, false);
+    assert.equal(missing.pushedAt, undefined);
+    assert.equal(git(root, 'ls-remote', remote, 'refs/heads/' + preview.branch), '');
     fs.writeFileSync(path.join(source, 'keep.txt'), '实际修改', 'utf8');
-    service.publish({ id, previewId: preview.previewId }); result = await wait(); assert.equal(result.status, 'pushed', result.error); assert(result.pushedAt);
+    service.publish({ id, previewId: preview.previewId }); result = await wait(); assert.equal(result.status, 'pushed', result.error); assert(result.pushedAt); assert.equal(result.remoteStatus, undefined);
     assert.equal(git(root, 'ls-remote', remote, 'refs/heads/' + preview.branch).split(/\s/)[0], preview.commit);
     assert.equal(git(original, 'show', 'HEAD:keep.txt'), '原始内容'); assert.equal(git(original, 'status', '--porcelain'), '');
     const inspectRepo = path.join(root, '交付检查'); git(root, 'clone', '--quiet', remote, inspectRepo); git(inspectRepo, 'checkout', preview.branch);
@@ -79,7 +84,7 @@ const { factorySourceFingerprint } = require('../electron/services/factorySource
     assert((await privateService.testConnection({id:task.id})).available);privateService.publish({id:task.id,previewId:preview.previewId,createPullRequest:true});result=await waitPrivate();assert.equal(result.status,'published',result.error);assert.equal(mrCreated,1);assert.equal(result.pullRequestDraft,true);
     const firstPrivateId=task.id;
     let refreshed=await privateService.refresh({id:firstPrivateId});assert.equal(refreshed.remoteStatus.pullRequest.state,'open');assert.equal(refreshed.remoteStatus.pullRequest.matchesPreview,true);
-    const checkedAt=refreshed.remoteStatus.checkedAt;failStatus=true;await assert.rejects(privateService.refresh({id:firstPrivateId}),/401/);assert.equal(privateService.get(firstPrivateId).remoteStatus.checkedAt,checkedAt);assert(privateService.get(firstPrivateId).remoteCheckError.includes('401'));failStatus=false;
+    const checkedAt=refreshed.remoteStatus.checkedAt;failStatus=true;await assert.rejects(privateService.refresh({id:firstPrivateId}),/401/);assert.equal(privateService.get(firstPrivateId).remoteStatus.checkedAt,checkedAt);assert(privateService.get(firstPrivateId).remoteCheckError.includes('401'));assert.equal(privateService.summary(firstPrivateId).checkFailed,true);failStatus=false;
     mrState='merged';refreshed=await privateService.refresh({id:firstPrivateId});assert.equal(refreshed.remoteStatus.pullRequest.state,'merged');assert.equal(privateService.summary(firstPrivateId).category,'merged');assert(!refreshed.remoteCheckError);assert.equal(refreshed.status,'published');
     assert.throws(()=>privateService.configure({id:firstPrivateId,provider:'gitea',webUrl:'https://git.private/gitlab',repository:'team/repo',token:platformToken}),/不一致|同一连接/);
     privateService.configure({id:firstPrivateId,provider:'gitlab',webUrl:'https://git.private/gitlab',repository:'team/sub/repo',token:platformToken});assert.equal(privateService.get(firstPrivateId).pullRequestUrl,result.pullRequestUrl);

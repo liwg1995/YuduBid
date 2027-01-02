@@ -4,13 +4,8 @@ const crypto = require('node:crypto');
 const { dialog } = require('electron');
 const { getPatentGenerationDir } = require('../utils/paths.cjs');
 
-const TEXT_EXTS = new Set(['.md', '.txt', '.doc.md', '.markdown', '.json', '.yml', '.yaml']);
-const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.html', '.vue', '.py', '.java', '.go', '.rs', '.cs', '.sql']);
-const SKIP_DIRS = new Set(['.git', '.hg', '.svn', '.idea', '.vscode', 'node_modules', 'dist', 'build', 'release', 'coverage', 'archive', '软件著作权申请资料']);
-const SKIP_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'tsconfig.tsbuildinfo']);
-const MAX_SCAN_FILES = 44;
-const MAX_FILE_CHARS = 3800;
-const MAX_PROMPT_CHARS = 120_000;
+const { unwrapMarkdownDocument } = require('../../src/shared/utils/markdownDocument.mjs');
+const { scanProjectMaterials } = require('./patentSource.cjs');
 
 const initialCaseInfo = {
   caseName: '',
@@ -34,6 +29,10 @@ const initialState = {
   miningResult: [],
   selectedPatentPointId: '',
   priorArtMarkdown: '',
+  priorArtPointId: '',
+  priorArtSourceText: '',
+  revisionInstruction: '',
+  revisionKind: 'merge',
   disclosureDrafts: [],
   activeDraftId: '',
   revisionLogs: [],
@@ -69,137 +68,21 @@ function writeJson(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
 }
 
-function readText(filePath, limit) {
-  const buffer = fs.readFileSync(filePath);
-  const data = limit ? buffer.subarray(0, limit) : buffer;
-  for (const encoding of ['utf-8', 'utf8', 'gb18030', 'latin1']) {
-    try {
-      return data.toString(encoding);
-    } catch {
-      // Try next encoding.
-    }
-  }
-  return data.toString('utf-8');
+function scanMaterials(scan) {
+  const importedAt = now();
+  return scan.files.map((file) => ({
+    id: file.path,
+    name: path.basename(file.path),
+    kind: file.category === '技术文档' ? 'document' : 'code',
+    file_path: file.path,
+    summary: file.category,
+    imported_at: importedAt,
+  }));
 }
 
-function rel(filePath, root) {
-  return path.relative(root, filePath).split(path.sep).join('/');
-}
-
-function isSkipped(filePath) {
-  const parts = filePath.split(path.sep);
-  if (parts.some((part) => SKIP_DIRS.has(part))) return true;
-  const name = path.basename(filePath);
-  if (SKIP_FILES.has(name)) return true;
-  if (name.endsWith('.map') || name.endsWith('.min.js') || name.endsWith('.min.css')) return true;
-  return false;
-}
-
-function classifyFile(relativePath) {
-  const r = relativePath.toLowerCase();
-  const name = path.basename(r);
-  if (r.includes('/doc') || r.includes('/docs') || r.endsWith('.md') || r.endsWith('.txt')) return '技术文档';
-  if (['main.ts', 'main.tsx', 'main.js', 'main.jsx', 'app.tsx', 'index.tsx', 'index.jsx'].includes(name)) return '入口';
-  if (r.includes('/router') || r.includes('/routes') || name.includes('router') || name.includes('route')) return '路由';
-  if (r.includes('/pages/') || r.includes('/views/') || r.includes('/screens/') || r.includes('/app/')) return '页面';
-  if (r.includes('/services/') || r.includes('/api/') || r.includes('/ipc/') || r.includes('/handlers/') || r.includes('/tasks/')) return '业务服务';
-  if (r.includes('/store') || r.includes('/stores') || r.includes('/redux')) return '状态数据';
-  if (r.includes('/utils/') || r.includes('/shared/') || r.includes('/hooks/')) return '通用能力';
-  if (r.includes('/components/')) return '组件';
-  return '源码';
-}
-
-function categoryPriority(category) {
-  const order = ['技术文档', '业务服务', '入口', '路由', '页面', '状态数据', '通用能力', '组件', '源码'];
-  const index = order.indexOf(category);
-  return index >= 0 ? index : 99;
-}
-
-function walkPatentSourceFiles(root, results = []) {
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    const filePath = path.join(root, entry.name);
-    if (isSkipped(filePath)) continue;
-    if (entry.isDirectory()) {
-      walkPatentSourceFiles(filePath, results);
-      continue;
-    }
-    if (!entry.isFile()) continue;
-
-    const ext = path.extname(entry.name).toLowerCase();
-    if (!TEXT_EXTS.has(ext) && !CODE_EXTS.has(ext)) continue;
-
-    const stat = fs.statSync(filePath);
-    if (stat.size <= 0 || stat.size > 900_000) continue;
-    const relativePath = rel(filePath, root);
-    results.push({
-      filePath,
-      path: relativePath,
-      extension: ext,
-      size: stat.size,
-      category: classifyFile(relativePath),
-    });
-  }
-  return results;
-}
-
-function scanProjectMaterials(projectDir) {
-  if (!projectDir || !fs.existsSync(projectDir)) {
-    throw new Error('项目目录不存在，请重新选择用于专利挖掘的项目目录');
-  }
-  if (!fs.statSync(projectDir).isDirectory()) {
-    throw new Error('请选择一个有效的项目目录');
-  }
-
-  const files = walkPatentSourceFiles(projectDir).map((file) => {
-    const content = readText(file.filePath, MAX_FILE_CHARS * 4)
-      .replace(/\r\n/g, '\n')
-      .replace(/\n{4,}/g, '\n\n\n')
-      .slice(0, MAX_FILE_CHARS);
-    return {
-      ...file,
-      line_count: content.split('\n').length,
-      excerpt: content,
-    };
-  });
-
-  files.sort((a, b) => categoryPriority(a.category) - categoryPriority(b.category) || b.size - a.size);
-  const selected = files.slice(0, MAX_SCAN_FILES);
-  let promptText = '';
-  const promptFiles = [];
-
-  for (const file of selected) {
-    const block = [
-      `## ${file.path}`,
-      `类型：${file.category}`,
-      '```',
-      file.excerpt,
-      '```',
-      '',
-    ].join('\n');
-    if (promptText.length + block.length > MAX_PROMPT_CHARS) break;
-    promptText += block;
-    promptFiles.push({
-      path: file.path,
-      category: file.category,
-      line_count: file.line_count,
-      size: file.size,
-    });
-  }
-
-  const categorySummary = promptFiles.reduce((acc, file) => {
-    acc[file.category] = (acc[file.category] || 0) + 1;
-    return acc;
-  }, {});
-
-  return {
-    projectName: path.basename(projectDir),
-    projectRoot: projectDir,
-    fileCount: files.length,
-    scannedFileCount: promptFiles.length,
-    categorySummary,
-    files: promptFiles,
-    promptText,
-  };
+function relevantPriorArt(state) {
+  if (state.priorArtPointId && state.priorArtPointId !== state.selectedPatentPointId) return '';
+  return String(state.priorArtMarkdown || '').trim();
 }
 
 function formatScanSummary(scan, aiSummary = '') {
@@ -277,7 +160,7 @@ function sanitizeFactSupplementContent(value) {
 }
 
 function sanitizeDisclosureMarkdown(value) {
-  return String(value || '')
+  return unwrapMarkdownDocument(String(value || ''))
     .replace(/^##\s+注意事项\s*$[\s\S]*?(?=^##\s+|\s*$)/m, '')
     .replace(/^\s*(?:[-*+]\s*)?(?:\*{1,2}|_{1,2})?待补充查新资料[。.]?(?:\*{1,2}|_{1,2})?\s*$/gim, '')
     // Markdown 的单换行会被渲染器折叠，案件首部字段必须用空行分成独立段落。
@@ -297,6 +180,15 @@ function extractPatentPoints(response) {
     response?.data?.points,
   ];
   return candidates.find(Array.isArray) || [];
+}
+
+function miningCandidates(response) {
+  // 只有用户确认的事实能写进交底书。模型返回的编号和“确认”标记都不能跨轮次复用。
+  return extractPatentPoints(response)
+    .map((point, index) => normalizePatentPoint({ ...point, id: crypto.randomUUID(), factSupplements: [] }, index))
+    .filter((point) => point.title && point.innovation)
+    .sort((a, b) => a.qualityWarnings.length - b.qualityWarnings.length || (b.score || 0) - (a.score || 0))
+    .slice(0, 5);
 }
 
 function buildMiningRepairMessages(state, scan, response) {
@@ -441,6 +333,7 @@ function buildMiningMessages(state, scan) {
         '      "score": 85',
         '    }',
         '  ],',
+        '  "topic": "8至24字的中文技术主题，概括技术领域或核心对象",',
         '  "summary": "本次挖掘摘要"',
         '}',
         '',
@@ -454,7 +347,7 @@ function buildMiningMessages(state, scan) {
 function buildDisclosureMessages(state, selectedPoint) {
   const caseInfo = state.caseInfo || initialCaseInfo;
   const contact = caseInfo.contact || {};
-  const priorArtMarkdown = String(state.priorArtMarkdown || '').trim();
+  const priorArtMarkdown = relevantPriorArt(state);
   const applicationType = caseInfo.applicationType || 'invention';
   const confirmedFactSupplements = (selectedPoint.factSupplements || [])
     .filter((item) => item.source === 'manual' && sanitizeFactSupplementContent(item.content))
@@ -786,7 +679,7 @@ function buildDisclosureSectionExpansionMessages(state, selectedPoint, heading, 
         `可实施性：${selectedPoint.feasibility || '未提供'}`,
         `项目证据：${JSON.stringify(selectedPoint.evidence || [])}`,
         `已人工确认事实：${confirmedFacts || '无'}`,
-        `已有查新分析：${String(state.priorArtMarkdown || '').trim() || '未进行查新增强，不得编造外部现有技术资料'}`,
+        `已有查新分析：${relevantPriorArt(state) || '未进行查新增强，不得编造外部现有技术资料'}`,
         '',
         '当前章节初稿：',
         sectionContent,
@@ -997,7 +890,9 @@ function normalizeCaseInfo(caseInfo = {}) {
     caseName: String(caseInfo.caseName || '').trim(),
     topic: String(caseInfo.topic || '').trim(),
     applicationType: normalizeApplicationType(caseInfo.applicationType, caseInfo.patentType),
-    claimForms: normalizeClaimForms(caseInfo.claimForms, caseInfo.patentType),
+    claimForms: caseInfo.applicationType === 'design' ? []
+      : caseInfo.applicationType === 'utility-model' && !caseInfo.claimForms?.length ? ['device']
+        : normalizeClaimForms(caseInfo.claimForms, caseInfo.patentType),
     contact: normalizeContact(caseInfo.contact),
   };
 }
@@ -1010,7 +905,31 @@ function createPatentGenerationService({ app, aiService }) {
   let draftsDir = '';
   const subscribers = new Set();
   let activeMiningTask = null;
-  let disclosureGenerationRunning = false;
+  // 任务会多次 await 并向当前案件写回结果。在此期间保持项目、主专利点和版本不变。
+  let operation = '';
+
+  function assertIdle() {
+    if (operation) throw new Error(`正在${operation}，请等待完成后再操作。`);
+  }
+
+  function exclusive(name, run) {
+    return async (...args) => {
+      assertIdle();
+      operation = name;
+      try {
+        return await run(...args);
+      } finally {
+        operation = '';
+      }
+    };
+  }
+
+  function whenIdle(run) {
+    return (...args) => {
+      assertIdle();
+      return run(...args);
+    };
+  }
 
   function projectPaths(projectId) {
     const safeId = String(projectId || '').trim();
@@ -1073,9 +992,7 @@ function createPatentGenerationService({ app, aiService }) {
     return { registry, project };
   }
 
-  function summarizeProject(project) {
-    const paths = projectPaths(project.id);
-    const state = readJson(paths.statePath, null);
+  function summarizeProject(project, state) {
     const selected = (state?.miningResult || []).find((item) => item.id === state?.selectedPatentPointId);
     return {
       ...project,
@@ -1091,7 +1008,14 @@ function createPatentGenerationService({ app, aiService }) {
 
   function listProjects() {
     const registry = loadRegistry();
-    return { activeProjectId: registry.activeProjectId, projects: registry.projects.map(summarizeProject) };
+    // 旧项目仅需补齐一次摘要，打开列表时无需反复读取每个案件的正文和证据。
+    if (registry.projects.some((project) => project.candidateCount === undefined)) {
+      registry.projects = registry.projects.map((project) => project.candidateCount === undefined
+        ? summarizeProject(project, readJson(projectPaths(project.id).statePath, null))
+        : project);
+      saveRegistry(registry);
+    }
+    return registry;
   }
 
   function createProject(payload = {}) {
@@ -1110,19 +1034,22 @@ function createPatentGenerationService({ app, aiService }) {
         caseName: String(payload.caseName || name).trim(),
         topic: String(payload.topic || '').trim(),
         applicationType: payload.applicationType || 'invention',
+        claimForms: payload.applicationType === 'utility-model' ? ['device'] : initialCaseInfo.claimForms,
       }),
       outputDir: paths.projectDir,
       updated_at: createdAt,
     });
     writeJson(paths.statePath, state);
-    saveRegistry({ activeProjectId: id, projects: [{ id, name, archived: false, created_at: createdAt, updated_at: createdAt }, ...registry.projects] });
+    const project = summarizeProject({ id, name, archived: false, created_at: createdAt, updated_at: createdAt }, state);
+    saveRegistry({ activeProjectId: id, projects: [project, ...registry.projects] });
     emit(state);
-    return { project: summarizeProject({ id, name, archived: false, created_at: createdAt, updated_at: createdAt }), state };
+    return { project, state };
   }
 
   function switchProject(projectId) {
-    if (activeMiningTask || disclosureGenerationRunning) throw new Error('当前生成任务尚未结束，请先停止或等待任务完成');
     const registry = loadRegistry();
+    if (operation && registry.activeProjectId === projectId) return loadState();
+    assertIdle();
     const project = registry.projects.find((item) => item.id === String(projectId || '') && !item.archived);
     if (!project) throw new Error('专利项目不存在或已归档');
     saveRegistry({ ...registry, activeProjectId: project.id });
@@ -1174,7 +1101,13 @@ function createPatentGenerationService({ app, aiService }) {
       materials: Array.isArray(saved?.materials) ? saved.materials : [],
       scanSummary: String(saved?.scanSummary || ''),
       miningResult: Array.isArray(saved?.miningResult) ? saved.miningResult.map((point, index) => normalizePatentPoint(point, index)) : [],
-      disclosureDrafts: Array.isArray(saved?.disclosureDrafts) ? saved.disclosureDrafts : [],
+      // 老项目仅能从当时的主专利点推断当前版本的归属，历史稿仍可单独查阅。
+      disclosureDrafts: Array.isArray(saved?.disclosureDrafts) ? saved.disclosureDrafts.map((draft) => ({
+        pointId: draft.id === saved.activeDraftId ? saved.selectedPatentPointId || '' : '',
+        applicationType: normalizeApplicationType(saved?.caseInfo?.applicationType),
+        ...draft,
+      })) : [],
+      priorArtPointId: saved?.priorArtPointId ?? (saved?.priorArtMarkdown ? saved.selectedPatentPointId : ''),
       revisionLogs: Array.isArray(saved?.revisionLogs) ? saved.revisionLogs : [],
       outputDir: saved?.outputDir || path.dirname(statePath),
       updated_at: saved?.updated_at || now(),
@@ -1190,9 +1123,12 @@ function createPatentGenerationService({ app, aiService }) {
     const orphanedMiningTask = state.task?.type === 'patent-mining'
       && ['running', 'pausing', 'stopping'].includes(state.task.status)
       && !activeMiningTask;
-    const orphanedDisclosureTask = state.task?.type === 'patent-disclosure'
-      && state.task.status === 'running'
-      && !disclosureGenerationRunning;
+    const interrupted = {
+      'patent-disclosure': '交底书生成',
+      'patent-prior-art': '查新分析',
+      'patent-iteration': '交底书修订',
+    }[state.task?.type];
+    const orphanedGeneration = interrupted && state.task.status === 'running' && !operation;
     if (orphanedMiningTask) {
       state = {
         ...state,
@@ -1206,29 +1142,28 @@ function createPatentGenerationService({ app, aiService }) {
         updated_at: now(),
       };
     }
-    if (orphanedDisclosureTask) {
+    if (orphanedGeneration) {
       state = {
         ...state,
         task: {
           ...state.task,
           status: 'error',
-          message: '上次交底书生成已中断，请重新生成',
+          message: `上次${interrupted}已中断，请重新生成`,
           error: '客户端退出或重启导致生成中断',
-          logs: [...(state.task.logs || []), '检测到上次未完成的交底书生成任务，已结束遗留状态'],
+          logs: [...(state.task.logs || []), `检测到上次未完成的${interrupted}任务，已结束遗留状态`],
           updated_at: now(),
         },
         updated_at: now(),
       };
     }
-    if (orphanedMiningTask || orphanedDisclosureTask || miningResultMigrated || !saved || !saved.caseId || !saved.updated_at || !saved.outputDir) {
+    if (orphanedMiningTask || orphanedGeneration || miningResultMigrated || !saved || !saved.caseId || !saved.updated_at || !saved.outputDir) {
       writeJson(statePath, state);
     }
     return state;
   }
 
-  function saveState(partial) {
+  function saveState(partial, previous = loadState()) {
     const { registry, project } = requireActiveProject();
-    const previous = loadState();
     const next = {
       ...previous,
       ...partial,
@@ -1243,7 +1178,7 @@ function createPatentGenerationService({ app, aiService }) {
       updated_at: now(),
     };
     writeJson(statePath, next);
-    saveRegistry({ ...registry, projects: registry.projects.map((item) => item.id === project.id ? { ...item, updated_at: next.updated_at } : item) });
+    saveRegistry({ ...registry, projects: registry.projects.map((item) => item.id === project.id ? summarizeProject({ ...item, updated_at: next.updated_at }, next) : item) });
     emit(next);
     return next;
   }
@@ -1265,12 +1200,19 @@ function createPatentGenerationService({ app, aiService }) {
   }
 
   function saveCaseInfo(caseInfo) {
-    const normalized = normalizeCaseInfo(caseInfo);
-    return saveState({ caseInfo: normalized });
+    const state = loadState();
+    const normalized = normalizeCaseInfo({
+      ...state.caseInfo,
+      ...caseInfo,
+      claimForms: caseInfo?.claimForms ?? (caseInfo?.patentType ? undefined : state.caseInfo.claimForms),
+      contact: { ...state.caseInfo.contact, ...caseInfo?.contact },
+    });
+    return saveState({ caseInfo: normalized }, state);
   }
 
-  async function generateTechnicalTopic() {
+  async function generateTechnicalTopic(options = {}) {
     const current = loadState();
+    if (options.preview && options.caseName?.trim()) current.caseInfo.caseName = options.caseName.trim();
     const selected = getSelectedPatentPoint(current);
     const candidate = selected || current.miningResult?.[0];
     if (!candidate && !current.project && !current.caseInfo.caseName) {
@@ -1300,7 +1242,8 @@ function createPatentGenerationService({ app, aiService }) {
       .replace(/[。；;，,]+$/g, '')
       .slice(0, 48);
     if (!topic) throw new Error('模型未返回有效技术主题，请重新生成');
-    return saveState({ caseInfo: { ...current.caseInfo, topic } });
+    const caseInfo = { ...current.caseInfo, topic };
+    return options.preview ? { ...current, caseInfo } : saveState({ caseInfo });
   }
 
   function selectPatentPoint(pointId) {
@@ -1315,8 +1258,11 @@ function createPatentGenerationService({ app, aiService }) {
     }
     return saveState({
       selectedPatentPointId: normalizedPointId,
+      activeDraftId: normalizedPointId === current.selectedPatentPointId
+        ? current.activeDraftId
+        : current.disclosureDrafts.find((draft) => draft.pointId === normalizedPointId)?.id || '',
       stage: 'disclosure',
-    });
+    }, current);
   }
 
   function getSelectedPatentPoint(state = loadState()) {
@@ -1340,7 +1286,8 @@ function createPatentGenerationService({ app, aiService }) {
     });
     const rawSuggestions = Array.isArray(response?.suggestions) ? response.suggestions : [];
     const suggestions = point.missingFacts.map((fact, index) => {
-      const matched = rawSuggestions.find((item) => String(item?.fact || '').trim() === fact) || rawSuggestions[index] || {};
+      const matched = rawSuggestions.find((item) => normalizeFactKey(item?.fact) === normalizeFactKey(fact))
+        || (!rawSuggestions[index]?.fact && rawSuggestions[index]);
       return {
         fact,
         content: sanitizeFactSupplementContent(matched?.content),
@@ -1348,14 +1295,15 @@ function createPatentGenerationService({ app, aiService }) {
         confidence: ['high', 'medium', 'low'].includes(matched?.confidence) ? matched.confidence : 'low',
         source: 'ai',
       };
-    });
-    const retainedConfirmed = (point.factSupplements || [])
-      .filter((item) => item.source === 'manual' && item.content && !point.missingFacts.includes(item.fact));
+    }).filter((item) => item.content);
+    if (!suggestions.length) throw new Error('模型未返回有效建议，可直接填入核实后的事实，或重试。');
+    const retained = (point.factSupplements || []).filter((previous) =>
+      !suggestions.some((item) => normalizeFactKey(item.fact) === normalizeFactKey(previous.fact)));
     return saveState({
       miningResult: current.miningResult.map((item) => item.id === point.id
-        ? normalizePatentPoint({ ...item, factSupplements: [...retainedConfirmed, ...suggestions] }, 0)
+        ? normalizePatentPoint({ ...item, factSupplements: [...retained, ...suggestions] }, 0)
         : item),
-    });
+    }, current);
   }
 
   function saveFactSupplements(payload = {}) {
@@ -1383,18 +1331,15 @@ function createPatentGenerationService({ app, aiService }) {
     if (!submittedSupplements.length) throw new Error('没有可保存的补充事实');
     if (submittedSupplements.some((item) => !item.content)) throw new Error('补充内容不能为空，请填写后再保存');
     const submittedFacts = new Set(submittedSupplements.map((item) => normalizeFactKey(item.fact)));
-    const retainedConfirmed = (point.factSupplements || [])
-      .filter((item) => item.source === 'manual' && item.content && !submittedFacts.has(normalizeFactKey(item.fact)));
-    const factSupplements = [...retainedConfirmed, ...submittedSupplements];
-    const confirmedFacts = new Set(
-      factSupplements.filter((item) => item.content).map((item) => normalizeFactKey(item.fact)),
-    );
-    const unresolvedMissingFacts = point.missingFacts.filter((fact) => !confirmedFacts.has(normalizeFactKey(fact)));
+    const retained = (point.factSupplements || [])
+      .filter((item) => !submittedFacts.has(normalizeFactKey(item.fact)));
+    const factSupplements = [...submittedSupplements, ...retained];
+    const unresolvedMissingFacts = point.missingFacts.filter((fact) => !submittedFacts.has(normalizeFactKey(fact)));
     return saveState({
       miningResult: current.miningResult.map((item) => item.id === point.id
         ? normalizePatentPoint({ ...item, missingFacts: unresolvedMissingFacts, factSupplements }, 0)
         : item),
-    });
+    }, current);
   }
 
   function getDraftPath(state, draftId) {
@@ -1413,56 +1358,65 @@ function createPatentGenerationService({ app, aiService }) {
     return { draft, filePath: normalizedFilePath };
   }
 
+  function formatDraft(markdown, applicationType) {
+    const sections = canonicalizeDisclosureSectionHeadings(sanitizeDisclosureMarkdown(markdown), applicationType);
+    return normalizeDisclosureOrderedSteps(normalizeDisclosureHeadingNumbering(sections));
+  }
+
   function readDisclosureDraft(draftId) {
     const state = loadState();
-    const activeDraftId = draftId || state.activeDraftId;
-    const { draft, filePath } = getDraftPath(state, activeDraftId);
-    const storedContent = fs.readFileSync(filePath, 'utf-8');
-    const content = normalizeDisclosureOrderedSteps(
-      normalizeDisclosureHeadingNumbering(
-        canonicalizeDisclosureSectionHeadings(
-          sanitizeDisclosureMarkdown(storedContent),
-          state.caseInfo.applicationType,
-        ),
-      ),
-    );
-    if (content !== storedContent.trim()) fs.writeFileSync(filePath, content, 'utf-8');
-    return {
-      ...draft,
-      content,
-    };
+    const { draft, filePath } = getDraftPath(state, draftId || state.activeDraftId);
+    const markdown = fs.readFileSync(filePath, 'utf-8');
+    const content = draft.manuallyEdited ? markdown : formatDraft(markdown, draft.applicationType);
+    return { ...draft, content };
+  }
+
+  function activateDisclosureDraft(draftId) {
+    const state = loadState();
+    const { draft } = getDraftPath(state, draftId);
+    if (draft.pointId && draft.pointId !== state.selectedPatentPointId) {
+      throw new Error('该版本属于其他专利点，可查看或导出，请切换到原专利点后再使用。');
+    }
+    return saveState({ activeDraftId: draft.id, stage: 'disclosure' }, state);
   }
 
   function saveDisclosureDraft(payload = {}) {
     const state = loadState();
     const draftId = String(payload.id || state.activeDraftId || '').trim();
-    const content = String(payload.content || '');
+    if (draftId !== state.activeDraftId) throw new Error('当前版本已变化，请重新打开交底书。');
     const { draft, filePath } = getDraftPath(state, draftId);
-    const normalizedContent = normalizeDisclosureOrderedSteps(
-      normalizeDisclosureHeadingNumbering(
-        canonicalizeDisclosureSectionHeadings(
-          sanitizeDisclosureMarkdown(content),
-          state.caseInfo.applicationType,
-        ),
-      ),
-    );
-    fs.writeFileSync(filePath, normalizedContent, 'utf-8');
+    // 模型草稿的章节规范化会重排标题、清理提示语，不能用于用户编辑过的正文。
+    const content = String(payload.content ?? '');
+    if (!content.trim()) throw new Error('交底书内容不能为空。');
+    fs.writeFileSync(filePath, content, 'utf-8');
     const nextDraft = {
       ...draft,
+      manuallyEdited: true,
       updated_at: now(),
-      qualityWarnings: inspectDisclosureMarkdown(normalizedContent, state.caseInfo.applicationType),
+      qualityWarnings: inspectDisclosureMarkdown(content, draft.applicationType),
     };
     return saveState({
-      disclosureDrafts: (state.disclosureDrafts || []).map((item) => item.id === draftId ? nextDraft : item),
-      activeDraftId: draftId,
-    });
+      disclosureDrafts: state.disclosureDrafts.map((item) => item.id === draftId ? nextDraft : item),
+    }, state);
+  }
+
+  function saveWorkingNotes(payload = {}) {
+    const state = loadState();
+    if (payload.caseId !== state.caseId) throw new Error('案件已切换，请重新打开。');
+    const notes = {};
+    if (typeof payload.priorArtSourceText === 'string') notes.priorArtSourceText = payload.priorArtSourceText;
+    if (typeof payload.revisionInstruction === 'string') notes.revisionInstruction = payload.revisionInstruction;
+    if (['merge', 'correct'].includes(payload.revisionKind)) notes.revisionKind = payload.revisionKind;
+    return saveState(notes, state);
   }
 
   function savePriorArtMarkdown(markdown) {
+    const state = loadState();
     return saveState({
       stage: 'prior-art',
       priorArtMarkdown: String(markdown || ''),
-    });
+      priorArtPointId: state.priorArtMarkdown ? state.priorArtPointId : state.selectedPatentPointId,
+    }, state);
   }
 
   async function generatePriorArtAnalysis(payload = {}) {
@@ -1480,7 +1434,7 @@ function createPatentGenerationService({ app, aiService }) {
       message: '正在整理查新资料...',
       logs: ['开始整理查新资料'],
       started_at: now(),
-    }, { stage: 'prior-art' });
+    }, { stage: 'prior-art', priorArtSourceText: sourceText });
 
     try {
       const content = await aiService.chat({
@@ -1490,7 +1444,7 @@ function createPatentGenerationService({ app, aiService }) {
         timeout_ms: 150000,
         timeout_message: '查新资料整理超时，请稍后重试',
       });
-      const markdown = String(content || '').trim();
+      const markdown = unwrapMarkdownDocument(String(content || '')).trim();
       if (!markdown) {
         throw new Error('模型未返回有效查新分析');
       }
@@ -1501,6 +1455,7 @@ function createPatentGenerationService({ app, aiService }) {
         logs: ['开始整理查新资料', '查新分析已生成'],
       }, {
         priorArtMarkdown: markdown,
+        priorArtPointId: state.selectedPatentPointId,
       });
       return nextState;
     } catch (error) {
@@ -1522,7 +1477,6 @@ function createPatentGenerationService({ app, aiService }) {
     }
     const logs = ['开始生成技术交底书草稿'];
     let disclosureProgressTimer = null;
-    disclosureGenerationRunning = true;
 
     const pushDisclosureProgress = (message, progress, extra = {}) => {
       if (message && logs[logs.length - 1] !== message) {
@@ -1583,11 +1537,25 @@ function createPatentGenerationService({ app, aiService }) {
         throw new Error('模型未返回有效交底书草稿');
       }
 
+      // 后续校订不能让已有正文丢失。保留已完成的章节，其他章节沿用初稿。
+      let interrupted = '';
+      const followup = {
+        async chat(request) {
+          if (interrupted) return '';
+          try {
+            return await aiService.chat(request);
+          } catch (error) {
+            interrupted = `${request.logTitle}未完成，已保留可用正文，请核对后再导出。`;
+            logs.push(`${interrupted}${error?.message || ''}`);
+            return '';
+          }
+        },
+      };
       let qualityWarnings = inspectDisclosureMarkdown(markdown, state.caseInfo.applicationType);
       const structuralWarnings = qualityWarnings.filter((warning) => !warning.startsWith('正文篇幅'));
       if (structuralWarnings.length) {
         pushDisclosureProgress(`发现 ${structuralWarnings.length} 项结构问题，正在自动修订...`, 44);
-        const repaired = String(await aiService.chat({
+        const repaired = String(await followup.chat({
           messages: buildDisclosureRepairMessages(state, selectedPoint, markdown, structuralWarnings),
           temperature: 0.18,
           logTitle: '专利技术交底书质量修订',
@@ -1604,23 +1572,26 @@ function createPatentGenerationService({ app, aiService }) {
       stopDisclosureProgressTimer();
       markdown = ensureRequiredDisclosureSections(markdown, state.caseInfo.applicationType);
       markdown = canonicalizeDisclosureSectionHeadings(markdown, state.caseInfo.applicationType);
-      markdown = await expandDisclosureSections(aiService, state, selectedPoint, markdown, pushDisclosureProgress);
-      markdown = await completeDisclosureLength(aiService, state, selectedPoint, markdown, pushDisclosureProgress);
-      markdown = await completeDisclosureDiagrams(aiService, state, selectedPoint, markdown, pushDisclosureProgress);
+      if (!interrupted) markdown = await expandDisclosureSections(followup, state, selectedPoint, markdown, pushDisclosureProgress);
+      if (!interrupted) markdown = await completeDisclosureLength(followup, state, selectedPoint, markdown, pushDisclosureProgress);
+      if (!interrupted) markdown = await completeDisclosureDiagrams(followup, state, selectedPoint, markdown, pushDisclosureProgress);
       markdown = canonicalizeDisclosureSectionHeadings(markdown, state.caseInfo.applicationType);
       markdown = normalizeDisclosureHeadingNumbering(markdown);
       markdown = normalizeDisclosureOrderedSteps(markdown);
       pushDisclosureProgress('正在校验长篇交底书并保存草稿...', 92);
       qualityWarnings = inspectDisclosureMarkdown(markdown, state.caseInfo.applicationType);
+      if (interrupted) qualityWarnings.unshift(interrupted);
 
       ensureDir(draftsDir);
       const draftId = crypto.randomUUID();
       const title = state.caseInfo.caseName || selectedPoint.title || '技术交底书';
       const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-      const filePath = path.join(draftsDir, `${sanitizeFilename(title)}_${stamp}.md`);
+      const filePath = path.join(draftsDir, `${sanitizeFilename(title)}_${stamp}_${draftId.slice(0, 8)}.md`);
       fs.writeFileSync(filePath, markdown, 'utf-8');
       const draft = {
         id: draftId,
+        pointId: selectedPoint.id,
+        applicationType: state.caseInfo.applicationType,
         title,
         file_path: filePath,
         created_at: now(),
@@ -1630,10 +1601,10 @@ function createPatentGenerationService({ app, aiService }) {
       const nextState = updateTask({
         status: 'success',
         progress: 100,
-        message: '技术交底书草稿已生成',
-        logs: [...logs, '技术交底书草稿已生成'],
+        message: interrupted || '技术交底书草稿已生成',
+        logs: [...logs, interrupted ? '已保存待核对的交底书' : '技术交底书草稿已生成'],
       }, {
-        disclosureDrafts: [draft, ...(loadState().disclosureDrafts || [])],
+        disclosureDrafts: [draft, ...state.disclosureDrafts],
         activeDraftId: draftId,
       });
       return nextState;
@@ -1646,8 +1617,6 @@ function createPatentGenerationService({ app, aiService }) {
         logs: [...(loadState().task?.logs || []), error.message || String(error)],
       });
       throw error;
-    } finally {
-      disclosureGenerationRunning = false;
     }
   }
 
@@ -1676,36 +1645,45 @@ function createPatentGenerationService({ app, aiService }) {
       message: '正在生成修订版本...',
       logs: ['开始生成修订版本'],
       started_at: now(),
-    }, { stage: 'iteration' });
+    }, { stage: 'iteration', revisionInstruction: instruction, revisionKind: kind });
 
     try {
-      const revisedContent = String(await aiService.chat({
+      const revisedContent = formatDraft(await aiService.chat({
         messages: buildRevisionMessages(state, draftContent, instruction, kind),
         temperature: 0.28,
         logTitle: '专利交底书修订迭代',
         timeout_ms: 180000,
         timeout_message: '交底书修订生成超时，请稍后重试',
-      }) || '').trim();
+      }), draft.applicationType);
       if (!revisedContent) {
         throw new Error('模型未返回有效修订草稿');
       }
 
-      const summary = String(await aiService.chat({
-        messages: buildRevisionSummaryMessages(instruction, draft.title, revisedContent),
-        temperature: 0.2,
-        logTitle: '专利交底书修订摘要',
-        timeout_ms: 90000,
-        timeout_message: '修订摘要生成超时，请稍后重试',
-      }) || '').trim();
+      // 摘要是辅助信息。单独生成摘要失败时仍保存已返回的修订正文。
+      let summary;
+      try {
+        summary = String(await aiService.chat({
+          messages: buildRevisionSummaryMessages(instruction, draft.title, revisedContent),
+          temperature: 0.2,
+          logTitle: '专利交底书修订摘要',
+          timeout_ms: 90000,
+          timeout_message: '修订摘要生成超时，请稍后重试',
+        }) || '').trim();
+      } catch {
+        summary = '摘要生成失败，已保留修订正文。';
+      }
 
       ensureDir(draftsDir);
       const draftId = crypto.randomUUID();
       const title = draft.title || state.caseInfo.caseName || '技术交底书';
       const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-      const nextFilePath = path.join(draftsDir, `${sanitizeFilename(title)}_修订_${stamp}.md`);
+      const nextFilePath = path.join(draftsDir, `${sanitizeFilename(title)}_修订_${stamp}_${draftId.slice(0, 8)}.md`);
       fs.writeFileSync(nextFilePath, revisedContent, 'utf-8');
       const nextDraft = {
         id: draftId,
+        pointId: draft.pointId || state.selectedPatentPointId,
+        applicationType: draft.applicationType,
+        qualityWarnings: inspectDisclosureMarkdown(revisedContent, draft.applicationType),
         title,
         file_path: nextFilePath,
         created_at: now(),
@@ -1724,9 +1702,10 @@ function createPatentGenerationService({ app, aiService }) {
         message: '修订版本已生成',
         logs: ['开始生成修订版本', '修订版本已生成'],
       }, {
-        disclosureDrafts: [nextDraft, ...(loadState().disclosureDrafts || [])],
+        disclosureDrafts: [nextDraft, ...state.disclosureDrafts],
         activeDraftId: draftId,
-        revisionLogs: [revisionLog, ...(loadState().revisionLogs || [])],
+        revisionLogs: [revisionLog, ...state.revisionLogs],
+        revisionInstruction: '',
       });
       return {
         state: nextState,
@@ -1759,10 +1738,11 @@ function createPatentGenerationService({ app, aiService }) {
         started_at: now(),
       }),
       ...partial,
+      error: partial.error,
       logs: partial.logs || previous.task?.logs || [],
       updated_at: now(),
     };
-    return saveState({ ...statePartial, task });
+    return saveState({ ...statePartial, task }, previous);
   }
 
   async function selectProject() {
@@ -1772,11 +1752,13 @@ function createPatentGenerationService({ app, aiService }) {
     }
 
     const projectDir = result.filePaths[0];
-    const scan = scanProjectMaterials(projectDir);
+    const scan = await scanProjectMaterials(projectDir);
     const state = saveState({
       stage: 'mining',
       project: { path: projectDir, name: path.basename(projectDir) },
       scanSummary: formatScanSummary(scan),
+      materials: scanMaterials(scan),
+      activeDraftId: '',
       miningResult: [],
       selectedPatentPointId: '',
       task: undefined,
@@ -1828,9 +1810,11 @@ function createPatentGenerationService({ app, aiService }) {
     }, { stage: 'mining' });
 
     try {
-      const scan = scanProjectMaterials(current.project.path);
+      const scan = await scanProjectMaterials(current.project.path, controller.signal);
+      controller.signal.throwIfAborted();
       pushMiningProgress(`纳入分析文件 ${scan.scannedFileCount} 个`, 30, {
         scanSummary: formatScanSummary(scan),
+        materials: scanMaterials(scan),
       });
       pushMiningProgress('正在构建专利挖掘提示词...', 42);
 
@@ -1860,14 +1844,10 @@ function createPatentGenerationService({ app, aiService }) {
         signal: controller.signal,
         abort_message: '专利挖掘请求已中断',
       });
+      controller.signal.throwIfAborted();
       stopAiProgressTimer();
       pushMiningProgress('正在校验并排序候选专利点...', 92);
-      let rawPoints = extractPatentPoints(response);
-      let points = rawPoints
-        .map((point, index) => normalizePatentPoint(point, index, scan))
-        .filter((point) => point.title && point.innovation)
-        .sort((a, b) => (a.qualityWarnings?.length || 0) - (b.qualityWarnings?.length || 0) || (Number(b.score || 0) - Number(a.score || 0)))
-        .slice(0, 5);
+      let points = miningCandidates(response);
       if (!points.length) {
         pushMiningProgress('首轮结果字段不完整，正在自动纠正格式...', 94);
         response = await aiService.collectJsonResponse({
@@ -1881,17 +1861,12 @@ function createPatentGenerationService({ app, aiService }) {
           signal: controller.signal,
           abort_message: '专利挖掘请求已中断',
         });
-        rawPoints = extractPatentPoints(response);
-        points = rawPoints
-          .map((point, index) => normalizePatentPoint(point, index, scan))
-          .filter((point) => point.title && point.innovation)
-          .sort((a, b) => (a.qualityWarnings?.length || 0) - (b.qualityWarnings?.length || 0) || (Number(b.score || 0) - Number(a.score || 0)))
-          .slice(0, 5);
+        controller.signal.throwIfAborted();
+        points = miningCandidates(response);
       }
       if (!points.length) {
         throw new Error('模型两次返回的候选点字段均不完整，请检查模型能力或切换文本模型后重试');
       }
-      const selectedPatentPointId = points[0].id;
       const nextState = updateTask({
         status: 'success',
         progress: 100,
@@ -1899,7 +1874,10 @@ function createPatentGenerationService({ app, aiService }) {
         logs: [...logs, `生成候选专利点 ${points.length} 个`],
       }, {
         miningResult: points,
-        selectedPatentPointId,
+        caseInfo: { topic: current.caseInfo.topic || String(response?.topic || '').trim().slice(0, 48)
+          || points[0].title.replace(/^一种/, '').slice(0, 48) },
+        selectedPatentPointId: '',
+        activeDraftId: '',
         scanSummary: formatScanSummary(scan, response?.summary),
       });
       return nextState;
@@ -1962,43 +1940,47 @@ function createPatentGenerationService({ app, aiService }) {
   }
 
   function clear() {
-    const { project } = requireActiveProject();
+    const { registry, project } = requireActiveProject();
     const paths = activateProjectPaths(project.id);
     const next = mergeState({
       ...initialState,
       caseId: crypto.randomUUID(),
+      caseInfo: { ...initialCaseInfo, caseName: project.name },
       outputDir: paths.projectDir,
       updated_at: now(),
     });
     writeJson(statePath, next);
+    saveRegistry({ ...registry, projects: registry.projects.map((item) => item.id === project.id ? summarizeProject({ ...item, updated_at: next.updated_at }, next) : item) });
     emit(next);
     return { success: true, state: next };
   }
 
   return {
     listProjects,
-    createProject,
+    createProject: whenIdle(createProject),
     switchProject,
     renameProject,
-    archiveProject,
-    deleteProject,
+    archiveProject: whenIdle(archiveProject),
+    deleteProject: whenIdle(deleteProject),
     loadState,
-    saveCaseInfo,
-    generateTechnicalTopic,
-    selectPatentPoint,
-    generateFactSupplements,
-    saveFactSupplements,
-    selectProject,
-    startMining,
+    saveCaseInfo: whenIdle(saveCaseInfo),
+    generateTechnicalTopic: exclusive('提炼技术主题', generateTechnicalTopic),
+    selectPatentPoint: whenIdle(selectPatentPoint),
+    generateFactSupplements: exclusive('生成补充建议', generateFactSupplements),
+    saveFactSupplements: whenIdle(saveFactSupplements),
+    selectProject: exclusive('扫描项目资料', selectProject),
+    startMining: exclusive('挖掘专利点', startMining),
     pauseMining,
     stopMining,
-    generateDisclosureDraft,
+    generateDisclosureDraft: exclusive('生成交底书', generateDisclosureDraft),
     readDisclosureDraft,
-    saveDisclosureDraft,
-    generatePriorArtAnalysis,
-    savePriorArtMarkdown,
-    generateRevision,
-    clear,
+    activateDisclosureDraft: whenIdle(activateDisclosureDraft),
+    saveWorkingNotes: whenIdle(saveWorkingNotes),
+    saveDisclosureDraft: whenIdle(saveDisclosureDraft),
+    generatePriorArtAnalysis: exclusive('生成查新分析', generatePriorArtAnalysis),
+    savePriorArtMarkdown: whenIdle(savePriorArtMarkdown),
+    generateRevision: exclusive('生成修订版', generateRevision),
+    clear: whenIdle(clear),
     subscribe,
   };
 }

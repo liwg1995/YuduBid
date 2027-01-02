@@ -151,6 +151,8 @@ export interface GrantApplicationState {
   inputs: Record<GrantApplicationPanel, GrantApplicationPanelInput>;
   outputs: Record<GrantApplicationPanel, string>;
   proposalModules: Record<GrantProposalModuleKey, string>;
+  /** 独立编写或修改的整稿只在确认合并后再跟随章节同步。 */
+  proposalIndependent?: boolean;
   proposalVisualSettings: GrantProposalVisualSettings;
   proposalModuleQualityChecks: Record<GrantProposalModuleKey, GrantProposalModuleQuality>;
   proposalFinalReview: GrantProposalFinalReview;

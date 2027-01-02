@@ -1,7 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import ModelSymbol, { type ModelIdentity } from './ModelSymbol';
+import { CheckIcon, Cross2Icon } from '@radix-ui/react-icons';
 import { useRef, type ReactNode } from 'react';
+import InlineSpinner from '../../../shared/ui/InlineSpinner';
 
 interface Props {
+  kind: 'text' | 'image';
+  model: ModelIdentity;
   title: string;
   description: string;
   name: string;
@@ -16,23 +21,26 @@ interface Props {
 }
 
 export default function ModelPresetEditor({
-  title, description, name, saving, canSave, error, onNameChange, onCancel, onSave, returnFocus, children,
+  kind, model, title, description, name, saving, canSave, error, onNameChange, onCancel, onSave, returnFocus, children,
 }: Props) {
   const nameInput = useRef<HTMLInputElement>(null);
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !saving) onCancel(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="app-action-dialog-overlay settings-model-overlay" />
-        <Dialog.Content className="app-action-dialog-card settings-model-editor"
+        <Dialog.Content className="app-action-dialog-card settings-model-editor" data-kind={kind}
           onOpenAutoFocus={(event) => { event.preventDefault(); nameInput.current?.focus(); }}
           onPointerDownOutside={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus?.focus(); }}>
           <header className="app-action-dialog-head settings-model-editor-header">
+            <ModelSymbol kind={kind} model={model} name={name} />
             <div>
               <Dialog.Title>{title}</Dialog.Title>
               <Dialog.Description>{description}</Dialog.Description>
             </div>
-            <Dialog.Close className="settings-model-editor-close" type="button" aria-label="关闭编辑" disabled={saving}>×</Dialog.Close>
+            <Dialog.Close className="settings-model-editor-close" type="button" aria-label="关闭编辑" disabled={saving}>
+              <Cross2Icon aria-hidden="true" />
+            </Dialog.Close>
           </header>
           <div className="settings-model-editor-body">
             <fieldset disabled={saving} className="settings-model-editor-fields">
@@ -49,6 +57,7 @@ export default function ModelPresetEditor({
             <div className="settings-model-editor-actions">
               <Dialog.Close asChild><button type="button" className="secondary-action" disabled={saving}>取消</button></Dialog.Close>
               <button type="button" className="primary-action" disabled={!canSave || saving} onClick={onSave}>
+                {saving ? <InlineSpinner /> : <CheckIcon aria-hidden="true" />}
                 {saving ? '保存中…' : '保存模型'}
               </button>
             </div>

@@ -1,4 +1,5 @@
 import * as Toast from '@radix-ui/react-toast';
+import { createPortal } from 'react-dom';
 import { CheckCircledIcon, CrossCircledIcon, InfoCircledIcon } from '@radix-ui/react-icons';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import './toast.css';
@@ -189,7 +190,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <Toast.Close className="app-toast-close" aria-label="关闭提示">×</Toast.Close>
           </Toast.Root>
         ))}
-        <Toast.Viewport className="app-toast-viewport" />
+        {createPortal(<Toast.Viewport className="app-toast-viewport" />, document.getElementById('notification-root') || document.body)}
       </Toast.Provider>
     </ToastContext.Provider>
   );

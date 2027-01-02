@@ -142,3 +142,22 @@
 }
 .tender-review-list label:hover { background-color: var(--yb-control-bg); }
 .tender-review-list small { margin: 0; white-space: nowrap; }
+
+.tender-files-dialog .tender-files-empty {
+  background: color-mix(in srgb, var(--yb-indicator-accent-bg) 22%, var(--yb-surface));
+  border-color: color-mix(in srgb, var(--yb-indicator-accent) 42%, var(--yb-border));
+}
+.tender-files-dialog .tender-files-empty > svg {
+  box-sizing: content-box;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--yb-indicator-accent-bg);
+  color: var(--yb-indicator-accent);
+}
+.tender-files-dialog .tender-files-empty:is(:hover, :focus-visible):enabled { border-color: var(--yb-indicator-accent); background: var(--yb-indicator-accent-bg); }
+.tender-files-dialog .tender-file-list button[aria-current="true"] :is(svg, b) { color: var(--yb-indicator-accent); }
+.tender-files-dialog .tender-file-list button[aria-current="true"] { box-shadow: inset 3px 0 var(--yb-indicator-active-bg); }
+.tender-files-dialog .tender-file-list button:focus-visible, .tender-files-dialog .tender-files-empty:focus-visible {
+  outline: 2px solid var(--yb-indicator-accent);
+  outline-offset: -2px;
+}

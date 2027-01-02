@@ -8,6 +8,8 @@ const { analyzeProject, createCodeGenerationService } = require('../electron/ser
 const { cleanSource } = require('../electron/services/softwareCopyrightCodePipeline.cjs');
 const { getSoftwareCopyrightDir } = require('../electron/utils/paths.cjs');
 
+const { createMockAiService, createVerifyFields } = require('./software-copyright-fixture.cjs');
+
 const DEFAULT_TIMEOUT_MS = 90_000;
 
 function createTempApp() {
@@ -22,146 +24,6 @@ function createTempApp() {
         return userData;
       },
     },
-  };
-}
-
-function createMockAiService(fields, app) {
-  let generatedImageIndex = 0;
-  return {
-    getImageModelAvailability() {
-      return { available: true, status: 'available', message: '软著验证生图模型可用' };
-    },
-    async requestJson() {
-      return {
-        product_positioning: `${fields.softwareName}是一套面向招投标资料编制与审查场景的桌面应用。`,
-        industry: fields.industry,
-        target_users: ['投标专员', '项目经理', '企业管理人员'],
-        core_value: '帮助用户整理招投标资料、生成文档内容并检查响应完整性。',
-        business_features: ['技术方案生成', '商务标资料管理', '知识库检索', '标书查重', '废标项检查', '软著资料生成'],
-        operation_flow: ['进入系统', '选择业务功能', '导入或填写资料', '启动生成或检查任务', '查看结果并导出资料'],
-        main_functions: fields.mainFunctions,
-        technical_characteristics: fields.technicalFeatures,
-        manual_modules: [
-          {
-            title: '技术方案',
-            purpose: '用于生成和编辑投标技术方案正文。',
-            entry: '左侧导航栏的技术方案菜单',
-            visible_elements: ['步骤区域', '正文编辑区', '导出按钮'],
-            operation_steps: ['导入招标文件', '生成目录', '生成正文', '检查并导出文档'],
-            validation_rules: ['招标文件不能为空', '目录节点需有效'],
-            feedback: '页面展示生成进度、正文内容和导出结果。',
-            screenshot: '技术方案页面截图预留位',
-          },
-          {
-            title: '软著生成',
-            purpose: '用于生成软件著作权申请表、操作手册和代码材料。',
-            entry: '左侧导航栏的软件著作/软著生成菜单',
-            visible_elements: ['项目来源', '申请字段', '任务进度', '草稿资料', '正式资料'],
-            operation_steps: ['选择项目', '补全字段', '生成草稿', '检查并确认草稿', '导出正式资料'],
-            validation_rules: ['软件名称不能为空', '草稿需完整'],
-            feedback: '页面展示草稿检查结果和正式资料路径。',
-            screenshot: '软著生成页面截图预留位',
-          },
-        ],
-      };
-    },
-    async chat() {
-      return [
-        `# ${fields.softwareName} 操作手册`,
-        '',
-        '## 一、相关文档',
-        '',
-        '| 文档名称 | 说明 |',
-        '| --- | --- |',
-        '| 总体设计说明 | 说明软件目标、用户对象和总体功能组成。 |',
-        '| 详细设计说明 | 说明各功能模块的输入、处理和输出。 |',
-        '| 测试用例 | 记录主要功能的测试过程和结果。 |',
-        '',
-        '## 二、说明',
-        '',
-        `${fields.softwareName}面向${fields.industry}场景，用户可通过软件完成资料导入、内容生成、材料检查和结果导出等工作。`,
-        '',
-        '## 三、功能特点',
-        '',
-        '软件围绕招投标资料处理流程组织功能入口，并在关键步骤展示任务进度和处理结果。',
-        '',
-        '## 四、系统要求',
-        '',
-        `运行平台为${fields.runningPlatform}，运行支撑环境为${fields.runtimeSupport}。`,
-        '',
-        '## 五、技术方案',
-        '',
-        '用户从左侧导航栏进入技术方案页面，导入招标文件后可生成目录和正文内容。',
-        '',
-        '【截图预留：技术方案页面截图预留位】',
-        '',
-        '## 六、软著生成',
-        '',
-        '用户从软件著作菜单进入软著生成页面，选择项目并补全字段后生成草稿，检查通过后导出正式资料。',
-        '',
-        '【截图预留：软著生成页面截图预留位】',
-        '',
-        '## 七、常见问题解答',
-        '',
-        '如生成结果不完整，用户应检查输入字段和项目源码后重新生成。',
-        '',
-        '## 八、术语表',
-        '',
-        '| 术语 | 说明 |',
-        '| --- | --- |',
-        '| 草稿 | 正式导出前可编辑确认的软著材料。 |',
-        '| 正式资料 | 确认草稿后导出的申请表、手册和代码材料。 |',
-        '',
-      ].join('\n');
-    },
-    async generateImage() {
-      generatedImageIndex += 1;
-      const canvas = createCanvas(1024, 1024);
-      const context = canvas.getContext('2d');
-      context.fillStyle = generatedImageIndex % 2 ? '#eef4ff' : '#f8fafc';
-      context.fillRect(0, 0, 1024, 1024);
-      context.fillStyle = '#1d4ed8';
-      context.font = 'bold 46px sans-serif';
-      context.fillText(`AI Illustration ${generatedImageIndex}`, 110, 250);
-      context.fillStyle = '#334155';
-      context.font = '28px sans-serif';
-      context.fillText('Software copyright verification', 110, 320);
-      const outputDir = path.join(getSoftwareCopyrightDir(app), 'mock-ai-output');
-      fs.mkdirSync(outputDir, { recursive: true });
-      const filePath = path.join(outputDir, `generated-${generatedImageIndex}.png`);
-      fs.writeFileSync(filePath, canvas.toBuffer('image/png'));
-      return { success: true, file_path: filePath, asset_url: '', mime_type: 'image/png' };
-    },
-  };
-}
-
-function createVerifyFields() {
-  return {
-    softwareName: '禹都AI解决方案助手软件',
-    shortName: '禹都AI解决方案助手',
-    version: 'V1.0',
-    category: '应用软件',
-    developmentCompletedDate: '2026-06-08',
-    developmentMode: '单独开发',
-    softwareDescription: '原创',
-    publishStatus: '未发表',
-    firstPublishDate: '',
-    copyrightOwner: '中国/河南省/企业/禹都科技有限公司/统一社会信用代码91410100MA00000000',
-    rightsScope: '全部权利',
-    rightsAcquisition: '原始取得',
-    developmentHardware: 'Apple Silicon/16GB/512GB',
-    runningHardware: '常规办公电脑/8GB内存及以上',
-    developmentOs: 'macOS 15',
-    developmentTools: 'VS Code、Vite、Electron',
-    runningPlatform: 'Windows 10 及以上、macOS 13 及以上',
-    runtimeSupport: 'Electron、Chromium、Node.js',
-    programmingLanguage: 'TypeScript、JavaScript、CSS',
-    sourceLineCount: '',
-    developmentPurpose: '提升招投标资料编制效率',
-    industry: '招投标与企业办公软件',
-    mainFunctions: '招标文件解析、技术方案生成、商务标资料管理、知识库检索、标书查重、废标项检查、软著材料生成。',
-    technicalFeatures: '桌面端 Electron 应用，支持 Markdown 编辑、AI 文档生成、Word 导出和本地工作区存储。',
-    pageCount: '',
   };
 }
 
@@ -310,6 +172,7 @@ function inspectOutputs(state) {
       throw new Error(`代码 DOCX 页眉或页码域缺失：${output.name}`);
     }
   }
+  if (!application.includes('\n支持用户复核文档内容。\n➤软件的技术特点')) throw Error('申请表导出丢失续行');
   if (application.includes('待用户确认')) {
     throw new Error('申请表信息仍包含“待用户确认”。');
   }
@@ -327,7 +190,76 @@ function inspectOutputs(state) {
   };
 }
 
+async function verifyCaseRecovery() {
+  const { app, userData } = createTempApp();
+  const make = () => createSoftwareCopyrightService({ app, aiService: createMockAiService(createVerifyFields(), app), configStore: {} });
+  try {
+    const original = make();
+    const first = await original.createCase({ name: '甲项目', softwareName: '原始软件名称' });
+    const root = getSoftwareCopyrightDir(app);
+    const casesRoot = root + '-cases';
+    const indexPath = path.join(casesRoot, 'index.json');
+    const active = first.cases.activeCaseId;
+    if (first.cases.cases.length !== 1 || first.cases.firstUse) throw Error('首个项目出现多余的空白档案。');
+    // 分别模拟旧项目已移出，以及新目录就位但索引尚未提交时中断。
+    for (const installed of [false, true]) {
+      const pendingSwitch = require('node:crypto').randomUUID();
+      const incoming = path.join(casesRoot, pendingSwitch + '.incoming');
+      fs.mkdirSync(incoming);
+      fs.writeFileSync(indexPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(indexPath, 'utf8')), pendingSwitch }), 'utf8');
+      fs.renameSync(root, path.join(casesRoot, active));
+      if (installed) fs.renameSync(incoming, root);
+      const restored = make();
+      if (restored.loadState().fields.softwareName !== '原始软件名称' || restored.listCases().activeCaseId !== active) {
+        throw Error('项目切换中断后未回到原工作区。');
+      }
+    }
+    // 等待复制时保存新信息，过期的项目切换不能覆盖新值。
+    const service = make();
+    const result = service.duplicateCase({ id: active, name: '副本' });
+    service.saveFields({ shortName: '最新简称' });
+    const error = await result.then(() => '', reason => reason.message);
+    if (!error.includes('项目已更新') || service.listCases().activeCaseId !== active || service.loadState().fields.shortName !== '最新简称') {
+      throw Error('过期的项目复制结果覆盖了工作区。');
+    }
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true, maxRetries: 4 });
+  }
+}
+
+async function verifyTemplateAndFields() {
+  const { app, userData } = createTempApp();
+  try {
+    const dir = path.join(userData, '独立示例');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'index.ts'), 'export const message = "hello";', 'utf-8');
+    const fields = { ...createVerifyFields(), mainFunctions: '第一项\n第二项' };
+    writeInitialState(app, dir, fields);
+    let calls = 0;
+    const offline = async () => { calls++; throw Error('模型离线'); };
+    const service = createSoftwareCopyrightService({ app, configStore: {}, aiService: { ...createMockAiService(fields, app), requestJson: offline, chat: offline } });
+    for (const useLocalTemplate of [false, true]) {
+      const before = calls;
+      service.startGeneration({ useLocalTemplate });
+      const state = await waitForTask(service, 'software-copyright-draft-generation');
+      if (state.task.status !== 'success' || !state.task.notice?.includes('本地模板')
+        || !service.readDraft('manualCheck').content.includes('本地模板')
+        || (useLocalTemplate ? before !== calls : !calls)) throw Error('模板提示或显式离线生成异常');
+    }
+    service.saveFields({ mainFunctions: '第一项\n更新后的第二项' });
+    const saved = service.readDraft('application').content;
+    if (!saved.includes('➤软件的主要功能：第一项\n更新后的第二项\n➤软件的技术特点')) throw Error('多行登记信息同步不完整');
+    service.saveDraft({ key: 'application', content: saved.replace('更新后的第二项', '手动修订的第二项') });
+    service.saveFields({ mainFunctions: '登记表修订' });
+    if (!service.readDraft('application').content.includes('第一项\n手动修订的第二项')) throw Error('手动修订的多行字段被覆盖');
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true, maxRetries: 4 });
+  }
+}
+
 async function run() {
+  await verifyCaseRecovery();
+  await verifyTemplateAndFields();
   const cleaned = cleanSource([
     'const endpoint = "https://example.com/api"; // 删除这段注释',
     'const apiKey = "sk-example-secret-value";',
@@ -418,17 +350,17 @@ async function run() {
   });
   const deletionInitial = deletionService.listCases();
   const deletionFirstId = deletionInitial.activeCaseId;
-  const deletionSecond = deletionService.createCase({ name: '待删除当前项目' });
+  const deletionSecond = await deletionService.createCase({ name: '待删除当前项目' });
   const deletionSecondId = deletionSecond.cases.activeCaseId;
-  const deletionThird = deletionService.createCase({ name: '待删除非当前项目' });
+  const deletionThird = await deletionService.createCase({ name: '待删除非当前项目' });
   const deletionThirdId = deletionThird.cases.activeCaseId;
-  const deletedInactive = deletionService.deleteCase(deletionSecondId);
+  const deletedInactive = await deletionService.deleteCase(deletionSecondId);
   if (deletedInactive.cases.cases.some((item) => item.id === deletionSecondId)) throw new Error('非当前软著项目删除失败。');
-  const deletedActive = deletionService.deleteCase(deletionThirdId);
+  const deletedActive = await deletionService.deleteCase(deletionThirdId);
   if (deletedActive.cases.activeCaseId !== deletionFirstId || deletedActive.cases.cases.some((item) => item.id === deletionThirdId)) {
     throw new Error('当前软著项目删除后未切换到剩余项目。');
   }
-  const deletedLast = deletionService.deleteCase(deletionFirstId);
+  const deletedLast = await deletionService.deleteCase(deletionFirstId);
   if (deletedLast.cases.cases.length !== 1 || deletedLast.cases.activeCaseId === deletionFirstId) {
     throw new Error('删除最后一个软著项目后未建立新的空白项目。');
   }
@@ -438,12 +370,14 @@ async function run() {
 
   const { app, userData } = createTempApp();
   const fields = createVerifyFields();
+  fields.mainFunctions += '\n支持用户复核文档内容。';
   writeInitialState(app, projectDir, fields);
   const codeGenerationService = createCodeGenerationService({ app });
 
+  const aiService = createMockAiService(fields, app);
   const service = createSoftwareCopyrightService({
     app,
-    aiService: createMockAiService(fields, app),
+    aiService,
     configStore: {},
     codeGenerationService,
   });
@@ -458,6 +392,20 @@ async function run() {
   }
 
   const applicationDraft = service.readDraft('application');
+  const manualBeforeRetry = service.readDraft('manual');
+  const outputs = path.dirname(draftState.outputRoot);
+  const beforeRetry = fs.readdirSync(outputs).length;
+  for (const method of ['requestJson', 'chat']) {
+    const original = aiService[method];
+    aiService[method] = async () => { throw Error('离线验收'); };
+    service.startGeneration();
+    const retry = await waitForTask(service, 'software-copyright-draft-generation');
+    aiService[method] = original;
+    if (retry.task.status !== 'error' || !retry.task.canUseTemplate || retry.draftDir !== draftState.draftDir
+        || service.readDraft('manual').content !== manualBeforeRetry.content || fs.readdirSync(outputs).length !== beforeRetry) {
+      throw new Error('模型重试失败后未保留原稿，或留下了半成品。');
+    }
+  }
   service.saveDraft({ key: 'application', content: `${applicationDraft.content}\n<!-- verify draft save -->\n` });
   const versionsAfterSave = service.listDraftVersions('application');
   if (versionsAfterSave.length !== 1 || versionsAfterSave[0].reason !== '保存前自动备份') {
@@ -508,7 +456,7 @@ async function run() {
   const consistentApplicationDraft = service.readDraft('application');
   service.saveDraft({
     key: 'application',
-    content: consistentApplicationDraft.content.replace('➤版本号：V1.0', '➤版本号：V9.9'),
+    content: consistentApplicationDraft.content.replace('➤版本号：V1.0', '➤版本号：V1.01'),
   });
   const mismatchValidation = service.validateDraft();
   if (mismatchValidation.valid || !mismatchValidation.issues.some((issue) => issue.type === 'consistency' && issue.key === 'application')) {
@@ -555,7 +503,7 @@ async function run() {
 
   assertOutputFiles(finalState.outputs);
   const inspected = inspectOutputs(finalState);
-  const exportBatches = service.listExportBatches();
+  const exportBatches = await service.listExportBatches();
   if (exportBatches.length !== 1 || exportBatches[0].status !== 'pass') {
     throw new Error('正式资料交付批次未正确记录或完整性检查未通过。');
   }
@@ -573,7 +521,7 @@ async function run() {
     throw new Error('交付清单未记录申报提交说明。');
   }
 
-  const submissionReview = service.getSubmissionReview();
+  const submissionReview = await service.getSubmissionReview();
   if (submissionReview.fieldMappings.length < 20 || !submissionReview.deliveryChecks.some((item) => item.id === 'file-naming' && item.status === 'pass')) {
     throw new Error('申报字段映射或正式文件命名检查未正确生成。');
   }
@@ -583,7 +531,7 @@ async function run() {
   if (!submissionReview.fieldMappings.some((item) => item.key === 'copyrightOwner' && item.status === 'pass')) {
     throw new Error('申报字段检查未正确识别已填写的著作权人。');
   }
-  const generatedGuide = service.generateSubmissionGuide();
+  const generatedGuide = await service.generateSubmissionGuide();
   if (!generatedGuide.latestGuide?.path || !fs.existsSync(generatedGuide.latestGuide.path)) {
     throw new Error('一键申报提交说明未生成。');
   }
@@ -595,11 +543,11 @@ async function run() {
   const tamperTarget = path.join(exportedBatch.directory, '导出说明.txt');
   const originalTamperContent = fs.readFileSync(tamperTarget);
   fs.appendFileSync(tamperTarget, '\nverify tamper\n', 'utf-8');
-  if (service.listExportBatches()[0].status !== 'changed') {
+  if ((await service.listExportBatches())[0].status !== 'changed') {
     throw new Error('交付文件被修改后未触发完整性异常。');
   }
   fs.writeFileSync(tamperTarget, originalTamperContent);
-  if (service.listExportBatches()[0].status !== 'pass') {
+  if ((await service.listExportBatches())[0].status !== 'pass') {
     throw new Error('交付文件恢复后完整性状态未恢复。');
   }
 
@@ -607,12 +555,12 @@ async function run() {
   if (changedFieldsState.draftConfirmed || changedFieldsState.confirmedSnapshot) {
     throw new Error('关键字段变更后未使确认状态和快照失效。');
   }
-  if (service.listExportBatches().length !== 1) throw new Error('已交付批次被后续草稿变更误删除。');
+  if ((await service.listExportBatches()).length !== 1) throw new Error('已交付批次被后续草稿变更误删除。');
   service.saveFields({ developmentPurpose: fields.developmentPurpose });
   const reconfirmValidation = service.validateDraft();
   if (!reconfirmValidation.valid) throw new Error('字段恢复后草稿校验未通过。');
   service.confirmDraft();
-  const reviewAfterReconfirm = service.getSubmissionReview();
+  const reviewAfterReconfirm = await service.getSubmissionReview();
   if (!reviewAfterReconfirm.deliveryChecks.some((item) => item.id === 'delivery-integrity' && item.status === 'pending')) {
     throw new Error('重新确认草稿后未正确提示当前快照需重新导出。');
   }
@@ -635,15 +583,15 @@ async function run() {
   const initialCases = service.listCases();
   if (initialCases.cases.length !== 1 || !initialCases.activeCaseId) throw new Error('旧单工作区未迁移为软著项目档案。');
   const originalCaseId = initialCases.activeCaseId;
-  const duplicated = service.duplicateCase({ id: originalCaseId, name: '复制验证项目' });
+  const duplicated = await service.duplicateCase({ id: originalCaseId, name: '复制验证项目' });
   if (duplicated.cases.cases.length !== 2 || duplicated.cases.activeCaseId === originalCaseId) throw new Error('软著项目复制失败。');
   const duplicatedCaseId = duplicated.cases.activeCaseId;
   codeGenerationService.clear();
   service.saveFields({ shortName: '副本专用简称' });
-  const switchedOriginal = service.switchCase(originalCaseId);
+  const switchedOriginal = await service.switchCase(originalCaseId);
   if (switchedOriginal.state.fields.shortName === '副本专用简称') throw new Error('软著项目工作区未正确隔离。');
   if (!codeGenerationService.loadState().confirmed) throw new Error('切回原项目后未恢复对应源码准备状态。');
-  const switchedDuplicate = service.switchCase(duplicatedCaseId);
+  const switchedDuplicate = await service.switchCase(duplicatedCaseId);
   if (switchedDuplicate.state.fields.shortName !== '副本专用简称') throw new Error('软著项目切换后未恢复副本字段。');
   if (codeGenerationService.loadState().confirmed) throw new Error('副本项目的源码准备状态未与原项目隔离。');
   service.renameCase({ id: duplicatedCaseId, name: '已重命名副本' });
@@ -651,9 +599,9 @@ async function run() {
   const archivedCases = service.listCases();
   if (!archivedCases.cases.find((item) => item.id === originalCaseId)?.archived) throw new Error('软著项目归档失败。');
   service.setCaseArchived({ id: originalCaseId, archived: false });
-  const created = service.createCase({ name: '全新验证项目' });
+  const created = await service.createCase({ name: '全新验证项目' });
   if (Object.keys(created.state.drafts || {}).length || created.state.project) throw new Error('新建软著项目不是空白工作区。');
-  service.switchCase(duplicatedCaseId);
+  await service.switchCase(duplicatedCaseId);
 
   console.log('[software-copyright-verify] passed');
   console.log(JSON.stringify({

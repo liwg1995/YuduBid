@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
-import { ArrowRightIcon, CodeIcon } from '@radix-ui/react-icons';
+import { ArrowRightIcon, CodeIcon, FileTextIcon } from '@radix-ui/react-icons';
 import type { FactoryArchivedChanges } from '../../shared/types/factoryRequirements';
 import type { FactoryProjectFile } from '../../shared/types/factoryProjects';
-import DeferredDetails from '../../shared/ui/DeferredDetails';
-import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+import AppDialog from '../../shared/ui/AppDialog';
+import { useCollectionPage } from '../../shared/ui/CollectionPagination';
+import MarkdownPreview from '../../shared/ui/MarkdownPreview';
 import { useToast } from '../../shared/ui/ToastProvider';
 import FactoryCodePreview from './FactoryCodePreview';
 
 const kinds = { added: '新增', modified: '修改', deleted: '删除', recorded: '有写入记录' };
 
-export default function FactoryArchivedBatchFiles({ id, batchId }: { id: string; batchId: string }) {
+export default function FactoryArchivedBatchFiles({ id, batchId, title }: { id: string; batchId: string; title: string }) {
   const [changes, setChanges] = useState<FactoryArchivedChanges>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [opening, setOpening] = useState<string>();
   const [preview, setPreview] = useState<FactoryProjectFile & { description: string }>();
+  const [reportOpen, setReportOpen] = useState(false);
+  const page = useCollectionPage(changes?.files || [], {
+    label: '改动文件', pageSize: 8, compact: true, disabled: Boolean(opening), scrollListIntoView: true,
+  });
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -46,20 +51,31 @@ export default function FactoryArchivedBatchFiles({ id, batchId }: { id: string;
   }
 
   return <div className="factory-archive-batch-content">
-    {report && <DeferredDetails className="factory-archive-batch-report" summary="本批报告">
-      <div className="factory-review-document"><MarkdownRenderer allowRawHtml={false}>{report}</MarkdownRenderer></div>
-    </DeferredDetails>}
-    {files.length ? <>
-      <p className="factory-field-hint">{source === 'version' ? `${files.length} 个文件 · 保存的版本差异` : `${files.length} 个文件 · 历史写入记录，打开后查看工作区当前版本`}{truncated && ' · 列表已截取'}</p>
-      <ul className="factory-archive-file-list">
-        {files.map(file => <li key={file.path}><button type="button" disabled={Boolean(opening)} onClick={() => void openFile(file)}>
-          <CodeIcon aria-hidden="true" />
-          <span>{file.path}</span>
-          <small data-change={file.kind}>{opening === file.path ? '读取中…' : kinds[file.kind]}</small>
-          <ArrowRightIcon aria-hidden="true" />
-        </button></li>)}
-      </ul>
-    </> : <p className="factory-field-hint">{source === 'version' ? '本批版本没有代码文件改动。' : '本批没有可确认的代码文件记录。'}</p>}
+    <div className="factory-archive-batch-tools">
+      <p>{files.length > 0
+        ? <><strong>{files.length}</strong> 个文件 · {source === 'version' ? '保存的版本差异' : '历史写入记录，打开后查看工作区当前版本'}{truncated && ' · 列表已截取'}</>
+        : source === 'version' ? '本批版本没有代码文件改动。' : '本批没有可确认的代码文件记录。'}
+      </p>
+      {report && <button type="button" className="factory-archive-batch-report" aria-haspopup="dialog"
+        disabled={Boolean(opening)} onClick={() => setReportOpen(true)}>
+        <FileTextIcon aria-hidden="true" />查看本批报告
+      </button>}
+    </div>
+    {files.length > 0 && <ul className="factory-archive-file-list">
+      {page.items.map(file => <li key={file.path}><button type="button" disabled={Boolean(opening)} onClick={() => void openFile(file)}>
+        <CodeIcon aria-hidden="true" />
+        <span>{file.path}</span>
+        <small data-change={file.kind}>{opening === file.path ? '读取中…' : kinds[file.kind]}</small>
+        <ArrowRightIcon aria-hidden="true" />
+      </button></li>)}
+    </ul>}
+    {page.pagination}
+    {reportOpen && <AppDialog open title="本批报告" description={<span title={title}>{title}</span>}
+      cardClassName="factory-archive-report-dialog" onOpenChange={setReportOpen}>
+      <div className="factory-archive-report-body" tabIndex={0} role="region" aria-label="报告正文">
+        <MarkdownPreview>{report}</MarkdownPreview>
+      </div>
+    </AppDialog>}
     {preview && <FactoryCodePreview {...preview} onClose={() => setPreview(undefined)} />}
   </div>;
 }

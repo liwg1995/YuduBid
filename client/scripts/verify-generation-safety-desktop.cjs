@@ -127,7 +127,7 @@ async function verifyWorkspace({ send, evaluate, until, origin }) {
     await evaluate(`(async () => {
       localStorage.setItem('yudubid-modern-welcome-v2', 'seen');
       localStorage.setItem('yudubid-ui-appearance', '${mode}');
-      localStorage.setItem('yudubid-ui-theme', '${theme}');
+      localStorage.setItem('${mode === 'modern' ? 'yudubid-modern-theme' : 'yudubid-ui-theme'}', '${theme}');
       await window.yibiao.technicalPlan.updateStep({...${scope},step:'${step}'});
     })()`);
     await send('Page.navigate', { url: origin + '/?section=technical-plan&test=' + key });

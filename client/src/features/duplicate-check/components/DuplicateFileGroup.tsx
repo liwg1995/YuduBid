@@ -1,3 +1,4 @@
+import { BidFileTarget } from '../../../shared/ui/BidVisuals';
 import { useEffect, useRef, useState } from 'react';
 import type { DuplicateMetadataAnalysisState, LocalFileSelection } from '../../../shared/types';
 
@@ -101,7 +102,9 @@ export default function DuplicateFileGroup({ role, modern, files, extraction, di
     </div>}
     <div className="duplicate-upload-content">
       {files.length ? <div className="duplicate-file-list" ref={list}>{rows}</div> :
-        <div className="duplicate-empty-upload">可拖入多份{title}，支持 Word、WPS、PDF{tender && '、Excel（.xls / .xlsx）'} 和 Markdown</div>}
+        <BidFileTarget label={`选择或拖入${title}`} disabled={disabled} onSelect={() => onAdd(role)}>
+          支持多选 · Word、WPS、PDF{tender && '、Excel（.xls / .xlsx）'} 和 Markdown
+        </BidFileTarget>}
     </div>
     {!modern && button}
   </section>;

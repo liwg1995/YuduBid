@@ -44,9 +44,16 @@ function writeState(app, projectDir, analysis, selectedPaths) {
   }, null, 2), 'utf-8');
 }
 
-function main() {
+async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-code-generation-'));
   const userData = path.join(root, 'user-data');
+  const largeDir = path.join(root, '大文件');
+  fs.mkdirSync(largeDir);
+  fs.writeFileSync(path.join(largeDir, '多行.ts'), 'export const row = "row";\r\n'.repeat(18000), 'utf-8');
+  writeSource(largeDir, '.venv/lib/dependency.py', 10);
+  const full = analyzeProject(largeDir);
+  assert(full.lineCount === 18000 && full.fileCount === 1, '大文件计数不完整、混入虚拟环境文件或多计了末尾换行');
+
   const projectDir = path.join(root, '示例项目');
   fs.mkdirSync(projectDir, { recursive: true });
   fs.writeFileSync(path.join(projectDir, 'package.json'), JSON.stringify({
@@ -76,7 +83,7 @@ function main() {
 
   const summary = selectionSummary(analysis, manual);
   assert(summary.selectedFiles.map((item) => item.path).join('|') === requested.join('|'), '素材摘要未保留文件顺序');
-  assert(summary.selectedLineCount === 266, `素材行数统计错误：${summary.selectedLineCount}`);
+  assert(summary.selectedLineCount === 260, `素材行数统计错误：${summary.selectedLineCount}`);
   assert(createDefaultSelectedPaths(analysis)[0] === 'src/main.ts', '默认选择未遵循入口优先顺序');
 
   const app = createTempApp(userData);
@@ -85,7 +92,7 @@ function main() {
   writeSource(projectDir, 'src/pages/Detail.ts', 70);
 
   const service = createCodeGenerationService({ app });
-  const rescanned = service.rescan();
+  const rescanned = await service.rescan();
   const scopedStatePath = path.join(getSoftwareCopyrightDir(app), 'code-generation', 'state.json');
   assert(fs.existsSync(scopedStatePath), '旧版全局源码准备状态未迁移到当前软著项目工作区');
   assert(fs.existsSync(path.join(getCodeGenerationDir(app), '.migrated-to-software-project')), '旧版源码准备迁移未写入一次性标记');
@@ -104,9 +111,7 @@ function main() {
   }, null, 2));
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   console.error(error instanceof Error ? error.stack : error);
   process.exitCode = 1;
-}
+});

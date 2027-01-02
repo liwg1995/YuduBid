@@ -1,5 +1,5 @@
 function factorySopModelReply(messages) {
- const namespace=messages[0].content.match(/本节点完成前必须实际保存产物文件：(sop_[a-f0-9]{12}_)/)?.[1];
+ const namespace=messages[0].content.match(/(sop_[a-f0-9]{12}_)[a-z][a-z0-9_-]*_[a-f0-9]{6}\.md/)?.[1];
  if(namespace){const mapping=new Map();for(const message of messages)for(const match of message.content.matchAll(new RegExp(namespace+'([a-z][a-z0-9_-]*)_[a-f0-9]{6}\\.md','g')))mapping.set(match[1]+'.md',match[0]);const normalized=messages.map(message=>({...message,content:[...mapping].reduce((text,[original,namespaced])=>text.split(namespaced).join(original),message.content)}));const result=factorySopModelReply(normalized);if(result?.path&&mapping.has(result.path))result.path=mapping.get(result.path);return result;}
 
  const catalog=messages[0].content.match(/本轮引用技能目录：(\[[^\n]*?\])。使用/)?.[1];if(catalog){const actions=messages.filter(item=>item.role==='assistant').map(item=>JSON.parse(item.content));const missing=JSON.parse(catalog).find(skill=>!actions.some(action=>action.action==='skill'&&action.id===skill.id&&action.revision===skill.revision));if(missing)return {action:'skill',id:missing.id,revision:missing.revision};}
@@ -19,6 +19,7 @@ const rawPhase=task.match(/当前节点：([^。]+)/)?.[1];const phase=({'需求
   docs.push(['unit-test-plan.md','# 单元测试计划\n范围为加法函数。使用 Node test，执行前确认输入；退出条件为所有断言通过。'],['unit-test-description.md','# 单元测试说明\nUT-001 对应 REQ-001。输入 2、3，调用 sum 并断言返回 5。状态为未执行。']);
  }
  if(phase==='独立评审'&&!actions.some(item=>item.action==='read'&&item.path==='requirement.md'))return {action:'read',path:'requirement.md'};
+ if(phase==='独立评审'&&task.includes('本次代码评审')&&!actions.some(item=>item.action==='read_many'))return {action:'read_many',files:[{path:'source/sum.cjs'},{path:'source/sum.test.cjs'}]};
  if(phase==='测试验证'&&!actions.some(item=>item.action==='run'))return {action:'run',script:'test'};
  for(const [file,content]of docs){if(actions.some(item=>item.action==='write'&&item.path===file))continue;if(actions.at(-1)?.action==='read'&&actions.at(-1).path===file)return {action:'write',skillUsage,path:file,content,expectedHash:last.toolResult.hash||null};return {action:'read',path:file};}
  return {action:'finish',summary:'本节点产物已保存',decision:'approve',issues:[]};

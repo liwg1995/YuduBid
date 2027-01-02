@@ -1,3 +1,4 @@
+import ProjectCreateDialog from '../../../shared/ui/ProjectCreateDialog';
 import { BidDocumentTools, BidOutputDialog, IssueRows, type BidDocumentTool } from '../components/BidDocumentTools';
 import { LastWordExport, LayoutComparison } from '../components/BidWordRecheck';
 import type { BidOutputCheck, BidOutputIssue, ChapterPointer, LastBidExport, LayoutSummary } from '../../../shared/types/contracts/bidOutput';
@@ -9,7 +10,8 @@ import { contentChapters, skipsOverview, isBookProtected } from '../../../shared
 import { launchGeneration, type LaunchGeneration } from '../services/generationLaunch';
 import { useFigureCheck } from '../components/useFigureCheck';
 import { repeatedParagraphs } from '../../../shared/utils/expansionText.mjs';
-import ExpansionSettings from '../components/ExpansionSettings';
+import ExpansionWorkspace from '../components/ExpansionWorkspace';
+import ExpansionSettings, { expansionTableOptions } from '../components/ExpansionSettings';
 import PlanExpansionPage from './PlanExpansionPage';
 import { buildScoringResponse } from '../services/scoringResponse';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
@@ -32,7 +34,7 @@ import './modernExpand.css';
 import BidWordExportDialog from '../../export-format/components/BidWordExportDialog';
 import { useTechnicalPlanWorkflow } from '../hooks/useTechnicalPlanWorkflow';
 import { getBidAnalysisTasks } from '../services/bidAnalysisWorkflow';
-import { AppSwitch, AgentFloatingPanel, FloatingToolbar, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, isLibreOfficeRequiredMessage, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
+import { AppSwitch, AgentFloatingPanel, FloatingToolbar, MarkdownPreview, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, isLibreOfficeRequiredMessage, useAppDialog, useDocumentParseNotice, useToast } from '../../../shared/ui';
 import { countReadableWords } from '../../../shared/utils/wordCount';
 import { technicalProjectKey } from '../../../shared/types/contracts/technicalPlan';
 import type { BackgroundTaskState, BidAnalysisTasks, ContentGenerationOptions, ContentTableRequirement, GlobalFactGroupState, TechnicalPlanProject, TechnicalPlanProjectList, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind } from '../types';
@@ -228,12 +230,15 @@ const taskStatusLabels: Record<string, string> = {
   error: '失败',
 };
 
-const expandTableOptions: Array<{ value: ContentTableRequirement; label: string; description: string }> = [
-  { value: 'none', label: '不要', description: '只扩写文字，不新增表格。' },
-  { value: 'light', label: '少量', description: '仅在验收、风险、分工等适合时补少量表格。' },
-  { value: 'moderate', label: '适中', description: '允许为所选章节适度补充表格。' },
-  { value: 'heavy', label: '较多', description: '更积极地补充表格，但仍避免硬插。' },
-];
+function expansionFigures(options?: ContentGenerationOptions) {
+  const { visioMode, useVisioImages, visio, visioChapters, vectorAppearance, illustrateEverySection,
+    maxFiguresPerSection, figureIndex, useSvgImages, imageQuantity, svgMode, figureTheme, figureStyle } = options ?? {};
+  return {
+    visioMode, useVisioImages, visio, visioChapters, vectorAppearance, illustrateEverySection,
+    maxFiguresPerSection, figureIndex, svgMode, figureTheme, figureStyle,
+    useSvgImages: useSvgImages ?? true, imageQuantity: imageQuantity ?? (options ? 100 : 30),
+  };
+}
 
 function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, projectName, navigationTarget, onBackToProjects, onSectionChange }: TechnicalPlanWorkbenchProps) {
   const { hydrated, state, setState } = useTechnicalPlanWorkflow(workflowKind, projectId);
@@ -286,13 +291,15 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const [contentEditSelectedItemId, setContentEditSelectedItemId] = useState('');
   const [expandStarting, setExpandStarting] = useState(false);
   const expandStartingRef = useRef(false);
+  const [expandMatches, setExpandMatches] = useState<string[]>();
+  const expansionSelectionInitialized = useRef(false);
   const [expandSelectedItemIds, setExpandSelectedItemIds] = useState<Set<string>>(new Set());
   const [previewExpandItemId, setPreviewExpandItemId] = useState('');
   const [expandTargetWords, setExpandTargetWords] = useState(0);
   const [expandConcurrency, setExpandConcurrency] = useState(3);
   const [expandConsistencyAudit, setExpandConsistencyAudit] = useState(true);
   const [expandTableRequirement, setExpandTableRequirement] = useState<ContentTableRequirement>('none');
-  const [expandFigures,setExpandFigures] = useState<Partial<ContentGenerationOptions>>({});
+  const [expandFigures, setExpandFigures] = useState(() => expansionFigures());
   const [expandUseMermaidImages, setExpandUseMermaidImages] = useState(false);
   const [expandUseHtmlImages, setExpandUseHtmlImages] = useState(false);
   const [expandMaxHtmlImages, setExpandMaxHtmlImages] = useState(10);
@@ -350,8 +357,11 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   const previewExpandContent = previewExpandItem
     ? getLeafContent(previewExpandItem, state.contentGenerationSections)
     : '';
-  const expandTaskStatus = state.contentGenerationTask?.status || 'idle';
-  const expandContentStats = state.contentGenerationTask?.stats?.content;
+  const lastContentStats = state.contentGenerationTask?.stats?.content;
+  const otherTaskFinished = lastContentStats?.scope && lastContentStats.scope !== 'expand'
+    && ['success', 'error', 'stopped'].includes(contentTaskStatus || '');
+  const expandTaskStatus = otherTaskFinished ? 'idle' : contentTaskStatus || 'idle';
+  const expandContentStats = otherTaskFinished ? undefined : lastContentStats;
   const expandPhase = expandContentStats?.phase || state.contentGenerationRuntime?.phase || '';
   const expandRunning = expandTaskStatus === 'running' || expandTaskStatus === 'pausing' || expandTaskStatus === 'stopping';
   const expandStopping = expandTaskStatus === 'stopping';
@@ -384,7 +394,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         ? Math.round((expandCompleted / expandTotal) * 100)
         : 0;
   const expandProgressText = expandDone
-    ? '正文任务已完成'
+    ? '所选小节扩写完成'
       : expandFailed
       ? state.contentGenerationTask?.error || '扩写失败'
       : expandTaskStatus === 'stopped'
@@ -397,13 +407,14 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
         ? auditFixTotal
           ? `一致性修复 ${auditFixCompleted}/${auditFixTotal}`
           : `一致性审计 ${auditGroupCompleted}/${auditGroupTotal || 1}`
-        : expandRunning
+        : expandRunning || expandPaused
           ? `扩写进度 ${expandCompleted}/${expandTotal || selectedExpandLeaves.length || 1}`
           : '尚未开始';
-  const expandLatestLog = state.contentGenerationTask?.logs?.slice(-1)[0] || '';
+  const expandLatestLog = otherTaskFinished ? '' : state.contentGenerationTask?.logs?.slice(-1)[0] || '';
   const expandStatusDescription = expandDone
-    ? '可返回上一步查看扩写后的正文。'
-    : expandLatestLog || (expandTaskStatus === 'stopped' ? '扩写已停止，已保留当前已完成内容，可重新开始。' : '选择小节并设置扩写参数后即可开始。');
+    ? expandLatestLog || '可返回上一步查看扩写后的正文。'
+    : expandLatestLog || (expandTaskStatus === 'stopped' ? '已保留完成的内容，可重新开始。'
+      : expandPaused ? '已保留当前进度，点击「继续扩写」恢复任务。' : '选择小节并设置扩写参数后即可开始。');
   const expandStatusClass = ['running', 'pausing', 'stopping', 'stopped', 'paused', 'success', 'error'].includes(expandTaskStatus) ? expandTaskStatus : 'idle';
   useEffect(() => {
     if (state.step!=='generation-settings' || workflowKind!=='technical-plan' || !hydrated || !state.tenderFile || !projectId || checkingBlind) return;
@@ -485,7 +496,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     setExpandConcurrency(Math.max(1, Math.round(Number(savedOptions?.contentConcurrency || 3))));
     setExpandConsistencyAudit(savedOptions?.enableConsistencyAudit ?? true);
     setExpandTableRequirement(savedOptions?.tableRequirement || 'none');
-    setExpandFigures({visioMode:savedOptions?.visioMode,useVisioImages:savedOptions?.useVisioImages,visio:savedOptions?.visio,visioChapters:savedOptions?.visioChapters,vectorAppearance:savedOptions?.vectorAppearance,illustrateEverySection:savedOptions?.illustrateEverySection,maxFiguresPerSection:savedOptions?.maxFiguresPerSection,figureIndex:savedOptions?.figureIndex,useSvgImages:savedOptions?.useSvgImages ?? true, imageQuantity:savedOptions?.imageQuantity ?? (savedOptions ? 100 : 30),svgMode:savedOptions?.svgMode,figureTheme:savedOptions?.figureTheme,figureStyle:savedOptions?.figureStyle});
+    setExpandFigures(expansionFigures(savedOptions));
     setExpandUseMermaidImages(Boolean(savedOptions?.useMermaidImages ?? false));
     setExpandUseHtmlImages(Boolean(savedOptions?.useHtmlImages ?? false));
     setExpandMaxHtmlImages(Math.max(0, Math.min(30, Math.round(Number(savedOptions?.maxHtmlImages ?? 10) || 0))));
@@ -522,14 +533,16 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
   }, [state.contentGenerationOptions?.useTechnicalDiagrams, state.step]);
 
   useEffect(() => {
-    if (state.step !== 'expand' || !state.outlineData?.outline?.length) {
+    if (state.step !== 'expand' || !state.outlineData?.outline?.length || !generatedLeafIdSet.size) {
+      expansionSelectionInitialized.current = false;
       return;
     }
+    // 仅进入扩写时给出默认选区。刷新后台任务后尊重用户的清空操作。
+    const initial = !expansionSelectionInitialized.current;
+    expansionSelectionInitialized.current = true;
     setExpandSelectedItemIds((prev) => {
       const retained = new Set(Array.from(prev).filter((itemId) => generatedLeafIdSet.has(itemId)));
-      if (retained.size) {
-        return retained;
-      }
+      if (retained.size || !initial) return retained.size === prev.size ? prev : retained;
       const selectedItem = contentEditSelectedItemId ? findOutlineItem(state.outlineData?.outline || [], contentEditSelectedItemId) : null;
       const selectedLeafIds = selectedItem
         ? contentChapters([selectedItem]).map((item) => item.id).filter((itemId) => generatedLeafIdSet.has(itemId))
@@ -737,7 +750,8 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
       return;
     }
     else if (!globalFactsReady) nextAction = 'global-facts';
-    else if (generatedLeaves.length < writableChapters.length || state.contentGenerationTask?.status !== 'success') nextAction = 'content-generation';
+    else if (generatedLeaves.length < writableChapters.length || state.contentGenerationTask?.status !== 'success'
+        || writableChapters.some(item => state.contentGenerationSections[item.id]?.status === 'error')) nextAction = 'content-generation';
     else nextAction = 'completed';
 
     const nextTask = nextAction === 'bid-analysis' ? state.bidAnalysisTask
@@ -1392,6 +1406,20 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
     setState((prev) => ({ ...prev, ...(saved || {}), globalFacts }));
   };
 
+  const expandLocked = expandStarting || isContentGenerating || isContentPaused || expandStopping;
+  function changeExpansionSettings(options: ContentGenerationOptions) {
+    setExpandFigures(expansionFigures(options));
+    setExpandTargetWords(options.minimumWords);
+    setExpandTableRequirement(options.tableRequirement);
+    setExpandConcurrency(options.contentConcurrency);
+    setExpandUseMermaidImages(options.useMermaidImages);
+    setExpandUseHtmlImages(Boolean(options.useHtmlImages));
+    setExpandMaxHtmlImages(options.maxHtmlImages ?? 0);
+    setExpandUseTechnicalDiagrams(options.useTechnicalDiagrams);
+    setExpandUseAiImages(options.useAiImages);
+    setExpandMaxAiImages(options.maxAiImages);
+    setExpandConsistencyAudit(options.enableConsistencyAudit);
+  }
   const selectAllExpandItems = () => {
     setExpandSelectedItemIds(new Set(generatedLeaves.map((item) => item.id)));
   };
@@ -1908,33 +1936,62 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
           <header className="modern-expand-header">
             <div><h2>扩写改写</h2><p>{hasOriginalPlan ? '保留原方案事实与表达重点，为关键小节补充论证深度。' : '保留章节结构，为关键小节补充步骤、风险与交付内容。'}</p></div>
             <div className="modern-expand-controls">
-              {expandRunning && !expandStopping && <><button type="button" onClick={pauseExpand}>暂停</button><button type="button" className="is-danger" onClick={stopExpand}>停止</button></>}
+              {expandRunning && !expandStopping && <>
+                <button type="button" disabled={expandTaskStatus === 'pausing'} onClick={pauseExpand}>
+                  {expandTaskStatus === 'pausing' ? '暂停中…' : '暂停'}
+                </button>
+                <button type="button" className="is-danger" onClick={stopExpand}>停止</button>
+              </>}
               {expandPaused && <><button type="button" onClick={stopExpand}>结束任务</button><button type="button" className="is-primary" onClick={resumeExpand}>继续扩写</button></>}
-              {!expandRunning && !expandPaused && <button type="button" className="is-primary" onClick={startExpandOnly} disabled={expandStarting || expandStopping || !selectedExpandLeaves.length || !globalFactsReady}>{expandStarting ? '正在启动…' : expandStopping ? '停止中…' : '开始扩写'}</button>}
-              {expandStopping && <button type="button" disabled>停止中...</button>}
+              {!expandRunning && !expandPaused && <button type="button" className="is-primary" onClick={startExpandOnly} disabled={expandLocked || !selectedExpandLeaves.length || !globalFactsReady}>{expandStarting ? '正在启动…' : '开始扩写'}</button>}
+              {expandStopping && <button type="button" disabled>停止中…</button>}
             </div>
           </header>
           {(expandRunning || expandPaused || expandDone || expandFailed || expandTaskStatus === 'stopped') && <section className="modern-expand-progress" aria-label="正文任务状态">
-            <div className="modern-expand-status-copy"><span className={`is-${expandStatusClass}`}>{taskStatusLabels[expandTaskStatus] || '未开始'}</span><strong>{expandProgressText}</strong><p role={expandFailed ? 'alert' : 'status'}>{expandStatusDescription}</p></div>
+            {expandDone ? <div className="modern-expand-result" role="status">
+              <strong>{expandProgressText}</strong>
+              {expandLatestLog && <span title={expandLatestLog}>{expandLatestLog}</span>}
+            </div> : <div className="modern-expand-status-copy">
+              <span className={`is-${expandStatusClass}`}>{taskStatusLabels[expandTaskStatus] || '未开始'}</span>
+              <strong>{expandProgressText}</strong>
+              <p role={expandFailed ? 'alert' : 'status'}>{expandStatusDescription}</p>
+            </div>}
             {(expandRunning || expandPaused || expandFailed) && <div className="modern-expand-stage-progress"><TaskProgressSummary label={expandPhase === 'planning' ? '配图编排' : expandPhase === 'illustrating' ? '配图生成' : expandPhase === 'auditing' ? '一致性检查' : '正文扩写'} percent={expandProgress} status={expandFailed ? 'exception' : expandRunning ? 'active' : 'normal'} /></div>}
             {expandDone && <button type="button" onClick={() => switchStep('content-edit')}>查看最新正文</button>}
           </section>}
           {!selectedExpandLeaves.length && <p className="modern-expand-guidance" role="status">{generatedLeaves.length ? '先勾选需要扩写的小节，再调整参数并开始扩写。' : '请先生成正文，再选择需要扩写的小节。'}</p>}
-          {!globalFactsReady && generatedLeaves.length > 0 && <p className="modern-expand-guidance">请先完成全局事实设定，才能开始扩写。</p>}
-          <div className="modern-expand-workspace">
-            <section className="modern-expand-choices">
-              <div className="modern-expand-panel-head"><div><h3>选择小节</h3><p>从已有正文中选择需要加深的内容。</p></div><strong aria-label={`已选 ${selectedExpandLeaves.length} 个，共 ${generatedLeaves.length} 个可扩写小节`}>{selectedExpandLeaves.length} / {generatedLeaves.length}</strong></div>
-              <div className="modern-expand-select-tools"><button type="button" onClick={selectAllExpandItems} disabled={expandStarting || isContentGenerating || isContentPaused || !generatedLeaves.length}>全部选择</button><button type="button" onClick={clearExpandSelection} disabled={expandStarting || isContentGenerating || isContentPaused || !expandSelectedItemIds.size}>清空选择</button></div>
-              <div className="modern-expand-list"><ExpandChapterPicker items={state.outlineData?.outline || []} generatedIds={generatedLeafIdSet} selectedIds={expandSelectedItemIds} disabled={expandStarting || isContentGenerating || isContentPaused} onChange={setExpandSelectedItemIds} onPreview={setPreviewExpandItemId} onOpenContent={() => void switchStep('content-edit')} /></div>
-              <div className="modern-expand-selection-footer"><span>所选正文</span><strong>{selectedExpandWords.toLocaleString('zh-CN')} 字</strong></div>
-            </section>
-            <section className="modern-expand-settings">
-              <div className="modern-expand-panel-head"><div><h3>扩写参数</h3><p>按目标控制篇幅，按内容需要添加图示。</p></div></div>
-              <div className="modern-expand-setting-scroll">
-                <ExpansionSettings chapters={selectedExpandLeaves} options={{...expandFigures,minimumWords:expandTargetWords,tableRequirement:expandTableRequirement,contentConcurrency:expandConcurrency,useMermaidImages:expandUseMermaidImages,useHtmlImages:expandUseHtmlImages,maxHtmlImages:expandMaxHtmlImages,useTechnicalDiagrams:expandUseTechnicalDiagrams,useAiImages:expandUseAiImages,maxAiImages:expandMaxAiImages,enableConsistencyAudit:expandConsistencyAudit}} disabled={expandStarting || isContentGenerating || isContentPaused} selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable} imageModelAvailable={expandImageModelAvailable} onChange={options=>{setExpandFigures({useVisioImages:options.useVisioImages,visio:options.visio,visioChapters:options.visioChapters,vectorAppearance:options.vectorAppearance,illustrateEverySection:options.illustrateEverySection,maxFiguresPerSection:options.maxFiguresPerSection,figureIndex:options.figureIndex,useSvgImages:options.useSvgImages,imageQuantity:options.imageQuantity,svgMode:options.svgMode,figureTheme:options.figureTheme,figureStyle:options.figureStyle});setExpandTargetWords(options.minimumWords||0);setExpandTableRequirement(options.tableRequirement||'moderate');setExpandConcurrency(options.contentConcurrency||3);setExpandUseMermaidImages(Boolean(options.useMermaidImages));setExpandUseHtmlImages(Boolean(options.useHtmlImages));setExpandMaxHtmlImages(options.maxHtmlImages||0);setExpandUseTechnicalDiagrams(Boolean(options.useTechnicalDiagrams));setExpandUseAiImages(Boolean(options.useAiImages));setExpandMaxAiImages(options.maxAiImages||0);setExpandConsistencyAudit(Boolean(options.enableConsistencyAudit));}}/>
-              </div>
-            </section>
-          </div>
+          {!globalFactsReady && selectedExpandLeaves.length > 0 && !expandLocked &&
+            <p className="modern-expand-guidance">开始扩写前，请先<button type="button" onClick={() => switchStep('global-facts')}>完成全局事实设定</button>。</p>}
+          <ExpansionWorkspace selected={selectedExpandLeaves.length} total={generatedLeaves.length}
+            words={selectedExpandWords}
+            actions={<>
+              <button type="button" disabled={expandLocked || !(expandMatches ?? generatedLeaves).length}
+                onClick={() => expandMatches
+                  ? setExpandSelectedItemIds(previous => new Set([...previous, ...expandMatches]))
+                  : selectAllExpandItems()}>
+                {expandMatches ? '全选搜索结果' : '全部选择'}
+              </button>
+              <button type="button" onClick={clearExpandSelection}
+                disabled={expandLocked || !expandSelectedItemIds.size}>清空选择</button>
+            </>}
+            chapters={<ExpandChapterPicker items={state.outlineData?.outline || []}
+              generatedIds={generatedLeafIdSet} selectedIds={expandSelectedItemIds}
+              disabled={expandLocked} onMatches={setExpandMatches}
+              onChange={setExpandSelectedItemIds} onPreview={setPreviewExpandItemId}
+              onOpenContent={() => void switchStep('content-edit')} />}
+            wordSummary={<span className="expand-goal-hint">{expandTargetWords > 0
+              ? `目标 ${expandTargetWords.toLocaleString('zh-CN')} 字` : '每节一轮'}</span>}>
+            <ExpansionSettings fixedOutline chapters={selectedExpandLeaves} disabled={expandLocked}
+              selectedCount={selectedExpandLeaves.length} technicalDiagramAvailable={expandTechnicalDiagramAvailable}
+              imageModelAvailable={expandImageModelAvailable} onChange={changeExpansionSettings}
+              options={{
+                ...expandFigures, minimumWords: expandTargetWords, tableRequirement: expandTableRequirement,
+                contentConcurrency: expandConcurrency, enableConsistencyAudit: expandConsistencyAudit,
+                useMermaidImages: expandUseMermaidImages, useTechnicalDiagrams: expandUseTechnicalDiagrams,
+                useHtmlImages: expandUseHtmlImages, maxHtmlImages: expandMaxHtmlImages,
+                useAiImages: expandUseAiImages, maxAiImages: expandMaxAiImages,
+              }} />
+          </ExpansionWorkspace>
         </section>
       )}
       {state.step === 'expand' && !modernAppearance && (
@@ -1972,7 +2029,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                       {expandStopping ? '停止中...' : '开始继续扩写'}
                     </button>
                   )}
-                  {expandStopping && <button type="button" className="secondary-action" disabled>停止中...</button>}
+                  {expandStopping && <button type="button" className="secondary-action" disabled>停止中…</button>}
                 </div>
               </div>
 
@@ -2031,14 +2088,14 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
                   <label className="content-generation-config-row">
                     <span>
                       <strong>补充表格</strong>
-                      <small>{expandTableOptions.find((option) => option.value === expandTableRequirement)?.description}</small>
+                      <small>{expansionTableOptions.find((option) => option.value === expandTableRequirement)?.description}</small>
                     </span>
                     <select
                       value={expandTableRequirement}
                       disabled={isContentGenerating || isContentPaused}
                       onChange={(event) => setExpandTableRequirement(event.target.value as ContentTableRequirement)}
                     >
-                      {expandTableOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+                      {expansionTableOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
                     </select>
                   </label>
                   <label className="content-generation-config-row">
@@ -2161,7 +2218,7 @@ function TechnicalPlanWorkbench({ workflowKind = 'technical-plan', projectId, pr
             </div>
             <div className="markdown-viewer content-expand-preview-body">
               {previewExpandContent.trim() ? (
-                <MarkdownRenderer enableMermaid>{previewExpandContent}</MarkdownRenderer>
+                <MarkdownPreview>{previewExpandContent}</MarkdownPreview>
               ) : (
                 <p className="content-editor-empty">当前小节暂无正文内容。</p>
               )}
@@ -2352,24 +2409,9 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
   const [newProjectName, setNewProjectName] = useState('');
   const [editingProjectId, setEditingProjectId] = useState('');
   const [editingProjectName, setEditingProjectName] = useState('');
-  const [projectKeyword, setProjectKeyword] = useState('');
   const [loadingProjects, setLoadingProjects] = useState(true);
   const workflowTitle = workflowKind === 'existing-plan-expansion' ? '方案扩写' : '方案生成';
   const projects = projectList?.projects.filter(project => project.workflowKind === workflowKind) || [];
-  const normalizedProjectKeyword = projectKeyword.trim().toLowerCase();
-  const filteredProjects = useMemo(() => {
-    if (!normalizedProjectKeyword) return projects;
-    return projects.filter((project) => {
-      const searchText = [
-        project.name,
-        project.id,
-        project.id === 'default' ? '历史项目 旧数据' : '',
-        project.created_at ? new Date(project.created_at).toLocaleString('zh-CN', { hour12: false }) : '',
-      ].join(' ').toLowerCase();
-      return searchText.includes(normalizedProjectKeyword);
-    });
-  }, [normalizedProjectKeyword, projects]);
-  const showProjectGuide = !loadingProjects;
 
   const loadProjects = async () => {
     try {
@@ -2403,24 +2445,18 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
     });
   }, [navigationTarget?.requestId, workflowKind]);
 
-  const createProject = async () => {
-    const projectName = newProjectName.trim();
-    if (!projectName) {
-      showToast('请先填写项目名称', 'info');
-      return;
-    }
+  const createProject = async (projectName: string, enter: boolean) => {
     if (projectActionRef.current) return;
     projectActionRef.current = true;
     setProjectAction('create');
     try {
       const result = await window.yibiao?.technicalPlan.createProject({ workflowKind, projectName });
-      if (result?.projects) void loadProjects();
-      if (result?.project) setActiveProject(result.project);
+      if (!result) throw new Error('项目服务未就绪，请重新打开客户端。');
+      setProjectList(result.projects);
       setNewProjectName('');
       setCreateDialogOpen(false);
+      if (enter) setActiveProject(result.project);
       showToast('项目已创建', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '创建项目失败', 'error');
     } finally {
       projectActionRef.current = false;
       setProjectAction('');
@@ -2513,147 +2549,21 @@ function TechnicalPlanHome({ workflowKind = 'technical-plan', navigationTarget, 
     );
   }
 
+  const createDialog = createDialogOpen && <ProjectCreateDialog title={`新建${workflowTitle}项目`}
+    description={workflowKind === 'existing-plan-expansion' ? '创建后可导入 DOCX 原稿，选择需要扩写的章节。' : '创建后可导入招标文件，编制目录和技术方案正文。'}
+    placeholder={workflowKind === 'existing-plan-expansion' ? '例如，园区运维方案扩写' : '例如，滨江科创园管理平台建设'}
+    name={newProjectName} onNameChange={setNewProjectName} busy={!!projectAction}
+    formId="technical-project-create-form" onCreate={createProject}
+    onCancel={() => { setCreateDialogOpen(false); setNewProjectName(''); }} />;
   const snapshots = snapshotProject && <BidSnapshotDialog project={snapshotProject} close={() => setSnapshotProject(null)} onRestore={() => void loadProjects()} />;
-  if (getStoredUiAppearance() === 'modern') {
-    return <>{snapshots}<ModernTechnicalProjects onSnapshots={setSnapshotProject} workflowTitle={workflowTitle} projects={projects} filteredProjects={filteredProjects}
-      loading={loadingProjects} error={projectsError} onRetry={() => void loadProjects()} busy={Boolean(projectAction)} action={projectAction} keyword={projectKeyword} onKeywordChange={setProjectKeyword}
-      createOpen={createDialogOpen} onCreateOpenChange={setCreateDialogOpen}
-      newProjectName={newProjectName} onNewProjectNameChange={setNewProjectName} onCreate={() => void createProject()}
+  return <>{snapshots}{createDialog}<ModernTechnicalProjects onSnapshots={setSnapshotProject} workflowTitle={workflowTitle} projects={projects}
+      loading={loadingProjects} error={projectsError} onRetry={() => void loadProjects()} busy={Boolean(projectAction)}
+      onCreate={() => setCreateDialogOpen(true)}
       editingProjectId={editingProjectId} editingProjectName={editingProjectName}
       onEditingProjectNameChange={setEditingProjectName} onStartRename={startRenameProject}
       onCancelRename={() => setEditingProjectId('')} onRename={(project) => void renameProject(project)}
       onDelete={(project) => void deleteProject(project)}
       onEnter={(project) => void enterProject(project)} /></>;
-  }
-
-  return (
-    <div className="page-stack technical-project-page">
-      {snapshots}
-      <section className="technical-project-hero">
-        <div>
-          <span className="section-kicker">{workflowTitle}</span>
-          <strong>项目管理</strong>
-          <p>为不同招投标项目分别保存上传文件、解析结果、目录、事实设定和正文内容。</p>
-        </div>
-      </section>
-
-      {showProjectGuide && (
-        <section className="technical-project-guide">
-          <div className="technical-project-guide-main">
-            <span className="section-kicker">项目工作区</span>
-            <strong>{projects.length ? `当前已有 ${projects.length} 个项目` : '还没有可用项目'}</strong>
-            <p>
-              {projects.length
-                ? '每个项目独立保存，旧版数据已作为历史项目保留。'
-                : '创建项目后进入独立的技术方案工作区。'}
-            </p>
-          </div>
-          <button type="button" className="primary-action create-action" onClick={() => setCreateDialogOpen(true)}>创建新项目</button>
-        </section>
-      )}
-
-      {!loadingProjects && projects.length > 0 && (
-        <section className="technical-project-toolbar" aria-label="项目检索">
-          <input
-            className="technical-project-search"
-            value={projectKeyword}
-            onChange={(event) => setProjectKeyword(event.target.value)}
-            placeholder="搜索项目名称、历史项目或创建时间"
-            aria-label="搜索项目"
-          />
-          <span>
-            共 {projects.length} 个项目
-            {normalizedProjectKeyword ? `，匹配 ${filteredProjects.length} 个` : ''}
-          </span>
-        </section>
-      )}
-
-      <section className="technical-project-list">
-        {loadingProjects && <div className="markdown-empty-state">正在读取项目...</div>}
-        {!loadingProjects && !projects.length && <div className="markdown-empty-state">暂无项目，先创建一个项目。</div>}
-        {!loadingProjects && projects.length > 0 && !filteredProjects.length && <div className="markdown-empty-state">没有匹配的项目，换个关键词试试。</div>}
-        {filteredProjects.map((project) => (
-          <article className="technical-project-card" key={technicalProjectKey(project)}>
-            <div>
-              {editingProjectId === technicalProjectKey(project) ? (
-                <input
-                  className="technical-project-name-input"
-                  value={editingProjectName}
-                  onChange={(event) => setEditingProjectName(event.target.value)}
-                  aria-label="编辑项目名称"
-                />
-              ) : (
-                <button type="button" className="project-open-name" disabled={Boolean(projectAction)} onClick={() => void enterProject(project)}>{project.name}</button>
-              )}
-              <p>{project.workflowKind === 'existing-plan-expansion' && '方案扩写 · '}{project.id === 'default' ? '历史项目，承接旧版单项目数据' : `创建时间：${new Date(project.created_at).toLocaleString('zh-CN', { hour12: false })}`}</p>
-            </div>
-            <div className="technical-project-actions">
-              {editingProjectId === technicalProjectKey(project) ? (
-                <>
-                  <button type="button" className="secondary-action" onClick={() => renameProject(project)}>
-                    保存
-                  </button>
-                  <button type="button" className="secondary-action" onClick={() => setEditingProjectId('')}>
-                    取消
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="secondary-action" onClick={() => startRenameProject(project)}>
-                  重命名
-                </button>
-              )}
-              <button type="button" className="secondary-action" disabled={Boolean(projectAction)} onClick={() => setSnapshotProject(project)}>项目快照</button>
-              <button type="button" className="secondary-action danger-action" disabled={Boolean(projectAction)} onClick={() => deleteProject(project)}>
-                删除
-              </button>
-              <button type="button" className="primary-action" onClick={() => enterProject(project)}>
-                进入项目
-              </button>
-            </div>
-          </article>
-        ))}
-      </section>
-
-      <Dialog.Root open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="technical-project-create-card">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void createProject();
-              }}
-            >
-              <div className="content-regenerate-card-head">
-                <span className="section-kicker">{workflowTitle}</span>
-                <Dialog.Title>创建项目</Dialog.Title>
-                <Dialog.Description>
-                  填写项目名称后进入方案生成工作流，后续上传文件、解析结果、目录和正文都会保存在该项目中。
-                </Dialog.Description>
-              </div>
-              <label className="technical-project-create-field">
-                <span>项目名称</span>
-                <input
-                  value={newProjectName}
-                  onChange={(event) => setNewProjectName(event.target.value)}
-                  placeholder="例如：某某系统建设项目"
-                  autoFocus
-                />
-              </label>
-              <div className="content-regenerate-actions">
-                <Dialog.Close className="secondary-action" type="button" onClick={() => setNewProjectName('')}>
-                  取消
-                </Dialog.Close>
-              <button type="submit" className="primary-action create-action">
-                  确认创建
-                </button>
-              </div>
-            </form>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-    </div>
-  );
 }
 
 export default TechnicalPlanHome;

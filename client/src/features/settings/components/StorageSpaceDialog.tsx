@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import './storageSpace.css';
 import BidStorageDialog from './BidStorageDialog';
-import { ChevronRightIcon } from '@radix-ui/react-icons';
-import type { StorageCleanGroupId, StorageCleanResult, StorageUsage, StorageUsageGroupId } from '../../../shared/types';
-import { AppDialog, InlineSpinner, useToast } from '../../../shared/ui';
+import {
+  ArchiveIcon, ChevronRightIcon, ClockIcon, FileTextIcon, LockClosedIcon, ReloadIcon, StackIcon, TrashIcon,
+} from '@radix-ui/react-icons';
+import type { StorageCleanGroupId, StorageCleanResult, StorageUsage, StorageUsageGroup, StorageUsageGroupId } from '../../../shared/types/storage';
+import { AppDialog, InlineSpinner, useAppDialog, useToast } from '../../../shared/ui';
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+const storageIcons = { legacy: ArchiveIcon, temporary: ClockIcon, protected: LockClosedIcon };
 
 function formatBytes(bytes: number) {
   let value = Math.max(0, bytes);
@@ -37,6 +40,7 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
   const [expandedGroups, setExpandedGroups] = useState<Set<StorageUsageGroupId>>(() => new Set());
   const mounted = useRef(false);
   const { showToast } = useToast();
+  const { confirm } = useAppDialog();
 
   useEffect(() => {
     mounted.current = true;
@@ -67,8 +71,17 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
     });
   };
 
-  const cleanGroup = async (groupId: StorageCleanGroupId) => {
-    if (cleaningGroup) return;
+  const cleanGroup = async (group: StorageUsageGroup) => {
+    const groupId = group.id;
+    if (cleaningGroup || groupId === 'protected' || !group.bytes) return;
+    const confirmed = await confirm({
+      title: `删除“${group.label}”吗？`,
+      description: `本次统计占用 ${formatBytes(group.bytes)}，包含${group.items.map(item => item.label).join('、')}。这些文件将直接删除，无法从回收站恢复。`,
+      confirmLabel: '确认删除',
+      danger: true,
+      cardClassName: 'storage-confirm-dialog',
+    });
+    if (!confirmed || !mounted.current) return;
     setCleaningGroup(groupId);
     try {
       if (!window.yibiao) throw new Error('请在桌面客户端中管理存储空间');
@@ -90,18 +103,29 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
     <AppDialog
       open
       onOpenChange={(open) => { if (!open) onClose(); }}
-      kicker="通用"
-      title="存储空间"
-      description={usage && status === 'ready' ? `共占用 ${formatBytes(usage.totalBytes)}` : undefined}
+      title={<><StackIcon aria-hidden="true" />存储空间</>}
+      description={usage && status === 'ready' ? (
+        <span className="storage-space-overview">
+          <span>共占用 <strong>{formatBytes(usage.totalBytes)}</strong></span>
+          <span>可清理 <b>{formatBytes(usage.groups.reduce((sum, group) => group.id === 'protected' ? sum : sum + group.bytes, 0))}</b></span>
+          <span className="storage-space-meter" aria-hidden="true">
+            {usage.groups.map(group => group.bytes > 0 && (
+              <span key={group.id} className={`is-${group.id}`} style={{ flexGrow: group.bytes }} />
+            ))}
+          </span>
+        </span>
+      ) : '查看本机数据和缓存的占用情况。'}
       cardClassName="storage-space-dialog"
       preventClose={cleaningGroup !== null}
       actions={(
         <>
-          {status === 'error' && (
-            <button type="button" className="primary-action" onClick={() => setAttempt((value) => value + 1)}>重试</button>
-          )}
-          <button type="button" className="secondary-action" disabled={cleaningGroup !== null} onClick={() => setReview(true)}>预览方案清理</button>
+          <button type="button" className="secondary-action" disabled={status === 'loading' || cleaningGroup !== null} onClick={() => setAttempt((value) => value + 1)}>
+            <ReloadIcon aria-hidden="true" />{status === 'error' ? '重试' : '重新统计'}
+          </button>
           <button type="button" className="secondary-action" disabled={cleaningGroup !== null} onClick={onClose}>关闭</button>
+          <button type="button" className="primary-action" disabled={cleaningGroup !== null} onClick={() => setReview(true)}>
+            <FileTextIcon aria-hidden="true" />预览方案清理
+          </button>
         </>
       )}
     >
@@ -113,6 +137,7 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
           </div>
         ) : usage.groups.map((group) => {
           const expanded = expandedGroups.has(group.id);
+          const Icon = storageIcons[group.id];
           return (
             <section className={`storage-space-group is-${group.id}${expanded ? ' is-expanded' : ''}`} key={group.id}>
               <div className="storage-space-group-head">
@@ -120,24 +145,27 @@ export default function StorageSpaceDialog({ onClose }: { onClose: () => void })
                   type="button"
                   className="storage-space-group-toggle"
                   aria-expanded={expanded}
-                  aria-controls={`storage-space-items-${group.id}`}
+                  aria-controls={expanded ? `storage-space-items-${group.id}` : undefined}
                   onClick={() => toggleGroup(group.id)}
                 >
                   <ChevronRightIcon className="storage-space-group-chevron" aria-hidden="true" />
+                  <Icon className="storage-space-group-icon" aria-hidden="true" />
                   <span className="storage-space-group-copy">
                     <strong>{group.label}</strong>
                     <span>{group.description}</span>
                   </span>
                   <span className="storage-space-size">{formatBytes(group.bytes)}</span>
                 </button>
-                {group.id !== 'protected' && (
+                {group.id === 'protected' ? <span className="storage-protected-label">已保护</span> : (
                   <button
                     type="button"
                     className="danger-action"
+                    aria-label={`删除${group.label}`}
                     disabled={cleaningGroup !== null || group.bytes === 0}
-                    onClick={() => { void cleanGroup(group.id as StorageCleanGroupId); }}
+                    onClick={() => { void cleanGroup(group); }}
                   >
-                    {cleaningGroup === group.id ? '正在删除…' : '删除'}
+                    {cleaningGroup === group.id ? <InlineSpinner /> : <TrashIcon aria-hidden="true" />}
+                    {cleaningGroup === group.id ? '删除中' : '删除'}
                   </button>
                 )}
               </div>

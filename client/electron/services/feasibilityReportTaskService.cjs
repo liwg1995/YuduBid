@@ -1,6 +1,9 @@
 const crypto = require('node:crypto');
-const { normalizeOutlineConfig } = require('./feasibilityReportStore.cjs');
-const { analysisMessages, outlineMessages, adjustmentMessages, parametersMessages, contentMessages, illustrationPlanMessages, humanWritingMessages } = require('./feasibilityReportPrompts.cjs');
+const { requireReportProjectId } = require('./feasibilityReportFigures.cjs');
+const { createFeasibilityIllustrations } = require('./feasibilityReportIllustrations.cjs');
+const { figureBlocks, inspectIllustrations } = require('../../src/shared/utils/figureDocument.mjs');
+const { normalizeOutlineConfig, normalizeContentGenerationOptions } = require('./feasibilityReportStore.cjs');
+const { analysisMessages, outlineMessages, adjustmentMessages, parametersMessages, contentMessages, humanWritingMessages } = require('./feasibilityReportPrompts.cjs');
 
 const TASK_FIELDS = {
   'feasibility-analysis': 'analysisTask',
@@ -14,7 +17,10 @@ const ACTIVE_STATUSES = new Set(['running', 'pausing', 'stopping']);
 
 function timestamp() { return new Date().toISOString(); }
 function taskKey(projectId, type) { return `${projectId}:${type}`; }
-function normalizeMarkdown(value) { return String(value || '').replace(/^```(?:markdown)?\s*/i, '').replace(/\s*```$/i, '').trim(); }
+function normalizeMarkdown(value) {
+  const source = String(value || '').trim();
+  return source.match(/^```(?:markdown)?[ \t]*\r?\n([\s\S]*?)\n```$/i)?.[1]?.trim() ?? source;
+}
 
 function normalizeGeneratedContentHeadings(value) {
   const lines = normalizeMarkdown(value).replace(/\r\n?/g, '\n').split('\n');
@@ -35,60 +41,6 @@ function normalizeGeneratedContentHeadings(value) {
       '$1$2',
     );
   }).join('\n').trim();
-}
-
-function singleLine(value, maxLength = 100) { return String(value || '').replace(/\s+/g, ' ').trim().slice(0, maxLength); }
-function normalizeMermaidCode(value) { return String(value || '').replace(/^```(?:mermaid)?\s*/i, '').replace(/\s*```$/i, '').trim(); }
-function normalizeIllustrationPlan(value) {
-  const source = value && typeof value === 'object' ? value : {};
-  const image = source.image && typeof source.image === 'object' ? source.image : {};
-  const mermaid = source.mermaid && typeof source.mermaid === 'object' ? source.mermaid : {};
-  const diagram = source.diagram && typeof source.diagram === 'object' ? source.diagram : {};
-  const nodes = Array.isArray(diagram.nodes) ? diagram.nodes : [];
-  const arrows = Array.isArray(diagram.arrows) ? diagram.arrows : [];
-  return {
-    image: {
-      needed: Boolean(image.needed && image.prompt),
-      style: image.style === 'realistic_photo' ? 'realistic_photo' : 'engineering_diagram',
-      title: singleLine(image.title || '项目配图'),
-      prompt: String(image.prompt || '').trim(),
-    },
-    mermaid: {
-      needed: Boolean(mermaid.needed && mermaid.code),
-      title: singleLine(mermaid.title || '项目流程'),
-      code: normalizeMermaidCode(mermaid.code),
-    },
-    diagram: {
-      needed: Boolean(diagram.needed && nodes.length >= 2),
-      type: singleLine(diagram.type || 'architecture', 32),
-      style: singleLine(diagram.style || 'document', 24),
-      title: singleLine(diagram.title || '项目技术图谱'),
-      subtitle: singleLine(diagram.subtitle, 120),
-      nodes,
-      arrows,
-    },
-  };
-}
-
-function appendAiImage(content, plan, generated) {
-  if (!generated?.asset_url) return content;
-  const title = singleLine(plan.title || generated.title || '项目配图');
-  const caption = title.endsWith('图') || title.endsWith('示意图') ? title : `${title}示意图`;
-  return `${String(content || '').trimEnd()}\n\n<!-- yibiao-illustration:ai -->\n![${caption}](${generated.asset_url})\n\n*图：${caption}*`;
-}
-
-function appendMermaid(content, plan) {
-  if (!plan?.code) return content;
-  const title = singleLine(plan.title || '项目流程');
-  const caption = title.endsWith('图') ? title : `${title}图`;
-  return `${String(content || '').trimEnd()}\n\n<!-- yibiao-illustration:mermaid -->\n\`\`\`mermaid\n${normalizeMermaidCode(plan.code)}\n\`\`\`\n\n*图：${caption}*`;
-}
-
-function appendTechnicalDiagram(content, plan, generated) {
-  if (!generated?.asset_url) return content;
-  const title = singleLine(plan.title || generated.title || '项目技术图谱');
-  const caption = title.endsWith('图') || title.endsWith('图谱') ? title : `${title}图`;
-  return `${String(content || '').trimEnd()}\n\n<!-- yibiao-illustration:diagram -->\n![${caption}](${generated.asset_url})\n\n*图：${caption}*`;
 }
 
 async function runWithEstimatedProgress(operation, { update, from, to, intervalMs = 900 }) {
@@ -115,6 +67,10 @@ function assertReviewPreservesProtectedContent(before, after) {
   const imagesBefore = collect(source, /!\[[^\]]*]\(([^)]+)\)/g, (match) => match[1]);
   const imagesAfter = collect(result, /!\[[^\]]*]\(([^)]+)\)/g, (match) => match[1]);
   if (JSON.stringify(imagesBefore) !== JSON.stringify(imagesAfter)) throw new Error('审校结果改变了图片引用，已保留原正文');
+  const assets = value => collect(value, /yibiao-asset:[^\s)>"']+/gi);
+  if (JSON.stringify(assets(source)) !== JSON.stringify(assets(result))) throw new Error('审校结果改变了本地资源引用，已保留原正文');
+  const figures = value => figureBlocks(value).map(block => value.slice(block.start, block.tableEnd));
+  if (JSON.stringify(figures(source)) !== JSON.stringify(figures(result))) throw new Error('审校结果改变了原图、图题或配套表格，已保留原正文');
   const numbers = (value) => (value.match(/\d+(?:[.,]\d+)*(?:%|％)?/g) || []).sort();
   if (JSON.stringify(numbers(source)) !== JSON.stringify(numbers(result))) throw new Error('审校结果改变了数字参数，已保留原正文');
   const tableLines = (value) => value.split(/\r?\n/).filter((line) => /^\s*\|.*\|\s*$/.test(line));
@@ -181,8 +137,7 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
   }
 
   function start(type, payload, runner, prepare) {
-    const projectId = String(payload?.projectId || payload?.project_id || '').trim();
-    if (!projectId) throw new Error('可研项目 ID 不能为空');
+    const projectId = requireReportProjectId(payload);
     const existing = activeTasks.get(taskKey(projectId, type));
     if (existing) return existing;
     if ([...activeTasks.values()].some((task) => ACTIVE_STATUSES.has(task.status))) throw new Error('当前已有可研后台任务运行，请等待完成后再试');
@@ -224,6 +179,33 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
     return aiService.collectJsonResponse ? aiService.collectJsonResponse(request) : aiService.requestJson(request);
   }
 
+  async function reviewChapter({ initial, path, content }) {
+    // 本地资源地址、图题和逐线表不交给模型改写，图位必须逐一原序返回。
+    const blocks = figureBlocks(content);
+    const placeholders = blocks.map((_, index) => '【保留原图位置' + (index + 1) + '】');
+    let prose = content;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const { start, tableEnd } = blocks[i];
+      prose = prose.slice(0, start) + placeholders[i] + prose.slice(tableEnd);
+    }
+    let result = normalizeGeneratedContentHeadings(await aiService.chat({
+      messages: humanWritingMessages({ projectInfo: initial.projectInfo, keyParametersMarkdown: initial.keyParametersMarkdown, sectionPath: path, content: prose }),
+      temperature: 0.25,
+    }));
+    if (!result) throw new Error('模型未返回有效审校正文');
+    if (blocks.length) {
+      const returned = result.match(/【保留原图位置\d+】/g) || [];
+      if (JSON.stringify(returned) !== JSON.stringify(placeholders)) throw Error('审校结果改变了图位，已保留原正文');
+      let index = 0;
+      result = result.replace(/【保留原图位置\d+】/g, () => {
+        const { start, tableEnd } = blocks[index++];
+        return content.slice(start, tableEnd);
+      });
+    }
+    assertReviewPreservesProtectedContent(content, result);
+    return result;
+  }
+
   function collectLeafSections(items, parents = []) {
     return (Array.isArray(items) ? items : []).flatMap((item) => {
       const path = [...parents, String(item.title || '未命名章节')];
@@ -258,13 +240,17 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
   }
 
   return {
+    hasActiveTask(projectId) {
+      return [...activeTasks.values()].some(task => task.project_id === projectId);
+    },
+
     subscribe(webContents) {
       subscribers.add(webContents);
       webContents.once?.('destroyed', () => subscribers.delete(webContents));
     },
 
     getActiveTasks(payload = {}) {
-      const projectId = String(payload.projectId || payload.project_id || '').trim();
+      const projectId = requireReportProjectId(payload);
       let state = feasibilityReportStore.loadState({ projectId });
       for (const [type, field] of Object.entries(TASK_FIELDS)) {
         const persisted = state[field];
@@ -354,111 +340,87 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
         const { allLeaves, targets } = resolveContentTargets(initial, payload);
         if (!targets.length) throw new Error('没有需要生成或补写的正文小节');
         const wordsPerSection = Math.max(500, Math.round(initial.targetWords / Math.max(1, allLeaves.length)));
-        const requestedOptions = payload.contentGenerationOptions && typeof payload.contentGenerationOptions === 'object' ? payload.contentGenerationOptions : initial.contentGenerationOptions || {};
-        const imageAvailability = aiService.getImageModelAvailability?.() || { available: false };
-        const useAiImages = Boolean(requestedOptions.useAiImages && imageAvailability.available);
-        const useMermaidImages = Boolean(requestedOptions.useMermaidImages);
-        const useTechnicalDiagrams = Boolean(requestedOptions.useTechnicalDiagrams && technicalDiagramService?.generateDiagram && aiService.isSkillEnabled?.('technical-diagram'));
-        const autoReview = Boolean(requestedOptions.autoReview);
-        const requestedMaxAiImages = Number(requestedOptions.maxAiImages);
-        const maxAiImages = useAiImages ? Math.max(0, Math.min(Number.isFinite(requestedMaxAiImages) ? Math.round(requestedMaxAiImages) : 6, targets.length)) : 0;
-        const maxMermaidImages = useMermaidImages ? Math.min(6, targets.length) : 0;
-        const maxTechnicalDiagrams = useTechnicalDiagrams ? Math.min(6, targets.length) : 0;
-        const imageStats = {
-          ai: { planned: 0, attempted: 0, success: 0, failed: 0, skipped: 0 },
-          mermaid: { planned: 0, attempted: 0, success: 0, failed: 0, skipped: 0 },
-          diagram: { planned: 0, attempted: 0, success: 0, failed: 0, skipped: 0 },
-        };
+        const options = normalizeContentGenerationOptions({
+          // 临时任务参数沿用仅启用显式选项的行为。项目配置已由 Store 补全默认值。
+          useMermaidImages: false, useTechnicalDiagrams: false,
+          ...(payload.contentGenerationOptions || initial.contentGenerationOptions),
+        });
+        const figures = createFeasibilityIllustrations({ aiService, technicalDiagramService, options, initial, allLeaves, isPauseRequested });
         let completed = 0;
         let failed = 0;
         let reviewed = 0;
         let reviewFailed = 0;
-        update(3, `已确定 ${targets.length} 个待生成小节。配图方式：${[useAiImages ? 'AI 生图' : '', useTechnicalDiagrams ? '技术图谱' : '', useMermaidImages ? 'Mermaid' : ''].filter(Boolean).join('、') || '不配图'}。`, { stats: { total: targets.length, completed, failed, images: imageStats } });
+        const stats = (phase, currentNodeId) => ({
+          total: targets.length, completed, failed, reviewed, reviewFailed, phase, currentNodeId, images: figures.stats,
+        });
+        const progress = (fraction = 0) => Math.max(5, Math.round(((completed + failed + fraction) / targets.length) * 95));
+        update(3, '已确定 ' + targets.length + ' 个待生成小节。配图方式：' + figures.description, { stats: stats('generating') });
         for (const { item, path } of targets) {
-          if (isPauseRequested()) return { status: 'paused', message: `任务已暂停，已完成 ${completed} 个小节。`, stats: { total: targets.length, completed, failed } };
+          if (isPauseRequested()) return { status: 'paused', message: '任务已暂停，已完成 ' + completed + ' 个小节。' + figures.summary(), stats: stats('paused') };
           feasibilityReportStore.saveContentSection({ projectId, nodeId: item.id, status: 'running' });
-          update(Math.max(5, Math.round(((completed + failed) / targets.length) * 95)), `正在生成“${path.join(' / ')}”。`, { stats: { total: targets.length, completed, failed, currentNodeId: item.id } });
+          update(progress(), '正在生成“' + path.join(' / ') + '”。', { stats: stats('generating', item.id) });
+          const previous = item.content;
+          let markdown;
+          let reviewedText = false;
+          const save = (content, generatedFigureUrls) => {
+            feasibilityReportStore.saveGeneratedChapterContent({ projectId, nodeId: item.id, content, reviewed: reviewedText, generatedFigureUrls });
+            item.content = content;
+          };
           try {
-            let markdown = normalizeGeneratedContentHeadings(await aiService.chat({
+            markdown = normalizeGeneratedContentHeadings(await aiService.chat({
               messages: contentMessages({ projectInfo: initial.projectInfo, analysisMarkdown: initial.analysisMarkdown, keyParametersMarkdown: initial.keyParametersMarkdown, sectionPath: path, section: item, targetWords: wordsPerSection, knowledge: loadKnowledgeItems(item.knowledge_item_ids) }),
               temperature: 0.45,
             }));
             if (!markdown) throw new Error('模型未返回有效正文');
-            if (useAiImages || useMermaidImages || useTechnicalDiagrams) {
-              update(Math.max(8, Math.round(((completed + failed + 0.65) / targets.length) * 95)), `正在为“${item.title}”编排配图。`, { stats: { total: targets.length, completed, failed, currentNodeId: item.id, phase: 'illustrating', images: imageStats } });
-              try {
-                const plan = await aiService.collectJsonResponse({
-                  messages: illustrationPlanMessages({ projectInfo: initial.projectInfo, sectionPath: path, section: item, content: markdown, useAiImages: useAiImages && imageStats.ai.planned < maxAiImages, useMermaidImages: useMermaidImages && imageStats.mermaid.planned < maxMermaidImages, useTechnicalDiagrams: useTechnicalDiagrams && imageStats.diagram.planned < maxTechnicalDiagrams }),
-                  temperature: 0.2,
-                  failureMessage: '模型返回的配图编排无效',
-                  normalizer: normalizeIllustrationPlan,
-                  max_retries: 1,
-                });
-                if (plan.image.needed && imageStats.ai.planned < maxAiImages) {
-                  imageStats.ai.planned += 1;
-                  imageStats.ai.attempted += 1;
-                  try {
-                    const generated = await aiService.generateImage({ title: plan.image.title, logTitle: `可研配图-${item.id}-${plan.image.title}`, prompt: plan.image.prompt, style: plan.image.style });
-                    markdown = appendAiImage(markdown, plan.image, generated);
-                    imageStats.ai.success += 1;
-                  } catch { imageStats.ai.failed += 1; }
-                }
-                if (plan.diagram.needed && imageStats.diagram.planned < maxTechnicalDiagrams) {
-                  imageStats.diagram.planned += 1;
-                  imageStats.diagram.attempted += 1;
-                  try {
-                    markdown = appendTechnicalDiagram(markdown, plan.diagram, technicalDiagramService.generateDiagram(plan.diagram));
-                    imageStats.diagram.success += 1;
-                  } catch { imageStats.diagram.failed += 1; }
-                }
-                if (plan.mermaid.needed && imageStats.mermaid.planned < maxMermaidImages) {
-                  imageStats.mermaid.planned += 1;
-                  imageStats.mermaid.attempted += 1;
-                  markdown = appendMermaid(markdown, plan.mermaid);
-                  imageStats.mermaid.success += 1;
-                }
-              } catch (illustrationError) {
-                update(Math.max(8, Math.round(((completed + failed + 0.8) / targets.length) * 95)), `“${item.title}”配图编排失败，已保留正文：${illustrationError.message || String(illustrationError)}`, { stats: { total: targets.length, completed, failed, currentNodeId: item.id, phase: 'illustrating', images: imageStats } });
-              }
-            }
-            feasibilityReportStore.saveGeneratedChapterContent({ projectId, nodeId: item.id, content: markdown });
-            if (autoReview) {
-              update(Math.max(8, Math.round(((completed + failed + 0.85) / targets.length) * 95)), `正在审校“${item.title}”。`, { stats: { total: targets.length, completed, failed, reviewed, reviewFailed, currentNodeId: item.id, phase: 'reviewing' } });
-              try {
-                const reviewedMarkdown = normalizeGeneratedContentHeadings(await aiService.chat({
-                  messages: humanWritingMessages({ projectInfo: initial.projectInfo, keyParametersMarkdown: initial.keyParametersMarkdown, sectionPath: path, content: markdown }),
-                  temperature: 0.25,
-                }));
-                if (!reviewedMarkdown) throw new Error('模型未返回有效审校正文');
-                assertReviewPreservesProtectedContent(markdown, reviewedMarkdown);
-                feasibilityReportStore.saveReviewedChapterContent({ projectId, nodeId: item.id, content: reviewedMarkdown });
-                reviewed += 1;
-              } catch (reviewError) {
-                reviewFailed += 1;
-                update(Math.max(8, Math.round(((completed + failed + 0.9) / targets.length) * 95)), `“${item.title}”审校失败，已保留原正文：${reviewError.message || String(reviewError)}`, { stats: { total: targets.length, completed, failed, reviewed, reviewFailed, currentNodeId: item.id, phase: 'reviewing' } });
-              }
-            }
-            completed += 1;
-            update(Math.round(((completed + failed) / targets.length) * 95), `“${item.title}”已生成并保存。`, { stats: { total: targets.length, completed, failed, phase: 'generating', images: imageStats } });
+            // 配图只允许由受控的本地引擎写入，拒绝模型自行拼接的图片和跨项目资源路径。
+            if (/yibiao-asset:|yibiao-illustration:/i.test(markdown) || inspectIllustrations(markdown).count)
+              throw new Error('正文模型返回了未经编排的图片或图形引用，请重新生成本节');
+            save(markdown);
           } catch (error) {
-            failed += 1;
+            failed++;
             feasibilityReportStore.saveContentSection({ projectId, nodeId: item.id, status: 'error', error: error.message || String(error) });
-            update(Math.round(((completed + failed) / targets.length) * 95), `“${item.title}”生成失败，已保留其他小节成果。`, { stats: { total: targets.length, completed, failed } });
+            update(progress(), '“' + item.title + '”生成失败，已保留原有成果。', { stats: stats('generating') });
+            continue;
           }
+
+          // 先审校再绘图，确保图稿校验、来源摘要和保存后的正文取材一致。
+          if (options.autoReview && !isPauseRequested()) {
+            update(progress(0.55), '正在审校“' + item.title + '”。', { stats: stats('reviewing', item.id) });
+            try {
+              const result = await reviewChapter({ initial, path, content: markdown });
+              feasibilityReportStore.saveReviewedChapterContent({ projectId, nodeId: item.id, content: result });
+              markdown = item.content = result;
+              reviewedText = true;
+              reviewed++;
+            } catch {
+              reviewFailed++;
+              update(progress(0.65), '“' + item.title + '”审校失败，已保留原正文。', { stats: stats('reviewing', item.id) });
+            }
+          }
+          if (!isPauseRequested()) {
+            const log = message => update(progress(0.75), message, { stats: stats('illustrating', item.id) });
+            try {
+              await figures.illustrate({ item, path, markdown, previous, save, log });
+            } catch {
+              log('“' + item.title + '”配图编排失败，已保留正文及已生成的配图。');
+            }
+          }
+          completed++;
+          update(progress(), '“' + item.title + '”已生成并保存。', { stats: stats('generating') });
         }
-        const stats = { total: targets.length, completed, failed, reviewed, reviewFailed, phase: 'done', images: imageStats };
-        if (failed && !completed) return { status: 'error', message: '本轮正文生成失败，可点击补写失败小节重试。', error: '所有待生成小节均生成失败', stats };
-        const reviewMessage = autoReview ? ` 自动审校成功 ${reviewed} 节、失败 ${reviewFailed} 节。` : '';
-        return { message: (failed ? `正文生成结束，成功 ${completed} 节、失败 ${failed} 节。` : `已完成 ${completed} 个正文小节。`) + reviewMessage, stats };
+        if (failed && !completed) return { status: 'error', message: '本轮正文生成失败，可点击补写失败小节重试。', error: '所有待生成小节均生成失败', stats: stats('done') };
+        const reviewMessage = options.autoReview ? ' 自动审校成功 ' + reviewed + ' 节、失败 ' + reviewFailed + ' 节。' : '';
+        const message = failed ? '正文生成结束，成功 ' + completed + ' 节、失败 ' + failed + ' 节。' : '已完成 ' + completed + ' 个正文小节。';
+        return { message: message + reviewMessage + figures.summary(), stats: stats('done') };
       }, () => {
-        const initial = feasibilityReportStore.loadState({ projectId: payload.projectId });
+        const initial = feasibilityReportStore.loadState({ projectId: requireReportProjectId(payload) });
         if (!initial.outlineData || !initial.keyParametersMarkdown.trim()) throw new Error('请先完成报告目录和关键参数');
         if (!resolveContentTargets(initial, payload).targets.length) throw new Error('所有正文小节均已生成，无需补写');
       });
     },
 
     pauseContent(payload = {}) {
-      const projectId = String(payload.projectId || payload.project_id || '').trim();
+      const projectId = requireReportProjectId(payload);
       const key = taskKey(projectId, 'feasibility-content');
       const task = activeTasks.get(key);
       const control = activeControls.get(key);
@@ -483,9 +445,7 @@ function createFeasibilityReportTaskService({ aiService, technicalDiagramService
         for (const { item, path } of targets) {
           update(Math.max(8, Math.round(((completed + failed) / targets.length) * 95)), `正在审校“${path.join(' / ')}”。`, { stats: { total: targets.length, completed, failed, currentNodeId: item.id } });
           try {
-            const markdown = normalizeGeneratedContentHeadings(await aiService.chat({ messages: humanWritingMessages({ projectInfo: initial.projectInfo, keyParametersMarkdown: initial.keyParametersMarkdown, sectionPath: path, content: item.content }), temperature: 0.25 }));
-            if (!markdown) throw new Error('模型未返回有效审校正文');
-            assertReviewPreservesProtectedContent(item.content, markdown);
+            const markdown = await reviewChapter({ initial, path, content: item.content });
             feasibilityReportStore.saveReviewedChapterContent({ projectId, nodeId: item.id, content: markdown });
             completed += 1;
             update(Math.round(((completed + failed) / targets.length) * 95), `“${item.title}”审校完成并保存。`, { stats: { total: targets.length, completed, failed } });

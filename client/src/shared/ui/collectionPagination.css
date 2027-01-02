@@ -1,3 +1,13 @@
 .yb-collection-pagination { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; padding:8px 0; border-top:1px solid var(--yb-border-soft); font-size:12px; line-height:20px; color:var(--modern-label, var(--yb-text-soft)); }
 .yb-collection-pagination > div { display:flex; align-items:center; gap:8px; }
 .yb-collection-pagination button { min-height:32px; }
+.yb-collection-pagination[data-compact] {
+  gap: 4px 8px; padding: 6px 0;
+  color: var(--yb-text-soft); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.yb-collection-pagination[data-compact] > div { gap: 4px; }
+.yb-collection-pagination[data-compact] button.secondary-action {
+  display: inline-grid; place-items: center; min-width: 30px; min-height: 30px; padding: 4px;
+}
+.yb-collection-stack { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
+.yb-collection-stack > :first-child { flex: 1; }

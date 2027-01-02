@@ -1,30 +1,65 @@
 import FactoryApplicationPreview from './FactoryApplicationPreview';
 import {Cross2Icon,EnterFullScreenIcon,ExitFullScreenIcon,ReloadIcon,OpenInNewWindowIcon} from '@radix-ui/react-icons';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useRef,useState} from 'react';
 import type {FactoryConversation} from '../../shared/types/factoryConversations';
 import type {FactoryProjectFile,FactoryProjectGit,FactoryWorkbench} from '../../shared/types/factoryProjects';
 import {useToast} from '../../shared/ui/ToastProvider';
 import {useAppDialog} from '../../shared/ui/AppDialogProvider';
-import MarkdownRenderer from '../../shared/ui/MarkdownRenderer';
+import MarkdownPreview from '../../shared/ui/MarkdownPreview';
 import DeferredDetails from '../../shared/ui/DeferredDetails';
 import {highlightFactoryCode} from './FactoryCodePreview';
 import FactoryExecutionActivity from './FactoryExecutionActivity';
 import FactoryCheckpoints from './FactoryCheckpoints';
 import FactoryDeliverables from './FactoryDeliverables';
 import {scriptEvidence} from './factoryWorkbenchState';
+const FileContents = memo(function FileContents({file}: {file: FactoryProjectFile}) {
+  return /\.md$/i.test(file.file)
+    ? <MarkdownPreview>{file.content}</MarkdownPreview>
+    : <pre className="factory-code-preview hljs"><code dangerouslySetInnerHTML={{__html:highlightFactoryCode(file.file,file.content)}}/></pre>;
+});
+
 type Tab='documents'|'overview'|'preview'|'files'|'changes'|'checks'|'versions';
 const tabs:Record<Tab,string>={documents:'交付物',overview:'概览',preview:'应用预览',files:'文件',changes:'改动',checks:'验证',versions:'版本与恢复'};
 export default function FactoryConversationResults({session,runId,onRunChange,onClose,onWorkspace,onRestore,expanded,onToggleExpand}:{expanded:boolean;onToggleExpand:()=>void;runId?:string;onRunChange:(id?:string)=>void;session:FactoryConversation;onClose:()=>void;onWorkspace:()=>void;onRestore:(id:string)=>void}) {
  const [fileQuery,setFileQuery]=useState('');
- const [tab,setTab]=useState<Tab>('overview'),[state,setState]=useState<FactoryWorkbench>(),[openedFile,setFile]=useState<FactoryProjectFile&{runId?:string;commit?:string;side?:'before'|'after'}>(),[git,setGit]=useState<FactoryProjectGit>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[script,setScript]=useState('');
- const {showToast}=useToast(),{confirm}=useAppDialog(),generation=useRef(0),closeButton=useRef<HTMLButtonElement>(null);
+ const [tab,setTab]=useState<Tab>('overview'),[state,setState]=useState<FactoryWorkbench>(),[openedFile,setFile]=useState<FactoryProjectFile&{sourceHash?:string;runId?:string;commit?:string;side?:'before'|'after'}>(),[git,setGit]=useState<FactoryProjectGit>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[script,setScript]=useState('');
+ const {showToast}=useToast(),{confirm}=useAppDialog(),generation=useRef(0),fileRequest=useRef(0),closeButton=useRef<HTMLButtonElement>(null);
  const id=session.workspace!.id,api=window.yibiao!.factory;
- const refresh=useCallback(async()=>{const request=++generation.current;try{const next=await api.projectWorkbench({id,runId});if(request!==generation.current)return;setState(next);setFile(current=>current?.runId?current:undefined);setError('');setScript(current=>next.project.scripts.some(item=>item.name===current)?current:next.project.scripts[0]?.name||'');}catch(error){if(request===generation.current)setError(error instanceof Error?error.message:String(error));}},[id,runId]);
- useEffect(()=>{setState(undefined);setFile(undefined);setGit(undefined);setFileQuery('');closeButton.current?.focus();return()=>{generation.current++;};},[refresh]);
+ const refresh=useCallback(async()=>{const request=++generation.current;try{const next=await api.projectWorkbench({id,runId});if(request!==generation.current)return;setState(next);setError('');setScript(current=>next.project.scripts.some(item=>item.name===current)?current:next.project.scripts[0]?.name||'');}catch(error){if(request===generation.current)setError(error instanceof Error?error.message:String(error));}},[id,runId]);
+ useEffect(()=>{setState(undefined);setFile(undefined);setGit(undefined);setFileQuery('');closeButton.current?.focus();return()=>{generation.current++;fileRequest.current++;};},[refresh]);
  useEffect(()=>{void refresh().catch(error=>setError(String(error)));},[session.status,session.workspace?.runs.at(-1)?.finishedAt,session.workspace?.runs.find(item=>item.id===runId)?.versionAfter,refresh]);
- useEffect(()=>{if(session.status!=='running'&&!state?.project.runs.some(run=>['running','stopping'].includes(run.status)))return;const timer=setInterval(()=>void refresh().catch(error=>setError(String(error))),3000);return()=>clearInterval(timer);},[session.status,state?.project.runs.at(-1)?.status,refresh]);
+ const polling=session.status==='running'||state?.project.runs.some(run=>['running','stopping'].includes(run.status));
+ useEffect(()=>{
+   if (!polling) return;
+   let disposed=false;
+   const poll=async()=>{
+     await refresh();
+     if(!disposed) timer=window.setTimeout(poll,3000);
+   };
+   let timer=window.setTimeout(poll,3000);
+   return()=>{disposed=true;window.clearTimeout(timer);};
+ },[polling,refresh]);
  async function act(action:()=>Promise<void>){setBusy(true);try{await action();}catch(error){setError(error instanceof Error?error.message:String(error));showToast(String(error),'error');}finally{setBusy(false);}}
- async function selectTab(next:Tab){setTab(next);}
+ const [previewActive,setPreviewActive]=useState(false);
+ useEffect(()=>{
+   if(runId || tab!=='checks')return;
+   let ignoreInitial=false;
+   const update=(status:string)=>setPreviewActive(['preparing','ready','stopping'].includes(status));
+   const unsubscribe=api.onApplicationPreviewProgress(next=>{
+     if(next.projectId!==id)return;
+     ignoreInitial=true;
+     update(next.status);
+   });
+   void api.applicationPreviewState({id}).then(next=>{
+     if(!ignoreInitial)update(next.status);
+   }).catch(()=>{if(!ignoreInitial)setPreviewActive(false);});
+   return ()=>{ignoreInitial=true;unsubscribe();};
+ },[api,id,runId,tab]);
+ function selectTab(next:Tab){
+   fileRequest.current++;
+   if(tab==='preview' && next!==tab && state?.project.sopOwner)void refresh();
+   setTab(next);
+ }
  useEffect(()=>{if(runId||!['changes','versions'].includes(tab))return;let disposed=false;setGit(undefined);void api.projectGit({id}).then(next=>{if(!disposed)setGit(next);}).catch(error=>{if(!disposed)setError(String(error));});return()=>{disposed=true;};},[id,runId,tab,state?.project.autoVersion?.commit]);
  const project=state?.project||session.workspace!,locked=session.status==='running'||Boolean(project.sopOwner)||project.runs.some(run=>['running','stopping'].includes(run.status)),run=runId?project.runs.find(item=>item.id===runId):undefined;
  const file=openedFile?.runId===runId?openedFile:undefined,snapshot=state?.turn&&state.turn.runId===runId?state.turn:undefined;
@@ -36,8 +71,9 @@ export default function FactoryConversationResults({session,runId,onRunChange,on
  const paths=runId?(snapshot?.available?snapshot.files.map(item=>item.path):changed):state?.files||[];
  const linkedRuns=[...new Set([...session.messages.map(item=>item.runId),...(session.roleCalls||[]).map(item=>item.runId)].filter(Boolean))];
  const options=project.runs.filter(item=>linkedRuns.includes(item.id));
- async function openFile(path:string){setFile(undefined);await act(async()=>{if(runId&&!snapshot?.available)throw Error('此轮没有历史文件内容，请切换当前工作区查看最新文件。');const next=runId?await api.projectTurnFile({id,runId,file:path,side:snapshot?.files.find(item=>item.path===path)?.kind==='deleted'?'before':'after'}):await api.projectReadFile({id,file:path});setFile(next);setTab('files');});}
+ async function openFile(path:string){const request=++fileRequest.current;await act(async()=>{if(runId&&!snapshot?.available)throw Error('此轮没有历史文件内容，请切换当前工作区查看最新文件。');const next=runId?await api.projectTurnFile({id,runId,file:path,side:snapshot?.files.find(item=>item.path===path)?.kind==='deleted'?'before':'after'}):await api.projectReadFile({id,file:path});if(request!==fileRequest.current)return;setFile({...next,sourceHash:state?.sourceHash});setTab('files');});}
  function download(){if(!file)return;const url=URL.createObjectURL(new Blob([file.content],{type:'text/plain;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download=file.file.split('/').at(-1)!;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ const fileChanged = file && !runId && (file.sourceHash !== state?.sourceHash || (!state?.truncated && !paths.includes(file.file)));
  const visiblePaths=paths.filter(path=>path.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase()));
  return <aside className="factory-conversation-results" data-view={tab} aria-label="对话成果" onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof HTMLSelectElement)){event.stopPropagation();onClose();}}}>
   <header className="factory-results-toolbar">
@@ -56,9 +92,9 @@ export default function FactoryConversationResults({session,runId,onRunChange,on
    {tab==='documents'&&(runId?<><h2>交付文档</h2><p className="factory-field-hint">以下为工作区最新交付物。此轮的历史改动可在“文件”中查看。</p><FactoryDeliverables embedded source={{kind:'conversation',id:session.id}} refreshKey={session.status+'|'+state?.sourceHash}/></>:<FactoryDeliverables embedded source={{kind:'conversation',id:session.id}} refreshKey={session.status+'|'+state?.sourceHash}/>)}
    {tab==='preview'&&(runId?<div className="factory-results-empty"><h2>此轮未保存应用预览</h2><p>切换到当前工作区查看最新应用。</p><button onClick={()=>onRunChange(undefined)}>切换当前工作区预览</button></div>:state ? <FactoryApplicationPreview key={id} projectId={id} entries={state.previewEntries}
       applicationAddress={state.applicationPreviewAddress} sourceHash={state.sourceHash} locked={locked} /> : <p role="status">正在读取预览环境…</p>)}
-   {tab==='files'&&<><h2>{runId?'此轮版本文件':'当前项目文件'}</h2>{runId&&snapshot&&!snapshot.available&&<p>{snapshot.reason}</p>}<div className="factory-result-file-filter"><input type="search" aria-label="筛选成果文件" placeholder="按文件路径筛选" value={fileQuery} onChange={event=>setFileQuery(event.target.value)}/><small role="status">{visiblePaths.length} / {paths.length} 个文件</small></div><div className="factory-result-file-list">{visiblePaths.map(path=><button title={path} data-kind={runId?({added:'新增',modified:'修改',deleted:'删除'} as const)[snapshot?.files.find(item=>item.path===path)?.kind||'modified']:undefined} aria-current={path===file?.file?'true':undefined} key={path} disabled={busy||Boolean(runId&&!snapshot?.available)} onClick={()=>void openFile(path)}>{path}</button>)}</div>{fileQuery&&!visiblePaths.length&&<p>没有匹配的文件，请调整筛选条件。</p>}{(runId?snapshot?.truncated:state?.truncated)&&<p>{runId?'此轮仅展示前200个文件或部分差异。':'仅列出前300个文件，更完整的目录可在工作区查看。'}</p>}{file&&<section className="factory-result-reader"><div className="factory-preview-header"><strong>{file.file}</strong>{file.commit&&<small>{file.side==='before'?'删除前版本':'此轮结束版本'} · {file.commit.slice(0,8)}</small>}<button onClick={download}>下载文件</button></div>{/\.md$/i.test(file.file)?<MarkdownRenderer allowRawHtml={false}>{file.content}</MarkdownRenderer>:<pre className="factory-code-preview hljs"><code dangerouslySetInnerHTML={{__html:highlightFactoryCode(file.file,file.content)}}/></pre>}</section>}</>}
+   {tab==='files'&&<><h2>{runId?'此轮版本文件':'当前项目文件'}</h2>{runId&&snapshot&&!snapshot.available&&<p>{snapshot.reason}</p>}<div className="factory-result-file-filter"><input type="search" aria-label="筛选成果文件" placeholder="按文件路径筛选" value={fileQuery} onChange={event=>setFileQuery(event.target.value)}/><small role="status">{visiblePaths.length} / {paths.length} 个文件</small></div><div className="factory-result-file-list">{visiblePaths.map(path=><button title={path} data-kind={runId?({added:'新增',modified:'修改',deleted:'删除'} as const)[snapshot?.files.find(item=>item.path===path)?.kind||'modified']:undefined} aria-current={path===file?.file?'true':undefined} key={path} disabled={busy||Boolean(runId&&!snapshot?.available)} onClick={()=>void openFile(path)}>{path}</button>)}</div>{fileQuery&&!visiblePaths.length&&<p>没有匹配的文件，请调整筛选条件。</p>}{(runId?snapshot?.truncated:state?.truncated)&&<p>{runId?'此轮仅展示前200个文件或部分差异。':'仅列出前300个文件，更完整的目录可在工作区查看。'}</p>}{file&&<section className="factory-result-reader"><div className="factory-preview-header"><strong>{file.file}</strong>{file.commit&&<small>{file.side==='before'?'删除前版本':'此轮结束版本'} · {file.commit.slice(0,8)}</small>}<button onClick={download}>下载文件</button></div>{fileChanged&&<div role="status" className="factory-chat-source-changed">工作区有更新，当前显示打开时的内容。<button type="button" disabled={busy} onClick={()=>void openFile(file.file)}>重新读取</button></div>}<FileContents file={file}/></section>}</>}
    {tab==='changes'&&(runId?<><h2>此轮版本差异</h2>{snapshot?.available?<><small>{snapshot.before?.slice(0,8)} → {snapshot.after?.slice(0,8)}</small><p>对应此轮执行前后保存的工作区版本。</p>{snapshot.diffError&&<p>{snapshot.diffError}</p>}<pre>{snapshot.diff||'两个保存版本之间没有文本差异'}</pre></>:<p>{snapshot?.reason||'正在读取此轮版本…'}</p>}</>:<><h2>当前源码改动</h2><p>工作区当前差异与最近自动保存版本分别展示。</p>{git?.available?<><h3>尚未保存到版本的改动</h3><pre>{git.status||'当前没有未提交改动'}</pre><pre>{git.diff||git.staged||'无文本差异'}</pre><h3>最近自动版本的差异</h3><pre>{git.lastVersionDiff||'尚无可比较的两个自动版本'}</pre></>:<p>{git?.reason||'正在读取差异…'}</p>}</>)}
-   {tab==='checks'&&<><h2>实际验证结果</h2><p className="factory-field-hint">“脚本执行通过”与“当前源码检查通过”分别显示。旧记录没有源码依据时，不补记为当前版本通过。</p>{state?.evidenceError&&<p role="status">源码核对暂不可用：{state.evidenceError}</p>}{!runId&&<><div className="factory-script-origin"><span>脚本来源</span><button onClick={()=>void openFile(project.scriptFile||'source/package.json')}>{project.scriptFile||'source/package.json'}</button><small>执行目录：{project.scriptDirectory||'.'} · package.json 的 scripts 字段</small></div>{project.scripts.length?<><label>检查脚本<select aria-label="成果检查脚本" value={script} onChange={event=>setScript(event.target.value)}>{project.scripts.map(item=><option key={item.name}>{item.name}</option>)}</select></label><pre>npm run {script}{'\n'}{project.scripts.find(item=>item.name===script)?.command}</pre><button disabled={busy||locked||!script||!project.packageHash} onClick={()=>void act(async()=>{if(!await confirm({title:'运行项目检查？',description:'将在 '+(project.scriptDirectory||'项目根目录')+' 执行 npm run '+script+'：'+project.scripts.find(item=>item.name===script)?.command,confirmLabel:'运行检查'}))return;await api.projectStart({id,script,packageHash:project.packageHash!});await refresh();})}>运行检查</button>{locked&&<p>当前工作区正在被任务占用，结束后可运行检查。</p>}</>:<p>尚无项目脚本，请先在 package.json 中配置 scripts。</p>}</>}{runId&&<p>以下检查由此轮执行直接触发。需要重新检查时，请先切换当前工作区。</p>}{checks.map(item=><DeferredDetails className="factory-result-check" key={item.id} initiallyOpen={item.status==='failed'} summary={item.script+' · '+scriptEvidence(item,state?.sourceHash)}><p>命令：{item.command}</p><small>{new Date(item.startedAt).toLocaleString('zh-CN')} · 退出码 {item.exitCode??'暂无'}{item.finishedAt?' · 已结束':' · 执行中'}</small>{item.evidenceError&&<p>{item.evidenceError}</p>}<pre>{item.output||item.error||'等待命令输出…'}</pre></DeferredDetails>)}{run?.scriptEvidence?.map((item,index)=><DeferredDetails key={index} summary={'容器 · npm run '+item.script+' · '+(item.status==='passed'?'执行时通过，当前源码未核对':'执行未通过')}><p>退出码 {item.exitCode??'暂无'}</p><pre>{item.output||'未保留输出'}</pre></DeferredDetails>)}{!checks.length&&!run?.scriptEvidence?.length&&<p>{runId?'此轮未记录实际项目检查。':'尚未运行项目检查。'}</p>}</>}
+   {tab==='checks'&&<><h2>实际验证结果</h2><p className="factory-field-hint">“脚本执行通过”与“当前源码检查通过”分别显示。旧记录没有源码依据时，不补记为当前版本通过。</p>{state?.evidenceError&&<p role="status">源码核对暂不可用：{state.evidenceError}</p>}{!runId&&<><div className="factory-script-origin"><span>脚本来源</span><button onClick={()=>void openFile(project.scriptFile||'source/package.json')}>{project.scriptFile||'source/package.json'}</button><small>执行目录：{project.scriptDirectory||'.'} · package.json 的 scripts 字段</small></div>{project.scripts.length?<><label>检查脚本<select aria-label="成果检查脚本" value={script} onChange={event=>setScript(event.target.value)}>{project.scripts.map(item=><option key={item.name}>{item.name}</option>)}</select></label><pre>npm run {script}{'\n'}{project.scripts.find(item=>item.name===script)?.command}</pre><button disabled={busy||previewActive||locked||!script||!project.packageHash} onClick={()=>void act(async()=>{if(!await confirm({title:'运行项目检查？',description:'将在 '+(project.scriptDirectory||'项目根目录')+' 执行 npm run '+script+'：'+project.scripts.find(item=>item.name===script)?.command,confirmLabel:'运行检查'}))return;await api.projectStart({id,script,packageHash:project.packageHash!});await refresh();})}>运行检查</button>{previewActive?<p role="status">请先在“应用预览”中停止预览，再运行检查。</p>:locked&&<p>当前工作区正在被任务占用，结束后可运行检查。</p>}</>:<p>尚无项目脚本，请先在 package.json 中配置 scripts。</p>}</>}{runId&&<p>以下检查由此轮执行直接触发。需要重新检查时，请先切换当前工作区。</p>}{checks.map(item=><DeferredDetails className="factory-result-check" key={item.id} initiallyOpen={item.status==='failed'} summary={item.script+' · '+scriptEvidence(item,state?.sourceHash)}><p>命令：{item.command}</p><small>{new Date(item.startedAt).toLocaleString('zh-CN')} · 退出码 {item.exitCode??'暂无'}{item.finishedAt?' · 已结束':' · 执行中'}</small>{item.evidenceError&&<p>{item.evidenceError}</p>}<pre>{item.output||item.error||'等待命令输出…'}</pre></DeferredDetails>)}{run?.scriptEvidence?.map((item,index)=><DeferredDetails key={index} summary={'容器 · npm run '+item.script+' · '+(item.status==='passed'?'执行时通过，当前源码未核对':'执行未通过')}><p>退出码 {item.exitCode??'暂无'}</p><pre>{item.output||'未保留输出'}</pre></DeferredDetails>)}{!checks.length&&!run?.scriptEvidence?.length&&<p>{runId?'此轮未记录实际项目检查。':'尚未运行项目检查。'}</p>}</>}
    {tab==='versions'&&(runId?<><h2>此轮版本记录</h2><p>执行前：{run?.versionBefore||'未保存'}</p><p>执行后：{run?.versionAfter||'未保存'}</p><button onClick={()=>onRunChange(undefined)}>切换当前工作区查看版本与恢复</button></>:<><h2>工作区版本与恢复</h2><p>自动版本记录源码变化；检查点同时保留源码和对话或流程位置，恢复时创建副本。</p><FactoryCheckpoints id={session.id} kind="conversation" canSave={!locked} onRestore={onRestore}/><h3>自动源码版本</h3>{git?.versions?.length?<ol className="factory-version-history">{git.versions.map(item=><li key={item.commit}><strong>{item.label}</strong><small>{new Date(item.at).toLocaleString('zh-CN')} · {item.commit.slice(0,8)}</small></li>)}</ol>:<p>{project.autoVersion?.error||git?.reason||'尚无自动版本记录。'}</p>}<button onClick={()=>void selectTab('changes')}>查看最近版本差异</button></>)}
   </div>
  </aside>;

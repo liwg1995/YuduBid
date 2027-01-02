@@ -96,7 +96,11 @@ export interface FactoryStepAttempt {
   error?: string;
 }
 
+type FactoryDocumentSkill = { id: string; name: string; revision: number; hash: string };
+type FactoryDocumentSkillUsage = FactoryDocumentSkill & { included: string[] };
+
 export interface FactoryHistoryEntry {
+  skillUsage?: FactoryDocumentSkillUsage;
   id: string;
   stage: string;
   at: string;
@@ -245,6 +249,7 @@ export interface FactoryReviewDraft {
   updatedAt: string;
 }
 export interface FactoryTask extends FactoryTaskSummary {
+  documentSkill?: FactoryDocumentSkill;
   documentProfile?: FactoryDocumentProfile;
   documentProfilePinned?: boolean;
   documentQualities?: Record<string, FactoryDocumentQuality>;
@@ -333,6 +338,7 @@ export interface FactoryReferenceEvidence {
   evidence: { line: number; section: string; excerpt: string; caseIds: string[] }[];
 }
 export interface FactoryDocumentQuality {
+  skillUsage?: FactoryDocumentSkillUsage;
   sourceTrace?: {
     ruleVersion: number;
     outputId: string;

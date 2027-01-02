@@ -5,7 +5,7 @@ export function isFactoryOutputLimit(proposal?: FactoryRecoveryProposal) {
   return proposal?.failureKind === 'output_limit' || /模型输出达到\s*Token\s*上限被截断/i.test(proposal?.reason || '');
 }
 
-export const factoryWorkflowStatus:Record<string,string>={'needs-input':'待补充信息',ready:'待启动',running:'执行中',waiting:'待你复核',failed:'需要处理',interrupted:'已中断',paused:'已暂停',pausing:'正在暂停',completed:'已交付',stopping:'正在停止',stopped:'已停止'};
+export const factoryWorkflowStatus:Record<string,string>={'needs-input':'待补充信息',ready:'待启动',running:'执行中',waiting:'待你复核',failed:'需要处理',interrupted:'已中断',paused:'已暂停',pausing:'正在暂停',completed:'流程已完成',stopping:'正在停止',stopped:'已停止'};
 
 export const factoryDevelopmentActionLabels: Record<FactoryDevelopmentAction, string> = {
   select: '待选择开发模块',

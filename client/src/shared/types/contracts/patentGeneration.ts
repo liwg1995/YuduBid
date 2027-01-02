@@ -91,6 +91,9 @@ export interface PatentTaskState {
 
 export interface PatentDisclosureDraft {
   id: string;
+  pointId?: string;
+  manuallyEdited?: boolean;
+  applicationType?: PatentApplicationType;
   title: string;
   file_path: string;
   created_at: string;
@@ -125,6 +128,10 @@ export interface PatentGenerationState {
   miningResult: PatentPoint[];
   selectedPatentPointId: string;
   priorArtMarkdown: string;
+  priorArtPointId?: string;
+  priorArtSourceText?: string;
+  revisionInstruction?: string;
+  revisionKind?: PatentRevisionLog['kind'];
   disclosureDrafts: PatentDisclosureDraft[];
   activeDraftId: string;
   revisionLogs: PatentRevisionLog[];

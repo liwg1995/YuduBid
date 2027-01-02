@@ -27,9 +27,6 @@
 .modern-shell .modern-navigation nav button { min-height: 40px; font-size: 14px; }
 .modern-shell :where(input, select, textarea) { font-size: var(--yb-font-body); }
 .modern-shell :where(button):disabled { cursor: not-allowed; }
-.modern-shell .modern-hero { min-height: 148px; padding: 20px 24px; }
-.modern-shell .modern-hero p { font-size: 13px; }
-.modern-shell .modern-hero h1 { font-size: clamp(22px, 2vw, 28px); }
 
 :root[data-ui-appearance="modern"] {
   & .modern-rail button:focus-visible, & .modern-workspace-card button:focus-visible {
@@ -37,13 +34,11 @@
     outline-offset: -3px;
   }
 
-  & .modern-eyebrow, & .modern-hero-flow-step :is(span, small) { font-size: 11px; }
-
   /* 常用小屏仍能一眼看到九个入口，较窄窗口保留原来的分列和内部滚动。 */
   @media (max-height: 810px) {
     & .modern-hero { min-height: 112px; padding: 12px 20px; }
-    & .modern-hero h1 br { display: none; }
-    & .modern-hero-flow-step { height: 76px; }
+    & .modern-hero h1 { margin-bottom: 8px; font-size: 21px; }
+    & .modern-hero-flow-step { width: 41px; border-radius: 12px; }
     & .modern-workspaces { padding-top: 10px; }
     & .modern-section-heading { margin-bottom: 8px; }
     & .modern-section-heading h2 { font-size: 18px; }
@@ -56,6 +51,22 @@
 .modern-navigation-search input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--yb-control-border); border-radius: var(--yb-radius-control); background: var(--yb-control-bg); color: var(--yb-text); font-size: 13px; }
 .modern-navigation-search button { border: 0; padding: 2px; background: transparent; color: var(--yb-primary); cursor: pointer; }
 .modern-navigation-empty { padding: 8px; font-size: 13px; color: var(--yb-text-soft); line-height: 1.6; }
+.modern-navigation nav button:has(.modern-task-label) {
+  flex: none; align-items: flex-start; min-height: 60px; padding: 10px 9px; margin-bottom: 3px;
+}
+.modern-navigation nav button:has(.modern-task-label) svg { margin: 2px 8px 0 0; }
+.modern-navigation nav button span.modern-task-label {
+  min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.45;
+}
+.modern-task-label small {
+  display: block; font-weight: 400; font-size: 12px; line-height: 1.5;
+  margin-top: 3px; color: var(--modern-secondary, var(--yb-text-soft));
+}
+.is-active .modern-task-label small { color: inherit; }
+@media (max-width: 600px) {
+  .modern-compact-navigation[aria-label="论文导师功能导航"] > span { display: none; }
+  .modern-compact-navigation[aria-label="论文导师功能导航"] button { padding-inline: 6px; }
+}
 .modern-breadcrumb button { flex: 0 0 auto; border: 0; padding: 3px; background: transparent; color: var(--yb-text-soft); cursor: pointer; font: inherit; }
 .modern-breadcrumb button:hover { color: var(--yb-primary); }
 .modern-shell .task-monitor-detail, .modern-shell .task-monitor-guidance { margin: 8px 0; color: var(--modern-reading, var(--yb-text-soft)); font-size: 12px; line-height: 1.6; }

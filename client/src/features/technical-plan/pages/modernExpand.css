@@ -54,23 +54,22 @@
 .modern-expand-setting-group h4 { margin: 0 0 9px; color: var(--modern-link, #b4a9ee); font-size: 11px; }
 .modern-expand-setting-group label { display: flex; align-items: center; justify-content: space-between; gap: 17px; min-height: 53px; border-radius: 5px; padding: 7px 4px; }
 .modern-expand-setting-group label + label { border-top: 1px solid var(--modern-divider, #2c3d53); }
-.modern-expand-setting-group label span { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.modern-expand-setting-group label > span:first-child:not(.expansion-select) { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .modern-expand-setting-group label strong { color: var(--day-text, #e3e9f5); font-size: 11px; }
 .modern-expand-setting-group label small { color: var(--modern-secondary, #8ea0b5); font-size: 10px; line-height: 1.4; }
-.modern-expand-setting-group input[type='number'], .modern-expand-setting-group select { width: 106px; flex: 0 0 106px; border: 1px solid var(--modern-control-border, #4e6079); border-radius: 5px; padding: 7px 8px; color: var(--day-text, #eaf0fb); background: var(--modern-control, #283951); font-size: 11px; }
+.modern-expand-setting-group input[type='number'], .modern-expand-setting-group select { box-sizing: border-box; flex: none; border: 1px solid var(--modern-control-border, #4e6079); border-radius: 5px; padding: 7px 8px; color: var(--day-text, #eaf0fb); background: var(--modern-control, #283951); font-size: 11px; }
 .modern-expand-setting-group input[type='checkbox'] { width: 16px; height: 16px; flex: 0 0 16px; accent-color: var(--day-primary, #8375d8); cursor: pointer; }
-@media (max-width: 980px) { .modern-expand-workspace { grid-template-columns: 1fr; overflow: auto; } .modern-expand-choices { min-height: 290px; } .modern-expand-settings { min-height: 360px; } }
-@media (max-width: 760px) { .modern-expand-page { overflow: auto; } .modern-expand-header, .modern-expand-progress { align-items: flex-start; flex-direction: column; } .modern-expand-progress-track { width: 100%; flex-basis: 6px; } }
 @media (prefers-reduced-motion: reduce) { .modern-expand-page button, .modern-expand-progress-track i { transition: none; animation: none; } .modern-expand-working i { animation: none; } }
 
 /* 扩写遵循工作区字阶、标准多选树与渐进展开。 */
-.modern-expand-page { gap: 16px; overflow: hidden; }
-.modern-expand-header { flex-wrap: wrap; gap: 16px; }
-.modern-expand-header h2 { margin: 0 0 4px; font-size: 20px; font-weight: 500; line-height: 28px; }
-.modern-expand-header p { font-size: 14px; line-height: 22px; color: var(--yb-text-soft); }
+.modern-expand-page { gap: 10px; overflow: auto; container: expansion-workspace / inline-size; }
+.modern-expand-header { flex-wrap: wrap; gap: 8px 16px; }
+.modern-expand-header > div:first-child { display: flex; align-items: baseline; gap: 3px 14px; flex-wrap: wrap; min-width: 0; flex: 1 1 300px; }
+.modern-expand-header h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 28px; }
+.modern-expand-header p { font-size: 13px; line-height: 22px; color: var(--yb-text-soft); }
 .modern-expand-page button { min-height: 32px; padding: 4px 12px; font-size: 14px; line-height: 22px; font-weight: 400; }
 .modern-expand-page button:hover:not(:disabled) { transform: none; }
-.modern-expand-progress { flex-wrap: wrap; gap: 16px; padding: 12px 16px; background: var(--yb-surface); border-color: var(--yb-border); }
+.modern-expand-progress { min-height: 0; flex-wrap: wrap; gap: 8px 12px; padding: 7px 12px; background: var(--yb-surface); border-color: var(--yb-border); }
 .modern-expand-progress .modern-expand-status-copy { display: grid; grid-template-columns: auto minmax(0, 1fr); flex: 1 1 280px; gap: 4px 12px; align-items: baseline; }
 .modern-expand-status-copy > span { font-size: 12px; line-height: 20px; }
 .modern-expand-status-copy > strong { font-size: 14px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
@@ -78,23 +77,51 @@
 .modern-expand-status-copy > p[role='alert'] { color: var(--day-danger, #ffb3bf); }
 .modern-expand-stage-progress { flex: 0 1 300px; min-width: 200px; }
 .modern-expand-guidance { flex: 0 0 auto; margin: 0; color: var(--yb-text-soft); font-size: 14px; line-height: 22px; }
-.modern-expand-workspace { grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 16px; }
+.modern-expand-page .modern-expand-guidance button {
+  padding: 0 3px; min-height: 26px; border: 0; background: transparent; color: var(--yb-primary);
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.modern-expand-progress .modern-expand-result { flex-wrap: wrap; gap: 2px 10px; }
+.modern-expand-result strong { color: var(--yb-indicator-success); font-size: 14px; font-weight: 600; }
+.modern-expand-result span {
+  min-width: 0; color: var(--yb-text-soft); font-size: 12px; line-height: 20px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.modern-expand-page .modern-expand-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-height: 270px; }
 .modern-expand-choices, .modern-expand-settings { border-color: var(--yb-border); border-radius: 8px; background: var(--yb-surface); }
-.modern-expand-panel-head { align-items: flex-start; padding: 16px; }
-.modern-expand-panel-head h3 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 500; }
-.modern-expand-panel-head p { font-size: 12px; line-height: 20px; color: var(--yb-text-soft); }
-.modern-expand-panel-head > strong { font-size: 14px; line-height: 24px; font-weight: 400; white-space: nowrap; }
-.modern-expand-select-tools { padding: 8px 16px; gap: 8px; flex-wrap: wrap; }
+.modern-expand-workspace .modern-expand-panel-head {
+  align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; min-height: 46px; box-sizing: border-box;
+}
+.modern-expand-panel-head h3 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }
+.expansion-selection-summary { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.modern-expand-panel-head :is(.expand-range-count, .expand-goal-hint) {
+  font-size: 12px; font-weight: 500; letter-spacing: normal; line-height: 20px;
+  color: var(--yb-text-soft); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.modern-expand-panel-head .expand-range-count {
+  border-radius: 5px; padding: 0 7px; color: var(--yb-primary); background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.expansion-selection-head .modern-expand-select-tools { padding: 0; border: 0; gap: 6px; margin-inline-start: auto; flex-wrap: wrap; }
+.expansion-selection-head button { min-height: 28px; padding: 3px 8px; font-size: 12px; line-height: 20px; }
 .modern-expand-list { display: flex; overflow: hidden; padding: 0; }
-.modern-expand-selection-footer { padding: 12px 16px; font-size: 12px; line-height: 20px; }
+.modern-expand-selection-footer { gap: 3px 12px; flex-wrap: wrap; padding: 6px 12px; font-size: 12px; line-height: 20px; }
+.modern-expand-selection-footer > strong { margin-inline-start: auto; font-size: 13px; }
+.modern-expand-workspace .expand-chapter-tools { padding: 8px 12px; }
 .modern-expand-setting-scroll { padding: 0 16px 16px; scrollbar-width: thin; overscroll-behavior: contain; }
-.modern-expand-setting-group { padding: 16px 0; }
-.modern-expand-setting-group h4 { font-size: 14px; line-height: 22px; font-weight: 500; }
-.modern-expand-setting-group label { gap: 16px; padding: 12px 0; }
+.modern-expand-setting-group { padding: 10px 0; }
+.modern-expand-setting-group h4 { margin: 0 0 2px; font-size: 13px; line-height: 22px; font-weight: 500; }
+.modern-expand-setting-group label { gap: 12px; padding: 9px 0; border-radius: 0; }
 .modern-expand-setting-group label strong { font-size: 14px; line-height: 22px; font-weight: 400; }
-.modern-expand-setting-group label small { font-size: 12px; line-height: 20px; color: var(--yb-text-soft); }
-.modern-expand-setting-group input[type='number'], .modern-expand-setting-group select { width: 132px; flex-basis: 132px; min-height: 32px; font-size: 14px; line-height: 22px; }
-.modern-expand-advanced { padding: 16px 0 0; }
+.modern-expand-setting-group label small { font-size: 12px; line-height: 18px; color: var(--yb-text-soft); }
+.modern-expand-setting-group input[type='number'], .modern-expand-setting-group select { width: min(132px, 44%); min-height: 34px; padding-block: 5px; font-variant-numeric: tabular-nums; font-size: 14px; line-height: 22px; }
+/* 仅给外层分配宽度，避免在列布局中把控件宽度当成高度。 */
+.modern-expand-setting-group .expansion-select { display: block; position: relative; flex: none; width: min(132px, 44%); }
+.modern-expand-setting-group .expansion-select select { width: 100%; padding-inline-end: 30px; appearance: none; }
+.modern-expand-setting-group .expansion-select svg {
+  position: absolute; inset-inline-end: 10px; top: 50%; width: 15px; height: 15px;
+  transform: translateY(-50%); color: var(--yb-text-soft); pointer-events: none;
+}
+.modern-expand-advanced { padding: 10px 0 0; }
 .modern-expand-advanced summary { font-size: 14px; line-height: 22px; color: var(--yb-text); cursor: pointer; }
 .modern-expand-advanced summary span { margin-left: 8px; color: var(--yb-text-soft); font-size: 12px; }
 .modern-expand-advanced .modern-expand-setting-group { padding-bottom: 0; }
@@ -132,9 +159,32 @@
 .modern-expand-page :is(button, input, select, summary):focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 2px; }
 :root[data-ui-appearance='modern'] .content-expand-preview-card .content-regenerate-card-head h2 { font-size: 16px; line-height: 24px; font-weight: 500; overflow-wrap: anywhere; }
 :root[data-ui-appearance='modern'] .content-expand-preview-card .content-regenerate-card-head p { font-size: 14px; line-height: 22px; }
-@media (max-width: 980px) {
-  .modern-expand-workspace { grid-template-columns: 1fr; overflow: auto; }
-  .modern-expand-choices { min-height: 360px; }
-  .modern-expand-settings { min-height: 400px; }
+.modern-expand-workspace .expand-panel-switch { display: none; }
+@container expansion-workspace (max-width: 680px) {
+  .modern-expand-controls { margin-inline-start: auto; }
+  .modern-expand-stage-progress { flex: 1 1 220px; }
+  .modern-expand-header > div:first-child { flex-basis: auto; }
+  .modern-expand-page .modern-expand-workspace[data-panel] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 235px;
+    overflow: hidden;
+  }
+  /* 只切换可见面板，保留目录搜索、勾选、各自滚动位置与表单输入。 */
+  .modern-expand-workspace[data-panel='choices'] .modern-expand-settings,
+  .modern-expand-workspace[data-panel='settings'] .modern-expand-choices { display: none; }
+  .modern-expand-workspace .expand-panel-switch {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 28px;
+    padding: 3px 8px; font-size: 12px; line-height: 20px; color: var(--yb-primary);
+    background: var(--yb-indicator-accent-bg); border-color: transparent;
+  }
+  .expansion-settings-head h3 { margin-inline-end: auto; }
+}
+@container expansion-workspace (max-width: 465px) {
+  .modern-expand-header > div:first-child > p, .expansion-settings-head h3 { display: none; }
+  .modern-expand-progress .modern-expand-result { flex-wrap: nowrap; }
+  .modern-expand-result strong { flex-shrink: 0; }
+  .expansion-selection-head .modern-expand-select-tools { gap: 4px; }
+  .modern-expand-workspace .expansion-selection-head button { padding-inline: 6px; }
 }
 :root[data-ui-theme="light"] .modern-expand-page button.is-primary:hover:not(:disabled) { background: var(--yb-primary-hover); }

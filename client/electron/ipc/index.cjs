@@ -52,6 +52,7 @@ const { createGrantApplicationService } = require('../services/grantApplicationS
 const { createKnowledgeBaseService } = require('../services/knowledgeBaseService.cjs');
 const { createKnowledgeBaseStore } = require('../services/knowledgeBaseStore.cjs');
 const { createKnowledgeImageService } = require('../services/knowledgeImageService.cjs');
+const { createLocalImageRenderService } = require('../services/localImageRenderService.cjs');
 const { createOfficialDocumentService } = require('../services/officialDocumentService.cjs');
 const { createPatentGenerationService } = require('../services/patentGenerationService.cjs');
 const { createPluginManager } = require('../plugins/pluginManager.cjs');
@@ -606,6 +607,7 @@ function registerUnavailableTechnicalPlanIpc(error) {
     'feasibility-report:save-outline-config',
     'feasibility-report:save-outline',
     'feasibility-report:save-key-parameters',
+    'feasibility-report:figure-action',
     'feasibility-report:save-chapter-content',
     'feasibility-report:save-content-generation-options',
     'feasibility-report:start-analysis',
@@ -768,7 +770,7 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
       templateStore,
       credentialLibraryService,
     });
-    const feasibilityReportStoreRouter = createFeasibilityReportStoreRouter({ app, fileService });
+    const feasibilityReportStoreRouter = createFeasibilityReportStoreRouter({ app, fileService, aiService, dialog });
     registerFeasibilityReportCapabilities(pluginManager.capabilityRegistry, feasibilityReportStoreRouter);
     const technicalDiagramService = createTechnicalDiagramService({ app });
     const feasibilityReportTaskService = createFeasibilityReportTaskService({ aiService, technicalDiagramService, knowledgeBaseService, feasibilityReportStore: feasibilityReportStoreRouter });
@@ -818,6 +820,8 @@ function registerIpcHandlers({ app, mainWindow, appLogger = createAppLogger(app)
     console.warn('[plugins] 插件宿主初始化失败，现有业务功能不受影响', error);
   });
 
+  const imageRenderer = createLocalImageRenderService();
+  ipcMain.handle('app:preview-mermaid', (_event, code, dark) => imageRenderer.previewMermaid(code, dark));
   ipcMain.handle('app:get-version', () => app.getVersion());
   ipcMain.handle('app:set-icon', (event, name) => {
     if (event.senderFrame !== event.sender.mainFrame) return false;

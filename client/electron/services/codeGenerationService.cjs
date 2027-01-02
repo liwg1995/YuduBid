@@ -2,12 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { dialog } = require('electron');
 const { getCodeGenerationDir, getSoftwareCopyrightDir } = require('../utils/paths.cjs');
-const { readSourceFile } = require('./softwareCopyrightCodePipeline.cjs');
+const { analyzeProject, scanProject } = require('./softwareCopyrightSource.cjs');
 const { detectProjectTechnologies } = require('./softwareProjectTechnologyDetector.cjs');
-
-const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.scss', '.less', '.html', '.htm', '.xml', '.vue', '.svelte', '.astro', '.py', '.java', '.kt', '.kts', '.go', '.rs', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.swift', '.m', '.mm', '.php', '.rb', '.dart', '.lua', '.scala', '.sql', '.sh']);
-const SKIP_DIRS = new Set(['.git', '.hg', '.svn', '.idea', '.vscode', 'node_modules', 'dist', 'build', 'release', 'coverage', 'archive', '软件著作权申请资料']);
-const SKIP_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'tsconfig.tsbuildinfo']);
 const TARGET_LINES = 60 * 50;
 
 const initialState = {
@@ -44,92 +40,6 @@ function writeJson(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
 }
 
-function readText(filePath, limit) {
-  const { text } = readSourceFile(filePath);
-  return limit ? text.slice(0, limit) : text;
-}
-
-function rel(filePath, root) {
-  return path.relative(root, filePath).split(path.sep).join('/');
-}
-
-function isSkipped(filePath) {
-  const parts = filePath.split(path.sep);
-  if (parts.some((part) => SKIP_DIRS.has(part))) return true;
-  const name = path.basename(filePath);
-  if (SKIP_FILES.has(name)) return true;
-  if (name.endsWith('.map') || name.endsWith('.min.js') || name.endsWith('.min.css')) return true;
-  return false;
-}
-
-function walkFiles(root, results = []) {
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    const filePath = path.join(root, entry.name);
-    if (isSkipped(filePath)) continue;
-    if (entry.isDirectory()) {
-      walkFiles(filePath, results);
-    } else if (entry.isFile() && CODE_EXTS.has(path.extname(entry.name).toLowerCase())) {
-      const stat = fs.statSync(filePath);
-      if (stat.size > 0 && stat.size <= 900_000) {
-        results.push({ filePath, size: stat.size });
-      }
-    }
-  }
-  return results;
-}
-
-function classifyFile(relativePath) {
-  const r = relativePath.toLowerCase();
-  const name = path.basename(r);
-  if (['main.ts', 'main.tsx', 'main.js', 'main.jsx', 'app.tsx', 'app.vue', 'index.tsx', 'index.jsx'].includes(name)) return '入口';
-  if (r.includes('/router') || r.includes('/routes') || name.includes('router') || name.includes('route')) return '路由';
-  if (r.includes('/pages/') || r.includes('/views/') || r.includes('/screens/') || r.includes('/app/')) return '页面';
-  if (r.includes('/services/') || r.includes('/api/') || r.includes('/ipc/') || r.includes('/handlers/')) return '业务服务';
-  if (r.includes('/components/')) return '组件';
-  if (r.includes('/store') || r.includes('/stores') || r.includes('/redux')) return '状态数据';
-  if (r.includes('/utils/') || r.includes('/shared/') || r.includes('/hooks/')) return '通用能力';
-  if (['.css', '.scss', '.less'].includes(path.extname(r))) return '样式';
-  return '源码';
-}
-
-function categoryPriority(category) {
-  const index = ['入口', '路由', '页面', '业务服务', '状态数据', '组件', '通用能力', '源码', '样式'].indexOf(category);
-  return index >= 0 ? index : 99;
-}
-
-function analyzeProject(projectDir) {
-  const files = walkFiles(projectDir).map((item) => {
-    const relativePath = rel(item.filePath, projectDir);
-    const text = readText(item.filePath, 400_000);
-    const lineCount = text.split(/\r?\n/).length;
-    return {
-      path: relativePath,
-      extension: path.extname(item.filePath).toLowerCase(),
-      size: item.size,
-      line_count: lineCount,
-      category: classifyFile(relativePath),
-    };
-  });
-
-  files.sort((a, b) => categoryPriority(a.category) - categoryPriority(b.category) || b.line_count - a.line_count);
-  const technology = detectProjectTechnologies(projectDir, files);
-  const packageJson = technology.packageJson;
-  const lineCount = files.reduce((sum, item) => sum + item.line_count, 0);
-  const languages = Array.from(new Set(files.map((item) => item.extension.replace('.', '')).filter(Boolean))).slice(0, 8);
-
-  return {
-    projectRoot: projectDir,
-    projectName: path.basename(projectDir),
-    packageName: packageJson.name || '',
-    packageVersion: packageJson.version || '',
-    frameworks: technology.frameworks,
-    languages,
-    fileCount: files.length,
-    lineCount,
-    candidates: files,
-  };
-}
-
 function createDefaultSelectedPaths(analysis) {
   const selected = [];
   let lines = 0;
@@ -163,7 +73,8 @@ function orderSelectedPaths(analysis, selectedPaths, sortMode = 'smart') {
 function selectionSummary(analysis, selectedPaths) {
   const byPath = new Map((analysis?.candidates || []).map((item) => [item.path, item]));
   const selectedFiles = (selectedPaths || []).map((filePath) => byPath.get(filePath)).filter(Boolean);
-  const selectedLineCount = selectedFiles.reduce((sum, item) => sum + item.line_count + 2, 0);
+  // 与文件树一致，统计清洗前真实行数，不计入旧版文件分隔行。
+  const selectedLineCount = selectedFiles.reduce((sum, item) => sum + item.line_count, 0);
   return {
     selectedCount: selectedFiles.length,
     selectedLineCount,
@@ -192,7 +103,7 @@ function createCodeGenerationService({ app }) {
     const saved = readJson(statePath, null);
     let next = { ...initialState, ...(saved || {}) };
     const projectDir = next.project?.path || next.analysis?.projectRoot;
-    if (projectDir && fs.existsSync(projectDir) && next.analysis && !next.analysis.frameworks?.length) {
+    if (projectDir && fs.existsSync(projectDir) && next.analysis && !next.analysis.technologiesScanned && !next.analysis.frameworks?.length) {
       const technology = detectProjectTechnologies(projectDir, next.analysis.candidates || []);
       if (technology.frameworks.length) {
         next = {
@@ -226,15 +137,35 @@ function createCodeGenerationService({ app }) {
     return loadState();
   }
 
+  function workspaceRevision() {
+    const index = readJson(`${getSoftwareCopyrightDir(app)}-cases/index.json`, {});
+    return [index.activeCaseId, fs.existsSync(statePath) && fs.statSync(statePath).mtimeMs].join(':');
+  }
+
+  async function scan(projectDir, revision) {
+    const analysis = await scanProject(projectDir);
+    if (workspaceRevision() !== revision) throw new Error('项目已变更，请重新扫描');
+    return analysis;
+  }
+
   return {
     loadState,
+    // Reuse the current project's analysis instead of opening the picker and
+    // scanning again when the user chooses individual files in the workbench.
+    confirmProjectSelection(project, analysis, selection) {
+      const sortMode = ['smart', 'path', 'manual'].includes(selection.sortMode) ? selection.sortMode : 'smart';
+      const selectedPaths = orderSelectedPaths(analysis, selection.selectedPaths, sortMode);
+      if (!selectedPaths.length) throw new Error('请至少选择一个源码文件');
+      return saveState({ project, analysis, selectedPaths, sortMode, scannedAt: now(), confirmed: true, confirmedAt: now() });
+    },
     async selectProject() {
+      const revision = workspaceRevision();
       const result = await dialog.showOpenDialog({ properties: ['openDirectory'], title: '选择需要整理软著代码素材的项目目录' });
       if (result.canceled || !result.filePaths?.[0]) {
         return { success: false, message: '已取消选择', state: loadState() };
       }
       const projectDir = result.filePaths[0];
-      const analysis = analyzeProject(projectDir);
+      const analysis = await scan(projectDir, revision);
       const selectedPaths = createDefaultSelectedPaths(analysis);
       const state = saveState({
         project: { path: projectDir, name: path.basename(projectDir) },
@@ -254,13 +185,13 @@ function createCodeGenerationService({ app }) {
       const selectedPaths = orderSelectedPaths(current.analysis, requestedPaths, sortMode);
       return saveState({ selectedPaths, sortMode, confirmed: false, confirmedAt: '' });
     },
-    rescan() {
+    async rescan() {
       const current = loadState();
       const projectDir = current.project?.path;
       if (!projectDir || !fs.existsSync(projectDir)) {
         throw new Error('当前项目目录不可用，请重新选择项目');
       }
-      const analysis = analyzeProject(projectDir);
+      const analysis = await scan(projectDir, workspaceRevision());
       const preserved = normalizeSelectedPaths(analysis, current.selectedPaths);
       const selectedPaths = orderSelectedPaths(
         analysis,

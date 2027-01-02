@@ -6,10 +6,11 @@ interface ContentWordPreviewProps {
   title: string;
   content: string;
   projectName: string;
+  projectId?: string;
   documentProfile?: 'feasibility-report';
 }
 
-export default function ContentWordPreview({ sectionId, title, content, projectName, documentProfile }: ContentWordPreviewProps) {
+export default function ContentWordPreview({ sectionId, title, content, projectName, projectId, documentProfile }: ContentWordPreviewProps) {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -24,9 +25,10 @@ export default function ContentWordPreview({ sectionId, title, content, projectN
       const exportBridge = window.yibiao?.export;
       if (!exportBridge?.previewWord) throw new Error('Word 预览服务尚未就绪，请重启客户端后重试');
       return exportBridge.previewWord({
-      project_name: projectName,
-      documentProfile,
-      outline: [{ id: sectionId, title, description: '', content }],
+        project_name: projectName,
+        projectId,
+        documentProfile,
+        outline: [{ id: sectionId, title, description: '', content }],
       });
     }).then((previewHtml) => {
       if (active) setHtml(previewHtml);
@@ -34,7 +36,7 @@ export default function ContentWordPreview({ sectionId, title, content, projectN
       if (active) setError(reason instanceof Error ? reason.message : String(reason));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [sectionId, title, content, projectName, documentProfile, version]);
+  }, [sectionId, title, content, projectId, projectName, documentProfile, version]);
 
   return <WordPreviewViewport>
     {loading ? <div className="content-word-status" role="status">正在生成 Word 预览…</div> : null}

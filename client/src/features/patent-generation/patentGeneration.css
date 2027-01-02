@@ -1,1548 +1,286 @@
-.patent-demo .demo-hero-card {
-  flex: 0 0 auto;
-  min-height: 280px;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 430px);
-  gap: 22px;
-  padding: 26px 28px;
-  background:
-    radial-gradient(circle at 86% 16%, rgba(55, 216, 197, 0.18), transparent 34%),
-    radial-gradient(circle at 20% 0%, rgba(33, 116, 253, 0.12), transparent 30%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 252, 255, 0.94));
-}
-
-.patent-demo .demo-hero-copy {
-  justify-content: flex-start;
-}
-
-.patent-demo .demo-hero-copy h2 {
-  max-width: 720px;
-  margin: 10px 0 12px;
-  font-size: clamp(30px, 2.9vw, 42px);
-  line-height: 1.16;
-  letter-spacing: 0;
-  overflow-wrap: anywhere;
-}
-
-.patent-demo .demo-hero-copy p {
-  max-width: 660px;
-  font-size: 15px;
-  line-height: 1.75;
-}
-
-.patent-demo .demo-hero-actions {
-  margin-top: 14px;
-}
-
-.patent-hero-progress {
-  max-width: 680px;
-  margin-top: 10px;
-  margin-bottom: 0;
-}
-
-.patent-demo .demo-metric-stack {
-  gap: 10px;
-}
-
-.patent-demo .demo-metric-stack article {
-  min-width: 0;
-  padding: 14px 16px;
-  border-radius: 18px;
-}
-
-.patent-demo .demo-metric-stack span,
-.patent-demo .demo-metric-stack small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.patent-demo .demo-metric-stack strong {
-  font-size: 28px;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-
-.patent-hero-kicker-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.patent-case-summary {
-  display: grid;
-  max-width: 680px;
-  gap: 4px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  background: var(--yb-card-bg);
-  border: 1px solid rgba(33, 116, 253, 0.12);
-  border-radius: 18px;
-}
-
-.patent-case-summary span,
-.patent-case-summary small,
-.patent-case-form > label > span {
-  color: #536176;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.patent-field-label {
-  position: relative;
-  display: inline-flex;
-  width: fit-content;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.patent-field-label > :is(span,label) {
-  color: #536176;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.3;
-}
-
-.patent-case-heading {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-}
-
-.patent-case-title {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 6px;
-}
-
-.patent-case-title > span {
-  min-width: 0;
-}
-
-button.patent-field-hint {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  flex: 0 0 24px;
-  place-items: center;
-  padding: 0;
-  color: var(--yb-text-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 50%;
-}
-
-button.patent-field-hint:is(:hover, :focus-visible) {
-  color: var(--yb-primary);
-  background: color-mix(in srgb, var(--yb-primary) 12%, transparent);
-}
-
-button.patent-field-hint:focus-visible {
-  outline: 2px solid var(--yb-primary);
-  outline-offset: 1px;
-}
-
-.patent-field-tooltip {
-  position: fixed;
-  z-index: 120;
-  padding: 10px 12px;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.6;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-  background: #111827;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 10px;
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.3);
-  transform: translateY(-100%);
-}
-
-.patent-field-tooltip::after {
-  position: absolute;
-  bottom: -4px;
-  left: var(--patent-field-tooltip-arrow-left, 24px);
-  width: 8px;
-  height: 8px;
-  content: '';
-  background: #111827;
-  transform: translateX(-50%) rotate(45deg);
-}
-
-.patent-usage-help-trigger {
-  padding: 0;
-  color: var(--yb-primary);
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.4;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-
-.patent-workflow-help-trigger {
-  padding: 4px 10px;
-  color: var(--yb-primary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 900;
-  line-height: 1.4;
-  background: rgba(33, 116, 253, 0.08);
-  border: 1px solid rgba(33, 116, 253, 0.14);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.patent-workflow-help-trigger:hover {
-  color: var(--yb-primary-deep);
-  background: rgba(33, 116, 253, 0.13);
-  border-color: rgba(33, 116, 253, 0.22);
-}
-
-.patent-usage-help-trigger:hover {
-  color: var(--yb-primary-deep);
-}
-
-.patent-usage-help-card,
-.patent-workflow-help-card {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 121;
-  display: grid;
-  width: min(920px, calc(100vw - 42px));
-  max-height: min(780px, calc(100vh - 42px));
-  gap: 18px;
-  padding: 24px;
-  overflow: auto;
-  background:
-    radial-gradient(circle at 88% 12%, rgba(55, 216, 197, 0.14), transparent 28%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.99), rgba(248, 251, 255, 0.96));
-  border: 1px solid rgba(220, 223, 230, 0.92);
-  border-radius: 24px;
-  box-shadow: 0 30px 86px rgba(23, 32, 51, 0.28);
-  transform: translate(-50%, -50%);
-}
-
-.patent-workflow-help-card {
-  width: min(620px, calc(100vw - 42px));
-}
-
-.patent-usage-help-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.patent-usage-help-head h2 {
-  margin: 0 0 8px;
-  color: var(--yb-text);
-  font-size: 24px;
-  line-height: 1.25;
-  letter-spacing: 0;
-}
-
-.patent-usage-help-head p {
-  max-width: 680px;
-  margin: 0;
-  color: var(--yb-text-soft);
+/* 同一套导航、表单和浮层适用于经典和新版外观。 */
+.pt-workspace, .pt-projects, .pt-dialog, .pt-menu {
+  --pt-paper: var(--modern-panel, var(--yb-surface));
+  --pt-text: var(--modern-label, var(--yb-text));
+  --pt-muted: var(--modern-secondary, var(--yb-indicator-neutral));
+  --pt-line: var(--modern-divider, var(--yb-border-soft));
+  --pt-border: var(--modern-control-border, var(--yb-control-border));
+  --pt-input: var(--modern-control, var(--yb-control-bg));
+  --pt-link: var(--yb-indicator-accent);
+  --pt-hover: var(--modern-hover, var(--yb-control-bg));
+  --pt-mark: var(--modern-selected, color-mix(in srgb, var(--yb-primary) 11%, transparent));
+  --pt-good: var(--yb-indicator-success);
+  --pt-warning: var(--yb-indicator-warning);
+  --pt-danger: var(--yb-indicator-danger);
+  color: var(--pt-text);
   font-size: 14px;
-  line-height: 1.75;
-}
-
-.patent-usage-help-body {
-  display: grid;
-  gap: 18px;
-}
-
-.patent-usage-help-body section {
-  display: grid;
-  gap: 10px;
-}
-
-.patent-usage-help-body p,
-.patent-usage-help-body li {
-  margin: 0;
-  color: var(--modern-reading, var(--yb-text-soft));
-  font-size: 14px;
-  line-height: 1.8;
-}
-
-.patent-usage-flow {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-  padding: 14px;
-  background: var(--yb-card-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 18px;
-}
-
-.patent-usage-flow-item {
-  position: relative;
-  display: grid;
-  min-height: 82px;
-  align-content: center;
-  justify-items: center;
-  gap: 5px;
-  padding: 10px 6px;
-  text-align: center;
-  background: var(--yb-card-bg);
-  border: 1px solid rgba(33, 116, 253, 0.12);
-  border-radius: 14px;
-}
-
-.patent-usage-flow-item span {
-  display: inline-grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 900;
-  background: linear-gradient(135deg, var(--yb-primary), var(--yb-accent));
-  border-radius: 999px;
-}
-
-.patent-usage-flow-item strong {
-  color: var(--yb-text);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.patent-usage-flow-item i {
-  position: absolute;
-  top: 50%;
-  right: -11px;
-  z-index: 1;
-  color: var(--yb-primary);
-  font-style: normal;
-  font-weight: 900;
-  transform: translateY(-50%);
-}
-
-.patent-workflow-help-list {
-  max-height: min(520px, calc(100vh - 220px));
-  overflow: auto;
-}
-
-.patent-workflow-help-list article {
-  grid-template-columns: 46px minmax(0, 1fr);
-}
-
-.patent-usage-help-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.patent-usage-help-grid article {
-  display: grid;
-  gap: 8px;
-  padding: 14px;
-  background: var(--yb-card-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 16px;
-}
-
-.patent-usage-help-grid strong {
-  color: var(--yb-text);
-  font-size: 15px;
-  line-height: 1.45;
-}
-
-.patent-usage-checklist {
-  padding: 14px;
-  background: rgba(33, 116, 253, 0.06);
-  border: 1px solid rgba(33, 116, 253, 0.12);
-  border-radius: 18px;
-}
-
-.patent-usage-checklist ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding-left: 18px;
-}
-
-.patent-usage-help-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.patent-case-summary strong {
-  overflow: hidden;
-  color: var(--yb-text);
-  font-size: 15px;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.patent-case-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 12px;
-  overflow: visible;
-  container: patent-case / inline-size;
-}
-
-.patent-case-form > .yb-workspace-form-section {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-.patent-case-form > .yb-workspace-form-section > legend {
-  margin-bottom: 10px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--yb-border-soft);
-}
-
-.patent-case-form .yb-workspace-form-description {
-  margin-bottom: 8px;
-}
-
-.patent-case-form .yb-workspace-form-fields {
-  gap: 10px 12px;
-}
-
-@container patent-case (min-width: 500px) {
-  .patent-protection-section > .yb-workspace-form-fields {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
-
-  .patent-contact-section > .yb-workspace-form-fields {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.patent-case-form :is(label,.yb-workspace-form-field) {
-  display: grid;
-  min-width: 0;
-  gap: 7px;
-  overflow: visible;
-}
-
-.patent-case-form input,
-.patent-case-form select {
-  width: 100%;
-  min-width: 0;
-  height: 38px;
-  padding: 0 11px;
-  color: #172033;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  background: var(--yb-control-bg);
-  border: 1px solid rgba(27, 50, 92, 0.14);
-  border-radius: 10px;
-}
-
-.patent-case-panel {
-  overflow: visible;
-}
-
-.patent-demo :where(input, textarea)::placeholder {
-  color: var(--yb-text-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.patent-case-form input:focus,
-.patent-case-form select:focus {
-  border-color: rgba(33, 116, 253, 0.5);
-  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.1);
-  outline: none;
-}
-
-.patent-case-actions {
-  display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 4px;
-  padding-top: 2px;
-}
-
-.patent-case-actions-left,
-.patent-mining-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.patent-case-actions-left {
-  justify-content: flex-start;
-}
-
-.patent-mining-actions {
-  justify-content: flex-end;
-}
-
-.patent-case-actions button,
-.patent-mining-actions button {
-  min-height: 38px;
-  padding: 0 16px;
-  white-space: nowrap;
-}
-
-.patent-project-status {
-  display: grid;
-  overflow-wrap: anywhere;
-  grid-column: 1 / -1;
-  gap: 7px;
-  padding: 12px;
-  color: var(--modern-label, var(--yb-text-soft));
-  font-size: 13px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  background: var(--yb-card-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 14px;
-}
-
-.patent-project-status strong {
-  color: var(--yb-text);
-  font-size: 14px;
-}
-
-.patent-project-status em {
-  color: var(--yb-primary);
-  font-style: normal;
-  font-weight: 800;
-}
-
-.patent-project-status em.is-error {
-  color: var(--yb-button-danger-text, #dc2626);
-}
-
-.patent-select-point-action {
-  margin-top: 12px;
-}
-
-.patent-selected-point-panel {
-  overflow: auto;
-}
-
-.patent-selected-point-status {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  min-width: 66px;
-  white-space: nowrap;
-  word-break: keep-all;
-}
-
-.patent-selected-point {
-  display: grid;
-  gap: 12px;
-}
-
-.patent-selected-point article {
-  display: grid;
-  gap: 7px;
-  padding: 14px;
-  background: var(--yb-control-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 16px;
-}
-
-.patent-selected-point article.is-warning {
-  background: var(--yb-control-bg);
-  border-color: rgba(217, 119, 6, 0.18);
-}
-
-.patent-selected-point article.is-warning span {
-  color: var(--day-warning, #b45309);
-}
-
-.patent-selected-point article.is-confirmed {
-  background: rgba(34, 197, 94, 0.06);
-  border-color: rgba(34, 197, 94, 0.2);
-}
-
-.patent-selected-point article.is-confirmed > span { color: var(--day-success, #15803d); }
-.patent-confirmed-facts { display: grid; gap: 9px; }
-.patent-confirmed-facts p { display: grid; gap: 3px; }
-.patent-confirmed-facts strong { color: var(--yb-text); font-size: 12px; }
-
-.patent-selected-point span {
-  color: var(--yb-primary);
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.patent-selected-point p,
-.patent-empty-tip {
-  margin: 0;
-  line-height: 1.75;
-}
-
-.patent-selected-point p { color: var(--modern-reading, var(--yb-text-soft)); }
-.patent-empty-tip { color: var(--yb-text-soft); }
-
-.patent-draft-panel {
-  display: flex;
-  min-height: 460px;
-  flex-direction: column;
-  grid-column: 1 / -1;
-}
-
-.patent-draft-panel .markdown-editor {
-  flex: 1;
-  min-height: 0;
-}
-
-.patent-draft-panel .markdown-editor-textarea {
-  min-height: 320px;
-}
-
-.patent-draft-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.patent-draft-preview {
-  flex: 1;
-  min-height: 320px;
-  overflow: auto;
-  padding: 18px;
-  background: var(--yb-card-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 16px;
-}
-
-.patent-export-message {
-  margin: -4px 0 14px;
-  color: var(--yb-primary);
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1.6;
-}
-
-.patent-optional-prior-art-note { display: flex; align-items: center; gap: 8px; margin: -4px 0 14px; padding: 9px 11px; color: var(--yb-text-soft); font-size: 11px; line-height: 1.55; background: rgba(59, 130, 246, 0.06); border: 1px solid rgba(59, 130, 246, 0.16); border-radius: 10px; }
-.patent-optional-prior-art-note strong { flex: 0 0 auto; color: var(--yb-primary); font-size: 11px; }
-
-.patent-task-progress {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
-  gap: 9px;
-  margin: -2px 0 14px;
-  padding: 12px 14px;
-  background: linear-gradient(135deg, rgba(33, 116, 253, 0.08), rgba(55, 216, 197, 0.1));
-  border: 1px solid rgba(33, 116, 253, 0.14);
-  border-radius: 14px;
-}
-
-.patent-export-location {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 9px;
-  border-top: 1px solid rgba(33, 116, 253, 0.13);
-}
-
-.patent-export-location span {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--modern-label, var(--yb-text-soft));
-  font-size: 12px;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.patent-export-location button {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 6px 12px;
-  font-size: 12px;
-}
-
-.patent-task-progress.is-error {
-  background: linear-gradient(135deg, rgba(220, 38, 38, 0.08), rgba(251, 113, 133, 0.1));
-  border-color: rgba(220, 38, 38, 0.18);
-}
-
-.patent-task-progress p {
-  margin: 0;
-  color: var(--yb-text-soft);
-  font-size: 12px;
-  font-weight: 700;
   line-height: 1.55;
 }
-
-.patent-task-controls {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 2px;
+:is(.pt-workspace, .pt-projects, .pt-dialog, .pt-menu) :is(button, input, select, textarea) { font-family: inherit; }
+:is(.pt-workspace, .pt-projects, .pt-dialog, .pt-menu) button { cursor: pointer; }
+:is(.pt-workspace, .pt-projects, .pt-dialog, .pt-menu) button:disabled { cursor: not-allowed; opacity: .54; }
+:is(.pt-workspace, .pt-projects, .pt-dialog, .pt-menu) :is(button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--yb-primary); outline-offset: -2px;
 }
+:is(.pt-workspace, .pt-projects, .pt-dialog) small { color: var(--pt-muted); font-size: 13px; line-height: 1.55; font-weight: 400; }
+:is(.pt-workspace, .pt-dialog, .pt-menu, .pt-projects) .pt-success { color: var(--pt-good); }
+:is(.pt-workspace, .pt-dialog) .pt-warn { color: var(--pt-warning); }
+:is(.pt-workspace, .pt-dialog, .pt-menu) .pt-danger { color: var(--pt-danger); }
+.pt-error { color: var(--pt-danger); overflow-wrap: anywhere; }
 
-.patent-task-controls button {
-  min-height: 32px;
-  padding: 0 13px;
-  color: var(--yb-text-soft);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-  background: var(--yb-surface, #fff);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 9px;
-  cursor: pointer;
+.pt-projects, .pt-workspace, .pt-body, .pt-doc, .pt-stack, .pt-form, .pt-field, .pt-detail, .pt-candidate-index {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
 }
-
-.patent-task-controls button:where(:enabled) { color: var(--modern-label, var(--yb-text-soft)); }
-.patent-task-controls button:hover:not(:disabled) { border-color: currentColor; }
-.patent-task-controls button:active:not(:disabled) { transform: translateY(1px); }
-.patent-task-controls button:disabled { cursor: wait; opacity: 0.62; }
-.patent-task-controls button.is-primary { color: #fff; background: var(--yb-button-primary-bg, var(--yb-primary-deep)); border-color: transparent; }
-.patent-task-controls button.is-primary:hover:not(:disabled) { background: var(--yb-button-primary-hover-bg, var(--yb-primary-deep)); }
-.patent-task-controls button.is-danger { color: var(--day-danger, #b42318); background: rgba(220, 38, 38, 0.06); border-color: rgba(220, 38, 38, 0.2); }
-
-.patent-export-warnings {
-  display: grid;
-  gap: 4px;
+.pt-workspace, .pt-projects { width: 100%; height: 100%; container: patent / inline-size; gap: 12px; overflow: hidden; }
+.pt-projects { gap: 16px; }
+.pt-projects .modern-patent-table, .pt-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.pt-row, .pt-actions, .pt-head, .pt-doc-bar, .pt-progress, .pt-notice, .pt-source, .pt-route {
+  display: flex; flex: none; align-items: center; gap: 8px; min-width: 0;
 }
-
-.patent-export-warnings p {
-  color: var(--day-warning, #8a5a00);
+.pt-wrap, .pt-actions, .pt-doc-bar, .pt-progress { flex-wrap: wrap; }
+.pt-end { justify-content: flex-end; }
+.pt-push { min-width: 0; }
+:is(.pt-workspace, .pt-dialog) .pt-push { margin-right: auto; }
+.pt-right { margin-left: auto; }
+.pt-ellipsis { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-stack, .pt-form { gap: 16px; }
+.pt-stack, .pt-form, .pt-field { flex-shrink: 0; }
+.pt-workspace :where(h1,h2,p,dl,dd), .pt-dialog :where(p,dl,dd) { margin: 0; }
+.pt-workspace :is(h1,h2) { font-size: 17px; line-height: 1.5; font-weight: 640; color: var(--pt-text); }
+.pt-workspace :is(h1,h2,p,strong,dd), .pt-dialog :is(p,strong,dd,h2) { overflow-wrap: anywhere; }
+.pt-workspace svg, .pt-projects svg, .pt-dialog svg { flex-shrink: 0; }
+:is(.pt-workspace,.pt-dialog,.pt-projects) :is(.primary-action,.secondary-action,.pt-btn,.pt-link,.pt-danger-action), .pt-file-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
 }
-
-.patent-prior-art-panel,
-.patent-prior-art-result-panel {
-  display: flex;
-  min-height: 320px;
-  flex-direction: column;
-  grid-column: span 3;
+:is(.pt-workspace,.pt-dialog,.pt-projects) :is(.pt-btn,.pt-link), .pt-menu button, .pt-file-link, .pt-steps button {
+  min-height: 32px; border: 0; background: transparent; color: var(--pt-text); padding: 5px 10px; line-height: 1.5;
+  border-radius: var(--yb-radius-control, 7px); font-size: 14px; font-weight: 540; box-shadow: none;
 }
-
-.patent-prior-art-source {
-  flex: 1;
-  min-height: 220px;
-  padding: 14px;
-  color: var(--yb-text);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.7;
-  resize: vertical;
-  background: var(--yb-card-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 16px;
+:is(.pt-workspace,.pt-dialog) .pt-btn.pt-icon { width: 32px; padding: 0; }
+:is(.pt-workspace,.pt-dialog) .pt-link { color: var(--pt-link); padding-inline: 6px; }
+:is(.pt-workspace,.pt-dialog) :is(.pt-btn,.pt-link):is(:hover,[data-state="open"]):not(:disabled),
+.pt-menu button:is(:hover,:focus-visible):not(:disabled), .pt-file-link:hover {
+  background: var(--pt-hover); color: var(--pt-link);
 }
+.pt-menu { z-index: 114; display: grid; gap: 2px; min-width: 150px; max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto; padding: 5px; border: 1px solid var(--pt-line); border-radius: 10px; background: var(--pt-paper);
+  box-shadow: 0 10px 32px rgba(29,32,60,.14); }
+.pt-menu button { text-align: left; }
+.pt-menu .pt-danger { border-top: 1px solid var(--pt-line); }
+.pt-dialog .pt-danger-action { border: 1px solid var(--pt-danger); border-radius: 7px; min-height: 34px; color: var(--pt-danger); padding: 5px 14px; background: transparent; }
+.pt-dialog .pt-danger-action:hover { background: color-mix(in srgb, var(--pt-danger) 9%, transparent); }
 
-.patent-prior-art-source:focus {
-  border-color: rgba(33, 116, 253, 0.5);
-  box-shadow: 0 0 0 3px rgba(33, 116, 253, 0.1);
-  outline: none;
+/* 工作区和步骤。主流程与选做工具共用一行。 */
+.pt-head { min-height: 34px; }
+.pt-head h1 { border-left: 1px solid var(--pt-border); padding-left: 16px; }
+.pt-workspace .pt-back { color: var(--pt-muted); padding-left: 4px; }
+.pt-paper { background: var(--pt-paper); border: 1px solid var(--pt-line); border-radius: var(--yb-radius-lg, 12px); }
+.pt-body, .pt-doc { flex: 1; overflow: hidden; }
+.pt-steps { display: flex; align-items: stretch; gap: clamp(10px, 1.6cqw, 22px); padding: 0 22px; border-bottom: 1px solid var(--pt-line); flex: none; }
+.pt-steps button { display: flex; align-items: center; gap: 8px; position: relative; min-height: 54px; padding-inline: 10px;
+  border-radius: 0; font-weight: 600; color: var(--pt-muted); white-space: nowrap; }
+.pt-steps button:nth-child(-n+2) { font-size: 15px; color: var(--pt-text); }
+.pt-steps small { align-self: center; }
+.pt-steps button:hover, .pt-steps button[aria-current] { color: var(--pt-link); }
+.pt-steps button[aria-current]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--yb-indicator-active-bg); border-radius: 3px; }
+.pt-notice, .pt-progress { padding: 9px 20px; border-bottom: 1px solid var(--pt-line); color: var(--pt-text);
+  background: var(--pt-input); max-height: 30%; overflow-y: auto; overflow-wrap: anywhere; }
+.pt-notice.is-error { color: var(--pt-danger); }
+.pt-progress .pt-push { min-width: min(100%, 200px); flex: 1; }
+.pt-progress small { display: block; margin-top: 4px; }
+.pt-center { flex: 1; display: flex; min-height: 0; min-width: 0; padding: clamp(20px, 4cqw, 48px); overflow: auto; overscroll-behavior: contain; }
+.pt-start, .pt-compose { display: flex; flex-direction: column; flex: none; gap: 18px; margin: auto; min-width: 0; width: min(100%, 510px); }
+.pt-start { align-items: center; text-align: center; width: min(100%, 570px); gap: 16px; }
+.pt-compose { width: min(100%, 740px); }
+.pt-start h2, .pt-compose h2 { font-size: clamp(21px, 2.15cqw, 26px); font-weight: 650; }
+.pt-route { text-align: center; justify-content: center; }
+.pt-start > p, .pt-compose > p, .pt-route { margin: -6px 0 2px; color: var(--pt-muted); line-height: 1.8; font-size: 15px; }
+.pt-route { column-gap: 14px; }
+.pt-start > p { max-width: 32em; text-wrap: balance; }
+.pt-start :is(.primary-action,.secondary-action), .pt-compose .primary-action { min-height: 38px; padding-inline: 18px; }
+.pt-start .primary-action:has(svg:first-child) { margin-top: 5px; }
+.pt-mark { width: 78px; height: 76px; position: relative; margin: 0 auto 4px; isolation: isolate; color: var(--yb-primary); }
+.pt-mark::before, .pt-mark::after { position: absolute; content: ""; inset: 9px 24px 1px 4px; border-radius: 8px;
+  background: color-mix(in srgb, currentColor 25%, var(--pt-paper)); transform: rotate(-14deg); z-index: -1; }
+.pt-mark::after { inset: 1px 12px 7px 13px; transform: rotate(7deg); border: 1px solid color-mix(in srgb, currentColor 28%, var(--pt-paper));
+  background: linear-gradient(145deg, var(--pt-paper), color-mix(in srgb, currentColor 13%, var(--pt-paper)));
+  box-shadow: 0 6px 14px color-mix(in srgb, currentColor 12%, transparent); }
+.pt-mark > svg { position: absolute; inset: 15px auto auto 21px; width: 36px; height: 36px; transform: rotate(7deg); }
+.pt-mark > span { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 34px; height: 34px;
+  border: 2px solid var(--pt-paper); border-radius: 50%; color: var(--yb-primary-contrast, white); background: var(--yb-primary); }
+.pt-mark span svg { width: 22px; height: 22px; }
+.pt-source, .pt-selected { border: 1px solid var(--pt-line); border-radius: 10px; padding: 14px 18px; gap: 14px;
+  text-align: left; width: 100%; background: var(--pt-input); }
+.pt-source > svg { color: var(--pt-link); width: 28px; height: 28px; }
+.pt-source strong, .pt-selected strong { font-size: 16px; }
+.pt-source small, .pt-selected strong, .pt-selected small { display: block; }
+.pt-selected strong { margin-bottom: 6px; }
+.pt-selected small { line-height: 1.75; }
+.pt-summary { width: 100%; text-align: left; }
+.pt-summary > div { padding-block: 4px; border-bottom: 1px solid var(--pt-line); }
+.pt-summary > div > svg { color: var(--pt-muted); }
+
+/* 只把当前候选的内容放在阅读区。 */
+.pt-candidates { flex: 1; display: grid; min-width: 0; min-height: 0; grid-template-columns: clamp(280px, 31%, 390px) minmax(0, 1fr); grid-template-rows: minmax(0,1fr); }
+.pt-candidate-index { padding: 14px 14px 8px; gap: 12px; border-right: 1px solid var(--pt-line); }
+.pt-candidate-index h2 { margin-left: 6px; font-size: 15px; }
+.pt-candidate-index h2 .yb-indicator { margin-left: 2px; }
+.pt-candidate-select { display: none; }
+.pt-candidate-list { flex: 1; display: flex; flex-direction: column; min-height: 0; gap: 5px; overflow: auto; }
+.pt-candidate-list button { flex: none; display: grid; gap: 8px; border: 1px solid transparent; background: transparent; padding: 14px; border-radius: 9px;
+  font-size: 14px; line-height: 1.6; text-align: left; color: var(--pt-text); overflow-wrap: anywhere; }
+.pt-candidate-list button:hover { background: var(--pt-hover); }
+.pt-candidate-list button[aria-pressed="true"] { border-color: color-mix(in srgb,var(--yb-primary) 37%,var(--pt-paper)); background: var(--pt-mark); color: var(--pt-link); }
+.pt-candidate-list button strong { font-weight: 600; }
+.pt-candidate-list small { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.pt-candidate-list .yb-indicator svg { width: 13px; height: 13px; }
+.pt-file-link { padding-block: 9px; border-top: 1px solid var(--pt-line); color: var(--pt-muted); }
+.pt-file-link :last-child { margin-left: auto; }
+.pt-detail { --pt-inset: clamp(20px, 3.2cqw, 48px); }
+.pt-detail .pt-scroll { padding: 28px var(--pt-inset); }
+.pt-detail h2 { font-size: clamp(18px, 1.7cqw, 23px); margin-bottom: 24px; }
+.pt-definition { display: grid; gap: 18px; line-height: 1.85; }
+.pt-definition dt { color: var(--pt-text); font-size: 14px; font-weight: 630; }
+.pt-definition dd { color: var(--pt-muted); font-size: 15px; white-space: pre-wrap; }
+.pt-detail .pt-definition { margin: 0 0 24px; }
+.pt-detail .pt-definition dd { margin-top: 4px; }
+.pt-extra { border-top: 1px solid var(--pt-line); min-width: 0; }
+.pt-extra > summary { cursor: pointer; padding: 13px 3px; color: var(--pt-text); font-size: 14px; font-weight: 550; }
+.pt-extra > summary::marker { color: var(--pt-muted); font-size: 11px; }
+.pt-extra > summary:hover { color: var(--pt-link); }
+.pt-extra > summary span { margin-left: 10px; }
+.pt-extra > summary span:not(.yb-indicator, .yb-figure) { font-size: 13px; color: var(--pt-muted); font-weight: 400; }
+.pt-extra[open] { padding-bottom: 14px; }
+.pt-extra p { white-space: pre-wrap; }
+.pt-check summary, .pt-check summary span, .pt-workspace .pt-btn.pt-warn { color: var(--pt-warning); }
+.pt-excerpt, .pt-suggestion { margin-bottom: 9px; padding: 14px 18px; border-radius: 8px; background: var(--pt-input); line-height: 1.8; }
+.pt-excerpt p, .pt-suggestion p { margin: 6px 0; white-space: pre-wrap; }
+.pt-scores { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr)); gap: 10px 18px; list-style: none; padding: 0; }
+.pt-scores li { display: flex; align-items: center; justify-content: space-between; }
+.pt-scores strong { color: var(--pt-link); font-variant-numeric: tabular-nums; }
+.pt-actions { padding: 13px var(--pt-inset); border-top: 1px solid var(--pt-line); }
+.pt-actions .primary-action { min-height: 36px; }
+
+/* 文档与写作区 */
+.pt-doc-bar { min-height: 56px; border-bottom: 1px solid var(--pt-line); padding: 10px 20px; }
+.pt-doc-bar strong { font-size: 16px; flex-shrink: 0; max-width: 100%; }
+.pt-doc-body { padding: 24px clamp(18px,4cqw,48px) 52px; }
+.pt-doc > .markdown-editor { display: flex; flex: 1; min-height: 0; flex-direction: column; border: 0; border-radius: 0; overflow: hidden; }
+.pt-doc .markdown-editor .markdown-editor-toolbar { flex: none; }
+.pt-doc .markdown-editor .markdown-editor-textarea { flex: 1; width: 100%; min-height: 0; resize: none; padding: 22px clamp(16px, 5cqw, 80px); line-height: 1.85; font-size: 15px; overflow: auto; }
+.pt-reading { margin-inline: auto; max-width: 790px; font-size: 16px; line-height: 1.92; color: var(--pt-text); overflow-wrap: anywhere; }
+.pt-reading :is(h1,h2,h3,h4,h5,h6) { margin: 1.25em 0 .55em; line-height: 1.55; color: var(--pt-text); font-weight: 650; }
+.pt-reading h1 { font-size: 24px; text-align: center; margin-top: 6px; }
+.pt-reading h2 { font-size: 20px; }
+.pt-reading h3 { font-size: 18px; }
+.pt-reading :is(h4,h5,h6) { font-size: 16px; }
+.pt-reading p { margin: .8em 0; }
+.pt-reading img { display: block; margin: 14px auto; max-width: 100%; height: auto; }
+.pt-reading :is(ul,ol) { padding-left: 1.6em; }
+.pt-reading blockquote { margin: 15px 0; padding: 5px 18px; background: var(--pt-input); border-left: 3px solid var(--yb-primary); color: var(--pt-muted); }
+.pt-reading table { width: 100%; margin-block: 16px; border-collapse: collapse; font-size: 14px; }
+.pt-reading :is(th,td) { padding: 8px 12px; border: 1px solid var(--pt-border); text-align: left; white-space: normal; }
+.pt-reading th { background: var(--pt-input); }
+.pt-reading pre { white-space: pre-wrap; background: var(--pt-input); padding: 12px; }
+.pt-reading hr { border: 0; border-top: 1px solid var(--pt-line); margin-block: 20px; }
+.pt-compose > .yb-workspace-view-control { align-self: flex-start; }
+.pt-input-box { border: 1px solid var(--pt-border); border-radius: 12px; background: var(--pt-paper); padding: 10px 14px; }
+.pt-input-box textarea { display: block; padding: 6px 4px 14px; width: 100%; min-height: 150px; height: clamp(150px, 22vh, 265px); resize: vertical;
+  color: var(--pt-text); background: transparent; border: 0; outline: none; font-size: 16px; line-height: 1.8; }
+.pt-input-box textarea:focus { outline: none; box-shadow: none; }
+.pt-input-box > .pt-row { margin-top: 4px; padding: 9px 0 0; border-top: 1px solid var(--pt-line); }
+.pt-input-box .pt-btn { padding-inline: 6px; color: var(--pt-muted); }
+.pt-input-box > .pt-row > small { max-width: 78%; }
+
+/* 同一套字段应用于首个项目、对话框和工具。 */
+.app-dialog-card.pt-dialog { width: min(540px, calc(100vw - 40px)); overflow-wrap: anywhere; color: var(--pt-text); background: var(--pt-paper); }
+.app-dialog-card:is(.pt-case,.pt-facts,.pt-files,.pt-versions) { width: min(660px, calc(100vw - 40px)); }
+.pt-dialog > * { min-width: 0; }
+.pt-dialog > .pt-scroll { flex: 0 1 auto; }
+.pt-field { gap: 7px; font-weight: 550; color: var(--pt-text); }
+.pt-field input, .pt-field select, .pt-field textarea, .pt-fields input {
+  display: block; width: 100%; min-width: 0; border: 1px solid var(--pt-border); border-radius: 8px; color: var(--pt-text);
+  background: var(--pt-input); font-weight: 400; font-size: 14px; line-height: 1.6; padding: 9px 12px; min-height: 40px;
 }
-
-.patent-prior-art-result-panel .markdown-editor {
-  flex: 1;
-  min-height: 0;
+.pt-field textarea { resize: vertical; min-height: 100px; }
+.pt-input-box:focus-within, .pt-field :is(input,textarea,select):focus {
+  outline: none; border-color: var(--yb-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--yb-primary) 10%, transparent);
 }
-
-.patent-prior-art-result-panel .markdown-editor-textarea {
-  min-height: 240px;
+:is(.pt-input-box,.pt-field) ::placeholder { color: var(--pt-muted); opacity: 1; }
+.pt-fields { display: grid; gap: 12px; grid-template-columns: 1.35fr 1fr; }
+.pt-case .pt-form {
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 4px; margin-block: -4px; gap: 12px;
 }
-
-.patent-revision-panel,
-.patent-revision-log-panel {
-  display: flex;
-  min-height: 300px;
-  flex-direction: column;
-  grid-column: span 3;
+.pt-case .pt-form .pt-extra { flex-shrink: 0; }
+@media (max-height: 700px) {
+  .app-dialog-card.pt-case { gap: 10px; padding-block: 16px; }
+  .pt-case .pt-form { gap: 9px; }
+  .pt-case .pt-field { gap: 4px; }
 }
-
-.patent-revision-controls {
-  display: grid;
-  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
-  gap: 12px;
-  margin-bottom: 12px;
+.pt-case .pt-contact .pt-fields { grid-template-columns: .8fr 1fr 1.45fr; }
+.pt-case .pt-extra[open] { padding-bottom: 0; }
+.pt-case .pt-extra summary { padding-block: 10px; }
+.app-dialog-card.pt-case { max-height: min(780px, calc(100dvh - 40px)); }
+@media (max-width: 630px) {
+  .pt-case .pt-contact .pt-fields { grid-template-columns: 1fr 1fr; }
+  .pt-contact .pt-field:last-child { grid-column: 1 / -1; }
 }
+.pt-form .pt-extra:not([open]) { margin-bottom: -8px; }
+.pt-form .pt-extra > summary { font-weight: 500; }
+.pt-checks { display: grid; border: 0; padding: 0; margin: 0; min-width: 0; }
+.pt-checks legend { font-size: 14px; color: var(--pt-text); padding: 0; margin-bottom: 8px; font-weight: 550; }
+.pt-checks .pt-row { column-gap: 18px; }
+.pt-checks label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.pt-checks input { margin: 0; width: 16px; height: 16px; accent-color: var(--yb-primary); }
+.pt-suggestion { margin: 0; }
+.pt-list { margin: 0; padding-left: 1.5em; line-height: 1.95; }
+.pt-files-list > div { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--pt-line); padding: 8px; }
+.pt-files-list small { flex: none; }
+.pt-versions-list button { display: grid; width: 100%; gap: 5px; padding: 13px 10px; background: transparent;
+  text-align: left; color: var(--pt-text); border: 0; border-bottom: 1px solid var(--pt-line); font-size: 14px; line-height: 1.7; }
+.pt-versions-list button:hover { background: var(--pt-hover); }
+.pt-dialog.pt-version-preview { width: min(900px,calc(100vw - 56px)); height: min(840px, calc(100vh - 56px)); max-height: calc(100vh - 56px); }
+.pt-version-preview > .pt-scroll { flex: 1; padding-inline: 12px; }
+.patent-agent-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.patent-agent-panel p { font-size: 14px; line-height: 1.7; margin-top: 6px; color: var(--yb-text-soft); }
 
-.patent-revision-controls label {
-  display: grid;
-  gap: 7px;
+@container patent (max-width: 850px) {
+  .pt-steps { gap: 6px; padding-inline: 12px; }
+  .pt-candidates { grid-template-columns: 240px minmax(0, 1fr); }
+  .pt-candidate-index { padding-inline: 8px; }
+  .pt-candidate-list button { padding: 10px; }
+  .pt-detail .pt-scroll { padding: 18px; }
+  .pt-actions, .pt-doc-bar { padding-inline: 12px; gap: 6px; }
+  .pt-progress { padding-inline: 14px; }
+  .pt-doc-bar strong { font-size: 15px; }
 }
-
-.patent-revision-controls span {
-  color: var(--yb-text-soft);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.patent-revision-controls input,
-.patent-revision-controls select {
-  width: 100%;
-  height: 38px;
-  padding: 0 11px;
-  color: var(--yb-text);
-  font: inherit;
-  font-weight: 600;
-  background: var(--yb-control-bg);
-  border: 1px solid rgba(27, 50, 92, 0.14);
-  border-radius: 10px;
-}
-
-.patent-revision-log-list {
-  display: grid;
-  gap: 12px;
-  overflow: auto;
-}
-
-.patent-revision-log-list article {
-  display: grid;
-  overflow-wrap: anywhere;
-  gap: 8px;
-  padding: 14px;
-  background: var(--yb-card-bg);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 16px;
-}
-
-.patent-revision-log-list article > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.patent-revision-log-list strong {
-  color: var(--yb-text);
-}
-
-.patent-revision-log-list span,
-.patent-revision-log-list p {
-  margin: 0;
-  line-height: 1.65;
-}
-
-.patent-revision-log-list span { color: var(--yb-text-soft); }
-.patent-revision-log-list p { color: var(--modern-reading, var(--yb-text-soft)); }
-
-.patent-reset-confirm-card {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 100;
-  display: grid;
-  width: min(460px, calc(100vw - 32px));
-  gap: 16px;
-  padding: 24px;
-  background: var(--yb-card-bg);
-  border: 1px solid rgba(220, 223, 230, 0.9);
-  border-radius: 22px;
-  box-shadow: 0 24px 72px rgba(15, 23, 42, 0.2);
-  transform: translate(-50%, -50%);
-}
-
-.patent-reset-confirm-card h2 {
-  margin: 0;
-  color: var(--yb-text);
-  font-size: 20px;
-  line-height: 1.3;
-}
-
-.patent-reset-confirm-card p {
-  margin: 0;
-  color: var(--modern-reading, var(--yb-text-soft));
-  line-height: 1.75;
-}
-
-.patent-reset-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.patent-demo.demo-coming-page {
-  display: flex;
-  flex-direction: column;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding-bottom: 136px;
-  scrollbar-gutter: stable;
-}
-
-.patent-demo .demo-content-grid {
-  overflow: visible;
-}
-
-.patent-demo .patent-content-grid {
-  display: grid;
-  flex: 0 0 auto;
-  align-items: stretch;
-  gap: 16px;
-  grid-auto-flow: row;
-}
-
-.patent-demo .patent-content-grid > * {
-  min-width: 0;
-  height: 100%;
-}
-
-.patent-demo .demo-panel,
-.patent-demo .demo-preview-card {
-  padding: 20px;
-  border-radius: 22px;
-}
-
-.patent-demo .demo-panel-head {
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.patent-demo .demo-panel-head h3,
-.patent-demo .demo-preview-card h3 {
-  margin-top: 6px;
-  font-size: 20px;
-  line-height: 1.32;
-  letter-spacing: 0;
-  overflow-wrap: anywhere;
-}
-
-.patent-content-grid.is-mining {
-  grid-template-columns: minmax(520px, 1.25fr) minmax(340px, 0.75fr);
-  align-items: start;
-}
-
-.patent-content-grid.is-mining > * {
-  height: auto;
-}
-
-.patent-content-grid.is-disclosure,
-.patent-content-grid.is-prior-art,
-.patent-content-grid.is-revision {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
-.patent-content-grid.is-disclosure .patent-draft-panel {
-  grid-column: 1 / -1;
-}
-
-.patent-content-grid.is-disclosure .patent-output-card,
-.patent-content-grid.is-disclosure .patent-selected-point-panel,
-.patent-content-grid.is-disclosure .patent-result-panel {
-  grid-column: span 2;
-}
-
-.patent-content-grid.is-prior-art .patent-result-panel,
-.patent-content-grid.is-prior-art .patent-output-card,
-.patent-content-grid.is-revision .patent-result-panel,
-.patent-content-grid.is-revision .patent-output-card {
-  grid-column: span 3;
-}
-
-.patent-content-grid.is-prior-art .patent-prior-art-panel,
-.patent-content-grid.is-prior-art .patent-prior-art-result-panel,
-.patent-content-grid.is-revision .patent-revision-panel,
-.patent-content-grid.is-revision .patent-revision-log-panel {
-  grid-column: span 3;
-}
-
-.patent-content-grid.is-mining .demo-table-list {
-  max-height: 540px;
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.patent-content-grid.is-mining .patent-output-card {
-  grid-column: 1 / -1;
-}
-
-.patent-result-panel,
-.patent-output-card,
-.patent-selected-point-panel {
-  display: flex;
-  flex-direction: column;
-}
-
-.patent-result-panel .demo-table-list,
-.patent-selected-point,
-.patent-output-card .demo-document-preview {
-  min-height: 0;
-}
-
-.patent-content-grid:not(.is-mining) .patent-result-panel .demo-table-list,
-.patent-content-grid:not(.is-mining) .patent-selected-point,
-.patent-content-grid:not(.is-mining) .patent-output-card .demo-document-preview {
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.patent-content-grid:not(.is-mining) .patent-result-panel .demo-table-list,
-.patent-content-grid:not(.is-mining) .patent-selected-point {
-  max-height: 236px;
-}
-
-.patent-content-grid:not(.is-mining) .patent-output-card .demo-document-preview {
-  max-height: 180px;
-}
-
-.patent-content-grid.is-disclosure .patent-output-card,
-.patent-content-grid.is-disclosure .patent-selected-point-panel,
-.patent-content-grid.is-disclosure .patent-result-panel,
-.patent-content-grid.is-prior-art .patent-result-panel,
-.patent-content-grid.is-prior-art .patent-output-card,
-.patent-content-grid.is-revision .patent-result-panel,
-.patent-content-grid.is-revision .patent-output-card {
-  min-height: 360px;
-}
-
-.patent-content-grid.is-disclosure .patent-selected-point-panel,
-.patent-content-grid.is-disclosure .patent-result-panel,
-.patent-content-grid.is-prior-art .patent-result-panel,
-.patent-content-grid.is-revision .patent-result-panel {
-  overflow: hidden;
-}
-
-.patent-demo .demo-step-list article {
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 12px;
-  padding: 14px;
-}
-
-.patent-demo .demo-step-list article > span {
-  width: 40px;
-  height: 40px;
-  border-radius: 14px;
-}
-
-.patent-demo .demo-table-list article {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 9px;
-  padding: 14px;
-}
-
-.patent-result-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 10px;
-}
-
-.patent-result-details {
-  display: grid;
-  overflow-wrap: anywhere;
-  gap: 9px;
-  padding-top: 10px;
-  border-top: 1px solid var(--yb-border-soft);
-}
-
-.patent-result-details > p {
-  margin: 0;
-  color: var(--modern-reading, var(--yb-text-soft));
-  line-height: 1.75;
-}
-
-.patent-result-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.patent-result-toggle {
-  min-height: 34px;
-  padding: 0;
-  color: var(--yb-primary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-
-.patent-result-toggle:hover { text-decoration: underline; }
-.patent-result-toggle:focus-visible { outline: 2px solid rgba(33, 116, 253, 0.45); outline-offset: 3px; }
-.patent-result-actions .patent-select-point-action { min-height: 32px; margin-top: 0; padding: 0 11px; font-size: 12px; font-weight: 800; line-height: 1; border-radius: 9px; box-shadow: none; }
-.patent-result-actions .patent-select-point-action:hover:not(:disabled) { transform: none; }
-.patent-result-actions .patent-select-point-action:disabled { color: var(--yb-text-muted); background: var(--yb-surface-soft, #f3f6fa); border-color: var(--yb-border-soft); opacity: 0.82; }
-
-.patent-case-name-field { grid-column: 1 / -1; }
-
-.patent-case-name-control {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
-.patent-case-name-control button {
-  min-height: 38px;
-  padding: 0 12px;
-  color: var(--yb-primary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-  background: rgba(33, 116, 253, 0.07);
-  border: 1px solid rgba(33, 116, 253, 0.22);
-  border-radius: 10px;
-  cursor: pointer;
-}
-
-.patent-case-name-control button:hover { background: rgba(33, 116, 253, 0.12); }
-.patent-case-name-field > small { color: var(--yb-text-muted); font-size: 11px; line-height: 1.5; }
-
-.patent-demo .demo-table-list strong,
-.patent-demo .demo-step-list strong,
-.patent-demo .demo-document-preview strong {
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.patent-quality-warning-list {
-  display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.patent-quality-warning-list em {
-  overflow-wrap: anywhere;
-  padding: 4px 8px;
-  color: var(--day-warning, #9a5b00);
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 800;
-  line-height: 1.35;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(217, 119, 6, 0.16);
-  border-radius: 999px;
-}
-@media (max-width: 1100px) {
-  .patent-demo .demo-hero-card,
-  .patent-demo .demo-content-grid {
-    grid-template-columns: 1fr;
+@container patent (max-width: 754px) {
+  .pt-candidates { display: flex; flex-direction: column; }
+  .pt-candidate-index { flex: none; padding: 8px 12px; gap: 6px; border: 0; border-bottom: 1px solid var(--pt-line); }
+  .pt-candidate-index h2.pt-push { margin: 0; font-size: 14px; white-space: nowrap; }
+  .pt-candidate-select {
+    display: block; flex: 1; width: 0; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--pt-border);
+    border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--pt-link); background: var(--pt-input); text-overflow: ellipsis;
   }
-
-  .patent-case-panel,
-  .patent-result-panel,
-  .patent-output-card,
-  .patent-selected-point-panel {
-    grid-column: 1 / -1;
-  }
+  .pt-candidate-list, .pt-file-link { display: none; }
+  .pt-detail { flex: 1; }
+  .pt-steps { padding: 0 8px; gap: 4px; overflow-x: auto; }
+  .pt-steps button, .pt-steps button:nth-child(-n+2) { flex: none; gap: 4px; font-size: 14px; min-height: 46px; padding-inline: 7px; }
+  .pt-steps small { font-size: 12px; }
+  .pt-steps button > svg { display: none; }
+  .pt-doc-bar :is(.pt-btn,.primary-action,.secondary-action) { font-size: 13px; padding-inline: 6px; gap: 4px; }
+  .pt-route { gap: 7px; font-size: 14px; }
+  .pt-head { gap: 4px; }
+  .pt-head h1 { font-size: 15px; padding-left: 10px; }
 }
-
-@media (max-width: 860px) {
-  .patent-demo.demo-coming-page {
-    padding-bottom: 118px;
-  }
-
-  .patent-demo .demo-hero-card,
-  .patent-demo .demo-panel,
-  .patent-demo .demo-preview-card {
-    padding: 20px;
-  }
-
-  .patent-demo .demo-hero-copy h2 {
-    font-size: clamp(28px, 8vw, 36px);
-    line-height: 1.18;
-  }
-
-  .patent-demo .patent-content-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .patent-demo .patent-content-grid > *,
-  .patent-content-grid.is-disclosure .patent-draft-panel,
-  .patent-content-grid.is-prior-art .patent-prior-art-panel,
-  .patent-content-grid.is-prior-art .patent-prior-art-result-panel,
-  .patent-content-grid.is-revision .patent-revision-panel,
-  .patent-content-grid.is-revision .patent-revision-log-panel {
-    grid-column: 1 / -1;
-  }
-
-  .patent-demo .demo-metric-stack strong {
-    font-size: 24px;
-  }
-
-  .patent-usage-help-card {
-    width: calc(100vw - 28px);
-    max-height: calc(100vh - 28px);
-    padding: 20px;
-  }
-
-  .patent-usage-help-head {
-    flex-direction: column;
-  }
-
-  .patent-usage-flow,
-  .patent-usage-help-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .patent-usage-flow-item {
-    min-height: 72px;
-  }
-
-  .patent-usage-flow-item i {
-    top: auto;
-    right: auto;
-    bottom: -15px;
-    left: 50%;
-    transform: translateX(-50%) rotate(90deg);
-  }
-
-  .patent-case-form,
-  .patent-revision-controls {
-    grid-template-columns: 1fr;
-  }
+@container patent (max-width: 480px) {
+  .pt-steps small, .pt-steps button .yb-step-number { display: none; }
+  .pt-steps { justify-content: space-between; }
+  .pt-steps button, .pt-steps button:nth-child(-n+2) { padding-inline: 4px; font-size: 13px; }
+  .pt-fields { grid-template-columns: minmax(0, 1fr); }
+  .pt-source { padding-inline: 9px; gap: 9px; }
+  .pt-route { gap: 4px; font-size: 13px; }
+  .pt-doc-bar strong { width: 100%; }
+  .pt-center { padding: 16px; }
 }
-
-.patent-projects-page { width: 100%; height: 100%; min-height: 0; flex: 1; overflow: auto; padding: 28px 32px 40px; color: var(--yb-text); }
-.patent-projects-header { display: flex; width: 100%; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 22px 24px; background: radial-gradient(circle at 86% 10%, rgba(55,216,197,.16), transparent 34%), linear-gradient(135deg, rgba(33,116,253,.09), var(--yb-surface)); border: 1px solid var(--yb-border-soft); border-radius: 22px; }
-.patent-projects-header span { color: var(--yb-primary); font-size: 13px; font-weight: 800; letter-spacing: .14em; }
-.patent-projects-header h1 { margin: 6px 0 7px; font-size: 34px; line-height: 1.1; }
-.patent-projects-header p { margin: 0; color: var(--yb-text-soft); }
-.patent-projects-primary, .patent-projects-empty button { min-height: 42px; padding: 0 18px; color: #fff; font-weight: 800; background: linear-gradient(135deg, #2174fd, #5954df); border: 0; border-radius: 12px; cursor: pointer; box-shadow: 0 10px 24px rgba(33,116,253,.2); }
-.patent-projects-toolbar { display: flex; align-items: center; gap: 14px; margin: 18px 0; }
-.patent-projects-stats { display: flex; align-items: baseline; gap: 7px; margin-right: auto; color: var(--yb-text-muted); font-size: 12px; }
-.patent-projects-stats strong { margin-left: 10px; color: var(--yb-text); font-size: 20px; }
-.patent-projects-toolbar > input { width: min(340px, 35vw); height: 40px; padding: 0 13px; color: var(--yb-text); background: var(--yb-surface); border: 1px solid var(--yb-border-soft); border-radius: 11px; font: inherit; }
-.patent-projects-toolbar > label { display: flex; align-items: center; gap: 7px; color: var(--yb-text-soft); font-size: 13px; }
-.patent-projects-grid { display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr)); gap: 14px; }
-.patent-project-card { display: flex; min-height: 250px; flex-direction: column; padding: 20px; background: var(--yb-surface); border: 1px solid var(--yb-border-soft); border-radius: 18px; transition: border-color .18s, transform .18s, box-shadow .18s; }
-.patent-project-card:hover { transform: translateY(-2px); border-color: rgba(33,116,253,.32); box-shadow: 0 12px 28px rgba(35,55,90,.08); }
-.patent-project-card.is-active { border-color: rgba(33,116,253,.5); box-shadow: inset 3px 0 var(--yb-primary); }
-.patent-project-card.is-archived { opacity: .66; }
-.patent-project-card-top { display: flex; justify-content: space-between; color: var(--yb-primary); font-size: 12px; font-weight: 800; }
-.patent-project-card-top span, .patent-project-card-top small { color: inherit; padding: 4px 8px; background: rgba(33,116,253,.08); border-radius: 7px; }
-.patent-project-card h2 { margin: 16px 0 8px; font-size: 18px; line-height: 1.4; }
-.patent-project-card > p { display: -webkit-box; min-height: 44px; margin: 0 0 15px; overflow: hidden; color: var(--yb-text-soft); font-size: 13px; line-height: 1.7; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.patent-project-card-metrics { display: flex; gap: 18px; color: var(--yb-text-soft); font-size: 12px; }
-.patent-project-card-metrics strong { color: var(--yb-text); font-size: 15px; }
-.patent-project-card time { margin-top: 12px; color: var(--yb-text-soft); font-size: 12px; }
-.patent-project-card-actions { display: flex; gap: 7px; margin-top: auto; padding-top: 17px; border-top: 1px solid var(--yb-border-soft); }
-.patent-project-card-actions button { min-height: 34px; padding: 0 11px; color: var(--yb-text-soft); background: var(--yb-surface-soft); border: 1px solid var(--yb-border-soft); border-radius: 9px; cursor: pointer; }
-.patent-project-card-actions .is-enter { margin-right: auto; }
-.patent-project-card-actions .is-danger { color: #c83220; }
-.patent-projects-empty { grid-column: 1 / -1; display: flex; min-height: 300px; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--yb-text-muted); background: var(--yb-surface); border: 1px dashed var(--yb-border-soft); border-radius: 18px; }
-.patent-projects-empty strong { color: var(--yb-text); font-size: 18px; }
-.patent-project-dialog-overlay { position: fixed; z-index: 80; inset: 0; background: rgba(8,15,30,.45); backdrop-filter: blur(4px); }
-.patent-project-dialog { position: fixed; z-index: 81; inset: 0; margin: auto; width: min(480px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; color: var(--yb-text); background: var(--yb-surface); border: 1px solid var(--yb-border-soft); border-radius: 18px; box-shadow: 0 24px 70px rgba(0,0,0,.22); }
-.patent-project-dialog h2 { margin: 0 0 7px; }
-.patent-project-dialog > p { overflow-wrap: anywhere; margin: 0 0 20px; color: var(--yb-text-soft); line-height: 1.6; }
-.patent-project-dialog > label { display: grid; gap: 7px; margin-top: 14px; color: var(--modern-label, var(--yb-text-soft)); font-size: 13px; font-weight: 700; }
-.patent-project-dialog input, .patent-project-dialog select { width: 100%; min-height: 42px; padding: 0 12px; color: var(--yb-text); background: var(--yb-surface-soft); border: 1px solid var(--yb-border-soft); border-radius: 10px; font: inherit; }
-.patent-project-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; margin-top: 22px; }
-
-/* 守矩的浅色主题使用深色强调色，暗黑主题在浅色按钮上使用深色文字。 */
-:root[data-ui-appearance="classic"] {
-  & .patent-project-card-top { color: var(--yb-primary-deep); }
-  & .patent-project-card-top :is(small, span) { color: inherit; }
-  & :is(.patent-project-card-actions .is-enter, .patent-project-dialog-actions .primary-action) {
-    color: #fff;
-    background: var(--yb-primary-deep);
-    border-color: transparent;
-  }
-  & .patent-project-dialog-actions .secondary-action { color: var(--yb-text-soft); }
-  &[data-ui-theme="dark"] {
-    & .patent-project-card-top { color: var(--yb-primary); }
-    & :is(.patent-project-card-actions .is-enter, .patent-project-dialog-actions .primary-action) {
-      color: var(--yb-bg);
-      background: var(--yb-primary);
-    }
-    & .patent-project-card-actions .is-danger { color: #ff9a8b; }
-  }
-}
-@media (max-height: 480px) {
-  .patent-project-dialog { padding: 16px; }
-  .patent-project-dialog > p { margin-bottom: 12px; }
-  .patent-project-dialog > label { margin-top: 8px; }
-  .patent-project-dialog :is(input, select) { min-width: 0; min-height: 36px; }
-  .patent-project-dialog-actions { margin-top: 14px; }
-  @media (min-width: 440px) {
-    .patent-project-dialog > label { grid-template-columns: 150px minmax(0, 1fr); align-items: center; }
-  }
-}
-.patent-projects-back { align-self: flex-start; flex: 0 0 auto; margin: 0 0 8px 2px; padding: 6px 10px; color: var(--yb-primary); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
-.patent-projects-back:hover { background: rgba(33,116,253,.08); }
-:root[data-ui-theme="dark"] .patent-projects-header { background: radial-gradient(circle at 86% 10%, rgba(45,212,191,.12), transparent 34%), linear-gradient(135deg, rgba(33,116,253,.11), rgba(15,23,42,.92)); }
-@media (max-width: 1100px) { .patent-projects-grid { grid-template-columns: repeat(2,minmax(240px,1fr)); } }
-@media (max-width: 760px) { .patent-projects-page { padding: 18px; } .patent-projects-header, .patent-projects-toolbar { align-items: stretch; flex-direction: column; } .patent-projects-toolbar > input { width: 100%; } .patent-projects-grid { grid-template-columns: 1fr; } }
-
-.patent-claim-form-field { display: grid; min-width: 0; gap: 7px; margin: 0; padding: 0; border: 0; }
-.patent-claim-form-field legend { margin: 0 0 7px; padding: 0; }
-.patent-claim-options { display: flex; min-height: 38px; flex-wrap: wrap; align-items: center; gap: 7px; }
-.patent-claim-options label { display: inline-flex; min-height: 34px; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 11px; color: var(--modern-label, var(--yb-text-soft)); font-size: 12px; font-weight: 800; background: var(--yb-surface-soft, #f8fafc); border: 1px solid var(--yb-border-soft); border-radius: 10px; cursor: pointer; }
-.patent-claim-options label.is-checked { color: var(--yb-primary); background: rgba(33, 116, 253, 0.08); border-color: rgba(33, 116, 253, 0.32); }
-.patent-claim-options input { width: 15px; height: 15px; margin: 0; accent-color: var(--yb-primary); }
-.patent-evidence-list { display: grid; gap: 8px; }
-.patent-evidence-list p { display: grid; gap: 3px; padding-left: 10px; border-left: 2px solid rgba(33, 116, 253, 0.28); }
-.patent-evidence-list strong { color: var(--yb-text); font-size: 12px; overflow-wrap: anywhere; }
-.patent-result-meta { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; color: var(--modern-label, var(--yb-text-muted)); font-size: 12px; font-weight: 700; }
-.patent-result-meta .is-warning { color: var(--day-warning, #b45309); }
-.patent-confirmed-fact-status { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 0; color: var(--day-success, #15803d); font: inherit; font-weight: 800; background: none; border: 0; cursor: pointer; }
-.patent-confirmed-fact-status i { display: inline-grid; width: 16px; height: 16px; place-items: center; color: #166534; font-size: 10px; font-style: normal; line-height: 1; background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.24); border-radius: 50%; }
-.patent-confirmed-fact-status > span { padding: 1px 5px; color: #166534; font-size: 10px; line-height: 1.5; background: rgba(34, 197, 94, 0.1); border-radius: 5px; }
-.patent-confirmed-fact-status:hover { text-decoration: underline; text-underline-offset: 3px; }
-.patent-confirmed-fact-status:focus-visible { border-radius: 4px; outline: 2px solid rgba(34, 197, 94, 0.42); outline-offset: 3px; }
-.patent-missing-facts-trigger { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 0; color: inherit; font: inherit; background: none; border: 0; cursor: pointer; }
-.patent-missing-facts-trigger span { padding: 1px 5px; color: var(--day-warning, #92400e); font-size: 10px; line-height: 1.5; background: rgba(245, 158, 11, 0.1); border-radius: 5px; }
-.patent-missing-facts-trigger:hover { text-decoration: underline; text-underline-offset: 3px; }
-.patent-missing-facts-trigger:focus-visible { border-radius: 4px; outline: 2px solid rgba(245, 158, 11, 0.45); outline-offset: 3px; }
-.patent-missing-facts-list { display: grid; gap: 9px; padding: 10px 12px; color: #78350f; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 10px; }
-.patent-missing-facts-head,
-.patent-missing-facts-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.patent-missing-facts-head > strong { font-size: 12px; }
-.patent-missing-facts-head button,
-.patent-missing-facts-actions button { flex: 0 0 auto; min-height: 30px; padding: 0 10px; color: #92400e; font: inherit; font-size: 11px; font-weight: 800; background: var(--yb-control-bg); border: 1px solid rgba(245, 158, 11, 0.28); border-radius: 8px; cursor: pointer; }
-.patent-missing-facts-head button:disabled,
-.patent-missing-facts-actions button:disabled { cursor: not-allowed; opacity: 0.6; }
-.patent-missing-facts-list > label { display: grid; gap: 6px; }
-.patent-missing-facts-list > label > span { color: inherit; font-size: 12px; font-weight: 800; line-height: 1.5; }
-.patent-missing-facts-list textarea { width: 100%; min-height: 74px; resize: vertical; padding: 8px 10px; color: var(--yb-text); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.55; background: var(--yb-surface, #fff); border: 1px solid rgba(245, 158, 11, 0.24); border-radius: 8px; outline: none; }
-.patent-missing-facts-list textarea:focus { border-color: rgba(217, 119, 6, 0.55); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1); }
-.patent-missing-facts-list small { color: var(--day-warning, #92400e); font-size: 10px; line-height: 1.5; }
-.patent-missing-facts-actions > span { font-size: 10px; line-height: 1.5; }
-.patent-missing-facts-actions button.is-primary { color: #fff; background: #b45309; border-color: #b45309; }
-.patent-confirmed-facts-editor { display: grid; gap: 9px; padding: 10px 12px; color: #166534; background: rgba(34, 197, 94, 0.07); border: 1px solid rgba(34, 197, 94, 0.2); border-radius: 10px; }
-.patent-confirmed-facts-editor-head,
-.patent-confirmed-facts-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.patent-confirmed-facts-editor-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.patent-confirmed-facts-editor-head strong i { display: inline-grid; width: 16px; height: 16px; place-items: center; font-size: 10px; font-style: normal; background: rgba(34, 197, 94, 0.14); border-radius: 50%; }
-.patent-confirmed-facts-editor-head > span,
-.patent-confirmed-facts-editor-actions > span { color: var(--day-success, #15803d); font-size: 10px; line-height: 1.5; }
-.patent-confirmed-facts-editor > label { display: grid; gap: 6px; }
-.patent-confirmed-facts-editor > label > span { font-size: 12px; font-weight: 800; line-height: 1.5; }
-.patent-confirmed-facts-editor textarea { width: 100%; min-height: 74px; resize: vertical; padding: 8px 10px; color: var(--yb-text); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.55; background: var(--yb-surface, #fff); border: 1px solid rgba(34, 197, 94, 0.26); border-radius: 8px; outline: none; }
-.patent-confirmed-facts-editor textarea:focus { border-color: rgba(22, 163, 74, 0.56); box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.1); }
-.patent-confirmed-facts-editor-actions button { flex: 0 0 auto; min-height: 30px; padding: 0 10px; color: #fff; font: inherit; font-size: 11px; font-weight: 800; background: #15803d; border: 1px solid #15803d; border-radius: 8px; cursor: pointer; }
-.patent-confirmed-facts-editor-actions button:disabled { cursor: not-allowed; opacity: 0.6; }
-.patent-quality-gate { display: grid; gap: 4px; margin: -2px 0 14px; padding: 11px 13px; font-size: 12px; line-height: 1.55; border: 1px solid; border-radius: 12px; }
-.patent-quality-gate-copy { display: grid; gap: 2px; min-width: 0; }
-.patent-quality-gate-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.patent-quality-gate-actions .primary-action,
-.patent-quality-gate-actions .secondary-action { min-height: 32px; padding: 6px 12px; font-size: 12px; box-shadow: none; }
-.patent-quality-gate small { color: inherit; opacity: 0.78; }
-:root[data-ui-appearance="modern"] .patent-quality-gate small { font-size: var(--yb-font-caption); opacity: 1; }
-.patent-quality-gate.is-ok { color: #166534; background: rgba(34, 197, 94, 0.08); border-color: rgba(34, 197, 94, 0.2); }
-.patent-quality-gate.is-warning { color: var(--day-warning, #92400e); background: rgba(245, 158, 11, 0.09); border-color: rgba(245, 158, 11, 0.22); }
-
-:root[data-ui-theme="dark"] .patent-demo .demo-hero-card {
-  background: radial-gradient(circle at 86% 16%, rgba(55, 216, 197, 0.1), transparent 34%), radial-gradient(circle at 20% 0%, rgba(33, 116, 253, 0.12), transparent 30%), linear-gradient(135deg, rgba(24, 31, 43, 0.98), rgba(18, 25, 36, 0.96));
-}
-:root[data-ui-theme="dark"] :where(.patent-case-summary, .patent-project-status, .patent-selected-point article, .patent-draft-preview, .patent-prior-art-source, .patent-revision-controls input, .patent-revision-controls select, .patent-revision-log-list article, .patent-reset-confirm-card, .patent-usage-flow, .patent-usage-flow-item, .patent-usage-help-grid article) { color: var(--yb-text); background: rgba(26, 35, 49, 0.96); border-color: rgba(148, 163, 184, 0.2); }
-:root[data-ui-theme="dark"] :where(.patent-case-form input, .patent-case-form select, .patent-claim-options label) { color: var(--yb-text); color-scheme: dark; background: rgba(20, 28, 40, 0.96); border-color: rgba(148, 163, 184, 0.24); }
-:root[data-ui-theme="dark"] :where(.patent-usage-help-card, .patent-workflow-help-card) { background: radial-gradient(circle at 88% 12%, rgba(55, 216, 197, 0.08), transparent 28%), linear-gradient(135deg, rgba(28, 37, 51, 0.99), rgba(19, 27, 39, 0.98)); border-color: rgba(148, 163, 184, 0.22); }
-:root[data-ui-theme="dark"] .patent-selected-point article.is-warning { background: rgba(146, 64, 14, 0.18); border-color: rgba(245, 158, 11, 0.26); }
-:root[data-ui-theme="dark"] .patent-selected-point article.is-confirmed { background: rgba(22, 101, 52, 0.14); border-color: rgba(74, 222, 128, 0.24); }
-:root[data-ui-theme="dark"] .patent-selected-point article.is-confirmed > span { color: #86efac; }
-:root[data-ui-theme="dark"] .patent-quality-gate.is-ok { color: #86efac; }
-:root[data-ui-theme="dark"] .patent-quality-gate.is-warning,
-:root[data-ui-theme="dark"] .patent-quality-warning-list em,
-:root[data-ui-theme="dark"] .patent-selected-point article.is-warning span,
-:root[data-ui-theme="dark"] .patent-result-meta .is-warning { color: #fcd34d; }
-:root[data-ui-theme="dark"] .patent-confirmed-fact-status { color: #86efac; }
-:root[data-ui-theme="dark"] .patent-confirmed-fact-status i { color: #bbf7d0; background: rgba(22, 101, 52, 0.48); border-color: rgba(74, 222, 128, 0.34); }
-:root[data-ui-theme="dark"] .patent-confirmed-fact-status > span { color: #bbf7d0; background: rgba(22, 101, 52, 0.42); }
-:root[data-ui-theme="dark"] .patent-confirmed-facts-editor { color: #bbf7d0; background: rgba(22, 101, 52, 0.15); border-color: rgba(74, 222, 128, 0.25); }
-:root[data-ui-theme="dark"] .patent-confirmed-facts-editor-head > span,
-:root[data-ui-theme="dark"] .patent-confirmed-facts-editor-actions > span { color: #86efac; }
-:root[data-ui-theme="dark"] .patent-confirmed-facts-editor textarea { color: var(--yb-text); background: rgba(20, 28, 40, 0.94); border-color: rgba(74, 222, 128, 0.3); }
-:root[data-ui-theme="dark"] .patent-missing-facts-trigger span { color: #fde68a; background: rgba(245, 158, 11, 0.16); }
-:root[data-ui-theme="dark"] .patent-missing-facts-list { color: #fde68a; background: rgba(146, 64, 14, 0.16); border-color: rgba(245, 158, 11, 0.26); }
-:root[data-ui-theme="dark"] .patent-missing-facts-list textarea,
-:root[data-ui-theme="dark"] .patent-missing-facts-head button { color: var(--yb-text); background: rgba(20, 28, 40, 0.94); border-color: rgba(245, 158, 11, 0.3); }
-:root[data-ui-theme="dark"] .patent-missing-facts-list small { color: #fcd34d; }
-:root[data-ui-theme="dark"] .patent-missing-facts-actions button.is-primary { color: #fff; background: #b45309; border-color: #d97706; }
-:root[data-ui-theme="dark"] .patent-missing-facts-list { color: #fde68a; background: rgba(146, 64, 14, 0.16); border-color: rgba(245, 158, 11, 0.26); }
-:root[data-ui-theme="dark"] .patent-task-controls button { color: #d7e0ee; background: rgba(20, 28, 40, 0.92); border-color: rgba(148, 163, 184, 0.28); }
-:root[data-ui-theme="dark"] .patent-task-controls button.is-primary { color: #fff; background: var(--yb-button-primary-bg, #315eaa); border-color: rgba(147, 197, 253, 0.42); }
-:root[data-ui-theme="dark"] .patent-task-controls button.is-primary:hover:not(:disabled) { background: var(--yb-button-primary-hover-bg, #264e94); }
-:root[data-ui-theme="dark"] .patent-task-controls button.is-danger { color: #fca5a5; background: rgba(127, 29, 29, 0.22); border-color: rgba(248, 113, 113, 0.3); }
-
-/* 专利页面以操作为中心：压缩页头，用连续步骤代替说明卡片。 */
-.patent-demo .demo-hero-card {
-  min-height: 0;
-  grid-template-columns: 1fr;
-  padding: 12px 16px;
-}
-
-.patent-demo .demo-hero-copy.has-task-progress {
-  display: grid;
-  grid-template-columns: minmax(360px, 1fr) minmax(420px, 0.9fr);
-  align-items: center;
-  gap: 16px;
-}
-
-.patent-hero-intro {
-  min-width: 0;
-}
-
-.patent-demo .demo-hero-copy h2 {
-  margin: 3px 0;
-  font-size: clamp(22px, 2vw, 28px);
-  line-height: 1.2;
-}
-
-.patent-demo .patent-hero-intro > p {
-  margin: 0;
-  overflow: hidden;
-  color: var(--yb-text-muted);
-  font-size: 13px;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.patent-case-summary {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  max-width: none;
-  margin-top: 7px;
-  padding: 7px 10px;
-}
-
-.patent-demo .patent-hero-progress {
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  padding: 10px 12px;
-  gap: 7px;
-}
-
-.patent-demo .patent-hero-progress p {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.patent-demo .patent-hero-progress .patent-task-controls {
-  margin-top: 0;
-}
-
-.patent-demo .demo-hero-actions {
-  margin-top: 10px;
-}
-
-.patent-workflow-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  flex: 0 0 auto;
-}
-
-.patent-workflow-strip button {
-  display: flex;
-  min-width: 0;
-  min-height: 48px;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 11px;
-  color: var(--yb-text-soft);
-  text-align: left;
-  background: var(--yb-surface, #fff);
-  border: 1px solid var(--yb-border-soft);
-  border-radius: 12px;
-  cursor: pointer;
-}
-
-.patent-workflow-strip button:hover,
-.patent-workflow-strip button.is-active {
-  color: var(--yb-primary);
-  background: rgba(33, 116, 253, 0.07);
-  border-color: rgba(33, 116, 253, 0.3);
-}
-
-.patent-workflow-strip button:active { transform: translateY(1px); }
-.patent-workflow-strip button > span { display: inline-grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; color: var(--yb-text-muted); font-size: 12px; font-weight: 900; background: var(--yb-surface-soft, #f3f6fa); border-radius: 8px; }
-.patent-workflow-strip button.is-active > span { color: #fff; background: var(--yb-primary-deep); }
-.patent-workflow-strip button.is-complete > span { color: #166534; background: rgba(34, 197, 94, 0.12); }
-.patent-workflow-strip strong { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; line-height: 1.35; }
-.app-shell .patent-workflow-strip strong small { padding: 2px 5px; color: var(--yb-text-soft); font-size: 11px; font-weight: 800; background: var(--yb-surface-soft, #f3f6fa); border-radius: 5px; }
-:root:not([data-ui-theme="dark"]) .app-shell .patent-demo .demo-soft-pill { color: var(--yb-primary-deep); }
-.app-shell .patent-missing-facts-list textarea::placeholder { color: var(--yb-text-soft); }
-
-.patent-current-action {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 13px;
-  color: var(--yb-text-soft);
-  font-size: 13px;
-  line-height: 1.55;
-  background: rgba(33, 116, 253, 0.055);
-  border: 1px solid rgba(33, 116, 253, 0.14);
-  border-radius: 12px;
-}
-
-.patent-current-action strong { flex: 0 0 auto; color: var(--yb-primary); }
-
-.patent-content-grid.is-disclosure .patent-selected-point-panel { grid-column: 1 / -1; min-height: 0; }
-.patent-content-grid.is-prior-art .patent-prior-art-panel,
-.patent-content-grid.is-prior-art .patent-prior-art-result-panel,
-.patent-content-grid.is-revision .patent-revision-panel,
-.patent-content-grid.is-revision .patent-revision-log-panel { min-height: 360px; }
-
-:root[data-ui-theme="dark"] .patent-workflow-strip button {
-  color: var(--yb-text-soft);
-  background: rgba(20, 28, 40, 0.96);
-  border-color: rgba(148, 163, 184, 0.2);
-}
-
-:root[data-ui-theme="dark"] .patent-workflow-strip button > span {
-  color: #aebbd0;
-  background: rgba(51, 65, 85, 0.82);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-}
-
-:root[data-ui-theme="dark"] .patent-workflow-strip button.is-complete {
-  background: rgba(22, 101, 52, 0.08);
-  border-color: rgba(74, 222, 128, 0.22);
-}
-
-:root[data-ui-theme="dark"] .patent-workflow-strip button.is-complete > span {
-  color: #bbf7d0;
-  background: rgba(22, 101, 52, 0.58);
-  border-color: rgba(74, 222, 128, 0.38);
-}
-
-:root[data-ui-theme="dark"] .patent-workflow-strip button:hover,
-:root[data-ui-theme="dark"] .patent-workflow-strip button.is-active { color: #93c5fd; background: rgba(33, 116, 253, 0.13); border-color: rgba(96, 165, 250, 0.38); }
-:root[data-ui-theme="dark"] .patent-workflow-strip button.is-active > span { color: var(--yb-bg); background: var(--yb-primary); border-color: rgba(147, 197, 253, 0.5); }
-:root[data-ui-theme="dark"] .patent-current-action { background: rgba(33, 116, 253, 0.1); border-color: rgba(96, 165, 250, 0.22); }
-:root[data-ui-theme="dark"] .patent-case-name-control button { color: #93c5fd; background: rgba(33, 116, 253, 0.12); border-color: rgba(96, 165, 250, 0.28); }
-.patent-topic-control button { min-width: 82px; }
-:root[data-ui-theme="dark"] .patent-workflow-strip strong small { color: #cbd5e1; background: rgba(148, 163, 184, 0.13); }
-:root[data-ui-theme="dark"] .patent-optional-prior-art-note { background: rgba(37, 99, 235, 0.12); border-color: rgba(96, 165, 250, 0.22); }
-
-@media (max-width: 860px) {
-  .patent-demo .demo-hero-copy.has-task-progress { grid-template-columns: 1fr; }
-  .patent-workflow-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .patent-case-summary { grid-template-columns: 1fr; gap: 3px; }
-  .patent-case-name-control { grid-template-columns: 1fr; }
-}
-.patent-agent-panel { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:18px 20px; border:1px solid color-mix(in srgb,var(--yb-primary) 24%,var(--yb-border)); border-radius:18px; background:color-mix(in srgb,var(--yb-primary) 7%,var(--yb-surface)); }
-.patent-agent-panel>div:first-child { display:grid; gap:6px; min-width:0; }
-.patent-agent-panel strong { color:var(--yb-text); font-size:15px; }
-.patent-agent-panel p,.patent-agent-dialog p { margin:0; color:var(--yb-text-soft); font-size:13px; line-height:1.65; }
-.patent-agent-actions { display:flex; flex:0 0 auto; justify-content:flex-end; gap:8px; }
-.patent-agent-dialog { position:fixed; z-index:120; top:50%; left:50%; display:grid; width:min(520px,calc(100vw - 32px)); gap:18px; padding:24px; border:1px solid var(--yb-border); border-radius:20px; background:var(--yb-surface); box-shadow:0 24px 80px rgba(15,23,42,.24); transform:translate(-50%,-50%); }
-.patent-agent-dialog h2 { margin:0; color:var(--yb-text); font-size:19px; }
-@media(max-width:760px){.patent-agent-panel{align-items:stretch;flex-direction:column}.patent-agent-actions{flex-wrap:wrap}}

@@ -60,11 +60,11 @@ if (!process.versions.electron) {
       assert.ok(version);
       service.saveDraft({ key: 'application', content: '' });
       assert.equal(service.readDraft('application').content, '');
-      const b = service.createCase({ name: '乙项目空白中文样本' }).cases.activeCaseId;
+      const b = (await service.createCase({ name: '乙项目空白中文样本' })).cases.activeCaseId;
       assert.throws(() => service.readDraft('manual'), /草稿文件不存在/);
       assert.throws(() => service.restoreDraftVersion({ key: 'manual', versionId: version.id }), /草稿文件不存在/);
       service.saveFields({ softwareName: '乙项目专属软件' });
-      service.switchCase(a);
+      await service.switchCase(a);
       assert.equal(service.readDraft('manual').content, edited);
       const pa = presales.createProject({ projectName: '售前甲中文项目' }).state.projectId;
       for (const stage of stages) presales[`save${stage}Result`]({ markdown: `# 甲项目${stage}\n\n独立保存的中文成果。` });
@@ -80,7 +80,7 @@ if (!process.versions.electron) {
     }
     const expected = JSON.parse(fs.readFileSync(expectedFile, 'utf-8'));
     const service = software();
-    service.switchCase(expected.a);
+    await service.switchCase(expected.a);
     assert.equal(service.readDraft('application').content, '', '重启不得恢复已清空的旧稿');
     if (argument('phase') === 'restore') {
       assert.equal(service.readDraft('manual').content, edited);
@@ -96,10 +96,10 @@ if (!process.versions.electron) {
       assert.throws(() => service.restoreDraftVersion({ key: 'manual', versionId: expected.version }), /已经是这个版本/);
       assert.throws(() => service.restoreDraftVersion({ key: 'manual', versionId: '../非法版本' }), /标识无效/);
     }
-    service.switchCase(expected.b);
+    await service.switchCase(expected.b);
     assert.equal(service.loadState().fields.softwareName, '乙项目专属软件');
     assert.throws(() => service.readDraft('manual'), /草稿文件不存在/);
-    service.switchCase(expected.a);
+    await service.switchCase(expected.a);
     assert.equal(service.readDraft('manual').content, original);
     for (const [id, prefix] of [[expected.pa, '甲项目'], [expected.pb, '乙项目']]) {
       const state = presales.switchProject(id);

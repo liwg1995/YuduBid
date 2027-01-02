@@ -29,14 +29,16 @@ const ipcIndexSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'i
 const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf-8');
 const developerPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'developer', 'pages', 'DeveloperTestPage.tsx'), 'utf-8');
 const settingsPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'settings', 'pages', 'SettingsPage.tsx'), 'utf-8');
+const settingsLayoutSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'settings', 'components', 'SettingsLayout.tsx'), 'utf-8');
 const presalesPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'presales-workbench', 'pages', 'PresalesWorkbenchPage.tsx'), 'utf-8');
 const technicalPlanPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'technical-plan', 'pages', 'TechnicalPlanHome.tsx'), 'utf-8');
 const officialDocumentPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'official-document', 'pages', 'OfficialDocumentDraftingPage.tsx'), 'utf-8');
 const grantPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'grant-application', 'pages', 'GrantApplicationPage.tsx'), 'utf-8');
-const projectManagementPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'project-management', 'pages', 'ProjectManagementPage.tsx'), 'utf-8');
-const thesisTutorPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'thesis-tutor', 'pages', 'ThesisTutorPage.tsx'), 'utf-8');
+const projectManagementPageSource = ['pages/ProjectManagementPage.tsx', 'components/ProjectAssistant.tsx', 'hooks/useProjectManagementModuleOperations.ts']
+  .map(file => fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'project-management', file), 'utf-8')).join('\n');
+const thesisTutorPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'thesis-tutor', 'components', 'ThesisTutorAssistant.tsx'), 'utf-8');
 const softwareCopyrightPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'software-copyright', 'pages', 'SoftwareCopyrightPage.tsx'), 'utf-8');
-const patentGenerationPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'patent-generation', 'components', 'PatentComingPage.tsx'), 'utf-8');
+const patentGenerationPageSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'features', 'patent-generation', 'components', 'PatentAgent.tsx'), 'utf-8');
 
 async function verify() {
   const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yibiao-agent-foundation-'));
@@ -456,6 +458,10 @@ async function verify() {
   assert.equal(deriveGrantAction({ ...grantBase, moduleCount: 4 }), 'generate-proposal-modules');
   assert.equal(deriveGrantAction({ ...grantBase, finalReviewStatus: 'unchecked' }), 'check-final-proposal');
   assert.equal(deriveGrantAction(grantBase), 'review-and-export');
+  const independentGrant = { ...grantBase, proposalIndependent: true, moduleCount: 0, inputReady: {} };
+  assert.equal(deriveGrantAction(independentGrant), 'review-and-export');
+  assert.equal(deriveGrantAction({ ...independentGrant, finalReviewStatus: 'unchecked' }), 'check-final-proposal');
+  assert.equal(deriveGrantAction({ ...independentGrant, outputsReady: { ...grantBase.outputsReady, 'review-defense': false } }), 'complete-review-input');
   const projectBase = { projectId: 'pm-1', profileReady: true, activeTask: null, inputReady: {}, resultReady: {} };
   assert.equal(deriveProjectManagementAction({}), 'select-project');
   assert.equal(deriveProjectManagementAction({ ...projectBase, activeTask: { type: 'planning' } }), 'wait-active-task');
@@ -671,7 +677,7 @@ async function verify() {
     assert.match(developerPageSource, new RegExp(`<option value="${workflowKind}">`), `开发者诊断页缺少 ${workflowKind}`);
   }
   assert.match(settingsPageSource, /Agent 工作台（内测）/);
-  assert.match(settingsPageSource, /\{ id: 'general', label: '通用' \}/, '设置页必须提供通用标签入口');
+  assert.match(settingsLayoutSource, /\{ id: 'general', label: '通用',/, '设置页必须提供通用标签入口');
   assert.match(settingsPageSource, /agent_settings:\s*\{\s*\.\.\.draft\.general\.agent_settings,\s*schema_version:\s*1,\s*experimental_writes_enabled:\s*false\s*\}/, '设置页必须强制保持 Agent 实验写入口关闭');
   assert.match(presalesPageSource, /\.agent\.runShadow/, '售前工作台必须通过 Agent 获取结构化建议');
   assert.match(presalesPageSource, /确认执行 Agent 建议/, '售前 Agent 执行前必须显示项目级确认');
@@ -704,12 +710,12 @@ async function verify() {
   assert.match(grantPageSource, /确认执行 Agent 建议/);
   assert.doesNotMatch(grantPageSource, /\.agent\.(?:approve|reject|executeApprovedToolCall)/);
   assert.match(projectManagementPageSource, /\.agent\.runShadow/);
-  assert.match(projectManagementPageSource, /moduleOperations\[moduleId\]\.generate\(\)/);
+  assert.match(projectManagementPageSource, /await generate\(stage\.id\)/);
+  assert.match(projectManagementPageSource, /projectManagement\.generateStage\(\{ projectId: state\.projectId, moduleId \}\)/);
   assert.match(projectManagementPageSource, /确认执行 Agent 建议/);
   assert.doesNotMatch(projectManagementPageSource, /\.agent\.(?:approve|reject|executeApprovedToolCall)/);
   assert.match(thesisTutorPageSource, /\.agent\.runShadow/);
-  assert.match(thesisTutorPageSource, /await generate\(\)/);
-  assert.match(thesisTutorPageSource, /确认执行 Agent 建议/);
+  assert.match(thesisTutorPageSource, /确认执行 Agent 建议[\s\S]+?go\(stage\);\s*await generate\(stage\)/, '确认后进入建议的论文阶段并生成对应工作稿');
   assert.doesNotMatch(thesisTutorPageSource, /\.agent\.(?:approve|reject|executeApprovedToolCall)/);
   assert.match(softwareCopyrightPageSource, /\.agent\.runShadow/);
   assert.match(softwareCopyrightPageSource, /await handleGenerateDraft\(\)/);

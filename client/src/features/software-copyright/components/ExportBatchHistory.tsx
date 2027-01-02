@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
+import { useState } from 'react';
 import { useToast } from '../../../shared/ui/ToastProvider';
+import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
+import { useSoftwareRead } from '../hooks/useSoftwareTask';
+import { softwareApi } from '../model/workflow';
 import type { SoftwareCopyrightExportBatch } from '../types';
 
 interface ExportBatchHistoryProps {
@@ -14,19 +18,9 @@ function statusText(status?: SoftwareCopyrightExportBatch['status']) {
 
 export function ExportBatchHistory({ revision }: ExportBatchHistoryProps) {
   const { showToast } = useToast();
-  const [batches, setBatches] = useState<SoftwareCopyrightExportBatch[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: batches = [], loading, error, retry } = useSoftwareRead(revision || 'history', () => softwareApi().listExportBatches());
   const [openingId, setOpeningId] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    window.yibiao?.softwareCopyright.listExportBatches()
-      .then((items) => active && setBatches(items || []))
-      .catch((error) => active && showToast(error.message || '读取交付批次失败', 'error'))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [revision, showToast]);
+  const history = useCollectionPage(batches, { label: '历史交付批次', scrollListIntoView: true });
 
   async function openBatch(batch: SoftwareCopyrightExportBatch) {
     setOpeningId(batch.id);
@@ -39,18 +33,19 @@ export function ExportBatchHistory({ revision }: ExportBatchHistoryProps) {
     }
   }
 
-  if (loading && !batches.length) return <div className="software-copyright-empty">正在校验历史交付批次...</div>;
+  if (error) return <WorkspaceLoadError title="交付批次校验失败" message={error} onRetry={retry} />;
+  if (loading) return <div className="software-copyright-empty">正在校验历史交付批次...</div>;
   if (!batches.length) return <div className="software-copyright-empty">完成首次正式导出后，这里会保留交付批次、ZIP 文件和摘要校验结果。</div>;
 
   return (
-    <div className="software-copyright-batch-list" aria-label="历史交付批次">
-      {batches.map((batch, index) => (
+    <><div className="software-copyright-batch-list" aria-label="历史交付批次">
+      {history.items.map((batch, index) => (
         <article className={`is-${batch.status || 'pass'}`} key={batch.id}>
           <header>
             <div>
-              <span>{index === 0 ? '最新批次' : `历史批次 ${batches.length - index}`}</span>
+              <span>{history.offset + index === 0 ? '最新批次' : `历史批次 ${batches.length - history.offset - index}`}</span>
               <strong>{batch.softwareName} {batch.version}</strong>
-              <small>{new Date(batch.exportedAt).toLocaleString()} · {batch.files.length} 个文件</small>
+              <small>{new Date(batch.exportedAt).toLocaleString()} · <span className="yb-figure">{batch.files.length}</span> 个文件</small>
             </div>
             <em>{statusText(batch.status)}</em>
           </header>
@@ -76,5 +71,6 @@ export function ExportBatchHistory({ revision }: ExportBatchHistoryProps) {
         </article>
       ))}
     </div>
+    {history.pagination}</>
   );
 }

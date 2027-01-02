@@ -1,94 +1,112 @@
+/* 启象显示横向导航时，最后一条可见导航栏作为定位基准。 */
+.main-topbar, .modern-topbar, .modern-compact-navigation {
+  anchor-name: --startup-update-header;
+}
 .startup-update-notice {
+  --update-cycle: 4.8s;
   position: fixed;
-  top: 76px;
-  right: 24px;
   z-index: 80;
-  width: min(360px, calc(100vw - 32px));
-  padding: 18px;
-  border: 1px solid var(--yb-border);
-  border-radius: 16px;
-  background: var(--yb-surface);
+  position-anchor: --startup-update-header;
+  position-area: bottom span-left;
+  place-self: start end;
+  margin: 12px 20px 0 0;
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  box-sizing: border-box;
+  width: min(312px, calc(100vw - 32px));
+  max-height: calc(100% - 28px);
+  overflow: auto;
+  padding: 16px 14px 14px 10px;
   color: var(--yb-text);
-  box-shadow: 0 18px 48px rgba(17, 27, 49, 0.22);
-  animation: startup-update-arrive 220ms ease-out both;
+  background: radial-gradient(ellipse 132px 144px at 16% 48%, color-mix(in srgb, var(--yb-primary) 17%, transparent), transparent), var(--yb-surface);
+  border: 1px solid color-mix(in srgb, var(--yb-primary) 19%, var(--yb-border));
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgb(8 15 42 / 14%), 0 2px 6px rgb(8 15 42 / 6%);
 }
-
-.startup-update-notice-copy > span {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--yb-primary);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+.startup-update-notice-copy > strong { font-size: 15px; line-height: 1.4; }
+.startup-update-versions, .startup-update-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
-
-.startup-update-notice-copy > strong {
-  display: block;
-  font-size: 17px;
-  line-height: 1.4;
-}
-
-.startup-update-notice-copy > p {
-  margin: 7px 0 0;
+.startup-update-versions {
+  margin: 3px 0 11px;
   color: var(--yb-text-soft);
   font-size: 13px;
-  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-
-.startup-update-notice-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 18px;
-}
-
+.startup-update-versions b { color: var(--yb-indicator-accent); }
 .startup-update-notice-actions button {
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 0;
+  border-radius: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--yb-text-soft);
+  font-size: 12px;
+  font-weight: 550;
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 650;
 }
-
-.startup-update-notice-actions .is-later {
-  border: 1px solid var(--yb-border);
-  background: var(--yb-control-bg);
-  color: var(--yb-text);
-}
-
+.startup-update-notice-actions .is-later:hover { background: var(--yb-control-bg); color: var(--yb-text); }
 .startup-update-notice-actions .is-now {
-  border: 1px solid transparent;
-  background: var(--yb-action-gradient);
-  color: #fff;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--yb-indicator-accent);
+  color: var(--yb-surface);
 }
-
-.startup-update-notice-actions button:hover {
-  filter: brightness(1.06);
-}
-
-.startup-update-notice-actions button:focus-visible {
-  outline: 2px solid var(--yb-primary);
-  outline-offset: 2px;
-}
-
-.startup-update-notice.is-modern {
-  border-color: var(--yb-control-border);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.3);
-}
-
+.startup-update-notice-actions .is-now:hover { background: color-mix(in srgb, var(--yb-indicator-accent) 78%, var(--yb-text)); }
+.startup-update-notice-actions button:focus-visible { outline: 2px solid var(--yb-indicator-accent); outline-offset: 2px; }
 @keyframes startup-update-arrive {
-  from { opacity: 0; transform: translateY(-10px); }
+  from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-
-@media (max-width: 600px) {
-  .startup-update-notice {
-    top: 64px;
-    right: 16px;
+@keyframes startup-update-later {
+  to { opacity: 0; transform: translate(32px,-12px) scale(.92); }
+}
+@keyframes startup-update-details {
+  to { opacity: 0; transform: translate(-18px,12px) scale(.96); }
+}
+@keyframes startup-update-shine {
+  0%, 8% { transform: translateX(-110%) skewX(-22deg); }
+  32%, 100% { transform: translateX(200%) skewX(-22deg); }
+}
+@keyframes startup-update-glow {
+  0%, 36%, 100% { box-shadow: 0 0 0 transparent; }
+  20% { box-shadow: 0 0 14px color-mix(in srgb, var(--yb-primary) 60%, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .startup-update-notice {
+    animation: startup-update-arrive 220ms ease-out both;
+    &[data-exit=later] { transform-origin: top right; animation: startup-update-later 205ms ease-in both; }
+    &[data-exit=details] { animation: startup-update-details 155ms ease-in both; }
+  }
+  :root:not([data-reduce-motion="true"]) .startup-update-notice-actions .is-now {
+    animation: startup-update-glow var(--update-cycle) ease-in-out infinite;
+  }
+  /* 光带在文字与图标下方掠过。 */
+  :root:not([data-reduce-motion="true"]) .startup-update-notice-actions .is-now::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 auto 0 0;
+    width: 55%;
+    background: linear-gradient(90deg, transparent, light-dark(#ffffff48, #ffffffbd), transparent);
+    animation: startup-update-shine var(--update-cycle) linear infinite;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .startup-update-notice { animation: none; }
+@media (max-width: 350px) {
+  .startup-update-notice { grid-template-columns: 68px minmax(0,1fr); margin-right: 16px; }
+}
+@media (max-width: 300px) {
+  .startup-update-notice { grid-template-columns: minmax(0,1fr); width: max-content; max-width: calc(100vw - 32px); padding: 14px; }
+  .startup-update-notice .startup-update-art { display: none; }
 }

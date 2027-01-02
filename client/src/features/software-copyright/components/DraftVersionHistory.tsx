@@ -1,5 +1,5 @@
-import useDialogReturnFocus from '../../../shared/ui/useDialogReturnFocus';
-import * as Dialog from '@radix-ui/react-dialog';
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
+import AppDialog from '../../../shared/ui/AppDialog';
 import './draftVersionHistory.css';
 import { useEffect, useState } from 'react';
 import { useToast } from '../../../shared/ui/ToastProvider';
@@ -24,9 +24,13 @@ export function DraftVersionHistory({ draftKey, revision, disabled, onRestored }
   const [listRevision, setListRevision] = useState(0);
   const [compareRevision, setCompareRevision] = useState(0);
   const loading = loadingVersions || loadingComparison;
-  const dialogFocus = useDialogReturnFocus();
+  const [restoreError, setRestoreError] = useState('');
   const [restoring, setRestoring] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const history = useCollectionPage(versions, {
+    label: '草稿版本', compact: true, disabled: restoring,
+    selection: { index: versions.findIndex(item => item.id === selectedId), onSelect: index => setSelectedId(versions[index].id) },
+  });
 
   useEffect(() => {
     let active = true;
@@ -68,6 +72,7 @@ export function DraftVersionHistory({ draftKey, revision, disabled, onRestored }
 
   async function handleRestore() {
     if (!selectedId || disabled || loading || restoring || !comparison?.changed) return;
+    setRestoreError('');
     setRestoring(true);
     try {
       const result = await window.yibiao?.softwareCopyright.restoreDraftVersion({ key: draftKey, versionId: selectedId });
@@ -76,7 +81,7 @@ export function DraftVersionHistory({ draftKey, revision, disabled, onRestored }
       setConfirmOpen(false);
       showToast('历史版本已恢复，恢复前内容已自动备份', 'success');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '恢复草稿版本失败', 'error');
+      setRestoreError(error instanceof Error ? error.message : '恢复草稿版本失败');
     } finally {
       setRestoring(false);
     }
@@ -95,35 +100,38 @@ export function DraftVersionHistory({ draftKey, revision, disabled, onRestored }
 
   return (
     <div className="software-copyright-version-workspace">
-      <aside className="software-copyright-version-list" aria-label="草稿版本列表">
-        {versions.map((version, index) => (
-          <button
-            type="button"
-            className={selectedId === version.id ? 'is-active' : ''}
-            aria-pressed={selectedId === version.id}
-            disabled={restoring}
-            onClick={() => setSelectedId(version.id)}
-            key={version.id}
-          >
-            <span>版本 {versions.length - index}</span>
-            <strong>{version.reason}</strong>
-            <small>{new Date(version.createdAt).toLocaleString()} · {version.lineCount} 行</small>
-          </button>
-        ))}
-      </aside>
+      <div className="yb-collection-stack">
+        <aside className="software-copyright-version-list" aria-label="草稿版本列表" key={history.page}>
+          {history.items.map((version, index) => (
+            <button
+              type="button"
+              className={selectedId === version.id ? 'is-active' : ''}
+              aria-pressed={selectedId === version.id}
+              disabled={restoring}
+              onClick={() => setSelectedId(version.id)}
+              key={version.id}
+            >
+              <span>版本 {versions.length - history.offset - index}</span>
+              <strong>{version.reason}</strong>
+              <small>{new Date(version.createdAt).toLocaleString()} · <span className="yb-figure">{version.lineCount}</span> 行</small>
+            </button>
+          ))}
+        </aside>
+        {history.pagination}
+      </div>
       <div className="software-copyright-version-detail" aria-busy={loading}>
         {comparison ? (
           <>
             <header>
               <div>
                 <strong>{comparison.changed ? '与当前草稿存在差异' : '与当前草稿一致'}</strong>
-                <span>新增 {comparison.addedLineCount} 行，删除 {comparison.removedLineCount} 行</span>
+                <span>新增 <b className="yb-figure" data-tone="success">{comparison.addedLineCount}</b> 行，删除 <b className="yb-figure" data-tone="danger">{comparison.removedLineCount}</b> 行</span>
               </div>
               <button
                 type="button"
                 className="secondary-action"
                 disabled={disabled || loading || restoring || !comparison.changed}
-                onClick={() => { dialogFocus.rememberTrigger(); setConfirmOpen(true); }}
+                onClick={() => { setRestoreError(''); setConfirmOpen(true); }}
               >
                 恢复此版本
               </button>
@@ -142,34 +150,16 @@ export function DraftVersionHistory({ draftKey, revision, disabled, onRestored }
         ) : compareError ? <div className="software-copyright-version-empty" role="alert"><strong>版本比较失败</strong><span>{compareError}</span><button type="button" className="secondary-action" onClick={() => setCompareRevision(value => value + 1)}>重试比较</button></div> : <div className="software-copyright-empty">{loading ? '正在比较版本…' : '请选择需要比较的版本。'}</div>}
       </div>
 
-      <Dialog.Root open={confirmOpen} onOpenChange={(open) => { if (!restoring) setConfirmOpen(open); }}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="detail-help-modal" />
-          <Dialog.Content {...dialogFocus.focusProps}
-            className="detail-help-card software-copyright-version-dialog"
-            aria-busy={restoring}
-            onEscapeKeyDown={(event) => { if (restoring) event.preventDefault(); }}
-            onPointerDownOutside={(event) => { if (restoring) event.preventDefault(); }}
-          >
-            <div className="detail-help-head">
-              <div>
-                <span className="section-kicker">版本恢复</span>
-                <Dialog.Title>恢复选中的草稿版本</Dialog.Title>
-              </div>
-              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭版本恢复确认" disabled={restoring}>×</Dialog.Close>
-            </div>
-            <Dialog.Description>
-              当前草稿会被选中版本替换，同时自动保存为“恢复前自动备份”。恢复后需要重新检查并确认草稿。
-            </Dialog.Description>
-            <div className="software-copyright-dialog-actions">
-              <Dialog.Close className="secondary-action" type="button" disabled={restoring}>取消</Dialog.Close>
-              <button className="primary-action" type="button" disabled={disabled || loading || restoring || !comparison?.changed} onClick={() => void handleRestore()}>
-                {restoring ? '恢复中...' : '确认恢复'}
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <AppDialog open={confirmOpen} onOpenChange={setConfirmOpen} cardClassName="sc-dialog" preventClose={restoring}
+        title="恢复此版本？" description="当前草稿会先自动备份。恢复后，请重新检查并确认草稿。"
+        actions={<>
+          <button type="button" className="sc-btn" disabled={restoring} onClick={() => setConfirmOpen(false)}>取消</button>
+          <button type="button" className="primary-action" disabled={disabled || loading || restoring || !comparison?.changed} onClick={() => void handleRestore()}>
+            {restoring ? '正在恢复…' : '确认恢复'}
+          </button>
+        </>}>
+        {restoreError && <div className="sc-error" role="alert">{restoreError}</div>}
+      </AppDialog>
     </div>
   );
 }

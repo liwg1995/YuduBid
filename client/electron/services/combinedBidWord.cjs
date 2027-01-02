@@ -1,5 +1,6 @@
 const AdmZip = require('adm-zip');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
+const { keepBidSignatures } = require('./bidWordPagination.cjs');
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const OFFICE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -25,13 +26,45 @@ function openBusinessWord(buffer) {
   }
 }
 
+const children = node => Array.from(node?.childNodes || []).filter(child => child.nodeType === 1);
+const childNamed = (node, name) => children(node).find(child => child.namespaceURI === WORD && child.localName === name);
+
+// 主文档最后的 sectPr 始终属于最后一节。把技术卷的分节属性移到卷末段，
+// 商务卷的纸张和页边距独立设置，不将附件内的页眉页脚关系 ID 复制到主文档。
+function separateVolumes(doc, body, businessBody) {
+  const section = childNamed(body, 'sectPr');
+  const businessSection = childNamed(businessBody, 'sectPr');
+  const last = children(body).filter(node => node !== section).at(-1);
+  let properties = childNamed(last, 'pPr');
+  if (last?.namespaceURI !== WORD || last.localName !== 'p' || childNamed(properties, 'sectPr')) {
+    const boundary = body.insertBefore(doc.createElementNS(WORD, 'w:p'), section || null);
+    properties = boundary.appendChild(doc.createElementNS(WORD, 'w:pPr'));
+    const spacing = properties.appendChild(doc.createElementNS(WORD, 'w:spacing'));
+    for (const [key, value] of Object.entries({ before: '0', after: '0', line: '1', lineRule: 'exact' })) {
+      spacing.setAttributeNS(WORD, 'w:' + key, value);
+    }
+  } else if (!properties) {
+    properties = last.insertBefore(doc.createElementNS(WORD, 'w:pPr'), last.firstChild);
+  }
+  properties.insertBefore(section || doc.createElementNS(WORD, 'w:sectPr'), childNamed(properties, 'pPrChange') || null);
+  const final = body.appendChild(doc.createElementNS(WORD, 'w:sectPr'));
+  final.appendChild(doc.createElementNS(WORD, 'w:type')).setAttributeNS(WORD, 'w:val', 'nextPage');
+  for (const name of ['pgSz', 'pgMar', 'paperSrc', 'pgNumType', 'cols', 'vAlign', 'textDirection', 'docGrid']) {
+    const prop = childNamed(businessSection, name) || (['pgSz', 'pgMar'].includes(name) && childNamed(section, name));
+    if (prop) final.appendChild(doc.importNode(prop, true));
+  }
+  return final;
+}
+
 function combineBidWord(technicalBuffer, businessBuffer) {
   const zip = new AdmZip(technicalBuffer);
   const doc = readXml(zip, 'word/document.xml');
   const relationships = readXml(zip, 'word/_rels/document.xml.rels');
   const types = readXml(zip, '[Content_Types].xml');
   const body = doc.getElementsByTagNameNS(WORD, 'body')[0];
-  const section = Array.from(body.childNodes).find((node) => node.namespaceURI === WORD && node.localName === 'sectPr');
+  const business = new AdmZip(businessBuffer);
+  const businessDoc = readXml(business, 'word/document.xml');
+  const section = separateVolumes(doc, body, businessDoc.getElementsByTagNameNS(WORD, 'body')[0]);
   const existingIds = new Set(Array.from(relationships.getElementsByTagNameNS(PACKAGE_REL, 'Relationship'))
     .map((item) => item.getAttribute('Id')));
   let sequence = 1;
@@ -50,15 +83,16 @@ function combineBidWord(technicalBuffer, businessBuffer) {
   type.setAttribute('ContentType', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   types.documentElement.appendChild(type);
 
-  const pageBreak = doc.createElementNS(WORD, 'w:p');
-  const run = pageBreak.appendChild(doc.createElementNS(WORD, 'w:r'));
-  run.appendChild(doc.createElementNS(WORD, 'w:br')).setAttributeNS(WORD, 'w:type', 'page');
-  body.insertBefore(pageBreak, section || null);
   const chunk = doc.createElementNS(WORD, 'w:altChunk');
   chunk.setAttributeNS(OFFICE_REL, 'r:id', id);
   body.insertBefore(chunk, section || null);
 
   const serializer = new XMLSerializer();
+  // 只改嵌入副本，不破坏已带数字签名的包，保留原卷内部各节及其资源。
+  if (!business.getEntries().some(entry => /^_xmlsignatures\//i.test(entry.entryName)) && keepBidSignatures(businessDoc)) {
+    business.updateFile('word/document.xml', Buffer.from(serializer.serializeToString(businessDoc), 'utf8'));
+    businessBuffer = business.toBuffer();
+  }
   for (const [name, xml] of [
     ['word/document.xml', doc],
     ['word/_rels/document.xml.rels', relationships],

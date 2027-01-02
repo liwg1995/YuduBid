@@ -21,7 +21,7 @@ export function MaterialConsistencyReview({ checks, onNavigate }: MaterialConsis
           <strong>跨材料一致性</strong>
           <span>核对登记字段、申请表、手册和代码清单</span>
         </div>
-        <span>{passedCount}/{checks.length} 项一致</span>
+        <span className="yb-figure" data-tone={failedCount ? 'danger' : passedCount === checks.length ? 'success' : 'warning'}>{passedCount}/{checks.length} 项一致</span>
       </div>
       <div className="software-copyright-consistency-list">
         {checks.map((check) => (

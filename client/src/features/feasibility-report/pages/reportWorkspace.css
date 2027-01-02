@@ -1,0 +1,90 @@
+/* 编制工作区在两套外观中使用相同的流程与焦点顺序。 */
+:root .fr-workspace {
+  --fr-line: var(--modern-divider, var(--yb-border-soft));
+  --fr-panel: var(--modern-panel, var(--yb-surface));
+  --fr-accent: var(--yb-indicator-accent);
+  --fr-muted: var(--yb-indicator-neutral);
+  container: report / inline-size;
+  width: 100%;
+  display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0;
+  gap: 12px; overflow: hidden; color: var(--yb-text);
+}
+.content-shell > .fr-workspace { flex: 1; }
+.fr-context { display: flex; align-items: center; gap: 14px; flex: none; min-width: 0; }
+.fr-context h1 { min-width: 0; flex: 1; margin: 0; font-size: 18px; font-weight: 650; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-context h1:focus { outline: none; }
+.fr-workspace .secondary-action.fr-back { border-color: transparent; background: transparent; color: var(--fr-accent); padding-inline: 3px 12px; border-radius: 0; border-right-color: var(--fr-line); }
+.fr-workspace .fr-back:hover:not(:disabled) { text-decoration: underline; }
+.fr-workspace :is(.primary-action, .secondary-action, .danger-action) {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;
+  min-height: 34px; padding: 5px 12px; font-size: 13px; font-weight: 550; line-height: 1.5; white-space: nowrap;
+}
+.fr-workspace :is(.primary-action, .secondary-action, .danger-action) svg { width: 16px; height: 16px; }
+.fr-steps {
+  flex: none; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 4px;
+  padding: 4px; background: var(--fr-panel); border: 1px solid var(--fr-line); border-radius: 10px;
+}
+.fr-steps button {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px;
+  background: transparent; color: var(--yb-text); padding: 4px;
+  font: inherit; font-weight: 550; font-size: 14px; border: 1px solid transparent; border-radius: 7px; cursor: pointer;
+}
+.fr-steps button:not([aria-current]):hover:enabled, .fr-action-list button:enabled:hover { background: var(--modern-hover, var(--yb-control-bg)); color: var(--yb-text); }
+.fr-steps button[aria-disabled=true] { cursor: help; color: var(--fr-muted); }
+.fr-steps button[aria-current] { background: var(--yb-indicator-accent-bg); color: var(--fr-accent); font-weight: 650; }
+:root .fr-workspace > main {
+  display: flex; flex: 1; flex-direction: column; width: 100%; min-width: 0; min-height: 0; gap: 0;
+  border: 1px solid var(--fr-line); border-radius: 10px; overflow: hidden; background: var(--fr-panel); padding: 0;
+}
+:root .fr-workspace > main > .feasibility-step-content {
+  flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0;
+  overflow: auto; padding: 16px; overscroll-behavior: contain;
+}
+.fr-footer {
+  display: flex; align-items: center; gap: 10px; flex: none; padding: 10px 16px;
+  border-top: 1px solid var(--fr-line); background: var(--fr-panel);
+}
+.fr-footer > span { min-width: 0; margin-right: auto; font-size: 13px; color: var(--fr-muted); line-height: 1.5; }
+.fr-footer > span.is-dirty { color: var(--yb-indicator-warning); font-weight: 600; }
+.fr-footer > span.is-error { color: var(--yb-indicator-danger); font-weight: 600; }
+.fr-footer > span.is-running { color: var(--fr-accent); font-weight: 600; }
+.fr-action-list {
+  display: grid; z-index: 1400; min-width: 165px; padding: 5px; gap: 2px; border-radius: 10px;
+  max-height: var(--radix-popover-content-available-height); overflow: auto;
+  background: var(--modern-panel, var(--yb-surface)); border: 1px solid var(--modern-control-border, var(--yb-control-border)); box-shadow: var(--yb-shadow);
+}
+.fr-action-list button { background: transparent; border: 0; padding: 8px 12px; line-height: 1.5; color: var(--yb-text); font: inherit; font-size: 14px; border-radius: 6px; cursor: pointer; text-align: left; }
+.fr-action-list button.is-danger { color: var(--yb-danger, #b42318); }
+:root[data-ui-theme=dark] .fr-action-list button.is-danger { color: #ffa39e; }
+.fr-action-list button:disabled { cursor: default; opacity: .5; }
+.fr-action-list button:focus-visible, .fr-workspace button:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
+.fr-workspace .feasibility-operation-error { align-items: baseline; }
+.fr-name-dialog .feasibility-create-field { display: grid; gap: 8px; font-size: 14px; }
+.fr-name-dialog .feasibility-create-field input { width: 100%; min-height: 40px; }
+.fr-name-dialog .feasibility-operation-error { margin-bottom: 12px; }
+.fr-project-progress { display: grid; gap: 5px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.fr-project-progress progress { width: min(100%,110px); height: 7px; }
+@container report (width < 790px) {
+  .fr-steps button { gap: 5px; font-size: 13px; }
+  .fr-context { gap: 8px; }
+  .fr-context h1 { font-size: 16px; }
+  :root .fr-workspace > main > .feasibility-step-content { padding: 10px; }
+  .fr-footer { gap: 6px; padding: 8px 10px; }
+  .fr-footer .primary-action span { display: none; }
+  .fr-footer > span { font-size: 12px; }
+}
+@container report (width < 635px) {
+  .fr-steps { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .fr-steps button { min-height: 30px; }
+  .fr-context .fr-back span { display: none; }
+  .fr-footer { flex-wrap: wrap; justify-content: flex-end; }
+  .fr-footer > span { flex: 1 1 135px; }
+  .fr-workspace :is(.primary-action, .secondary-action) { padding-inline: 8px; }
+}
+@container report (width < 345px) {
+  .fr-steps button { flex-direction: column; gap: 2px; }
+}
+:root .fr-workspace > main > .feasibility-step-content { scrollbar-gutter: auto; }
+.fr-no-outline { color: var(--yb-indicator-neutral); }
+.feasibility-project-table .ant-table-cell:has(.fr-project-progress) { vertical-align: middle; }
+.feasibility-project-card .fr-project-progress { width: 106px; }

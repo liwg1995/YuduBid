@@ -1,3 +1,5 @@
+import { FileTextIcon, ImageIcon, PlusIcon, Cross2Icon } from '@radix-ui/react-icons';
+import { BidMark } from '../../../shared/ui/BidVisuals';
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import KnowledgeBasePage from './KnowledgeBasePage';
@@ -43,14 +45,14 @@ export default function KnowledgeLibraryPage({ initialType = 'document' }: Knowl
         <Dialog.Content className={`detail-help-card knowledge-type-dialog${getStoredUiAppearance() === 'modern' ? ' modern-knowledge-type-dialog' : ''}`}>
           <header className="detail-help-head">
             <div><Dialog.Title>创建知识库</Dialog.Title><Dialog.Description>选择要创建的资料类型，后续可随时切换管理。</Dialog.Description></div>
-            <Dialog.Close type="button" className="detail-help-close" aria-label="关闭">×</Dialog.Close>
+            <Dialog.Close type="button" className="detail-help-close" aria-label="关闭"><Cross2Icon /></Dialog.Close>
           </header>
           <div className="knowledge-type-options">
             <button type="button" onClick={() => createKnowledgeBase('document')}>
-              <span>DOC</span><strong>文档资料</strong><small>创建文件夹，上传 Word、PDF 或 Markdown 文档并提取知识条目。</small>
+              <span><FileTextIcon aria-hidden="true" /></span><strong>文档资料</strong><small>创建文件夹，上传 Word、PDF 或 Markdown 文档并提取知识条目。</small>
             </button>
             <button type="button" onClick={() => createKnowledgeBase('image')}>
-              <span>IMG</span><strong>图片素材</strong><small>创建图片文件夹，管理方案插图、架构图及其他本地素材。</small>
+              <span><ImageIcon aria-hidden="true" /></span><strong>图片素材</strong><small>创建图片文件夹，管理方案插图、架构图及其他本地素材。</small>
             </button>
           </div>
         </Dialog.Content>
@@ -63,17 +65,17 @@ export default function KnowledgeLibraryPage({ initialType = 'document' }: Knowl
       <section className="modern-knowledge-library">
         <header className="modern-knowledge-library-head">
           <div>
-            <h1>知识库</h1>
-            <p>把参考资料和方案素材放在随时可用的位置。</p>
+            <h1><BidMark kind="library" />知识库</h1>
+            <p>按文件夹整理参考文档、方案插图和架构图。</p>
           </div>
-          <button type="button" onClick={() => setCreateDialogOpen(true)}>＋ 创建知识库</button>
+          <button type="button" onClick={() => setCreateDialogOpen(true)}><PlusIcon aria-hidden="true" />创建知识库</button>
         </header>
         <nav className="modern-knowledge-library-nav" aria-label="知识库类型">
           <button type="button" aria-current={activeType === 'document' ? 'page' : undefined} className={activeType === 'document' ? 'is-active' : ''} onClick={() => setActiveType('document')}>
-            <strong>文档资料</strong>
+            <FileTextIcon aria-hidden="true" /><strong>文档资料</strong>
           </button>
           <button type="button" aria-current={activeType === 'image' ? 'page' : undefined} className={activeType === 'image' ? 'is-active' : ''} onClick={() => setActiveType('image')}>
-            <strong>图片素材</strong>
+            <ImageIcon aria-hidden="true" /><strong>图片素材</strong>
           </button>
         </nav>
         {libraryContent}

@@ -1,3 +1,5 @@
+import { BidEmptyArt, BidMark } from '../../../shared/ui/BidVisuals';
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
 import { captureListRemovalFocus, restoreListRemovalFocus, type ListRemovalFocus } from '../../../shared/ui/listRemovalFocus';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { EmployeeRecordsTable, ProjectRecordsTable } from '../components/CredentialRecordTables';
@@ -293,6 +295,17 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
     return (snapshot?.projects || []).filter((item) => [item.projectName, item.projectNumber, item.customerName, item.projectManager, item.projectStatus]
       .some((value) => value.toLowerCase().includes(keyword)));
   }, [projectSearch, snapshot?.projects]);
+
+  const legacyCompanies = useCollectionPage(companies, { label: '企业档案', scrollListIntoView: true });
+  const legacyEmployees = useCollectionPage(visibleEmployees, {
+    label: '员工档案', resetKey: `${activeCompanyId}:${employeeSearch}`, scrollListIntoView: true,
+  });
+  const legacyProjects = useCollectionPage(visibleProjects, {
+    label: '项目业绩', resetKey: `${activeCompanyId}:${projectSearch}`, scrollListIntoView: true,
+  });
+  const materials = useCollectionPage(snapshot?.otherMaterials ?? [], {
+    label: '其他资料', resetKey: activeCompanyId, scrollListIntoView: true,
+  });
 
   /** 更新企业表单草稿。 */
   const updateProfile = <K extends keyof CredentialLibraryProfile>(key: K, value: CredentialLibraryProfile[K]) => {
@@ -769,11 +782,11 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
         <div><strong>员工档案</strong><small>集中维护人员信息、身份证明、劳动关系和技能证书。</small></div>
         <div className="credential-list-actions"><input type="search" aria-label="搜索员工" value={employeeSearch} placeholder="搜索姓名、职务、身份证号或电话" onChange={(event) => setEmployeeSearch(event.target.value)} /><button type="button" className="primary-action" onClick={() => openEditor('employee')}>新增员工</button></div>
       </div>
-      {getStoredUiAppearance() === 'modern' ? <EmployeeRecordsTable records={visibleEmployees} total={snapshot?.employees.length || 0} query={employeeSearch} disabled={busy !== null} onClearSearch={() => setEmployeeSearch('')} imageCount={(id) => getImages('employee', id).length} onEdit={(item) => openEditor('employee', item)} onDelete={(item) => openDeleteDialog({ kind: 'employee', id: item.employeeId, label: item.name || '未命名人员' })} /> : visibleEmployees.length ? (
+      {getStoredUiAppearance() === 'modern' ? <EmployeeRecordsTable records={visibleEmployees} total={snapshot?.employees.length || 0} query={employeeSearch} disabled={busy !== null} onClearSearch={() => setEmployeeSearch('')} imageCount={(id) => getImages('employee', id).length} onEdit={(item) => openEditor('employee', item)} onDelete={(item) => openDeleteDialog({ kind: 'employee', id: item.employeeId, label: item.name || '未命名人员' })} /> : visibleEmployees.length ? (<>
         <div className="credential-table-wrap">
           <table className="credential-table">
             <thead><tr><th>姓名</th><th>职务 / 职称</th><th>联系电话</th><th>学历 / 专业</th><th>资料图片</th><th>操作</th></tr></thead>
-            <tbody>{visibleEmployees.map((item) => (
+            <tbody>{legacyEmployees.items.map((item) => (
               <tr key={item.employeeId}>
                 <td><strong>{item.name || '未命名人员'}</strong><small>{item.idNumber || '未填写身份证号'}</small></td>
                 <td>{[item.position, item.professionalTitle].filter(Boolean).join(' / ') || '-'}</td>
@@ -785,7 +798,8 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
             ))}</tbody>
           </table>
         </div>
-      ) : <EmptyState title={employeeSearch ? '没有匹配的员工' : '暂无员工档案'} hint={employeeSearch ? '请调整搜索关键词。' : '点击“新增员工”录入人员信息和证明材料。'} />}
+        {legacyEmployees.pagination}
+      </>) : <EmptyState title={employeeSearch ? '没有匹配的员工' : '暂无员工档案'} hint={employeeSearch ? '请调整搜索关键词。' : '点击“新增员工”录入人员信息和证明材料。'} />}
     </section>
   );
 
@@ -796,11 +810,11 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
         <div><strong>项目业绩</strong><small>维护合同、中标、验收和回款材料。</small></div>
         <div className="credential-list-actions"><input type="search" aria-label="搜索项目业绩" value={projectSearch} placeholder="搜索项目、客户或负责人" onChange={(event) => setProjectSearch(event.target.value)} /><button type="button" className="primary-action" onClick={() => openEditor('project')}>新增业绩</button></div>
       </div>
-      {getStoredUiAppearance() === 'modern' ? <ProjectRecordsTable records={visibleProjects} total={snapshot?.projects.length || 0} query={projectSearch} disabled={busy !== null} onClearSearch={() => setProjectSearch('')} onEdit={(item) => openEditor('project', item)} onDelete={(item) => openDeleteDialog({ kind: 'project', id: item.projectId, label: item.projectName || '未命名项目' })} /> : visibleProjects.length ? (
+      {getStoredUiAppearance() === 'modern' ? <ProjectRecordsTable records={visibleProjects} total={snapshot?.projects.length || 0} query={projectSearch} disabled={busy !== null} onClearSearch={() => setProjectSearch('')} onEdit={(item) => openEditor('project', item)} onDelete={(item) => openDeleteDialog({ kind: 'project', id: item.projectId, label: item.projectName || '未命名项目' })} /> : visibleProjects.length ? (<>
         <div className="credential-table-wrap">
           <table className="credential-table">
             <thead><tr><th>项目名称</th><th>客户 / 类型</th><th>负责人</th><th>合同金额</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody>{visibleProjects.map((item) => (
+            <tbody>{legacyProjects.items.map((item) => (
               <tr key={item.projectId}>
                 <td><strong>{item.projectName || '未命名项目'}</strong><small>{item.projectNumber || '未填写项目编号'}</small></td>
                 <td>{[item.customerName, projectTypeLabels[item.projectType]].filter(Boolean).join(' / ') || '-'}</td>
@@ -812,7 +826,8 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
             ))}</tbody>
           </table>
         </div>
-      ) : <EmptyState title={projectSearch ? '没有匹配的业绩' : '暂无项目业绩'} hint={projectSearch ? '请调整搜索关键词。' : '点击“新增业绩”录入项目和证明材料。'} />}
+        {legacyProjects.pagination}
+      </>) : <EmptyState title={projectSearch ? '没有匹配的业绩' : '暂无项目业绩'} hint={projectSearch ? '请调整搜索关键词。' : '点击“新增业绩”录入项目和证明材料。'} />}
     </section>
   );
 
@@ -853,11 +868,11 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
   const renderOtherPanel = () => (
     <section className="credential-section-card credential-list-card">
       <div className="credential-list-toolbar"><div><strong>其他资料</strong><small>保存未归入固定分类的图片资料和备注。</small></div><button type="button" className="primary-action" onClick={() => openEditor('other')}>新增资料</button></div>
-      {(snapshot?.otherMaterials.length || 0) > 0 ? (
+      {(snapshot?.otherMaterials.length || 0) > 0 ? (<>
         <div className="credential-table-wrap">
           <table className="credential-table">
             <thead><tr><th>资料名称</th><th>备注</th><th>图片</th><th>操作</th></tr></thead>
-            <tbody>{snapshot?.otherMaterials.map((item) => (
+            <tbody>{materials.items.map((item) => (
               <tr key={item.materialId}>
                 <td><strong>{item.name || '未命名资料'}</strong></td>
                 <td>{item.note || '-'}</td>
@@ -867,7 +882,8 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
             ))}</tbody>
           </table>
         </div>
-      ) : <EmptyState title="暂无其他资料" hint="点击“新增资料”保存自定义名称、图片和备注。" />}
+        {materials.pagination}
+      </>) : <EmptyState title="暂无其他资料" hint="点击“新增资料”保存自定义名称、图片和备注。" />}
     </section>
   );
 
@@ -994,9 +1010,9 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
     );
     return <div ref={companiesRootRef} className="credential-library-page credential-companies-page">
       {modernAppearance ? <section className="modern-credential-companies">
-        <header className="modern-credential-companies-head"><div><h1>资信库</h1><p>选择企业，管理其资质、员工、业绩和原始资料。</p></div>{createCompanyAction}</header>
+        <header className="modern-credential-companies-head"><div><h1><BidMark kind="company" />资信库</h1><p>选择企业，管理其资质、员工、业绩和原始资料。</p></div>{createCompanyAction}</header>
         {enterError && <div className="credential-list-error" role="alert"><strong>读取企业资料失败</strong><p>{enterError}</p><span>请再次选择企业重试，现有资料未修改。</span></div>}
-        {companiesError ? <div className="modern-credential-companies-empty" role="alert"><strong>读取资信库失败</strong><p>{companiesError}</p><button className="secondary-action" type="button" onClick={() => void loadCompanies()}>重新读取</button></div> : companies.length ? <CredentialCompanyList companies={companies} query={companyQuery} page={companyPage} sortOrder={companySortOrder} onSortChange={setCompanySortOrder} scrollPosition={companyScrollPosition} returnCompanyId={returnCompanyId} disabled={busy !== null} onQueryChange={setCompanyQuery} onPageChange={setCompanyPage} onEnter={(id) => void enterCompany(id)} onDelete={openCompanyDelete} /> : <div className="modern-credential-companies-empty"><strong>还没有企业档案</strong><p>创建企业后，即可管理专属资信资料。</p><button className="primary-action" type="button" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建第一家企业</button></div>}
+        {companiesError ? <div className="modern-credential-companies-empty" role="alert"><strong>读取资信库失败</strong><p>{companiesError}</p><button className="secondary-action" type="button" onClick={() => void loadCompanies()}>重新读取</button></div> : companies.length ? <CredentialCompanyList companies={companies} query={companyQuery} page={companyPage} sortOrder={companySortOrder} onSortChange={setCompanySortOrder} scrollPosition={companyScrollPosition} returnCompanyId={returnCompanyId} disabled={busy !== null} onQueryChange={setCompanyQuery} onPageChange={setCompanyPage} onEnter={(id) => void enterCompany(id)} onDelete={openCompanyDelete} /> : <div className="modern-credential-companies-empty"><BidEmptyArt kind="company" /><strong>还没有企业档案</strong><p>创建企业后，即可管理专属资信资料。</p><button className="primary-action" type="button" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建第一家企业</button></div>}
       </section> :
       <section className="credential-library-shell credential-companies-shell">
         <header className="bid-analysis-command-bar credential-library-command-bar">
@@ -1005,14 +1021,14 @@ function CredentialLibraryPage({ developerMode }: { developerMode: boolean }) {
         </header>
         <div className="credential-companies-content">{companiesError && <div role="alert"><strong>读取资信库失败</strong><p>{companiesError}</p><button className="secondary-action" type="button" onClick={() => void loadCompanies()}>重新读取</button></div>}{enterError && <p role="alert">{enterError}</p>}
           <div className="credential-companies-heading"><div><span className="section-kicker">企业档案</span><h2>我的企业</h2></div><span>共 {companies.length} 家</span></div>
-          {companiesError ? null : companies.length ? <div className="credential-company-grid">{companies.map((company) => <article className="credential-company-card" key={company.companyId}>
+          {companiesError ? null : companies.length ? <><div className="credential-company-grid">{legacyCompanies.items.map((company) => <article className="credential-company-card" key={company.companyId}>
             <div className="credential-company-avatar" aria-hidden="true">{company.companyName.slice(0, 1)}</div>
             <div className="credential-company-card-body"><h3>{company.companyName}</h3><span>创建于 {new Date(company.createdAt).toLocaleString('zh-CN', { hour12: false })}</span></div>
             <div className="credential-company-card-actions">
               <button type="button" className="secondary-action" data-company-id={company.companyId} onClick={() => void enterCompany(company.companyId)}>进入资信信息</button>
               <button type="button" className="danger-action" onClick={() => openCompanyDelete(company)}>删除</button>
             </div>
-          </article>)}</div> : <div className="credential-company-empty"><strong>还没有企业档案</strong><p>创建企业后，即可进入专属资信信息填写界面。</p><button type="button" className="primary-action create-action" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button></div>}
+          </article>)}</div>{legacyCompanies.pagination}</> : <div className="credential-company-empty"><strong>还没有企业档案</strong><p>创建企业后，即可进入专属资信信息填写界面。</p><button type="button" className="primary-action create-action" disabled={busy !== null} data-create-company onClick={() => setCreateCompanyOpen(true)}>创建企业</button></div>}
         </div>
       </section>}
       <AppDialog open={createCompanyOpen} onOpenChange={(open) => !open && void requestCloseCompany()} kicker="企业档案" title="创建企业" description="填写企业名称后，将直接进入该企业的资信信息填写界面。" preventClose={busy !== null}

@@ -11,6 +11,8 @@ export interface FeasibilityContentGenerationOptions {
   maxAiImages: number;
   useMermaidImages: boolean;
   useTechnicalDiagrams: boolean;
+  useSvgImages?: boolean;
+  useVisioImages?: boolean;
   autoReview: boolean;
 }
 

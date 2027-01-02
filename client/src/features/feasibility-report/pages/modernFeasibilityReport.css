@@ -1,4 +1,4 @@
-.modern-feasibility-projects { display:flex; width:100%; height:100%; min-height:0; flex-direction:column; gap:14px; overflow:auto; color:var(--day-text, #e9edf8); }
+.modern-feasibility-projects { display: flex; height: 100%; min-height: 0; overflow: hidden; }
 .modern-feasibility-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; border-bottom:1px solid var(--modern-divider, #34435a); padding:3px 2px 17px; }
 .modern-feasibility-head span, .modern-feasibility-overview span { color:var(--modern-link, #a99bf0); font-size:10px; font-weight:800; letter-spacing:.1em; }
 .modern-feasibility-head h1 { margin:7px 0 4px; color:var(--day-text, #f4f1ff); font-size:25px; }

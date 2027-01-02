@@ -13,7 +13,10 @@ const client=path.resolve(__dirname,'..');
  if (process.versions.electron && process.type === 'browser') {
    process.env.YIBIAO_INCLUDE_PRERELEASE_UPDATE = '0';
    const request = globalThis.fetch;
+   const manifests = Object.values(require(${JSON.stringify(path.join(client,'electron/utils/updateManifest.cjs'))}).manifestUrls);
    globalThis.fetch = async (url, ...args) => {
+     // 当前场景专门验证清单不可用时的限流回退，避免真实线上清单覆盖测试数据。
+     if (manifests.includes(String(url))) return new Response(null, {status:404});
      if (String(url).startsWith('https://api.gitcode.com/api/v5/repos/oleime/YuduBid/releases')) {
        return new Response('', {status:429, headers:{'Retry-After':'60'}});
      }
@@ -189,8 +192,9 @@ const client=path.resolve(__dirname,'..');
   await wait(()=>evaluate('Boolean(document.querySelector(".ant-tree"))'),'通过页面导入原稿并显示目录树');
   for(const theme of ['classic','aurora','dark']) {
     await evaluate('document.documentElement.dataset.uiTheme='+JSON.stringify(theme));
-    const controls=await evaluate(`(() => {
+    const controls=await evaluate(`(async () => {
       const input=document.querySelector('.expand-chapter-tools input'), button=document.querySelector('.expand-chapter-toggle');
+      await Promise.allSettled(button.getAnimations().filter(a=>a.transitionProperty==='background-color').map(a=>a.finished));
       const style=getComputedStyle(button), inputBox=input.getBoundingClientRect(), buttonBox=button.getBoundingClientRect();
       return { topGap:Math.abs(inputBox.top-buttonBox.top), horizontalGap:buttonBox.left-inputBox.right,
         radius:style.borderRadius, background:style.backgroundColor };
@@ -446,6 +450,12 @@ const client=path.resolve(__dirname,'..');
     await evaluate('localStorage.setItem("yudubid-ui-appearance",'+JSON.stringify(appearance)+');document.documentElement.dataset.uiAppearance='+JSON.stringify(appearance)+';document.querySelector("#expansion-smoke").className='+JSON.stringify(appearance==='modern'?'app-shell modern-shell':'app-shell')+';window.__mountExpansion()');await delay(120);
     if (appearance === 'modern') {
       assert(await evaluate('(()=>{const h=document.querySelector(".modern-workflow-heading").getBoundingClientRect(),body=document.querySelector(".modern-expand-workspace").getBoundingClientRect();return h.height<76&&body.height>innerHeight*.6&&body.bottom<=innerHeight})()'),'启象保留紧凑页头及双栏工作区');
+      assert(await evaluate(`(() => {
+        const workspace = document.querySelector('.modern-expand-workspace');
+        const buttons = [...workspace.querySelectorAll('.expand-panel-switch')];
+        return workspace.clientWidth > 680 && buttons.length === 2 && buttons.every(button => !button.offsetWidth)
+          && workspace.querySelector('.expansion-settings-head h3').offsetWidth > 0;
+      })()`), '双栏布局显示参数标题，隐藏两个窄屏切换按钮');
       assert(await evaluate('!document.querySelector(".classic-expansion-workflow") && Boolean(document.querySelector(".modern-workflow-stage-picker"))'),'启象使用流程选择器');
     } else {
       assert(await evaluate('!document.querySelector(".modern-workflow-layout") && Boolean(document.querySelector(".technical-project-context"))'),'守矩使用项目卡片');
@@ -475,7 +485,15 @@ const client=path.resolve(__dirname,'..');
       await wait(()=>evaluate('Boolean(document.querySelector(".classic-expansion-card"))'),'守矩工具条返回扩写设置');
       assert(await evaluate('document.querySelectorAll(".ant-tree-checkbox-checked").length===2'),'步骤往返保留所选章节');
     }
-    assert(await evaluate('document.querySelector(".expansion-select svg").getBoundingClientRect().width>0'),appearance+' 下拉框显示展开提示');
+    assert(await evaluate(`(() => {
+      const controls = [...document.querySelectorAll('.expansion-select')].filter(el => el.offsetWidth);
+      return controls.length > 0 && controls.every(el => {
+        const box = el.querySelector('select').getBoundingClientRect();
+        const arrow = el.querySelector('svg').getBoundingClientRect();
+        return box.height >= 28 && box.height <= 40 && arrow.width > 0 &&
+          arrow.left >= box.left && arrow.right <= box.right && Math.abs(arrow.top + arrow.height / 2 - box.top - box.height / 2) < 2;
+      });
+    })()`), appearance + ' 扩写下拉框高度与箭头居中');
     await evaluate('document.querySelector(".expand-chapter-preview").click()');
     await wait(()=>evaluate('Boolean(document.querySelector(".expansion-original-modal table"))'),appearance+' 原稿表格预览');
     assert(await evaluate('Boolean(document.querySelector(".expansion-original-modal img"))'),appearance+' 原稿图片预览');
@@ -563,6 +581,10 @@ const client=path.resolve(__dirname,'..');
     await wait(()=>evaluate('document.querySelector("input[aria-label=业务场景]")?.value==="申请办理、协同审核" && !!document.querySelector(".svg-studio-foot .primary-action:enabled")'),'编辑业务场景');
     await takeFigureShot('panorama-scenario-'+appearance);
     await clickAction('.svg-studio-foot button','取消编辑');
+    await clickAction('.app-action-dialog-actions button','继续编辑');
+    await wait(()=>evaluate('document.querySelector("input[aria-label=业务场景]")?.value==="申请办理、协同审核" && !document.querySelector(".app-action-dialog-card")'),'继续编辑保留未应用的改动');
+    await clickAction('.svg-studio-foot button','取消编辑');
+    await clickAction('.app-action-dialog-actions button','放弃修改');
     await clickAction('.figure-create button','新建 SVG');
     await clickAction('.figure-kind-groups button','软件与系统');
     await wait(()=>evaluate('document.querySelectorAll(".figure-kind-card > button").length===12'),'显示软件与系统图型');
@@ -599,6 +621,7 @@ const client=path.resolve(__dirname,'..');
   await clickAction('.svg-inspector .svg-studio-bar button','新增');
   assert.equal(await evaluate('document.querySelector("[aria-label=选择编辑项]").value'),'7');
   await clickAction('.svg-studio-foot button','取消编辑');
+  await clickAction('.app-action-dialog-actions button','放弃修改');
   await clickAction('.figure-create button','新建 SVG');
   await clickAction('.figure-kind-groups button','软件与系统');
   await clickAction('.figure-kind-results button[value=umlClass]','UML 类图');
@@ -1824,6 +1847,7 @@ const client=path.resolve(__dirname,'..');
     await wait(()=>evaluate('document.querySelector(".vs-dialog .primary-action")?.disabled && document.querySelector(".vs-dialog [role=status]")?.textContent.includes("预览仍为原图")'),'更换图型后不允许误存上一张图');
     assert(await evaluate('window.savedVisio?.type==="auto"'),'章节选图不改写全局设置');
     await evaluate('document.querySelector(".vs-dialog .app-dialog-close").click()');
+    await clickAction('.app-action-dialog-actions button','放弃修改');
     await wait(()=>evaluate('!document.querySelector(".vs-dialog")'),'关闭章节 Visio');
     await evaluate('document.querySelector(".bid-figure-dialog .app-dialog-close").click()');
     await wait(()=>evaluate('!document.querySelector(".bid-figure-dialog")'),'关闭章节配图');

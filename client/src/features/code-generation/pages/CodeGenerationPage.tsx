@@ -245,7 +245,7 @@ function CodeGenerationPage({ onNavigate }: CodeGenerationPageProps) {
   }
 
   if (loading) {
-    return <div className="code-generation-page"><div className="software-copyright-empty">正在读取代码素材状态...</div></div>;
+    return <div className="code-generation-page"><div className="code-generation-empty">正在读取代码素材状态...</div></div>;
   }
 
   return (
@@ -269,7 +269,7 @@ function CodeGenerationPage({ onNavigate }: CodeGenerationPageProps) {
             查看合规提醒
           </button>
         </div>
-        <div className="software-copyright-header-actions">
+        <div className="code-generation-header-actions">
           <button type="button" className="secondary-action" onClick={() => onNavigate('software-copyright')} disabled={savingSelection}>切换软著项目</button>
           <button type="button" className="secondary-action" onClick={handleSelectProject} disabled={savingSelection}>{state?.project ? '更换源码目录' : '选择源码目录'}</button>
           {state?.project && <button type="button" className="secondary-action" onClick={() => setRescanOpen(true)} disabled={savingSelection}>{savingSelection ? '处理中' : '重新扫描'}</button>}
@@ -280,8 +280,8 @@ function CodeGenerationPage({ onNavigate }: CodeGenerationPageProps) {
 
       <div className={`code-generation-layout${state?.analysis ? '' : ' is-empty'}`}>
         <main className="code-generation-main">
-          <section className="software-copyright-panel">
-            <div className="software-copyright-panel-head">
+          <section className="code-generation-panel">
+            <div className="code-generation-panel-head">
               <div>
                 <span className="section-kicker">源码来源</span>
                 <h3>{state?.project?.name || '尚未选择源码目录'}</h3>
@@ -289,7 +289,7 @@ function CodeGenerationPage({ onNavigate }: CodeGenerationPageProps) {
               {state?.confirmed && <span className="code-generation-confirmed">已确认</span>}
             </div>
             {state?.analysis ? (
-              <div className="software-copyright-stats">
+              <div className="code-generation-stats">
                 <article><span>源码文件</span><strong>{state.analysis.fileCount}</strong></article>
                 <article><span>源码行数</span><strong>{state.analysis.lineCount}</strong></article>
                 <article><span>已选文件</span><strong>{state.summary.selectedCount}</strong></article>
@@ -307,8 +307,8 @@ function CodeGenerationPage({ onNavigate }: CodeGenerationPageProps) {
             )}
           </section>
 
-          {state?.analysis && <section className="software-copyright-panel code-generation-files-panel">
-            <div className="software-copyright-panel-head">
+          {state?.analysis && <section className="code-generation-panel code-generation-files-panel">
+            <div className="code-generation-panel-head">
               <div>
                 <span className="section-kicker">源码素材</span>
                 <h3>确认代码文件范围</h3>
@@ -326,8 +326,8 @@ function CodeGenerationPage({ onNavigate }: CodeGenerationPageProps) {
         </main>
 
         {state?.analysis && <aside className="code-generation-side">
-          <section className="software-copyright-panel">
-            <div className="software-copyright-panel-head">
+          <section className="code-generation-panel">
+            <div className="code-generation-panel-head">
               <div>
                 <span className="section-kicker">下一步</span>
                 <h3>生成软著材料</h3>

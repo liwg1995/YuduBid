@@ -216,3 +216,21 @@ export interface BusinessCredentialSelection {
 
 export type BusinessAttachmentSlots = Partial<Record<Exclude<keyof BusinessCredentialSelection, 'companyId'>,
   'positioned' | 'invalid'>>;
+
+export interface BusinessTable {
+  id: string;
+  table: number;
+  kind: 'employee' | 'project' | 'certificate' | 'equipment' | 'quote';
+  start: number;
+  capacity: number;
+  columns: { label: string; index: number; key?: string }[];
+  fixedUnit?: string;
+  basis?: string;
+  scope?: string;
+  reason?: string;
+}
+
+export interface BusinessTableBatch {
+  id: string;
+  rows: string[][];
+}

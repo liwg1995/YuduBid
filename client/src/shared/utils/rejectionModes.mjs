@@ -22,14 +22,14 @@ export function normalizeReviewOptions(options) {
 }
 
 export function reviewVersion(mode) {
-  if (mode === 'special') return 'requirement-review-v13-special';
-  return mode === 'technical' ? 'requirement-review-v12-technical' : 'requirement-review-v5-tender-standard';
+  if (mode === 'special') return 'requirement-review-v14-special';
+  return mode === 'technical' ? 'requirement-review-v13-technical' : 'requirement-review-v6-tender-standard';
 }
 
 export function resultMode(signature) {
   const version = signature?.split('\n---yibiao-rejection-check-input---\n').at(-4);
-  if (version === 'requirement-review-v3-tender-standard' || version === 'requirement-review-v4-tender-standard' || version === reviewVersion('full')) return 'full';
-  if (['requirement-review-v4-special', 'requirement-review-v5-special', 'requirement-review-v6-special', 'requirement-review-v7-special', 'requirement-review-v8-special', 'requirement-review-v9-special', 'requirement-review-v10-special', 'requirement-review-v11-special', 'requirement-review-v12-special', reviewVersion('special')].includes(version)) return 'special';
-  if (['requirement-review-v4-technical', 'requirement-review-v5-technical', 'requirement-review-v6-technical', 'requirement-review-v7-technical', 'requirement-review-v8-technical', 'requirement-review-v9-technical', 'requirement-review-v10-technical', 'requirement-review-v11-technical', reviewVersion('technical')].includes(version)) return 'technical';
+  if (version === 'requirement-review-v3-tender-standard' || version === 'requirement-review-v4-tender-standard' || version === 'requirement-review-v5-tender-standard' || version === reviewVersion('full')) return 'full';
+  if (['requirement-review-v4-special', 'requirement-review-v5-special', 'requirement-review-v6-special', 'requirement-review-v7-special', 'requirement-review-v8-special', 'requirement-review-v9-special', 'requirement-review-v10-special', 'requirement-review-v11-special', 'requirement-review-v12-special', 'requirement-review-v13-special', reviewVersion('special')].includes(version)) return 'special';
+  if (['requirement-review-v4-technical', 'requirement-review-v5-technical', 'requirement-review-v6-technical', 'requirement-review-v7-technical', 'requirement-review-v8-technical', 'requirement-review-v9-technical', 'requirement-review-v10-technical', 'requirement-review-v11-technical', 'requirement-review-v12-technical', reviewVersion('technical')].includes(version)) return 'technical';
   return undefined;
 }

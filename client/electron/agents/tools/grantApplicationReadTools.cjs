@@ -11,6 +11,7 @@ function summarizeGrantState(state = {}) {
     profileReady: Boolean(hasText(state.profile?.direction) || hasText(state.profile?.sourceNotes)),
     inputReady: Object.fromEntries(['diagnosis', 'topic-policy', 'proposal', 'review-defense'].map((panel) => [panel, hasText(state.inputs?.[panel]?.taskText) || hasText(state.inputs?.[panel]?.materialText)])),
     outputsReady: Object.fromEntries(['diagnosis', 'topic-policy', 'proposal', 'review-defense'].map((panel) => [panel, hasText(outputs[panel])])),
+    proposalIndependent: Boolean(state.proposalIndependent && hasText(outputs.proposal)),
     moduleCount: moduleValues.filter(hasText).length,
     moduleTotal: Math.max(10, moduleValues.length),
     finalReviewStatus: String(state.proposalFinalReview?.status || 'unchecked').slice(0, 20),

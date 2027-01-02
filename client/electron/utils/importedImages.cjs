@@ -7,19 +7,27 @@ function isPathInsideDirectory(baseDir, targetPath) {
   return relative === '' || (relative && !relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
-function deleteImportedImageBatches(app, scopePrefix) {
+function listImportedImageBatches(app, scopePrefix) {
   const prefix = String(scopePrefix || '').trim();
-  if (!prefix || !app?.getPath) return;
+  if (!prefix || !app?.getPath) return [];
 
   const baseDir = path.resolve(getImportedImagesDir(app));
-  if (!fs.existsSync(baseDir)) return;
+  if (!fs.existsSync(baseDir)) return [];
 
+  const batches = [];
   for (const entry of fs.readdirSync(baseDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     if (entry.name !== prefix && !entry.name.startsWith(`${prefix}-`)) continue;
 
     const targetPath = path.resolve(baseDir, entry.name);
     if (!isPathInsideDirectory(baseDir, targetPath) || targetPath === baseDir) continue;
+    batches.push(targetPath);
+  }
+  return batches;
+}
+
+function deleteImportedImageBatches(app, scopePrefix) {
+  for (const targetPath of listImportedImageBatches(app, scopePrefix)) {
     fs.rmSync(targetPath, { recursive: true, force: true });
   }
 }
@@ -43,6 +51,7 @@ function findFeasibilityImportedImage(app, relativePath) {
 }
 
 module.exports = {
+  listImportedImageBatches,
   deleteImportedImageBatches,
   findFeasibilityImportedImage,
 };

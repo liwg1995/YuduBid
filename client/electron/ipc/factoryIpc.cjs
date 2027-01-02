@@ -1,6 +1,14 @@
 const { ipcMain, BrowserWindow, app } = require('electron');
 
 function registerFactoryIpc(service) {
+  ipcMain.handle('factory:formal-status', (_event, input) => service.formal.status(input));
+  ipcMain.handle('factory:formal-select', (_event, input) => service.formal.select(input));
+  ipcMain.handle('factory:formal-prepare', (_event, input) => service.formal.prepare(input));
+  ipcMain.handle('factory:formal-start', (_event, input) => service.formal.start(input));
+  ipcMain.handle('factory:formal-review', (_event, input) => service.formal.review(input));
+  ipcMain.handle('factory:formal-cancel', (_event, input) => service.formal.cancel(input));
+  ipcMain.handle('factory:formal-open', (_event, input) => service.formal.open(input));
+  app.once('will-quit', () => service.formal.dispose());
   const unsubscribe=service.conversations.subscribe(event=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:conversation-update',event);});
   app.once('will-quit',unsubscribe);
   const unsubscribePreview=service.projects.workbench.preparation.subscribe(state=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('factory:application-preview-progress',state);});
@@ -68,7 +76,14 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:execution-cli-test',(_event,id)=>service.requirements.resources.testCli(id));
   ipcMain.handle('factory:execution-defaults',()=>service.requirements.resources.defaults());
   ipcMain.handle('factory:execution-defaults-save',(_event,input)=>service.requirements.resources.saveDefaults(input));
-  ipcMain.handle('factory:mcp-reviews',()=>service.requirements.assets.reviews.list());
+  const reviews = service.requirements.assets.reviews;
+  const unsubscribeReviews = reviews.subscribe(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('factory:mcp-reviews-changed');
+    }
+  });
+  app.once('will-quit', unsubscribeReviews);
+  ipcMain.handle('factory:mcp-reviews', (_event, pendingOnly) => reviews.list(pendingOnly === true));
   ipcMain.handle('factory:mcp-review-decide',(_event,input)=>service.requirements.assets.reviews.decide(input));
   ipcMain.handle('factory:role-assets-list',()=>service.requirements.assets.list());
   ipcMain.handle('factory:role-asset-get',(_event,input)=>service.requirements.assets.get(input));
@@ -88,6 +103,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:roles-remove',(_event,payload)=>service.requirements.roleLibrary.remove(payload));
   ipcMain.handle('factory:sop-get', (_event, id) => service.requirements.sopTemplates.get(id));
   ipcMain.handle('factory:sop-copy', (_event, payload) => service.requirements.sopTemplates.copy(payload));
+  ipcMain.handle('factory:sop-delete', (_event, payload) => service.requirements.sopTemplates.remove(payload));
   ipcMain.handle('factory:sop-save', (_event, payload) => service.requirements.sopTemplates.save(payload));
   ipcMain.handle('factory:sop-publish', (_event, payload) => service.requirements.sopTemplates.publish(payload));
   ipcMain.handle('factory:repository-configure', (_event, payload) => service.requirements.repository.forTarget(payload).configure(payload));
@@ -109,6 +125,7 @@ function registerFactoryIpc(service) {
   ipcMain.handle('factory:repository-prepare', (_event, payload) => service.requirements.repository.forTarget(payload).prepare(payload));
   ipcMain.handle('factory:repository-publish', (_event, payload) => service.requirements.repository.forTarget(payload).publish(payload));
   ipcMain.handle('factory:repository-stop', (_event, payload) => service.requirements.repository.forTarget(payload).stop(payload));
+  ipcMain.handle('factory:requirement-acceptance',(_event,input)=>service.requirements.acceptance(input));
   ipcMain.handle('factory:requirement-list', () => service.requirements.list());
   ipcMain.handle('factory:development-preview-start',(_event,input)=>service.requirements.developmentPreviewStart(input));
   ipcMain.handle('factory:development-preview-stop',(_event,input)=>service.requirements.developmentPreviewStop(input));

@@ -110,7 +110,7 @@ const generationDefinitions = {
 };
 
 function createProjectManagementService({ app, aiService, configStore }) {
-  const subscribers = new Set();
+  const subscribers = new Map();
   let activeTask = null;
 
   function assertNoActiveTask(actionName) {
@@ -119,9 +119,9 @@ function createProjectManagementService({ app, aiService, configStore }) {
     }
   }
 
-  function broadcast(state) {
-    for (const webContents of subscribers) {
-      if (!webContents.isDestroyed()) {
+  function broadcast(state, origin) {
+    for (const webContents of subscribers.keys()) {
+      if (webContents !== origin && !webContents.isDestroyed()) {
         webContents.send('project-management:event', state);
       }
     }
@@ -137,7 +137,6 @@ function createProjectManagementService({ app, aiService, configStore }) {
     loadState,
     readDictionaries,
     saveState,
-    upsertDictionaryItem,
   } = store;
 
   function saveDictionary(kind, items = []) {
@@ -170,14 +169,25 @@ function createProjectManagementService({ app, aiService, configStore }) {
     saveState({ task: activeTask });
   }
 
-  function subscribe(webContents) {
+  function unsubscribe(webContents) {
+    const cleanup = subscribers.get(webContents);
+    if (!cleanup) return;
+    subscribers.delete(webContents);
+    webContents.removeListener?.('destroyed', cleanup);
+  }
+
+  function subscribe(webContents, knownUpdate) {
     if (!webContents || webContents.isDestroyed()) return;
-    const isNewSubscriber = !subscribers.has(webContents);
-    subscribers.add(webContents);
-    if (isNewSubscriber) {
-      webContents.once('destroyed', () => subscribers.delete(webContents));
+    if (!subscribers.has(webContents)) {
+      const cleanup = () => subscribers.delete(webContents);
+      subscribers.set(webContents, cleanup);
+      webContents.once('destroyed', cleanup);
     }
-    broadcast(loadState());
+    // 工作区打开时刚取得过最新状态，无变化时不要重复传输整份项目。
+    const current = loadState();
+    if (current.updated_at !== knownUpdate || activeTask) {
+      webContents.send('project-management:event', current);
+    }
   }
 
   function ensureTextModelReady(actionName) {
@@ -193,10 +203,37 @@ function createProjectManagementService({ app, aiService, configStore }) {
   }
 
   function saveProfile(profile = {}) {
+    assertNoActiveTask('保存项目档案');
     const normalized = normalizeProfile(profile);
-    upsertDictionaryItem('projectTypes', normalized.projectType);
-    upsertDictionaryItem('projectGroups', normalized.projectGroup);
     return saveState({ profile: normalized });
+  }
+
+  function saveDraft({ projectId, changes } = {}, origin) {
+    assertNoActiveTask('保存项目草稿');
+    if (!projectId || !changes) throw new Error('未指定要保存的项目或内容');
+    const patch = {};
+    // 仅合并明确编辑的字段，不接受客户端传入的任务、提示词或其他项目状态。
+    for (const { inputKey, resultKey, normalizeInput } of Object.values(generationDefinitions)) {
+      if (changes[inputKey] && typeof changes[inputKey] === 'object') {
+        patch[inputKey] = normalizeInput(changes[inputKey]);
+      }
+      if (typeof changes[resultKey] === 'string') patch[resultKey] = changes[resultKey];
+    }
+    if (changes.profile) patch.profile = normalizeProfile(changes.profile);
+    if (!Object.keys(patch).length) throw new Error('没有可保存的项目内容');
+    const state = saveState(patch, projectId, origin);
+    // 输入框已有本地草稿，回执不重复传输十份正文和提示词。
+    return { projectId, updated_at: state.updated_at, profile: state.profile };
+  }
+
+  function generateStage({ projectId, moduleId } = {}) {
+    if (!projectId || !Object.hasOwn(generationDefinitions, moduleId)) throw new Error('未指定有效的项目阶段');
+    return generateModule(moduleId, { projectId });
+  }
+
+  function readStageResult({ projectId, moduleId } = {}) {
+    if (!projectId || !Object.hasOwn(generationDefinitions, moduleId)) throw new Error('未指定有效的项目阶段');
+    return loadState(projectId)[generationDefinitions[moduleId].resultKey];
   }
 
   function savePlanningInput(planningInput = {}) {
@@ -287,6 +324,7 @@ function createProjectManagementService({ app, aiService, configStore }) {
     ensureTextModelReady(definition.actionName);
 
     const current = loadState();
+    if (payload.projectId && payload.projectId !== current.projectId) throw new Error('当前项目已切换，请重新打开项目');
     const context = {
       profile: normalizeProfile(payload.profile || current.profile),
       [definition.inputKey]: definition.normalizeInput(payload[definition.inputKey] || current[definition.inputKey]),
@@ -305,9 +343,9 @@ function createProjectManagementService({ app, aiService, configStore }) {
     };
 
     activeTask = task;
-    saveState({ ...context, latestPrompt: prompt, task });
 
     try {
+      saveState({ ...context, latestPrompt: prompt, task });
       activeTask = { ...task, progress: 35, message: definition.requestMessage };
       saveState({ task: activeTask });
       const content = await aiService.chat({
@@ -320,6 +358,7 @@ function createProjectManagementService({ app, aiService, configStore }) {
       });
       updateActiveTask(task, 72, definition.organizeMessage);
       const result = String(content || '').trim();
+      if (!result) throw new Error('模型未返回有效内容，已保留原稿，请重试。');
       const finalTask = {
         ...task,
         status: 'success',
@@ -359,13 +398,18 @@ function createProjectManagementService({ app, aiService, configStore }) {
   const generateRetrospective = (payload = {}) => generateModule('retrospective', payload);
   const generateCompliance = (payload = {}) => generateModule('compliance', payload);
 
-  function clear() {
-    return store.clear();
+  function clear(projectId) {
+    assertNoActiveTask('清空项目');
+    return store.clear(projectId);
   }
 
   return {
     loadState,
     listProjects,
+    listProjectsForView: store.listProjectsForView,
+    saveDraft,
+    generateStage,
+    readStageResult,
     readDictionaries,
     saveDictionary,
     createProject,
@@ -405,6 +449,7 @@ function createProjectManagementService({ app, aiService, configStore }) {
     generateCompliance,
     clear,
     subscribe,
+    unsubscribe,
   };
 }
 

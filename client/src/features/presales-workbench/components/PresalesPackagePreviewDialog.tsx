@@ -1,6 +1,6 @@
 import useDialogReturnFocus from '../../../shared/ui/useDialogReturnFocus';
 import * as Dialog from '@radix-ui/react-dialog';
-import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
+import MarkdownPreview from '../../../shared/ui/MarkdownPreview';
 
 interface PresalesPackagePreviewDialogProps {
   open: boolean;
@@ -25,7 +25,7 @@ export default function PresalesPackagePreviewDialog({ open, onOpenChange, markd
             <Dialog.Close className="detail-help-close" type="button" aria-label="关闭预览">×</Dialog.Close>
           </div>
           <div className="presales-package-preview-body">
-            <MarkdownRenderer allowRawHtml={false}>{markdown || '暂无可预览内容。'}</MarkdownRenderer>
+            <MarkdownPreview>{markdown || '暂无可预览内容。'}</MarkdownPreview>
           </div>
           <div className="presales-package-preview-actions">
             <Dialog.Close className="secondary-action" type="button">关闭</Dialog.Close>

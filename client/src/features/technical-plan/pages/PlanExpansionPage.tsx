@@ -12,6 +12,7 @@ import type { ExpansionAction } from '../types';
 import ModernTechnicalWorkflow, { type WorkflowAction, type WorkflowStepStatus } from '../components/ModernTechnicalWorkflow';
 import ClassicExpansionWorkflow from '../components/ClassicExpansionWorkflow';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
+import ExpansionWorkspace from '../components/ExpansionWorkspace';
 import ExpansionSettings from '../components/ExpansionSettings';
 import useTenderFiles, { tenderImportHint, writingStatus } from '../components/TenderFiles';
 import type { ContentGenerationOptions } from '../types';
@@ -39,7 +40,7 @@ import { retrySvgMode } from '../../../shared/utils/expansionDirections.mjs';
 import type { ExpansionConfirmation } from '../types';
 import { automaticChildren, expansionChapterLabels, expansionScope, isOverviewTitle, overviewWords } from '../../../shared/utils/expansionChapterLabels.mjs';
 import { canContinuePlanExpansionAnalysis } from '../services/bidAnalysisWorkflow';
-import { AppDialog, AppSwitch, MarkdownRenderer, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useAppDialog, useToast } from '../../../shared/ui';
+import { AppDialog, AppSwitch, MarkdownPreview, ToolbarArrowLeftIcon, ToolbarArrowRightIcon, ToolbarDocumentIcon, useAppDialog, useToast } from '../../../shared/ui';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import './planExpansion.css';
 
@@ -682,8 +683,8 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
               ? <p>{readingActive.expansionLevel ? '该章节待生成。可在第六步选中该章节生成正文。' : '本节没有独立正文，可选择子章节查看。'}</p>
               : null}
       {previewError && <p role="alert">{previewError}</p>}
-       {mode==='source' ? null : locked ? (mode==='added'?expandedContent:addedContent) && <div className={mode==='compare'?'expansion-highlight':undefined}><MarkdownRenderer>{mode==='added'?expandedContent:addedContent}</MarkdownRenderer></div>
-        : sourceText && <MarkdownRenderer>{sourceText}</MarkdownRenderer>}
+       {mode==='source' ? null : locked ? (mode==='added'?expandedContent:addedContent) && <div className={mode==='compare'?'expansion-highlight':undefined}><MarkdownPreview>{mode==='added'?expandedContent:addedContent}</MarkdownPreview></div>
+        : sourceText && <MarkdownPreview>{sourceText}</MarkdownPreview>}
     </div>
   </article>, [readingVisible, readingActive, previewTitle, previewLoading, shownBlocks, hideSource, replacedWords, sourceText, expandedContent, addedContent, previewError, locked, mode]);
   const resetAction: WorkflowAction = {
@@ -754,7 +755,7 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
           {fileManager}
         </div>
         {state.tenderFile && <p>{(state.tenderFile.fileCount || 0)>1 && '当前主文件 · '}{state.tenderFile.fileName}</p>}
-        <div className="plan-expansion-source-preview"><MarkdownRenderer allowRawHtml={false}>{tenderText||'尚未导入技术要求。'}</MarkdownRenderer></div></section>
+        <div className="plan-expansion-source-preview"><MarkdownPreview>{tenderText||'尚未导入技术要求。'}</MarkdownPreview></div></section>
       :stage==='bid-analysis'?<BidAnalysisPage projectId={projectId} workflowKind="existing-plan-expansion" generationScope="technical" hasTenderFile={Boolean(state.tenderFile)} mode="key" tasks={state.bidAnalysisTasks} task={state.bidAnalysisTask} progress={state.bidAnalysisProgress} onModeChange={()=>{}} onTasksChange={updater=>setState(prev=>({...prev,bidAnalysisTasks:updater(prev.bidAnalysisTasks)}))} onProgressChange={progress=>setState(prev=>({...prev,bidAnalysisProgress:progress}))} onRequiredResultChange={(projectOverview,techRequirements)=>setState(prev=>({...prev,projectOverview,techRequirements}))}/>
       :stage==='global-facts'?<GlobalFactsPage startPlanTask={startPlanTask} projectId={projectId} workflowKind="existing-plan-expansion" outlineData={state.outlineData} globalFacts={state.globalFacts} task={state.globalFactsTask} missingFactPolicy="placeholder" onDraftDirtyChange={setFactsDirty} onGlobalFactsSaved={async globalFacts=>{const saved=await window.yibiao?.technicalPlan.saveGlobalFacts({...payload,globalFacts});if(saved)setState(saved);}}/>
       :!hydrated?<p>正在读取项目…</p>:!state.originalPlanFile?<div className="plan-expansion-empty"><h2>导入已有技术方案</h2><p>从 DOCX 原稿自动提取目录、正文、表格与图片。</p><button className="primary-action" disabled={blocked} onClick={()=>void importOriginal()}>选择原方案</button></div>
@@ -776,25 +777,11 @@ export default function PlanExpansionPage({ projectId, projectName, onBack }: Pr
       :stage==='expand' ? (modern ? <section className="modern-expand-page expansion-editor">
         <header className="modern-expand-header"><div><h2>扩写改写</h2><p>选择章节，为新增目录生成正文，或扩写原稿章节。</p></div><div className="modern-expand-controls">{taskActions}</div></header>
         {taskProgress}
-        <div className="modern-expand-workspace">
-          <section className="modern-expand-choices">
-            <div className="modern-expand-panel-head expansion-selection-head">
-              <div className="expansion-selection-summary"><h3>选择小节</h3>
-                {selectionSummary}
-              </div>
-              <div className="modern-expand-select-tools">{selectionActions}</div>
-            </div>
-            <div className="modern-expand-list">{chapterSelection}</div>
-            <div className="modern-expand-selection-footer"><span>所选正文</span><strong>{selectedWords.toLocaleString('zh-CN')} 字</strong></div>
-          </section>
-          <section className="modern-expand-settings">
-            <div className="modern-expand-panel-head expansion-settings-head">
-              <div><h3>扩写参数</h3><p>按目标控制篇幅，按内容需要添加图示。</p></div>
-              {wordSummary}
-            </div>
-            <div className="modern-expand-setting-scroll">{fields}</div>
-          </section>
-        </div>
+        <ExpansionWorkspace selected={selected.length} total={chapters.length}
+          actions={selectionActions} chapters={chapterSelection} words={selectedWords}
+          scopeSummary={selectionSummary} wordSummary={wordSummary}>
+          {fields}
+        </ExpansionWorkspace>
       </section> : <section className="plan-step-body expansion-editor classic-expansion-editor">
         <article className="analysis-result-card classic-expansion-card">
           <header className="analysis-result-head">

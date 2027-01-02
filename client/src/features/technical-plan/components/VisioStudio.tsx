@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { AppDialog, useToast } from '../../../shared/ui';
+import { useMemo, useRef, useState } from 'react';
+import { AppDialog, useAppDialog, useToast } from '../../../shared/ui';
 import type { FigureRequest, FigureResponse, VisioDraft } from '../../../shared/types/figure';
 import { rankVisio, visioType, visioExample, type VisioSettings } from '../../../shared/utils/visioCatalog.mjs';
 import { layoutVisio, preview } from '../../../shared/utils/visioLayout.mjs';
@@ -93,6 +93,7 @@ function syncReferences(old:VisioDraft,next:VisioDraft) {
 }
 
 interface Props {
+  requestFigure: (payload: TechnicalPlanProjectPayload & FigureRequest) => Promise<FigureResponse>;
   scope: TechnicalPlanProjectPayload & {nodeId:string;expected:string;originalKey?:string};
   source?: FigureResponse['figure'];
   url?: string;
@@ -101,7 +102,7 @@ interface Props {
   disabled: boolean;
   onApply:(res:FigureResponse)=>Promise<void>;
 }
-export default function VisioStudio({scope,source,url,chapterTitle,defaults,disabled,onApply}:Props) {
+export default function VisioStudio({requestFigure,scope,source,url,chapterTitle,defaults,disabled,onApply}:Props) {
   const [open,setOpen] = useState(false);
   const [showContent,setShowContent] = useState(false);
   const [busy,setBusy] = useState(false);
@@ -110,6 +111,8 @@ export default function VisioStudio({scope,source,url,chapterTitle,defaults,disa
   const [style,setStyle] = useState<VisioSettings>({});
   const [undo,setUndo] = useState<VisioDraft[]>([]);
   const {showToast} = useToast();
+  const { confirm } = useAppDialog();
+  const initial = useRef('');
   const match = useMemo(()=>open ? rankVisio(chapterTitle,scope.expected)[0]?.item : undefined,[open,chapterTitle,scope.expected]);
   const library=useDeviceIcons(open && !!style.icons,style.iconSet);
   const changedType = !!draft && !!style.type && style.type !== 'auto' && style.type !== draft.type;
@@ -120,7 +123,7 @@ export default function VisioStudio({scope,source,url,chapterTitle,defaults,disa
       return {src:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(preview(layout)),height:Math.ceil(layout.height)};
     } catch(e) { return {error:e instanceof Error ? e.message : '请核对节点与连线'}; }
   },[draft,style,library]);
-  const request = (payload:Omit<FigureRequest,'nodeId'>)=>window.yibiao!.technicalPlan.figureAction({
+  const request = (payload:Omit<FigureRequest,'nodeId'>)=>requestFigure({
     ...scope,format:'vsdx',url:source ? undefined : url,...payload,
   });
   async function run(fn:()=>Promise<void>) {
@@ -135,13 +138,23 @@ export default function VisioStudio({scope,source,url,chapterTitle,defaults,disa
   }
   const start = ()=>run(async()=>{
     const original = source || (url ? await request({action:'draft'}) : undefined);
-    setStyle({...original?.visioStyle || defaults,type:original?.visioDraft?.type || 'auto'});
+    const initialStyle: VisioSettings = {...original?.visioStyle || defaults,type:original?.visioDraft?.type || 'auto'};
+    initial.current = JSON.stringify([original?.visioDraft, initialStyle]);
+    setStyle(initialStyle);
     if (original?.visioDraft && original.visioSourceHash) sources.set(original.visioDraft,original.visioSourceHash);
     setDraft(original?.visioDraft);
     setUndo([]);
     setShowContent(!!original);
     setOpen(true);
   });
+  const close = async () => {
+    if (busy) return;
+    if (draft && initial.current !== JSON.stringify([draft, style]) && !await confirm({
+      title: '放弃 Visio 图稿修改？', description: '图稿还没有应用到章节，关闭后将丢失本次编辑。',
+      confirmLabel: '放弃修改', cancelLabel: '继续编辑', danger: true,
+    })) return;
+    setOpen(false);
+  };
   const save = (action:'export'|'render')=>run(async()=>{
     if (!draft || changedType) return;
     const response = await request({action,visioDraft:draft,visioSourceHash:sources.get(draft),visioStyle:{...style,type:draft.type}});
@@ -150,8 +163,8 @@ export default function VisioStudio({scope,source,url,chapterTitle,defaults,disa
   });
   return <>
     <button type="button" className="secondary-action" disabled={disabled || busy} onClick={start}>{url?'编辑 / 导出 Visio':'新增 Visio 配图'}</button>
-    <AppDialog open={open} onOpenChange={v=>!busy && setOpen(v)} title="Visio 图稿" cardClassName="vs-dialog"
-      description="编辑节点与样式在本地完成。应用后请保存章节修改，可在章节版本中还原。"
+    <AppDialog open={open} onOpenChange={v=>{ if (!v) void close(); }} preventClose={busy} title="Visio 图稿" cardClassName="vs-dialog"
+      description="编辑节点与样式在本地完成。应用后请保存章节修改，也可单独导出 Visio 文件。"
       actions={<>
         <button className="secondary-action" disabled={busy || !undo.length} onClick={()=>{setDraft(undo.at(-1));setStyle({...style,type:undo.at(-1)?.type});setUndo(undo.slice(0,-1));}}>撤销</button>
         <button className="secondary-action" disabled={busy || changedType || !result.src} onClick={()=>save('export')}>导出 .vsdx</button>

@@ -2,19 +2,16 @@ import { startTransition, useEffect, useState, type ReactElement, type ReactNode
 import { watchSystemTheme } from '../../shared/uiTheme';
 import { AppDialogProvider, DocumentParseNoticeProvider, ToastProvider } from '../../shared/ui';
 import { AppIconProvider } from '../../shared/ui/AppIcon';
-import useResolvedUiPalette from '../../shared/ui/useResolvedUiPalette';
 
 interface AppProvidersProps {
   children: ReactNode;
 }
 
-// 只在启象空闲时加载列表模块。样式独立于路由，切页时不必反复生成，不挂载业务页面。
+// 两套外观共用项目表格。空闲时准备样式，切页时不必反复生成，不挂载业务页面。
 function ProjectListStyles() {
-  const palette = useResolvedUiPalette();
-  const modern = palette === 'modern' || palette === 'modern-light';
   const [styles, setStyles] = useState<ReactElement | null>(null);
   useEffect(() => {
-    if (!modern || styles || !window.requestIdleCallback) return;
+    if (styles || !window.requestIdleCallback) return;
     let canceled = false;
     const handle = window.requestIdleCallback(() => {
       void import('../../shared/ui/ProjectList').then(({ ProjectListTheme }) => {
@@ -25,8 +22,8 @@ function ProjectListStyles() {
       canceled = true;
       window.cancelIdleCallback(handle);
     };
-  }, [modern, styles]);
-  return modern ? styles : null;
+  }, [styles]);
+  return styles;
 }
 
 function AppProviders({ children }: AppProvidersProps) {

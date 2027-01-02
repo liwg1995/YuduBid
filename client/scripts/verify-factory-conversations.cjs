@@ -30,6 +30,15 @@ const { createFactoryConversations } = require('../electron/services/factoryConv
  try {
    const id = service.create(); service.draft({ id, text: '保留草稿' });
    assert.equal(createFactoryConversations({ app, projects }).get(id).draft, '保留草稿');
+   const linked = [
+     ...['attention', 'changed', 'local'].map(category => ({ status: 'completed', repository: { category } })),
+     {status:'pausing'}, {status:'stopping'}, {status:'needs-input'},
+   ].map((task, index) => ({...task, id: 'flow-' + index, title: '关联任务 ' + index, originConversation: {id}}));
+   const withTasks = createFactoryConversations({ app, projects, requirements: { list: () => linked } });
+   assert.equal(withTasks.get(id).requirements[1].repository.category, 'changed', '关联流程应带回交付状态');
+   const counts = withTasks.list()[0].linkedTasks;
+   assert.equal(counts.attention, 3, '交付异常、远程变化和待补充信息都应计入需处理');
+   assert.equal(counts.running, 2, '正在暂停与正在停止仍属于执行中');
    service.send({ id, text: '只讨论，不改代码' }); let value = await wait(id);
    assert.equal(value.status, 'idle', value.error); assert(!value.workspace); assert.equal(value.messages.length, 2);
    service.send({ id, text: '排查失败测试' }); assert.throws(() => service.send({ id, text: '重复发送' }), /当前回复/);

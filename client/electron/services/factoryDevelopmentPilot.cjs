@@ -8,10 +8,22 @@ function eligible(module) {
   return module?.parallelFile && module.checks?.length && !module.previewRoute && !module.humanReview;
 }
 
+// Windows 和常用 macOS 文件系统既可能折叠大小写，也可能归一化名称。
+function checkParallelTargets(files) {
+  const seen=new Set();
+  for(const file of files){
+    if(typeof file!=='string'||!file.startsWith('source/')||file.includes('\\')||file.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('并行产物路径无效。');
+    const key=file.normalize('NFC').toLowerCase();
+    if([...seen].some(prior=>prior===key||prior.startsWith(key+'/')||key.startsWith(prior+'/')))throw Error('并行文件路径冲突：'+file+'。请改为顺序开发。');
+    seen.add(key);
+  }
+}
+
 async function runDevelopmentPilot({ projects, project, owner, modules, request, codingModelSelection, skillBindings, copyInputs, onRun, running }) {
   const source = projects.workspaceSourceRoot(project);
   const original = await factorySourceFingerprint(source);
   const files = modules.map(module => module.parallelFile);
+  checkParallelTargets(files);
   if (files.some(file => fs.existsSync(path.join(project.root, file)))) throw Error('并行试点仅新增声明的文件。');
 
   async function fork() {
@@ -91,6 +103,7 @@ async function runDevelopmentPilot({ projects, project, owner, modules, request,
 
 // Publish only new files. Exclusive creation guards against changes after verification.
 function publishDevelopmentPilot(project, changes) {
+  checkParallelTargets(changes.map(change=>change.file));
   const created = [];
   try {
     for (const change of changes) {
@@ -113,4 +126,4 @@ function publishDevelopmentPilot(project, changes) {
   return () => { for (const file of created) fs.rmSync(file, { force: true }); };
 }
 
-module.exports = { eligible, runDevelopmentPilot, publishDevelopmentPilot };
+module.exports = { checkParallelTargets, eligible, runDevelopmentPilot, publishDevelopmentPilot };

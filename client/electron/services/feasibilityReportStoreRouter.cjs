@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createSqliteDatabase } = require('./sqliteDatabase.cjs');
 const { createFeasibilityReportStore, DEFAULT_PROJECT_INFO } = require('./feasibilityReportStore.cjs');
+const { checkChapter, reportFigureAction, requireReportProjectId, validateReportContent } = require('./feasibilityReportFigures.cjs');
 const { deleteImportedImageBatches } = require('../utils/importedImages.cjs');
 
 function createScopedApp(app, scopeName) {
@@ -15,7 +16,7 @@ function createScopedApp(app, scopeName) {
   };
 }
 
-function createFeasibilityReportStoreRouter({ app, fileService }) {
+function createFeasibilityReportStoreRouter({ app, fileService, aiService, dialog }) {
   const registryPath = path.join(app.getPath('userData'), 'workspace', 'feasibility-report', 'projects.json');
   const projectRoot = path.join(app.getPath('userData'), 'feasibility-report-projects');
   const storeCache = new Map();
@@ -83,7 +84,7 @@ function createFeasibilityReportStoreRouter({ app, fileService }) {
 
   function getProjectId(payload) {
     const requested = typeof payload === 'string' ? payload : payload?.projectId || payload?.project_id;
-    if (requested) return normalizeProjectId(requested);
+    if (requested) return requireReportProjectId({ projectId: requested });
     const registry = readRegistry();
     if (registry.activeProjectId) return registry.activeProjectId;
     throw new Error('请先创建可研项目');
@@ -135,16 +136,33 @@ function createFeasibilityReportStoreRouter({ app, fileService }) {
     return { ...state, projectId, projectName: project.name };
   }
 
-  function touchProject(projectId) {
+  function touchProject(projectId, name) {
     const registry = readRegistry();
-    const projects = registry.projects.map((project) => project.id === projectId ? { ...project, updated_at: now() } : project);
+    const projects = registry.projects.map((project) => project.id === projectId
+      ? { ...project, name: name || project.name, updated_at: now() } : project);
     writeRegistry({ ...registry, projects });
   }
 
   function mutate(payload, method, ...args) {
     const { projectId, store } = pickStore(payload);
+    if (method === 'saveOutline') {
+      const validate = (items) => {
+        for (const item of items || []) {
+          validateReportContent(app, projectId, item.content);
+          validate(item.children);
+        }
+      };
+      validate(payload.outlineData?.outline);
+    }
+    if (['saveChapterContent', 'saveGeneratedChapterContent', 'saveReviewedChapterContent'].includes(method)) {
+      if (payload.expectedContent !== undefined) {
+        checkChapter(store.loadFeasibilityReport(), payload.nodeId, payload.expectedContent);
+      }
+      validateReportContent(app, projectId, payload.content,
+        method === 'saveGeneratedChapterContent' ? payload.generatedFigureUrls : undefined);
+    }
     const result = store[method](...args);
-    touchProject(projectId);
+    touchProject(projectId, method === 'saveProjectInfo' ? result.projectInfo.projectName : undefined);
     return withProjectMeta(result, projectId);
   }
 
@@ -179,12 +197,9 @@ function createFeasibilityReportStoreRouter({ app, fileService }) {
       const projectId = getProjectId(payload);
       const name = String(payload.name || payload.projectName || '').trim();
       if (!name) throw new Error('可研项目名称不能为空');
-      const { registry } = getProject(projectId);
       const { store } = pickStore({ projectId });
       const currentState = store.loadFeasibilityReport();
-      store.saveProjectInfo({ ...currentState.projectInfo, projectName: name }, { clearDownstream: false });
-      const projects = registry.projects.map((project) => project.id === projectId ? { ...project, name, updated_at: now() } : project);
-      writeRegistry({ ...registry, projects });
+      this.saveProjectInfo({ projectId, projectInfo: { ...currentState.projectInfo, projectName: name } });
       return this.listProjects();
     },
 
@@ -300,6 +315,13 @@ function createFeasibilityReportStoreRouter({ app, fileService }) {
 
     saveKeyParameters(payload = {}) {
       return mutate(payload, 'saveKeyParameters', payload.markdown);
+    },
+
+    figureAction(payload = {}) {
+      return reportFigureAction({
+        app, aiService, dialog,
+        load: () => pickStore(payload).store.loadFeasibilityReport(),
+      }, payload);
     },
 
     saveChapterContent(payload = {}) {

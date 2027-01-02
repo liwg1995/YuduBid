@@ -22,7 +22,7 @@ export function calculateQuote(input: Omit<PriceGroup, 'key'> & Pick<QuoteDraft,
 };
 export function upperMoney(cents: bigint): string | undefined;
 export function decimal(value: string): bigint | undefined;
-export type FieldLocations = Record<string, Array<{ source: string; spare?: boolean; optional?: boolean; signature?: boolean }>>;
+export type FieldLocations = Record<string, Array<{ source: string; batchId?: string; spare?: boolean; optional?: boolean; signature?: boolean }>>;
 export function reviewBusinessFields(fields: string[], values: Record<string, string>, locations?: FieldLocations): {
   pending: string[];
   signatures: string[];

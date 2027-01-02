@@ -77,6 +77,18 @@
   border-radius: var(--yb-radius-control);
 }
 
+.business-bid-missing-company {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--yb-primary);
+  background: var(--yb-control-bg);
+  font-size: 13px;
+}
+
 .business-bid-attachments {
   margin: 0;
   padding: 0;
@@ -266,4 +278,60 @@ label.business-bid-form-option,
 .business-bid-field input:focus-visible {
   outline: 2px solid var(--yb-primary);
   outline-offset: 1px;
+}
+
+.business-table-list {
+  margin-block: 12px;
+  border-block: 1px solid var(--yb-border-soft);
+}
+.business-table-entry,
+.business-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.business-table-entry { padding: 10px 0; }
+.business-table-entry + .business-table-entry { border-top: 1px solid var(--yb-border-soft); }
+.business-table-entry > div { flex: 1 1 240px; overflow-wrap: anywhere; }
+.business-table-entry p,
+.business-table-tools span,
+.business-table-body small { margin: 4px 0 0; font-size: 13px; color: var(--yb-text-soft); }
+.app-dialog-card.business-table-dialog { width: min(940px, calc(100vw - 40px)); }
+.business-table-body { display: grid; flex: 0 0 auto; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.business-table-grid,
+.business-table-options {
+  max-height: min(340px, 38vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: var(--yb-radius-control);
+}
+.business-table-options { max-height: 150px; }
+.business-table-options label { display: flex; align-items: center; gap: 8px; padding: 7px 10px; overflow-wrap: anywhere; }
+.business-table-grid table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; text-align: left; }
+.business-table-grid th { position: sticky; top: 0; background: var(--yb-surface); }
+.business-table-grid th,
+.business-table-grid td { padding: 6px 8px; white-space: nowrap; }
+.business-table-grid input {
+  min-width: 116px;
+  width: 100%;
+  padding: 8px;
+  font: inherit;
+  color: var(--yb-text);
+  background: var(--yb-control-bg);
+  border: 1px solid var(--yb-control-border);
+  border-radius: var(--yb-radius-control);
+}
+.business-table-grid input:focus-visible { outline: 2px solid var(--yb-primary); }
+
+/* 回填预览作为第二层弹窗，同时覆盖商务工具和完整标书导出页。 */
+.app-dialog-modal:has(+ .business-table-dialog) { z-index: 122; }
+.app-dialog-card.business-table-dialog { z-index: 123; overflow: hidden; }
+.business-table-dialog > .business-table-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  grid-auto-rows: max-content;
 }

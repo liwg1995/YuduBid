@@ -1,3 +1,4 @@
+import { neutralText } from '../../../shared/utils/neutralText.mjs';
 import { useState } from 'react';
 import type { BidDocumentReview } from '../../../shared/types/contracts/bidOutput';
 import { calculateQuote, priceScope, type PriceGroup, type QuoteDraft, type QuoteLine } from '../../../shared/utils/bidQuote.mjs';
@@ -76,14 +77,14 @@ export default function BidQuoteReview({ groups, review, drafts, onChange }: Pro
         </summary>
         {review.priceForms.map((row) => (
           <p key={row.id}>
-            {row.title} · {row.source}
+            {neutralText(row.title)} · {neutralText(row.source)}
           </p>
         ))}
         {review.pricing.map((row, i) => (
           <blockquote key={i}>
-            {row.text}
+            {neutralText(row.text)}
             <small>
-              {row.source} {row.heading}
+              {neutralText(row.source)} {neutralText(row.heading)}
             </small>
           </blockquote>
         ))}
@@ -92,7 +93,7 @@ export default function BidQuoteReview({ groups, review, drafts, onChange }: Pro
       <div className="bid-quote-group">
         <select aria-label="报价分组" value={key} onChange={(e) => setSelected(e.target.value)}>
           {keys.map((value) => (
-            <option key={value}>{value}</option>
+            <option key={value} value={value}>{neutralText(value)}</option>
           ))}
         </select>
         <input
@@ -169,7 +170,7 @@ export default function BidQuoteReview({ groups, review, drafts, onChange }: Pro
                   {columns.map(([col, title]) => (
                     <td key={col}>
                       {fromTemplate ? (
-                        line[col] || '待填'
+                        neutralText(line[col]) || '待填'
                       ) : (
                         <input
                           aria-label={title + (i + 1)}
@@ -207,7 +208,7 @@ export default function BidQuoteReview({ groups, review, drafts, onChange }: Pro
             {group?.[source].length ? (
               group[source].map((row) => (
                 <p key={row.label}>
-                  {row.label} · {row.value || '待填'}
+                  {neutralText(row.label)} · {neutralText(row.value) || '待填'}
                 </p>
               ))
             ) : (
@@ -237,7 +238,7 @@ export default function BidQuoteReview({ groups, review, drafts, onChange }: Pro
         ) : result.issues.length ? (
           <ul>
             {result.issues.map((msg, i) => (
-              <li key={i}>{msg}</li>
+              <li key={i}>{neutralText(msg)}</li>
             ))}
           </ul>
         ) : (

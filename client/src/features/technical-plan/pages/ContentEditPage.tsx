@@ -1,3 +1,4 @@
+import { bidDocumentComponents } from '../../../shared/ui/bidDocumentComponents';
 import ConsistencyReview from '../components/ConsistencyReview';
 import { contentChapters, contentFailureKind, isOverviewChapter, skipsOverview, isBookProtected, bookModeLabels } from '../../../shared/utils/planChapters.mjs';
 import OriginalMaterials from '../components/OriginalMaterials';
@@ -31,9 +32,8 @@ import WordPreviewDialog from '../components/WordPreviewDialog';
 import { BufferedNumberInput } from '../../../shared/ui/BufferedNumberInput';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { Components } from 'react-markdown';
-import { AppSwitch, DetailHelpLink, MarkdownEditor, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { AppSwitch, DetailHelpLink, MarkdownEditor, MarkdownPreview, MarkdownRenderer, useAppDialog, useToast } from '../../../shared/ui';
 import type { ClientConfig, ImageModelStatus, OutlineData, OutlineItem } from '../../../shared/types';
 import { countReadableWords } from '../../../shared/utils/wordCount';
 import type { BackgroundTaskState, ContentGenerationOptions, ContentGenerationSectionStatus, ContentGenerationSections, ContentImageStats, ContentTableRequirement, TechnicalPlanWorkflowKind } from '../types';
@@ -290,38 +290,6 @@ function buildOutlineMeta(items: OutlineItem[], sections: ContentGenerationSecti
   return meta;
 }
 
-const MarkdownContent = memo(function MarkdownContent({ content, onPreviewImage }: { content: string; onPreviewImage: (src: string, alt: string) => void }) {
-  const markdownComponents = useMemo<Components>(() => ({
-    img({ node: _node, src, alt, ...props }) {
-      const imageSrc = String(src || '');
-      const imageAlt = String(alt || '正文图片');
-      return (
-        <img
-          {...props}
-          src={imageSrc}
-          alt={imageAlt}
-          className="markdown-clickable-image"
-          role={imageSrc ? 'button' : undefined}
-          tabIndex={imageSrc ? 0 : undefined}
-          onClick={() => imageSrc && onPreviewImage(imageSrc, imageAlt)}
-          onKeyDown={(event) => {
-            if (imageSrc && (event.key === 'Enter' || event.key === ' ')) {
-              event.preventDefault();
-              onPreviewImage(imageSrc, imageAlt);
-            }
-          }}
-        />
-      );
-    },
-  }), [onPreviewImage]);
-
-  return (
-    <MarkdownRenderer components={markdownComponents}>
-      {content}
-    </MarkdownRenderer>
-  );
-});
-
 function ContentEditPage({
   startPlanTask,
   consistencyTask,
@@ -398,7 +366,6 @@ function ContentEditPage({
   const [generationDialogOpen, setGenerationDialogOpen] = useState(false);
   const [draftGenerationOptions, setDraftGenerationOptions] = useState<ContentGenerationOptions>(defaultContentGenerationOptions);
   const [pendingMinimumWordsChoice, setPendingMinimumWordsChoice] = useState<PendingMinimumWordsChoice | null>(null);
-  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
   const [wordPreview, setWordPreview] = useState<{ sectionId: string; title: string; content: string; projectName: string } | null>(null);
   const [pausePending, setPausePending] = useState(false);
   const firstChapterId = chapters[0]?.id || '';
@@ -586,7 +553,6 @@ function ContentEditPage({
   const imageModelAvailable = imageModelStatus === 'available';
 
 
-  const handlePreviewImage = useCallback((src: string, alt: string) => setPreviewImage({ src, alt }), []);
   useEffect(() => {
     if (!outlineData || !selectedItemId) return;
     setCollapsedChapters(current => {
@@ -1335,7 +1301,7 @@ function ContentEditPage({
                       <p>拆分章节时，请为各目标小节保留对应段落。更换来源会重新组装本小节的回填内容。</p>
                       <textarea className="content-restore-editor" aria-label={`${item.title}的回填内容`} disabled={restoring}
                         value={restoreContent(item.id, indices)} onChange={(event) => setRestoreEdits((current) => ({ ...current, [item.id]: event.target.value }))} />
-                      <DeferredDetails summary="查看渲染预览"><MarkdownRenderer allowRawHtml={false}>{restoreContent(item.id, indices)}</MarkdownRenderer></DeferredDetails>
+                      <DeferredDetails summary="查看渲染预览"><MarkdownPreview>{restoreContent(item.id, indices)}</MarkdownPreview></DeferredDetails>
                     </DeferredDetails>}
                   </>}
                 </li>)}</ul>
@@ -1364,12 +1330,12 @@ function ContentEditPage({
                     </button>
                     <blockquote>{entry.quote}</blockquote>
                   </div>)}
-                  <MarkdownRenderer allowRawHtml={false}>{details}</MarkdownRenderer>
+                  <MarkdownPreview>{details}</MarkdownPreview>
                   {candidates.length ? <p>按标题或评分细项关联的候选章节，需核对正文证据</p> : !row?.evidence.length && <p>尚无关联章节。</p>}
                   {candidates.map((chapter) => <button key={chapter.id} type="button" className="secondary-action"
                     onClick={() => { setReviewDialog(null); void requestSelectItem(chapter.id); }}>{displayOutlineTitle(chapter)}</button>)}
                 </li>;})}</ul>
-              ) : <MarkdownRenderer allowRawHtml={false}>{techRequirements}</MarkdownRenderer>}
+              ) : <MarkdownPreview>{techRequirements}</MarkdownPreview>}
             </div>
             <div className="content-regenerate-actions">
               <Dialog.Close asChild><button type="button" className="secondary-action" disabled={restoring}>关闭</button></Dialog.Close>
@@ -1580,16 +1546,6 @@ function ContentEditPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <Dialog.Root open={Boolean(previewImage)} onOpenChange={(open) => !open && setPreviewImage(null)}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="image-preview-modal" />
-          <Dialog.Content className="image-preview-card">
-            <Dialog.Close className="image-preview-close" type="button" aria-label="关闭图片预览">×</Dialog.Close>
-            <Dialog.Title>{previewImage?.alt || '图片预览'}</Dialog.Title>
-            {previewImage && <img src={previewImage.src} alt={previewImage.alt} />}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
       <WordPreviewDialog open={Boolean(wordPreview)} onOpenChange={open => { if (!open) setWordPreview(null); }}
         title={wordPreview?.title || 'Word 预览'} description="从本地生成的 Word 提取正文进行阅读预览，实际分页和模板样式以导出文件为准。">
         {wordPreview && <Suspense fallback={<div className="content-word-status">正在加载预览组件…</div>}><ContentWordPreview {...wordPreview} /></Suspense>}
@@ -1665,14 +1621,14 @@ function ContentEditPage({
                   {selectedItem && editing && !isPreviewing ? (
                     <div className="modern-content-writing">
                       <MarkdownEditor value={draftContent} onChange={setDraftContent} placeholder="输入 Markdown 正文..." onRequestImage={(insert) => { imageInsertRef.current = insert; setImagePickerOpen(true); }} />
-                      {isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer></div></section>}
+                      {isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownPreview>{originalPlanMarkdown}</MarkdownPreview></div></section>}
                     </div>
                   ) : selectedItem && editing && isPreviewing ? (
-                    <div className="modern-content-reading"><div className="markdown-viewer modern-content-document">{draftContent.trim() ? <MarkdownContent content={draftContent} onPreviewImage={handlePreviewImage} /> : <p>暂无预览内容</p>}</div>{isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer></div></section>}</div>
+                    <div className="modern-content-reading"><div className="markdown-viewer modern-content-document">{draftContent.trim() ? <MarkdownRenderer components={bidDocumentComponents}>{draftContent}</MarkdownRenderer> : <p>暂无预览内容</p>}</div>{isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownPreview>{originalPlanMarkdown}</MarkdownPreview></div></section>}</div>
                   ) : selectedItem && selectedContent.trim() ? (
                     <div className="modern-content-reading">
-                      <div className="markdown-viewer modern-content-document"><MarkdownContent content={selectedContent} onPreviewImage={handlePreviewImage} /></div>
-                      {isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer></div></section>}
+                      <div className="markdown-viewer modern-content-document"><MarkdownRenderer components={bidDocumentComponents}>{selectedContent}</MarkdownRenderer></div>
+                      {isExpansionWorkflow && originalPlanMarkdown.trim() && <section className="modern-content-reference"><strong>原方案参考</strong><div className="markdown-viewer"><MarkdownPreview>{originalPlanMarkdown}</MarkdownPreview></div></section>}
                     </div>
                   ) : selectedItem && taskInFlight && (selectedStatus === 'running' || selectedStatus === 'planning' || selectedStatus === 'idle') ? (
                     <ContentWritingWaiting phase={selectedStatus === 'planning' ? 'planning' : selectedStatus === 'running' ? 'running' : 'queued'} progress={displayProgress} />
@@ -1810,7 +1766,7 @@ function ContentEditPage({
             <details className="chapter-inline-details">
               <summary>原方案参考</summary>
               <div className="markdown-viewer content-original-reference-body">
-                <MarkdownRenderer>{originalPlanMarkdown}</MarkdownRenderer>
+                <MarkdownPreview>{originalPlanMarkdown}</MarkdownPreview>
               </div>
             </details>
           )}
@@ -1827,14 +1783,14 @@ function ContentEditPage({
           ) : selectedItem && editing && isPreviewing ? (
             <div className="markdown-viewer content-generation-output">
               {draftContent.trim() ? (
-                <MarkdownContent content={draftContent} onPreviewImage={handlePreviewImage} />
+                <MarkdownRenderer components={bidDocumentComponents}>{draftContent}</MarkdownRenderer>
               ) : (
                 <p className="content-editor-empty">暂无预览内容</p>
               )}
             </div>
           ) : selectedItem && selectedContent.trim() ? (
             <div ref={readingScroll} className="markdown-viewer content-generation-output">
-              <MarkdownContent content={selectedContent} onPreviewImage={handlePreviewImage} />
+              <MarkdownRenderer components={bidDocumentComponents}>{selectedContent}</MarkdownRenderer>
             </div>
           ) : selectedItem ? (
             <div className="markdown-empty-state content-generation-empty">

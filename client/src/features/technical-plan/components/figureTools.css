@@ -294,8 +294,9 @@
 :root body [role="dialog"] .bid-figure-section .bid-figure-children.vector-settings select,
 :root body .bid-figure-section .bid-figure-children select,
 :root body .app-dialog-card:is(.bid-figure-dialog, .batch-figures)[role="dialog"] .bid-figure-tools select {
+  --yb-select-padding-right: 34px;
   appearance: none;
-  padding-inline: 10px 34px;
+  padding-inline: 10px var(--yb-select-padding-right);
   text-overflow: ellipsis;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23899bb5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-position: right 10px center;
@@ -360,94 +361,6 @@
   .figure-editor-preview img { max-height: clamp(200px, 36dvh, 320px); }
 }
 
-/* 灯箱独立于配图面板，初始大小始终容纳整张图。 */
-/* Portal 在窗口拖动区上方，Electron 的原生命中测试不受 z-index 影响。 */
-.figure-lightbox-backdrop,
-.figure-lightbox,
-.figure-lightbox header,
-.figure-lightbox header button {
-  -webkit-app-region: no-drag;
-}
-.image-preview-modal.figure-lightbox-backdrop {
-  z-index: 124;
-  background: var(--day-canvas, rgb(3 8 18 / 90%));
-}
-.image-preview-card.figure-lightbox {
-  z-index: 125;
-  width: calc(100vw - 48px);
-  height: calc(100dvh - 32px);
-  max-height: none;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  color: var(--day-text, #f4f6ff);
-}
-.figure-lightbox header { display: flex; gap: 8px; align-items: center; }
-.figure-lightbox header[data-mac] { padding-inline-start: 60px; }
-.figure-lightbox-scale {
-  min-width: 4ch;
-  margin-inline-end: 4px;
-  color: var(--modern-secondary, #c7d1e1);
-  text-align: end;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.image-preview-card.figure-lightbox h2 {
-  padding: 0;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 16px;
-  color: inherit;
-}
-.figure-lightbox header button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  min-width: 36px;
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid var(--modern-control-border, #485264);
-  color: var(--day-text, #fff);
-  cursor: pointer;
-  background: var(--modern-panel, #202b3c);
-  font-size: 14px;
-}
-.figure-lightbox header button[aria-pressed="true"] { border-color: var(--day-focus, #8d85c6); background: var(--modern-selected, #33334c); }
-.figure-lightbox header button:hover:not(:disabled) { background: var(--modern-hover, #38465d); }
-.figure-lightbox header button:disabled { opacity: .5; cursor: not-allowed; }
-.figure-lightbox header button:focus-visible { outline: 2px solid var(--day-focus, #b4adff); outline-offset: 2px; }
-.figure-lightbox header svg { width: 18px; height: 18px; }
-.figure-lightbox-stage {
-  container-type: size;
-  display: flex;
-  overflow: auto;
-  overscroll-behavior: contain;
-  min-height: 0;
-  min-width: 0;
-}
-.figure-lightbox-stage > * { margin: auto; }
-.image-preview-card .figure-lightbox-stage img {
-  flex: none;
-  max-width: none;
-  max-height: none;
-  height: auto;
-  align-self: flex-start;
-  border-radius: 6px;
-  background: white;
-  user-select: none;
-}
-.figure-lightbox-stage[data-zoomed] img { cursor: grab; touch-action: none; }
-.figure-lightbox-stage[data-zoomed] img:active { cursor: grabbing; }
 .figure-editor-picker { flex-wrap: wrap; }
 .figure-create {
   flex-wrap: wrap;

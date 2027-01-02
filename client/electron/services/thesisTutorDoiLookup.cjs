@@ -12,7 +12,7 @@ async function lookupDoi(value, fetcher = fetchRemoteWithTimeout) {
   const doi = normalizeDoi(value);
   const response = await fetcher(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
     timeoutMs: 12000,
-    headers: { accept: 'application/json', 'user-agent': 'OpenBidKit-ThesisTutor/1.0 (DOI metadata lookup)' },
+    headers: { accept: 'application/json', 'user-agent': 'YuduBid-ThesisTutor/1.0 (DOI metadata lookup)' },
   });
   if (response.status === 404) throw new Error('Crossref 未找到该 DOI；中文文献可手动填写题录并到原文核验');
   if (!response.ok) throw new Error(`Crossref 查询失败（HTTP ${response.status}）`);

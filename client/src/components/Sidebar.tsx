@@ -6,6 +6,7 @@ import type { SectionId } from '../shared/types/navigation';
 import { shouldReduceMotion } from '../shared/motionPreference';
 import { PRODUCT_NAME } from '../shared/productName';
 import AppIcon from '../shared/ui/AppIcon';
+import { thesisLinks, useThesisNavigation } from './useThesisNavigation';
 
 interface SidebarProps {
   activeSection: SectionId;
@@ -118,6 +119,7 @@ function loadInitialCollapsedGroups() {
 
 function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleReveal, onModuleRevealHandled, onSectionChange }: SidebarProps) {
   const { compact, horizontal } = useMenuLayout();
+  const thesis = useThesisNavigation(activeSection);
   const [collapsed, setCollapsed] = useState(loadInitialCollapsed);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(loadInitialCollapsedGroups);
   const navRef = useRef<HTMLElement | null>(null);
@@ -144,15 +146,28 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
   // 展开其他分组时保留用户正在浏览的位置。
   useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
-      const activeItem = navRef.current?.querySelector<HTMLElement>(`[data-section-id="${activeSection}"]`);
+      const nav = navRef.current;
+      if (!nav) return;
+      const activeItem = nav.querySelector<HTMLElement>(`[data-section-id="${thesis.current}"]`);
+      // 四组能放下时一起显示，避免只露出第一项，让人误以为没有其他任务。
+      const group = activeGroupId === 'thesis-tutor' ? activeItem?.closest<HTMLElement>('.nav-group') : null;
+      if (group && (horizontal ? group.scrollWidth <= nav.clientWidth : group.scrollHeight <= nav.clientHeight)) {
+        group.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        return;
+      }
       activeItem?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: shouldReduceMotion() ? 'instant' : 'smooth' });
     });
     return () => window.cancelAnimationFrame(frameId);
-  }, [activeSection, activeGroupFolded, compact, horizontal, collapsed]);
+  }, [thesis.current, activeGroupId, activeGroupFolded, compact, horizontal, collapsed]);
 
   useEffect(() => {
     if (!moduleReveal) return;
     setCollapsed(false);
+    if (moduleReveal.moduleId === 'thesis-tutor') {
+      onSectionChange(thesis.resume());
+      onModuleRevealHandled();
+      return;
+    }
     setCollapsedGroups((prev) => ({
       ...prev,
       ...Object.fromEntries(menuGroups
@@ -162,7 +177,7 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
   }, [moduleReveal, menuGroups]);
 
   useEffect(() => {
-    if (!moduleReveal || collapsed || collapsedGroups[moduleReveal.moduleId]) return;
+    if (!moduleReveal || moduleReveal.moduleId === 'thesis-tutor' || collapsed || collapsedGroups[moduleReveal.moduleId]) return;
     const heading = navRef.current?.querySelector<HTMLButtonElement>(`[data-module-id="${moduleReveal.moduleId}"]`);
     const frameId = window.requestAnimationFrame(() => {
       heading?.focus({ preventScroll: true });
@@ -222,16 +237,16 @@ function Sidebar({ activeSection, developerMode, featureModuleSettings, moduleRe
               )}
               {(!isGroupCollapsed || collapsed || horizontal) && (
                 <div className="nav-group-items" id={`nav-group-${group.id}`}>
-                  {group.items.map((item) => {
+                  {(group.id === 'thesis-tutor' ? thesisLinks : group.items).map((item) => {
                     const Icon = navigationIcons[item.id];
-                    const isActive = item.id === activeSection;
+                    const isActive = item.id === thesis.current;
                     const button = (
                       <button
                         key={item.id}
                         type="button"
                         className={`nav-item ${isActive ? 'is-active' : ''}`}
                         data-section-id={item.id}
-                        onClick={() => onSectionChange(item.id)}
+                        onClick={() => onSectionChange(thesis.destination(item.id))}
                         aria-label={item.label}
                         aria-current={isActive ? 'page' : undefined}
                       >

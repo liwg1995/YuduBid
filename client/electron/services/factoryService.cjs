@@ -18,10 +18,14 @@ const { generateFactoryTraceability } = require('./factoryTraceability.cjs');
 const { createFactoryTaskDraftStore } = require('./factoryTaskDraftStore.cjs');
 
 const { factoryStagePrompt } = require('./factoryPrompts.cjs');
+const lifecycle = require('./factoryLifecycleDocuments.cjs');
 
 const { documentProfileFor, inspectDocument } = require('./factoryDocumentProfiles.cjs');
 
 const maxMaterialsLength = 80_000;
+const lifecycleStages = new Map([
+  [requirementsSpec.id, 'clarify'], [softwareDesign.id, 'design'], [testDesign.id, 'test_design'],
+]);
 
 function writeJson(file, data) {
   const temporary = file + '.tmp';
@@ -110,11 +114,11 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     const atFinalReview = task.status === 'waiting' && task.template.stages[task.cursor]?.id === 'final-review';
     return Boolean(isTestTemplate && task.current.draft && (atFinalReview || task.status === 'completed'));
   }
-  function documentQuality(profile, content, outputId, materials) {
+  function documentQuality(profile, content, { id: outputId, skillUsage }, materials) {
     const quality = inspectDocument(profile, content, outputId);
     if (!quality) return undefined;
     const sourceTrace = inspectSourceTrace(materials, content, outputId);
-    return { ...quality, sourceTrace, findings: [...quality.findings, ...traceFindings(sourceTrace)] };
+    return { ...quality, skillUsage, sourceTrace, findings: [...quality.findings, ...traceFindings(sourceTrace)] };
   }
   function get(id) {
     const task = read(id);
@@ -126,7 +130,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       template: describeTemplateFlow(task.template),
       documentProfile: profile,
       documentProfilePinned: Boolean(task.documentProfile),
-      documentQualities: Object.fromEntries(task.history.filter((item) => item.stage === 'draft' && item.ref).map((item) => [item.id, documentQuality(profile, outputs[item.id], item.id, sourceMaterials)])),
+      documentQualities: Object.fromEntries(task.history.filter((item) => item.stage === 'draft' && item.ref).map((item) => [item.id, documentQuality(profile, outputs[item.id], item, sourceMaterials)])),
       brief: readText(id, 'brief'),
       importing: importing.has(id),
       acceptedDesign: acceptedDesign(task),
@@ -177,7 +181,13 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
     try {
       const materials = source ? [designMaterial(id, source, template)] : [];
       fs.writeFileSync(path.join(directory(id), 'brief.md'), brief, 'utf-8');
-      save({ id, title, template, documentProfile: documentProfileFor(templateOrigin(template)), cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [], ...(draftId && { originDraft: { id: draftId, revision: draftRevision } }) });
+      const origin = templateOrigin(template);
+      // 仅当前交付要求明确点名才锁定版本。普通文档仍按内置规范执行。
+      const requested = lifecycleStages.has(origin) && lifecycle.requestsLifecycle(brief);
+      const skill = requested ? projects.roleAssets.lifecycleSkill() : undefined;
+      if (requested && !skill) throw Error('请在技能管理中启用唯一的 software-lifecycle-docs 版本。');
+      const documentSkill = skill && { id: skill.id, name: skill.name, revision: skill.revision, hash: skill.hash };
+      save({ id, title, template, documentProfile: documentProfileFor(origin), documentSkill, cursor: 0, status: 'ready', history: [], current: {}, materials, exports: [], ...(draftId && { originDraft: { id: draftId, revision: draftRevision } }) });
     } catch (error) {
       fs.rmSync(directory(id), { recursive: true, force: true });
       throw error;
@@ -288,6 +298,18 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       return checkCondition(rule, input.source, input.outputId, input.content);
     });
   }
+  function loadDocumentSkill(task) {
+    // 旧任务和创建时未启用技能的任务保留原规范，返工也不切换技能版本。
+    const pin = task.documentSkill;
+    const nodeId = lifecycleStages.get(templateOrigin(task.template));
+    if (!pin || !nodeId) return;
+    const assets = projects.roleAssets;
+    const skill = assets.get({ kind: 'skill', id: pin.id, revision: pin.revision });
+    if (skill.hash !== pin.hash || skill.name !== pin.name || skill.revision !== pin.revision || !lifecycle.isLifecycleSkill(skill)) {
+      throw Error('文档技能版本不一致，请检查任务创建时的技能版本。');
+    }
+    return lifecycle.load(skill, nodeId, assets, { standalone: true });
+  }
   async function executeStage(task, stage, getContext) {
     const execution = { id: randomUUID(), stage: stage.id, status: 'running', startedAt: now() };
     task.attempts ||= [];
@@ -304,10 +326,11 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
         return;
       }
       const revision = revisionInput(task, stage.id);
+      const documentSkill = loadDocumentSkill(task);
       const markdown = await aiService.chat({
         messages: [
-          { role: 'system', content: factoryStagePrompt(task, stage) },
-          { role: 'user', content: JSON.stringify({ ...getContext(), revision }) },
+          { role: 'system', content: factoryStagePrompt(task, stage, documentSkill) },
+          { role: 'user', content: JSON.stringify({ ...getContext(), revision, documentSkill: documentSkill?.content }) },
         ],
         reject_truncated_output: true,
         temperature: 0.3,
@@ -316,6 +339,7 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
       });
       if (typeof markdown !== 'string' || !markdown.trim()) throw new Error('模型没有返回有效内容。');
       const attempt = { id: randomUUID(), stage: stage.id, ref: writeText(task.id, markdown.trim()), at: now(), conditionCheck };
+      if (documentSkill) attempt.skillUsage = { ...task.documentSkill, included: documentSkill.included };
       task.history.push(attempt);
       task.current[stage.id] = attempt.id;
       execution.status = 'completed';
@@ -525,13 +549,14 @@ function createFactoryService({ app, aiService, fileService, exportService, dial
   const staticPreviews = require('./factoryStaticPreview.cjs').createFactoryStaticPreview({app});
   projects.workbench = require('./factoryWorkbench.cjs').createFactoryWorkbench({app,projects,staticPreviews});
   const requirements = createFactoryRequirements({ app, projects, staticPreviews });
+  const formal = require('./factoryFormal.cjs').createFactoryFormal({ app, requirements, dialog, shell, aiService });
   const conversations=createFactoryConversations({ app, projects, requirements });
   const conversationDeliveries=require('./factoryConversationDeliveries.cjs').createFactoryConversationDeliveries({app,projects,conversations});
-  const conversationRemoval=require('./factoryConversationRemoval.cjs').createFactoryConversationRemoval({app,projects,requirements,conversations,deliveries:conversationDeliveries,shell});
+  const conversationRemoval=require('./factoryConversationRemoval.cjs').createFactoryConversationRemoval({app,projects,requirements,conversations,deliveries:conversationDeliveries,formal,shell});
   const deliverables=require('./factoryDeliverables.cjs').createFactoryDeliverables({app,dialog,projects,requirements,conversations,conversationDeliveries,shell});
   const schedules=require('./factorySchedules.cjs').createFactorySchedules({app,projects,requirements,conversations});
   return {
-    list, get, taskDrafts, projects, requirements, conversations, conversationDeliveries, conversationRemoval,deliverables, schedules,
+    list, get, taskDrafts, projects, requirements, formal, conversations, conversationDeliveries, conversationRemoval,deliverables, schedules,
     listTemplates: () => templates.list().map(describeTemplateFlow),
     listTemplateVersions: (id) => templates.versions(id).map(describeTemplateFlow),
     discardTemplateDraft: templates.discardDraft, loadTemplateDraft: templates.loadDraft, saveTemplateDraft: templates.saveDraft, listTemplateDrafts: templates.listDrafts,

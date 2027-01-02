@@ -43,6 +43,15 @@ const { codingDiagnostic } = require('../electron/services/factoryCodingDiagnost
   assert.equal(service.get(id).deliveryHistory.length,1);
   start('ALWAYS_FAIL');value=await settled();assert.equal(value.delivery.status,'failed');assert.equal(value.delivery.attempt,2);
   start('INVALID_REVIEW');value=await settled();assert.equal(value.delivery.status,'failed');assert(/评审.*(格式|结构化)|结论格式/.test(value.delivery.error));
+  const rejected = value.runs.filter(run => run.deliveryId === value.delivery.id);
+  assert.equal(value.delivery.stage,'review');
+  assert.equal(rejected.length,2,'评审格式异常后不能重新编码或进入验收测试');
+  const review = rejected.at(-1);
+  assert.equal(review.review,true);
+  assert.equal(review.status,'failed');
+  assert.equal(review.recovery.diagnosticCode,'FACTORY_TOOL_PROTOCOL');
+  assert.equal(review.events.filter(step=>step.action==='format-retry').length,2,'只对模型的错误格式进行两次纠正');
+  assert.equal(review.events.filter(step=>step.action==='read'&&step.phase==='completed').length,1,'格式错误不应从头再读源码');
   start('MODEL_ERROR');value=await settled();assert.equal(value.delivery.status,'failed');assert.equal(value.runs.at(-1).diagnostic.code,'model-unavailable');
   const hold=start('HOLD');await delay(150);service.delivery.stop({id,deliveryId:hold});await delay(300);assert.equal(service.get(id).delivery.status,'stopped');
   const storage=path.join(options.app.getPath(),'workspace','factory-projects',id+'.json');const saved=JSON.parse(fs.readFileSync(storage,'utf8'));saved.delivery.status='running';fs.writeFileSync(storage,JSON.stringify(saved),'utf8');

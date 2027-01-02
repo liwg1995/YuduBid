@@ -4,6 +4,7 @@ const { dialog } = require('electron');
 const AdmZip = require('adm-zip');
 const { parseDocumentWithConfig, resolveFileParser } = require('./fileService.cjs');
 const { getGrantApplicationDir } = require('../utils/paths.cjs');
+const { unwrapMarkdownDocument } = require('../../src/shared/utils/markdownDocument.mjs');
 
 const validPanels = new Set(['diagnosis', 'topic-policy', 'proposal', 'review-defense']);
 const defaultProjectId = 'default';
@@ -191,8 +192,8 @@ function normalizeProfile(profile = {}) {
 
 function normalizePanelInput(input = {}) {
   return {
-    taskText: normalizeString(input.taskText, 30000),
-    materialText: normalizeString(input.materialText, 90000),
+    taskText: String(input.taskText || ''),
+    materialText: String(input.materialText || ''),
   };
 }
 
@@ -269,7 +270,7 @@ function normalizeProposalTemplateMapping(mapping = {}) {
       status,
       content: String(section.content || ''),
       note: normalizeString(section.note, 1000),
-      length: Math.max(0, Number(section.length || stripMarkdown(section.content).length || 0)),
+      length: Math.max(0, Number(section.length ?? stripMarkdown(section.content).length)),
     };
   }) : [];
   const summary = {
@@ -317,7 +318,7 @@ function isReviewQualityReportText(value) {
     /修改优先级/,
     /不代表.*(立项|评审)/,
   ].filter((pattern) => pattern.test(text)).length;
-  return hitCount >= 2 && !/答辩问题与参考回答|实施管理建议/.test(text.slice(0, 800));
+  return hitCount >= 2 && !/答辩问题|参考回答|答辩问答|实施管理建议/.test(text);
 }
 
 function migrateMisroutedWorkDraft(state) {
@@ -389,7 +390,14 @@ function ensureTextModelReady(configStore, actionName) {
   }
 }
 
-function createPrompt(panel, profile, input) {
+function createPrompt(panel, profile, input, state) {
+  // Refer to current results at generation time. Never append copies to the user's materials.
+  const order = [...validPanels];
+  const references = order.slice(0, order.indexOf(panel)).flatMap((previous) => {
+    const text = state.outputs[previous].trim();
+    if (!text || input.materialText.includes(text) || input.taskText.includes(text)) return [];
+    return ['', `${panelLabels[previous]}成果：`, text];
+  });
   const label = panelLabels[panel] || '课题申报';
   const commonRules = [
     '你是课题申报专家，服务对象是中文科研课题申报者。',
@@ -435,6 +443,7 @@ function createPrompt(panel, profile, input) {
     `- 截止时间：${profile.deadline || '未填写'}`,
     `- 基础说明：${profile.sourceNotes || '未填写'}`,
     '',
+    ...references,
     '用户任务：',
     input.taskText || '未填写',
     '',
@@ -757,7 +766,7 @@ function createProposalFinalReviewPrompt(profile, input, state) {
     String(state.outputs?.['topic-policy'] || '').trim() || '未提供',
     '',
     '模块质量摘要：',
-    moduleQuality,
+    state.proposalIndependent ? '当前检查独立整稿，请以整稿内容为准。' : moduleQuality,
     '',
     '整份申报书：',
     String(state.outputs?.proposal || '').trim() || moduleTexts,
@@ -782,37 +791,79 @@ function stripMarkdown(value) {
     .replace(/```[\s\S]*?```/g, '')
     .replace(/!\[([^\]]*)]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
-    .replace(/[`*_>#~-]/g, '')
+    .replace(/^[ \t]{0,3}(?:#{1,6}|>|[-+*])[ \t]+/gm, '')
+    .replace(/(\*\*|__|~~|`)([^\n]+?)\1/g, '$2')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
+function isFieldTitle(title) {
+  return formFieldDefinitions.some(definition => definition.aliases.includes(title));
+}
+
 function splitMarkdownSections(markdown) {
   const sections = [];
-  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
-  let current = { title: '正文', content: [] };
-
+  const lines = unwrapMarkdownDocument(String(markdown || '')).replace(/\r\n?/g, '\n').split('\n');
+  let current;
+  let fence = '';
   for (const line of lines) {
-    const match = /^(#{1,4})\s+(.+?)\s*$/.exec(line);
-    if (match) {
-      if (current.title || current.content.length) {
-        sections.push({ title: current.title, content: current.content.join('\n').trim() });
-      }
-      current = { title: match[2].trim(), content: [] };
+    const delimiter = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence || delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter?.startsWith(fence) && line.trim() === delimiter) fence = '';
+      current?.content.push(line);
       continue;
     }
-    current.content.push(line);
-  }
-
-  if (current.title || current.content.length) {
-    sections.push({ title: current.title, content: current.content.join('\n').trim() });
+    const heading = /^\s{0,3}(#{1,6})\s+(.+?)\s*$/.exec(line);
+    // The colon can be inside or outside a bold label. Preserve emphasis in the value.
+    const label = (heading?.[2] || line).trim().replace(/^(\*\*|__)(.{2,35}?)[：:]\1/, '$2：');
+    const inline = /^(.{2,35}?)[：:]\s*(.*)$/.exec(label);
+    const title = normalizeHeadingText(inline?.[1] || label);
+    const field = isFieldTitle(title);
+    if (heading || field) {
+      current = { title: field ? title : normalizeHeadingText(label), heading: line, level: heading?.[1].length || 2, content: [] };
+      sections.push(current);
+      if (field && inline?.[2]) current.content.push(inline[2]);
+    } else if (current) current.content.push(line);
   }
   return sections;
 }
 
-function findSectionText(sections, aliases) {
-  const match = sections.find((section) => aliases.some((alias) => String(section.title || '').includes(alias)));
-  return stripMarkdown(match?.content || '');
+function sectionMarkdown(sections, aliases, exactOnly = false) {
+  let index = sections.findIndex(section => aliases.includes(section.title));
+  if (index < 0 && !exactOnly) index = sections.findIndex(section => aliases.some(alias => section.title.includes(alias)));
+  if (index < 0) return '';
+  const start = sections[index];
+  const lines = [...start.content];
+  // Keep subsections inside the field, stopping at a sibling heading or the next form field.
+  for (const section of sections.slice(index + 1)) {
+    if (section.level <= start.level || isFieldTitle(section.title)) break;
+    lines.push(section.heading, ...section.content);
+  }
+  return lines.join('\n').trim();
+}
+
+function hasIndependentProposal(state) {
+  const text = state.outputs.proposal.trim();
+  return !!text && (state.proposalIndependent === true || text !== buildProposalMarkdown(state.proposalModules));
+}
+
+function extractMissingChapters(state) {
+  const sections = splitMarkdownSections(state.outputs.proposal);
+  const proposalModules = { ...state.proposalModules };
+  const proposalModuleQualityChecks = { ...state.proposalModuleQualityChecks };
+  let added = 0;
+  for (const { key, aliases } of formFieldDefinitions) {
+    if (proposalModules[key].trim()) continue;
+    const text = sectionMarkdown(sections, aliases, true);
+    if (!text || /^(需补充|未填写|暂无|未提供)[。.]?$/.test(text)) continue;
+    proposalModules[key] = text;
+    proposalModuleQualityChecks[key] = initialProposalModuleQuality;
+    added += 1;
+  }
+  if (!added) throw new Error('没有可提取的空白章节。请检查整稿中是否有“研究背景”“研究目标”等独立标题。');
+  // The draft remains independent even when all extracted chapters happen to match it exactly.
+  return { proposalModules, proposalModuleQualityChecks, proposalIndependent: true };
 }
 
 function buildFormFields(state) {
@@ -823,7 +874,7 @@ function buildFormFields(state) {
   const fields = {};
 
   for (const definition of formFieldDefinitions) {
-    fields[definition.key] = findSectionText(sections, definition.aliases);
+    fields[definition.key] = stripMarkdown(sectionMarkdown(sections, definition.aliases));
   }
 
   if (!fields.project_name) {
@@ -845,8 +896,8 @@ function buildFormFields(state) {
 
 function getFormFieldStatus(content) {
   const text = stripMarkdown(content);
-  if (!text || /^需补充$/.test(text) || /未填写|暂无|未提供/.test(text)) return 'missing';
-  if (/需补充|待补充|待核验|需核验|待确认/.test(text)) return 'verify';
+  if (!text || /^(需补充|未填写|暂无|未提供)[。.]?$/.test(text)) return 'missing';
+  if (/需补充|待补充|待核验|需核验|待确认|未填写|暂无|未提供/.test(text)) return 'verify';
   if (text.length > 2500) return 'too_long';
   return 'ready';
 }
@@ -860,14 +911,23 @@ function getFormFieldNote(status, content) {
 
 function normalizeHeadingText(value) {
   return stripMarkdown(value)
-    .replace(/^[一二三四五六七八九十\d]+[、.．)]\s*/, '')
+    .replace(/^(?:[（(][一二三四五六七八九十\d]+[）)]|[一二三四五六七八九十\d]+[、.．）)])\s*/, '')
     .replace(/[：:]\s*$/, '')
     .trim();
 }
 
 function extractTemplateSections(markdown) {
   const sections = [];
-  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+  // The local Word parser preserves tables as HTML. Extract cell text only, never render the HTML.
+  const normalized = String(markdown || '').replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, table => {
+    const $ = require('cheerio').load(table);
+    const rows = $('tr').toArray().map(row => {
+      const cells = $(row).children('td,th').toArray().map(cell => $(cell).text().replace(/[\s|]+/g, ' ').trim());
+      return '| ' + cells.join(' | ') + ' |';
+    });
+    return '\n' + rows.join('\n') + '\n';
+  });
+  const lines = normalized.replace(/\r\n?/g, '\n').split('\n');
   let current = null;
 
   function pushCurrent() {
@@ -883,8 +943,8 @@ function extractTemplateSections(markdown) {
     const line = rawLine.trim();
     if (!line) continue;
     const headingMatch = /^(#{1,4})\s+(.+)$/.exec(line);
-    const tableCells = line.startsWith('|') ? line.split('|').map((cell) => normalizeHeadingText(cell)).filter(Boolean) : [];
-    const colonMatch = /^(.{2,40})[:：]\s*(.*)$/.exec(stripMarkdown(line));
+    const tableCells = line.startsWith('|') ? line.replace(/^\||\|$/g, '').split('|').map(normalizeHeadingText) : [];
+    const colonMatch = tableCells.length ? null : /^(.{2,40})[:：]\s*(.*)$/.exec(stripMarkdown(line));
     const numberedMatch = /^[一二三四五六七八九十\d]+[、.．)]\s*(.{2,40})$/.exec(stripMarkdown(line));
     const titleCandidate = headingMatch?.[2] || numberedMatch?.[1] || (colonMatch ? colonMatch[1] : '');
 
@@ -899,8 +959,10 @@ function extractTemplateSections(markdown) {
     }
 
     if (tableCells.length) {
-      for (const cell of tableCells) {
-        if (cell.length >= 2 && cell.length <= 40 && /课题|研究|目标|内容|方法|创新|计划|成果|基础|保障|摘要|说明|申请|负责人|单位/.test(cell)) {
+      for (const [index, cell] of tableCells.entries()) {
+        const isField = isFieldTitle(cell);
+        if (index % 2 && !isField) continue;
+        if (isField || (cell.length >= 2 && cell.length <= 40 && /课题|研究|目标|内容|方法|创新|计划|成果|基础|保障|摘要|说明|申请|负责人|单位/.test(cell))) {
           pushCurrent();
           current = { title: cell, instruction: [] };
         }
@@ -927,6 +989,8 @@ function extractTemplateSections(markdown) {
 
 function matchTemplateSectionToField(section, fieldMapping) {
   const title = normalizeHeadingText(section.title);
+  const exact = formFieldDefinitions.find(definition => definition.aliases.includes(title));
+  if (exact) return fieldMapping.fields.find(field => field.key === exact.key);
   const instruction = normalizeHeadingText(section.instruction);
   const searchText = `${title} ${instruction}`;
   let best = null;
@@ -990,69 +1054,44 @@ function escapeXmlText(value) {
     .replace(/>/g, '&gt;');
 }
 
-function extractDocxXmlText(xml) {
-  return String(xml || '')
-    .replace(/<w:tab\/>/g, '\t')
-    .replace(/<w:br\/>/g, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function buildDocxParagraphsXml(content) {
-  const paragraphs = String(content || '需人工补充')
-    .replace(/\r\n?/g, '\n')
-    .split(/\n{2,}/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean)
-    .slice(0, 40);
-  const items = paragraphs.length ? paragraphs : ['需人工补充'];
-  return items.map((paragraph) => `<w:p><w:r><w:t xml:space="preserve">${escapeXmlText(paragraph)}</w:t></w:r></w:p>`).join('');
-}
-
-function replaceDocxCellContent(cellXml, content) {
-  const tcPrMatch = cellXml.match(/<w:tcPr[\s\S]*?<\/w:tcPr>/);
-  const prefix = tcPrMatch ? tcPrMatch[0] : '';
-  return `<w:tc>${prefix}${buildDocxParagraphsXml(content)}</w:tc>`;
-}
-
 function fillDocxTemplateDocumentXml(documentXml, mapping) {
+  const $ = require('cheerio').load(documentXml, { xmlMode: true, decodeEntities: false }, false);
+  const cells = $('w\\:tr').toArray().map(row => $(row).children('w\\:tc').toArray());
   const reportItems = [];
-  let nextXml = String(documentXml || '');
-
   for (const section of mapping.sections) {
     if (!section.content || section.status === 'unmatched' || section.status === 'missing') {
-      reportItems.push({ title: section.title, status: 'skipped', message: section.status === 'unmatched' ? '栏目未匹配到通用字段' : '匹配字段内容缺失' });
+      reportItems.push({ title: section.title, status: 'skipped', message: section.status === 'unmatched' ? '未匹配到字段' : '字段内容缺失' });
       continue;
     }
 
     let filled = false;
-    nextXml = nextXml.replace(/<w:tr[\s\S]*?<\/w:tr>/g, (rowXml) => {
-      if (filled) return rowXml;
-      const cells = rowXml.match(/<w:tc[\s\S]*?<\/w:tc>/g) || [];
-      if (cells.length < 2) return rowXml;
-      const titleIndex = cells.findIndex((cell) => extractDocxXmlText(cell).includes(section.title));
-      if (titleIndex < 0 || titleIndex >= cells.length - 1) return rowXml;
-      const nextCell = cells[titleIndex + 1];
-      const nextCellText = extractDocxXmlText(nextCell);
-      if (nextCellText && nextCellText.length > 20 && !/请|填写|空白|待填|请输入/.test(nextCellText)) return rowXml;
-      const replacedCell = replaceDocxCellContent(nextCell, section.content);
+    for (const row of cells) {
+      const index = row.findIndex(cell => normalizeHeadingText($(cell).text()) === section.title);
+      if (index < 0 || index + 1 >= row.length) continue;
+      const target = $(row[index + 1]);
+      const text = target.text().trim();
+      // Preserve entered values, merged cells, nested tables, form fields and other non-text content.
+      if (text && !/^(?:请填写|请在此填写|待填(?:写)?|空白|请输入|[_＿\s]+)[。…]*$/.test(text)) continue;
+      if (target.find('w\\:tbl,w\\:drawing,w\\:object,w\\:pict,w\\:fldChar,w\\:fldSimple,w\\:sdt,w\\:vMerge,w\\:bookmarkStart').length) continue;
+      const pPr = target.find('w\\:pPr').first().toString();
+      const rPr = target.find('w\\:rPr').first().toString();
+      const paragraphs = section.content.trim().split(/\r?\n/).map(line =>
+        `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${escapeXmlText(line)}</w:t></w:r></w:p>`
+      );
+      target.children('w\\:p').remove();
+      target.append(paragraphs.join(''));
       filled = true;
-      return rowXml.replace(nextCell, replacedCell);
-    });
-
+      break;
+    }
     reportItems.push({
       title: section.title,
       status: filled ? 'filled' : 'skipped',
-      message: filled ? '已写入匹配栏目右侧单元格' : '未找到可安全写入的同表格单元格',
+      message: filled ? '已写入右侧单元格' : '未找到空白的右侧单元格，已保留原表',
     });
   }
 
   return {
-    documentXml: nextXml,
+    documentXml: $.xml(),
     report: {
       filePath: '',
       generated_at: now(),
@@ -1148,7 +1187,7 @@ function summarizeFinalReview(report) {
 
 function createGrantApplicationService({ app, aiService, configStore }) {
   const subscribers = new Set();
-  let activeTask = null;
+  const activeTasks = new Map();
 
   const rootDir = () => ensureDir(getGrantApplicationDir(app));
   const registryPath = () => path.join(rootDir(), 'projects.json');
@@ -1202,7 +1241,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
       registry.activeProjectId = registry.projects[0]?.id || defaultProjectId;
     }
 
-    if (fs.existsSync(legacyStatePath()) && !fs.existsSync(statePath(defaultProjectId))) {
+    if (!raw && fs.existsSync(legacyStatePath()) && !fs.existsSync(statePath(defaultProjectId))) {
       ensureDir(projectDir(defaultProjectId));
       fs.copyFileSync(legacyStatePath(), statePath(defaultProjectId));
       for (const panel of validPanels) {
@@ -1211,7 +1250,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
           fs.copyFileSync(legacyOutput, outputPath(panel, defaultProjectId));
         }
       }
-      const legacyState = loadState(defaultProjectId);
+      const legacyState = cloneState(safeJsonParse(fs.readFileSync(statePath(defaultProjectId), 'utf-8'), initialState));
       registry.projects = registry.projects.map((project) => project.id === defaultProjectId
         ? {
           ...project,
@@ -1221,7 +1260,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
         : project);
     }
 
-    writeRegistry(registry);
+    if (JSON.stringify(raw) !== JSON.stringify(registry)) writeRegistry(registry);
     return registry;
   }
 
@@ -1243,7 +1282,8 @@ function createGrantApplicationService({ app, aiService, configStore }) {
     const state = fs.existsSync(statePath(normalizedProjectId))
       ? safeJsonParse(fs.readFileSync(statePath(normalizedProjectId), 'utf-8'), initialState)
       : initialState;
-    const normalized = cloneState(activeTask ? state : recoverInterruptedTask(state));
+    const running = activeTasks.has(normalizedProjectId) && activeTasks.get(normalizedProjectId) === state.task?.id;
+    const normalized = cloneState(running ? state : recoverInterruptedTask(state));
     const registry = ensureRegistry();
     const project = registry.projects.find((item) => item.id === normalizedProjectId);
     normalized.projectId = normalizedProjectId;
@@ -1254,7 +1294,8 @@ function createGrantApplicationService({ app, aiService, configStore }) {
         normalized.outputs[panel] = fs.readFileSync(filePath, 'utf-8');
       }
     }
-    if (!activeTask && state?.task?.status === 'running') {
+    normalized.proposalIndependent = hasIndependentProposal(normalized);
+    if (!running && state?.task?.status === 'running') {
       fs.writeFileSync(statePath(normalizedProjectId), JSON.stringify(normalized, null, 2), 'utf-8');
     }
     return normalized;
@@ -1272,13 +1313,42 @@ function createGrantApplicationService({ app, aiService, configStore }) {
 
   function saveState(partial = {}) {
     const projectId = normalizeProjectId(partial.projectId || partial.project_id || getActiveProjectId());
-    const nextState = cloneState({ ...loadState(projectId), ...partial, updated_at: now() });
+    const previous = loadState(projectId);
+    const nextState = cloneState({ ...previous, ...partial, updated_at: now() });
+    nextState.proposalIndependent = hasIndependentProposal(nextState);
+    const inputChanged = panel => previous.inputs[panel].taskText !== nextState.inputs[panel].taskText
+      || previous.inputs[panel].materialText !== nextState.inputs[panel].materialText;
+    const backgroundChanged = previous.outputs['topic-policy'] !== nextState.outputs['topic-policy']
+      || previous.outputs.diagnosis !== nextState.outputs.diagnosis
+      || JSON.stringify(previous.profile) !== JSON.stringify(nextState.profile);
+    const sourceChanged = backgroundChanged || previous.outputs.proposal !== nextState.outputs.proposal;
+    const chapterCriteriaChanged = backgroundChanged || inputChanged('proposal')
+      || JSON.stringify(previous.proposalVisualSettings) !== JSON.stringify(nextState.proposalVisualSettings);
+    // A changed review brief affects only that report. Never discard either piece of writing.
+    if (chapterCriteriaChanged) nextState.proposalModuleQualityChecks = normalizeProposalModuleQualityChecks();
+    if (sourceChanged || chapterCriteriaChanged) {
+      nextState.proposalFinalReview = { ...initialProposalFinalReview };
+    }
+    if (sourceChanged || inputChanged('review-defense')) nextState.reviewDefenseReport = '';
+    if (sourceChanged) {
+      const mapping = nextState.proposalTemplateMapping;
+      if (mapping.fileName) {
+        // Regenerate field values without losing the original Word template or import date.
+        nextState.proposalTemplateMapping = mapping.rawMarkdown ? {
+          ...buildTemplateMappingFromMarkdown(mapping.fileName, mapping.rawMarkdown, nextState),
+          sourceFilePath: mapping.sourceFilePath,
+          imported_at: mapping.imported_at,
+        } : initialProposalTemplateMapping;
+      }
+      nextState.proposalTemplateFillReport = initialProposalTemplateFillReport;
+    }
     nextState.projectId = projectId;
     nextState.projectName = normalizeString(partial.projectName || nextState.projectName || createProjectName(nextState.profile), 100);
     ensureDir(path.dirname(statePath(projectId)));
     for (const panel of validPanels) {
       const content = String(nextState.outputs[panel] || '');
       const filePath = outputPath(panel, projectId);
+      if (previous.outputs[panel] === content && Boolean(content) === fs.existsSync(filePath)) continue;
       if (content) {
         fs.writeFileSync(filePath, content, 'utf-8');
       } else if (fs.existsSync(filePath)) {
@@ -1287,7 +1357,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
     }
     fs.writeFileSync(statePath(projectId), JSON.stringify(nextState, null, 2), 'utf-8');
     updateProjectTimestamp(projectId, { name: nextState.projectName || createProjectName(nextState.profile), updated_at: nextState.updated_at });
-    broadcast(nextState);
+    if (projectId === getActiveProjectId()) broadcast(nextState);
     return nextState;
   }
 
@@ -1307,10 +1377,8 @@ function createGrantApplicationService({ app, aiService, configStore }) {
   function createProject(payload = {}) {
     const registry = ensureRegistry();
     const timestamp = now();
-    const profile = normalizeProfile(payload.profile || {
-      ...initialProfile,
-      direction: normalizeString(payload.projectName || payload.name, 200),
-    });
+    const profile = normalizeProfile(payload.profile);
+    if (!profile.direction) profile.direction = normalizeString(payload.projectName || payload.name, 100);
     const project = {
       id: createProjectId(),
       name: normalizeString(payload.projectName || payload.name, 100) || createProjectName(profile),
@@ -1340,6 +1408,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
   function renameProject(payload = {}) {
     const registry = ensureRegistry();
     const projectId = normalizeProjectId(payload.projectId || payload.project_id || registry.activeProjectId);
+    ensureIdle(projectId);
     const name = normalizeString(payload.name || payload.projectName, 100);
     if (!name) throw new Error('项目名称不能为空');
     const projects = registry.projects.map((project) => project.id === projectId ? { ...project, name, updated_at: now() } : project);
@@ -1352,6 +1421,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
   function deleteProject(projectIdValue) {
     const registry = ensureRegistry();
     const projectId = normalizeProjectId(projectIdValue || registry.activeProjectId);
+    ensureIdle(projectId);
     if (registry.projects.length <= 1) {
       throw new Error('至少保留一个课题项目');
     }
@@ -1367,565 +1437,205 @@ function createGrantApplicationService({ app, aiService, configStore }) {
     return { success: true, projects: listProjects(), state };
   }
 
-  function saveTaskProgress(taskId, progress, message) {
-    if (!activeTask || activeTask.id !== taskId) return;
-    activeTask = { ...activeTask, progress, message };
-    saveState({ task: activeTask });
+  function ensureIdle(projectId = getActiveProjectId()) {
+    if (activeTasks.has(projectId)) throw new Error('请等当前课题任务完成后再操作。');
   }
 
-  function startProgressPulse(taskId) {
-    const checkpoints = [
-      { progress: 24, message: '正在整理课题档案和材料边界' },
-      { progress: 42, message: '正在匹配课题申报阶段要求' },
-      { progress: 64, message: '正在生成结构化工作稿' },
-      { progress: 82, message: '正在检查事实缺口和评审风险' },
-      { progress: 94, message: '正在保存结果到本机工作区' },
-    ];
-    let index = 0;
-    const timer = setInterval(() => {
-      if (!activeTask || activeTask.id !== taskId) {
-        clearInterval(timer);
-        return;
-      }
-      const checkpoint = checkpoints[index];
-      if (checkpoint) {
-        index += 1;
-        saveTaskProgress(taskId, checkpoint.progress, checkpoint.message);
-        return;
-      }
-      const currentProgress = Number(activeTask.progress || 0);
-      saveTaskProgress(taskId, Math.min(96, currentProgress + 1), '文本模型仍在处理，请稍候');
-    }, 1200);
-    return () => clearInterval(timer);
+  function editableState(payload = {}) {
+    ensureIdle();
+    const state = loadState();
+    if (payload.projectId && payload.projectId !== state.projectId) {
+      throw new Error('当前课题已切换，请回到原项目再保存。');
+    }
+    return state;
   }
 
   function subscribe(webContents) {
-    if (!webContents || webContents.isDestroyed()) return;
-    const isNewSubscriber = !subscribers.has(webContents);
+    if (!webContents || webContents.isDestroyed() || subscribers.has(webContents)) return;
     subscribers.add(webContents);
-    if (isNewSubscriber) {
-      webContents.once('destroyed', () => subscribers.delete(webContents));
+    webContents.once('destroyed', () => subscribers.delete(webContents));
+  }
+
+  function workspacePatch(state, payload) {
+    const panel = normalizePanel(payload.panel || payload.activePanel || state.activePanel);
+    const input = payload.input || payload.inputs?.[panel] || state.inputs[panel];
+    if (String(input.taskText || '').length > 30000 || String(input.materialText || '').length > 90000) {
+      throw new Error('要求最多 3 万字，参考材料最多 9 万字。请精简后重试。');
     }
-    broadcast(loadState());
+    return {
+      profile: normalizeProfile(payload.profile || state.profile),
+      activePanel: panel,
+      inputs: { ...state.inputs, [panel]: normalizePanelInput(input) },
+      outputs: payload.output === undefined ? state.outputs : { ...state.outputs, [panel]: String(payload.output || '') },
+    };
   }
 
   function saveWorkspace(payload = {}) {
-    const currentState = loadState();
-    const panel = normalizePanel(payload.panel || payload.activePanel || currentState.activePanel);
-    const inputs = {
-      ...currentState.inputs,
-      [panel]: normalizePanelInput(payload.input || payload.inputs?.[panel] || currentState.inputs[panel]),
-    };
-    const outputs = payload.output !== undefined
-      ? { ...currentState.outputs, [panel]: String(payload.output || '') }
-      : currentState.outputs;
-    return saveState({
-      profile: normalizeProfile(payload.profile || currentState.profile),
-      activePanel: panel,
-      inputs,
-      outputs,
-    });
+    const state = editableState(payload);
+    const patch = workspacePatch(state, payload);
+    if (patch.activePanel === 'proposal' && payload.extractMissingChapters === true) {
+      return saveState({ ...patch, ...extractMissingChapters({ ...state, ...patch }) });
+    }
+    return saveState(patch);
   }
 
   function saveOutput(payload = {}) {
-    const currentState = loadState();
-    const panel = normalizePanel(payload.panel || currentState.activePanel);
-    return saveState({
-      activePanel: panel,
-      outputs: {
-        ...currentState.outputs,
-        [panel]: String(payload.output || ''),
-      },
-    });
+    return saveWorkspace({ ...payload, output: String(payload.output || '') });
   }
 
-  async function generate(payload = {}) {
-    if (activeTask) {
-      throw new Error('课题申报任务正在生成中，请稍后再试');
-    }
-    ensureTextModelReady(configStore, '生成课题申报工作稿');
-
-    const currentState = saveWorkspace(payload);
-    const panel = normalizePanel(payload.panel || currentState.activePanel);
-    const profile = normalizeProfile(payload.profile || currentState.profile);
-    const input = normalizePanelInput(payload.input || currentState.inputs[panel]);
-    const prompt = createPrompt(panel, profile, input);
-    const task = {
-      id: `grant-application-${Date.now()}`,
-      type: panel,
-      status: 'running',
-      progress: 10,
-      message: '正在准备课题申报生成任务',
-      started_at: now(),
-    };
-
-    activeTask = task;
-    saveState({ activePanel: panel, profile, inputs: { ...currentState.inputs, [panel]: input }, task });
-    const stopProgress = startProgressPulse(task.id);
-
-    try {
-      saveTaskProgress(task.id, 16, '正在请求文本模型生成工作稿');
-      const output = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是专业、审慎、材料优先的中文科研课题申报专家。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.45,
-        logTitle: `课题申报-${panelLabels[panel]}`,
-      });
-      stopProgress();
-      activeTask = null;
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: '课题申报工作稿已生成',
-        finished_at: now(),
-      };
-      return saveState({
-        activePanel: panel,
-        profile,
-        inputs: { ...loadState().inputs, [panel]: input },
-        outputs: { ...loadState().outputs, [panel]: String(output || '').trim() },
-        task: finalTask,
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message: error?.message || '课题申报生成失败',
-        finished_at: now(),
-      };
-      saveState({ activePanel: panel, profile, task: failedTask });
-      throw error;
-    }
+  function requireModule(payload) {
+    const module = getProposalModuleDefinition(payload.moduleKey || payload.module_key);
+    if (!module) throw new Error('请选择申报书章节。');
+    return module;
   }
 
-  async function generateProposalModule(payload = {}) {
-    if (activeTask) {
-      throw new Error('课题申报任务正在生成中，请稍后再试');
+  // Only keep auto-assembling while the whole draft still matches the previous chapters.
+  function modulePatch(state, key, content) {
+    const proposalModules = { ...state.proposalModules, [key]: content };
+    const patch = { activePanel: 'proposal', proposalModules };
+    if (!state.proposalIndependent) patch.outputs = { ...state.outputs, proposal: buildProposalMarkdown(proposalModules) };
+    if (state.proposalModules[key] !== content) {
+      patch.proposalModuleQualityChecks = { ...state.proposalModuleQualityChecks, [key]: initialProposalModuleQuality };
     }
-    ensureTextModelReady(configStore, '生成申报书模块');
-
-    const panel = 'proposal';
-    const moduleKey = normalizeString(payload.moduleKey || payload.module_key, 80);
-    const moduleDefinition = getProposalModuleDefinition(moduleKey);
-    if (!moduleDefinition) {
-      throw new Error('请选择要生成的申报书模块');
-    }
-
-    const currentState = saveWorkspace({ ...payload, panel });
-    const profile = normalizeProfile(payload.profile || currentState.profile);
-    const input = normalizePanelInput(payload.input || currentState.inputs[panel]);
-    const prompt = createProposalModulePrompt(moduleKey, profile, input, currentState);
-    const task = {
-      id: `grant-application-proposal-module-${Date.now()}`,
-      type: panel,
-      status: 'running',
-      progress: 10,
-      message: `正在准备生成${moduleDefinition.label}`,
-      started_at: now(),
-      stats: { moduleKey },
-    };
-
-    activeTask = task;
-    saveState({ activePanel: panel, profile, inputs: { ...currentState.inputs, [panel]: input }, task });
-    const stopProgress = startProgressPulse(task.id);
-
-    try {
-      saveTaskProgress(task.id, 16, `正在请求文本模型生成${moduleDefinition.label}`);
-      const output = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是专业、审慎、材料优先的中文科研课题申报书撰写专家。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.4,
-        logTitle: `课题申报-申报书模块-${moduleDefinition.label}`,
-      });
-      stopProgress();
-      activeTask = null;
-      const latestState = loadState();
-      const proposalModules = {
-        ...normalizeProposalModules(latestState.proposalModules),
-        [moduleKey]: String(output || '').trim(),
-      };
-      const proposalMarkdown = buildProposalMarkdown(proposalModules);
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: `${moduleDefinition.label}已生成`,
-        finished_at: now(),
-      };
-      return saveState({
-        activePanel: panel,
-        profile,
-        inputs: { ...latestState.inputs, [panel]: input },
-        proposalModules,
-        outputs: { ...latestState.outputs, [panel]: proposalMarkdown },
-        task: finalTask,
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message: error?.message || `${moduleDefinition.label}生成失败`,
-        finished_at: now(),
-      };
-      saveState({ activePanel: panel, profile, task: failedTask });
-      throw error;
-    }
+    return patch;
   }
 
   function saveProposalModule(payload = {}) {
-    const moduleKey = normalizeString(payload.moduleKey || payload.module_key, 80);
-    const moduleDefinition = getProposalModuleDefinition(moduleKey);
-    if (!moduleDefinition) {
-      throw new Error('请选择要保存的申报书模块');
-    }
-
-    const currentState = loadState();
-    const proposalModules = {
-      ...normalizeProposalModules(currentState.proposalModules),
-      [moduleKey]: String(payload.content || ''),
-    };
-    const proposalMarkdown = buildProposalMarkdown(proposalModules);
-    return saveState({
-      activePanel: 'proposal',
-      proposalModules,
-      outputs: {
-        ...currentState.outputs,
-        proposal: proposalMarkdown,
-      },
-    });
+    const state = editableState(payload);
+    return saveState(modulePatch(state, requireModule(payload).key, String(payload.content || '')));
   }
 
   function saveProposalVisualSettings(payload = {}) {
-    const currentState = loadState();
-    return saveState({
-      activePanel: 'proposal',
-      proposalVisualSettings: normalizeProposalVisualSettings(payload.settings || payload),
-      outputs: currentState.outputs,
-    });
-  }
-
-  async function polishProposalModule(payload = {}) {
-    if (activeTask) {
-      throw new Error('课题申报任务正在生成中，请稍后再试');
-    }
-    ensureTextModelReady(configStore, '优化申报书模块');
-
-    const panel = 'proposal';
-    const moduleKey = normalizeString(payload.moduleKey || payload.module_key, 80);
-    const moduleDefinition = getProposalModuleDefinition(moduleKey);
-    if (!moduleDefinition) {
-      throw new Error('请选择要优化的申报书模块');
-    }
-
-    const currentState = saveWorkspace({ ...payload, panel });
-    const profile = normalizeProfile(payload.profile || currentState.profile);
-    const input = normalizePanelInput(payload.input || currentState.inputs[panel]);
-    const prompt = createProposalModulePolishPrompt(moduleKey, profile, input, currentState);
-    const task = {
-      id: `grant-application-proposal-polish-${Date.now()}`,
-      type: panel,
-      status: 'running',
-      progress: 10,
-      message: `正在优化${moduleDefinition.label}`,
-      started_at: now(),
-      stats: { moduleKey },
-    };
-
-    activeTask = task;
-    saveState({ activePanel: panel, profile, inputs: { ...currentState.inputs, [panel]: input }, task });
-    const stopProgress = startProgressPulse(task.id);
-
-    try {
-      saveTaskProgress(task.id, 16, `正在请求文本模型优化${moduleDefinition.label}`);
-      const output = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是专业、审慎、材料优先的中文科研课题申报书修改专家。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.32,
-        logTitle: `课题申报-模块优化-${moduleDefinition.label}`,
-      });
-      stopProgress();
-      activeTask = null;
-      const latestState = loadState();
-      const proposalModules = {
-        ...normalizeProposalModules(latestState.proposalModules),
-        [moduleKey]: String(output || '').trim(),
-      };
-      const qualityChecks = {
-        ...normalizeProposalModuleQualityChecks(latestState.proposalModuleQualityChecks),
-        [moduleKey]: initialProposalModuleQuality,
-      };
-      const proposalMarkdown = buildProposalMarkdown(proposalModules);
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: `${moduleDefinition.label}已优化`,
-        finished_at: now(),
-      };
-      return saveState({
-        activePanel: panel,
-        profile,
-        inputs: { ...latestState.inputs, [panel]: input },
-        proposalModules,
-        proposalModuleQualityChecks: qualityChecks,
-        outputs: { ...latestState.outputs, [panel]: proposalMarkdown },
-        task: finalTask,
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message: error?.message || `${moduleDefinition.label}优化失败`,
-        finished_at: now(),
-      };
-      saveState({ activePanel: panel, profile, task: failedTask });
-      throw error;
-    }
+    editableState(payload);
+    return saveState({ activePanel: 'proposal', proposalVisualSettings: normalizeProposalVisualSettings(payload.settings || payload) });
   }
 
   function combineProposalModules() {
-    const currentState = loadState();
-    const proposalModules = normalizeProposalModules(currentState.proposalModules);
-    const proposalMarkdown = buildProposalMarkdown(proposalModules);
-    return saveState({
-      activePanel: 'proposal',
-      proposalModules,
-      outputs: {
-        ...currentState.outputs,
-        proposal: proposalMarkdown,
-      },
+    const state = editableState();
+    const proposal = buildProposalMarkdown(state.proposalModules);
+    if (!proposal) throw new Error('请先完成至少一个章节。');
+    return saveState({ activePanel: 'proposal', proposalIndependent: false, outputs: { ...state.outputs, proposal } });
+  }
+
+  async function runModel(payload, operation) {
+    const state = editableState(payload);
+    ensureTextModelReady(configStore, operation.label);
+    const patch = workspacePatch(state, { ...payload, panel: operation.panel });
+    const panel = patch.activePanel;
+    const input = patch.inputs[panel];
+    const prompt = operation.prompt(patch.profile, input, state);
+    const task = {
+      id: `grant-application-${operation.kind}-${Date.now()}`,
+      type: panel,
+      status: 'running',
+      progress: 0,
+      message: `正在${operation.label}`,
+      started_at: now(),
+      ...(operation.moduleKey ? { stats: { moduleKey: operation.moduleKey } } : {}),
+    };
+    activeTasks.set(state.projectId, task.id);
+    try {
+      saveState({ projectId: state.projectId, ...patch, task });
+      const response = await aiService.chat({
+        messages: [
+          { role: 'system', content: `你是严谨、审慎、材料优先的中文科研课题${operation.role}专家。` },
+          { role: 'user', content: prompt },
+        ],
+        temperature: operation.temperature,
+        reject_truncated_output: true,
+        fail_on_truncated_output: true,
+        logTitle: `课题申报-${operation.label}`,
+      });
+      const text = unwrapMarkdownDocument(String(response ?? '')).trim();
+      if (!text) throw new Error('模型没有返回有效内容，已保留原稿，请重试。');
+      const latest = loadState(state.projectId);
+      return saveState({
+        projectId: state.projectId,
+        ...operation.result(text, latest),
+        task: { ...task, status: 'success', progress: 100, message: `${operation.label}已完成`, finished_at: now() },
+      });
+    } catch (error) {
+      const message = isModelOverloadedError(error)
+        ? '模型服务繁忙，请稍后重试或减少参考材料。'
+        : error?.message || `${operation.label}失败`;
+      saveState({
+        projectId: state.projectId,
+        task: { ...task, status: 'error', progress: 100, message, finished_at: now() },
+      });
+      throw new Error(message);
+    } finally {
+      activeTasks.delete(state.projectId);
+    }
+  }
+
+  function generate(payload = {}) {
+    const panel = normalizePanel(payload.panel || loadState().activePanel);
+    return runModel(payload, {
+      kind: 'draft', panel, label: `生成${panelLabels[panel]}工作稿`, role: '申报', temperature: 0.45,
+      prompt: (profile, input, state) => createPrompt(panel, profile, input, state),
+      result: (text, state) => ({ outputs: { ...state.outputs, [panel]: text } }),
     });
   }
 
-  async function generateProposalModuleQualityCheck(payload = {}) {
-    if (activeTask) {
-      throw new Error('课题申报任务正在生成中，请稍后再试');
-    }
-    ensureTextModelReady(configStore, '检查申报书模块');
-
-    const panel = 'proposal';
-    const moduleKey = normalizeString(payload.moduleKey || payload.module_key, 80);
-    const moduleDefinition = getProposalModuleDefinition(moduleKey);
-    if (!moduleDefinition) {
-      throw new Error('请选择要检查的申报书模块');
-    }
-
-    const currentState = saveWorkspace({ ...payload, panel });
-    const profile = normalizeProfile(payload.profile || currentState.profile);
-    const input = normalizePanelInput(payload.input || currentState.inputs[panel]);
-    const prompt = createProposalModuleQualityPrompt(moduleKey, profile, input, currentState);
-    const task = {
-      id: `grant-application-proposal-quality-${Date.now()}`,
-      type: panel,
-      status: 'running',
-      progress: 10,
-      message: `正在检查${moduleDefinition.label}`,
-      started_at: now(),
-      stats: { moduleKey },
-    };
-
-    activeTask = task;
-    saveState({ activePanel: panel, profile, inputs: { ...currentState.inputs, [panel]: input }, task });
-    const stopProgress = startProgressPulse(task.id);
-
-    try {
-      saveTaskProgress(task.id, 16, `正在请求文本模型检查${moduleDefinition.label}`);
-      const report = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是严谨、审慎、材料优先的中文科研课题申报评审专家。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.25,
-        logTitle: `课题申报-模块质量检查-${moduleDefinition.label}`,
-      });
-      stopProgress();
-      activeTask = null;
-      const latestState = loadState();
-      const qualityChecks = {
-        ...normalizeProposalModuleQualityChecks(latestState.proposalModuleQualityChecks),
-        [moduleKey]: summarizeModuleQuality(report),
-      };
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: `${moduleDefinition.label}质量检查已完成`,
-        finished_at: now(),
-      };
-      return saveState({
-        activePanel: panel,
-        profile,
-        inputs: { ...latestState.inputs, [panel]: input },
-        proposalModuleQualityChecks: qualityChecks,
-        task: finalTask,
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      const message = isModelOverloadedError(error)
-        ? '模型服务当前内存繁忙，已停止本次模块质量检查。请稍后重试，或先减少撰写依据/材料长度后再检测。'
-        : error?.message || `${moduleDefinition.label}质量检查失败`;
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message,
-        finished_at: now(),
-      };
-      saveState({ activePanel: panel, profile, task: failedTask });
-      throw new Error(message);
-    }
+  function generateProposalModule(payload = {}) {
+    const { key, label } = requireModule(payload);
+    return runModel(payload, {
+      kind: 'proposal-module', panel: 'proposal', moduleKey: key,
+      label: `生成${label}`, role: '申报书撰写', temperature: 0.4,
+      prompt: (profile, input, state) => createProposalModulePrompt(key, profile, input, state),
+      result: (text, state) => modulePatch(state, key, text),
+    });
   }
 
-  async function generateQualityReview(payload = {}) {
-    if (activeTask) {
-      throw new Error('课题申报任务正在生成中，请稍后再试');
-    }
-    ensureTextModelReady(configStore, '生成八维检测报告');
-
-    const panel = 'review-defense';
-    const currentState = saveWorkspace({ ...payload, panel });
-    const profile = normalizeProfile(payload.profile || currentState.profile);
-    const input = normalizePanelInput(payload.input || currentState.inputs[panel]);
-    const prompt = createQualityReviewPrompt(profile, input, currentState);
-    const task = {
-      id: `grant-application-quality-${Date.now()}`,
-      type: panel,
-      status: 'running',
-      progress: 10,
-      message: '正在准备八维检测任务',
-      started_at: now(),
-    };
-
-    activeTask = task;
-    saveState({ activePanel: panel, profile, inputs: { ...currentState.inputs, [panel]: input }, task });
-    const stopProgress = startProgressPulse(task.id);
-
-    try {
-      saveTaskProgress(task.id, 16, '正在请求文本模型生成检测报告');
-      const output = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是严谨、审慎、材料优先的中文科研课题评审专家。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.35,
-        logTitle: '课题申报-八维检测',
-      });
-      stopProgress();
-      activeTask = null;
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: '八维检测报告已生成',
-        finished_at: now(),
-      };
-      return saveState({
-        activePanel: panel,
-        profile,
-        inputs: { ...loadState().inputs, [panel]: input },
-        reviewDefenseReport: String(output || '').trim(),
-        task: finalTask,
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message: error?.message || '八维检测生成失败',
-        finished_at: now(),
-      };
-      saveState({ activePanel: panel, profile, task: failedTask });
-      throw error;
-    }
+  function polishProposalModule(payload = {}) {
+    const { key, label } = requireModule(payload);
+    return runModel(payload, {
+      kind: 'proposal-polish', panel: 'proposal', moduleKey: key,
+      label: `润色${label}`, role: '申报书修改', temperature: 0.32,
+      prompt: (profile, input, state) => {
+        if (!state.proposalModules[key].trim()) throw new Error('请先撰写这一章。');
+        return createProposalModulePolishPrompt(key, profile, input, state);
+      },
+      result: (text, state) => modulePatch(state, key, text),
+    });
   }
 
-  async function generateProposalFinalReview(payload = {}) {
-    if (activeTask) {
-      throw new Error('课题申报任务正在生成中，请稍后再试');
-    }
-    ensureTextModelReady(configStore, '检查申报书终稿');
+  function generateProposalModuleQualityCheck(payload = {}) {
+    const { key, label } = requireModule(payload);
+    return runModel(payload, {
+      kind: 'proposal-quality', panel: 'proposal', moduleKey: key,
+      label: `检查${label}`, role: '申报评审', temperature: 0.25,
+      prompt: (profile, input, state) => {
+        if (!state.proposalModules[key].trim()) throw new Error('请先撰写这一章。');
+        return createProposalModuleQualityPrompt(key, profile, input, state);
+      },
+      result: (text, state) => ({
+        proposalModuleQualityChecks: { ...state.proposalModuleQualityChecks, [key]: summarizeModuleQuality(text) },
+      }),
+    });
+  }
 
-    const panel = 'proposal';
-    const currentState = saveWorkspace({ ...payload, panel });
-    const profile = normalizeProfile(payload.profile || currentState.profile);
-    const input = normalizePanelInput(payload.input || currentState.inputs[panel]);
-    const prompt = createProposalFinalReviewPrompt(profile, input, currentState);
-    const task = {
-      id: `grant-application-proposal-final-review-${Date.now()}`,
-      type: panel,
-      status: 'running',
-      progress: 10,
-      message: '正在准备整稿质量检查',
-      started_at: now(),
-    };
+  function generateQualityReview(payload = {}) {
+    return runModel(payload, {
+      kind: 'quality', panel: 'review-defense', label: '生成八维检测报告', role: '评审', temperature: 0.35,
+      prompt: createQualityReviewPrompt,
+      result: text => ({ reviewDefenseReport: text }),
+    });
+  }
 
-    activeTask = task;
-    saveState({ activePanel: panel, profile, inputs: { ...currentState.inputs, [panel]: input }, task });
-    const stopProgress = startProgressPulse(task.id);
-
-    try {
-      saveTaskProgress(task.id, 16, '正在请求文本模型检查申报书终稿');
-      const report = await aiService.chat({
-        messages: [
-          { role: 'system', content: '你是严谨、审慎、材料优先的中文科研课题申报终稿评审专家。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.25,
-        logTitle: '课题申报-整稿质量检查',
-      });
-      stopProgress();
-      activeTask = null;
-      const latestState = loadState();
-      const finalTask = {
-        ...task,
-        status: 'success',
-        progress: 100,
-        message: '整稿质量检查已完成',
-        finished_at: now(),
-      };
-      return saveState({
-        activePanel: panel,
-        profile,
-        inputs: { ...latestState.inputs, [panel]: input },
-        proposalFinalReview: summarizeFinalReview(report),
-        task: finalTask,
-      });
-    } catch (error) {
-      stopProgress();
-      activeTask = null;
-      const failedTask = {
-        ...task,
-        status: 'error',
-        progress: 100,
-        message: error?.message || '整稿质量检查失败',
-        finished_at: now(),
-      };
-      saveState({ activePanel: panel, profile, task: failedTask });
-      throw error;
-    }
+  function generateProposalFinalReview(payload = {}) {
+    return runModel(payload, {
+      kind: 'proposal-final-review', panel: 'proposal', label: '检查申报书整稿', role: '申报终稿评审', temperature: 0.25,
+      prompt: (profile, input, state) => {
+        if (!state.outputs.proposal.trim()) throw new Error('请先撰写申报书整稿。');
+        return createProposalFinalReviewPrompt(profile, input, state);
+      },
+      result: text => ({ proposalFinalReview: summarizeFinalReview(text) }),
+    });
   }
 
   async function importMaterial(payload = {}) {
-    const currentState = loadState();
+    const currentState = editableState(payload);
     const panel = normalizePanel(payload.panel || currentState.activePanel);
     const config = configStore ? configStore.load() : { file_parser: { provider: 'local' } };
     const provider = config.file_parser?.provider || 'local';
@@ -1970,21 +1680,17 @@ function createGrantApplicationService({ app, aiService, configStore }) {
       };
     }
 
-    const currentInput = normalizePanelInput(currentState.inputs[panel]);
+    const latest = editableState(currentState);
+    const currentInput = latest.inputs[panel];
     const nextMaterial = [
       currentInput.materialText,
       `## 导入材料：${path.basename(filePath)}`,
       markdown,
     ].filter((item) => String(item || '').trim()).join('\n\n');
+    if (nextMaterial.length > 90000) throw new Error('导入后参考材料将超过 9 万字，请精简文件后重试。现有材料已保留。');
     const nextState = saveState({
       activePanel: panel,
-      inputs: {
-        ...currentState.inputs,
-        [panel]: {
-          ...currentInput,
-          materialText: nextMaterial,
-        },
-      },
+      inputs: { ...latest.inputs, [panel]: { ...currentInput, materialText: nextMaterial } },
     });
 
     return {
@@ -2048,7 +1754,7 @@ function createGrantApplicationService({ app, aiService, configStore }) {
   }
 
   async function importProposalTemplate() {
-    const currentState = loadState();
+    const currentState = editableState();
     const config = configStore ? configStore.load() : { file_parser: { provider: 'local' } };
     const provider = config.file_parser?.provider || 'local';
     const result = await dialog.showOpenDialog({
@@ -2093,12 +1799,14 @@ function createGrantApplicationService({ app, aiService, configStore }) {
     }
 
     const mapping = {
-      ...buildTemplateMappingFromMarkdown(path.basename(filePath), markdown, currentState),
+      ...buildTemplateMappingFromMarkdown(path.basename(filePath), markdown, editableState(currentState)),
       sourceFilePath: filePath,
     };
+    if (!mapping.sections.length) throw new Error('未找到模板栏目，请选择包含标题或表格的模板。原有模板已保留。');
     const nextState = saveState({
       activePanel: 'proposal',
       proposalTemplateMapping: mapping,
+      proposalTemplateFillReport: initialProposalTemplateFillReport,
     });
 
     return {
@@ -2137,6 +1845,12 @@ function createGrantApplicationService({ app, aiService, configStore }) {
       return { success: false, canceled: true, message: '已取消导出', state };
     }
 
+    const latest = editableState(state);
+    if (latest.updated_at !== state.updated_at) throw new Error('内容已更新，请检查栏目后重新导出。');
+    if (path.resolve(sourceFilePath) === path.resolve(result.filePath)
+      || (fs.existsSync(result.filePath) && fs.realpathSync(sourceFilePath) === fs.realpathSync(result.filePath))) {
+      throw new Error('请选择新的文件名，保留原始模板。');
+    }
     const zip = new AdmZip(sourceFilePath);
     const documentEntry = zip.getEntry('word/document.xml');
     if (!documentEntry) {
@@ -2166,11 +1880,8 @@ function createGrantApplicationService({ app, aiService, configStore }) {
   }
 
   function clear() {
-    activeTask = null;
+    ensureIdle();
     const projectId = getActiveProjectId();
-    if (fs.existsSync(projectDir(projectId))) {
-      fs.rmSync(projectDir(projectId), { recursive: true, force: true });
-    }
     const registry = ensureRegistry();
     const project = registry.projects.find((item) => item.id === projectId);
     const state = saveState({ ...initialState, projectId, projectName: project?.name || '默认课题' });

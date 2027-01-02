@@ -1,18 +1,13 @@
 .feasibility-content-actions { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; }
-.feasibility-content-actions > span { color:var(--yb-text-soft); font-size:12px; line-height:20px; }
+.fr-content-totals > span { color:var(--yb-indicator-neutral); font-size:12px; line-height:20px; }
 .feasibility-content-actions > div { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.feasibility-content-more { position:relative; color:var(--yb-text); font-size:14px; line-height:22px; }
-.feasibility-content-more summary { padding:4px 8px; min-height:32px; box-sizing:border-box; cursor:pointer; }
-.feasibility-content-more > div { position:absolute; right:0; top:36px; z-index:5; display:flex; min-width:180px; flex-direction:column; padding:8px; border:1px solid var(--yb-control-border); border-radius:6px; background:var(--yb-card-bg); box-shadow:0 4px 16px #0002; }
-.feasibility-content-more button { border:0; color:var(--yb-text); background:transparent; text-align:left; }
 .feasibility-content-columns { flex:1; display:grid; grid-template-columns:minmax(240px,30%) minmax(0,1fr); gap:16px; min-height:0; min-width:0; overflow:hidden; }
 .feasibility-content-nav { display:flex; flex-direction:column; gap:8px; min-height:0; min-width:0; border:1px solid var(--yb-border-soft); border-radius:8px; padding:12px; overflow:hidden; }
-.feasibility-content-nav > strong { color:var(--yb-text); font-size:16px; line-height:24px; }
+.feasibility-content-nav > header strong { color:var(--yb-text); font-size:16px; line-height:24px; }
 .feasibility-content-nav > input { width:100%; box-sizing:border-box; color:var(--yb-text); background:var(--yb-control-bg); border:1px solid var(--yb-control-border); border-radius:6px; padding:4px 8px; }
 .feasibility-content-nav > div { flex:1; min-height:0; overflow:auto; }
 .feasibility-content-nav .ant-tree { background:transparent; }
 .feasibility-content-nav .ant-tree-node-content-wrapper { min-width:0; padding:4px; }
-.feasibility-outline-node-title > small { flex:0 0 auto; margin-left:auto; color:var(--yb-text-soft); font-size:12px; line-height:20px; }
 .feasibility-content-reading { display:flex; flex-direction:column; gap:8px; min-height:0; min-width:0; }
 .feasibility-content-context { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:baseline; gap:8px 16px; max-height:96px; overflow:auto; }
 .feasibility-content-context strong { color:var(--yb-text); font-size:16px; line-height:24px; overflow-wrap:anywhere; }
@@ -22,20 +17,90 @@
 .feasibility-content-completed { flex:0 0 auto; max-height:100px; overflow:auto; font-size:12px; line-height:20px; color:var(--yb-text-soft); }
 .feasibility-content-completed summary { cursor:pointer; }
 .feasibility-content-pane-toggle { display:none; }
-:root .feasibility-content-config { max-height:calc(100vh - 48px); overflow:hidden; display:flex; flex-direction:column; }
-:root .feasibility-content-config .content-generation-config-list { min-width:0; margin:0; padding:16px 0; border:0; overflow:auto; }
 @container (max-width:720px) {
   .feasibility-content-columns { grid-template-columns:minmax(0,1fr); }
   .feasibility-content-columns.show-nav .feasibility-content-reading,.feasibility-content-columns:not(.show-nav) .feasibility-content-nav { display:none; }
   .feasibility-content-pane-toggle { display:flex; flex:0 0 auto; align-items:center; gap:16px; }
   .feasibility-content-pane-toggle span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:20px; color:var(--modern-label, var(--yb-text-soft)); }
 }
-@container (max-width:850px) {
-  :root .modern-feasibility-stage:has(.feasibility-content-design) .feasibility-step-command-bar p { display:none; }
-  :root .modern-feasibility-workbench:has(.feasibility-content-design) .modern-feasibility-context { padding-bottom:8px; }
-  :root .modern-feasibility-workbench:has(.feasibility-content-design) .modern-feasibility-context .section-kicker { display:none; }
-  :root .modern-feasibility-stage:has(.feasibility-content-design) .feasibility-step-command-bar { padding:12px 16px; }
-}
-
 .feasibility-content-context [data-content-heading] { display:flex; min-width:0; align-items:baseline; gap:8px; }
-.feasibility-content-context .feasibility-content-section-number { flex:0 0 auto; font-size:14px; line-height:22px; font-variant-numeric:tabular-nums; color:var(--modern-label, var(--yb-text-soft)); }
+.feasibility-content-context .feasibility-content-section-number { flex:0 0 auto; font-size:14px; line-height:22px; font-variant-numeric:tabular-nums; color:var(--yb-indicator-accent); }
+:root .fr-workspace .feasibility-content-design {
+  container: report-body / inline-size; height: 100%; min-height: 0; min-width: 0;
+  flex: 1; gap: 12px; display: flex; flex-direction: column; overflow: auto;
+}
+.fr-content-totals { font-size: 13px; font-variant-numeric: tabular-nums; }
+.fr-content-totals progress { width: clamp(68px, 10cqi, 136px); height: 7px; }
+.fr-content-totals progress, .fr-project-progress progress { appearance: none; border: none; background: transparent; }
+:is(.fr-content-totals, .fr-project-progress) progress::-webkit-progress-bar { border-radius: 8px; background: var(--yb-indicator-track); }
+:is(.fr-content-totals, .fr-project-progress) progress::-webkit-progress-value { border-radius: 8px; background: var(--yb-indicator-active-bg); }
+:is(.fr-content-totals, .fr-project-progress):has(> [data-tone="success"]) progress::-webkit-progress-value { background: var(--yb-indicator-success); }
+:root .feasibility-content-nav > header { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+:root .feasibility-content-nav > header button, :root .fr-content-totals button {
+  border: none; background: transparent; color: var(--fr-accent); cursor: pointer; padding: 4px;
+  font-size: 13px; min-height: 30px;
+}
+:root .fr-content-totals button { color: var(--yb-indicator-danger); font-weight: 650; }
+.fr-content-totals button:hover, .feasibility-content-nav > header button:hover { text-decoration: underline; }
+.fr-workspace .feasibility-content-context details summary { color: var(--fr-accent); }
+.fr-workspace .feasibility-content-context details p { margin: 4px 0; line-height: 1.65; white-space: pre-line; }
+.fr-workspace .feasibility-content-reading .feasibility-analysis-preview { line-height: 1.85; }
+.fr-workspace .feasibility-content-reading .feasibility-analysis-document-actions { flex-wrap: wrap; }
+.fr-workspace .feasibility-content-columns { min-height: 264px; }
+.fr-workspace .feasibility-content-nav .feasibility-outline-node-title { align-items: baseline; }
+.fr-workspace .feasibility-content-nav .ant-tree-title { min-width: 0; }
+.fr-workspace .feasibility-content-completed { margin: 0; padding: 3px 0; }
+.fr-workspace .feasibility-content-completed li { overflow-wrap: anywhere; }
+.fr-workspace .feasibility-pane-empty { display: grid; justify-items: center; gap: 10px; padding-block: 24px; }
+.fr-workspace .feasibility-pane-empty p { margin: 0; color: var(--fr-muted); }
+.fr-workspace button[data-content-edit] + button { color: var(--fr-accent); }
+.fr-figure-audit button.secondary-action { white-space: normal; text-align: left; display: grid; justify-content: start; gap: 4px; padding: 10px; line-height: 1.6; }
+.fr-figure-dialog .fr-draw-heading { color: var(--yb-text); font-size: 15px; }
+.fr-figure-dialog .figure-create > div:first-child { flex: 1 1 175px; }
+.fr-figure-dialog .figure-create button { min-height: 36px; }
+
+:root .app-dialog-card.fr-config-dialog {
+  width: min(630px, calc(100vw - 32px)); max-height: min(790px, calc(100dvh - 36px));
+  gap: 0; padding: 0; overflow: hidden;
+}
+.fr-config-dialog .app-dialog-card-head { flex: none; padding: 18px 22px 14px; gap: 6px; border-bottom: 1px solid var(--yb-border-soft); }
+.fr-config-dialog .app-dialog-card-head h2 { font-size: 18px; }
+.fr-config-dialog .app-dialog-card-head p { font-size: 13px; line-height: 1.55; }
+.fr-config-dialog .app-dialog-actions { margin: 0; flex: none; padding: 14px 22px; flex-wrap: wrap; border-top: 1px solid var(--yb-border-soft); }
+.fr-config-body {
+  min-height: 0; min-width: 0; margin: 0; border: none; flex: 1 1 auto; padding: 4px 22px 16px;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+:root .fr-config-dialog .fr-config-body > h3 {
+  font-size: 14px; margin: 0; padding-top: 14px; line-height: 20px; color: var(--modern-link, var(--yb-primary));
+}
+.fr-option { display: flex; align-items: center; gap: 15px; justify-content: space-between; padding: 10px 0; }
+.fr-option + .fr-option { border-top: 1px solid var(--yb-border-soft); }
+.fr-option label { color: var(--yb-text); font-size: 14px; font-weight: 600; cursor: pointer; }
+.fr-option small, .fr-option-help { display: block; margin: 4px 0 0; color: var(--modern-secondary, var(--yb-text-soft)); line-height: 1.55; font-size: 13px; }
+.fr-option-help { margin: 0; padding: 8px 12px; background: var(--modern-control, var(--yb-control-bg)); border-radius: 6px; }
+.fr-option .fr-image-limit { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-weight: 400; font-size: 13px; }
+.fr-image-limit input { padding: 5px 8px; width: 80px; border: 1px solid var(--yb-control-border); border-radius: 5px; color: var(--yb-text); background: var(--yb-control-bg); }
+:root .fr-config-dialog button.fr-switch {
+  width: 38px; height: 22px; min-height: 22px; flex: none; padding: 3px; display: flex;
+  align-items: center; border: none; border-radius: 12px; background: var(--yb-text-muted); cursor: pointer;
+}
+:root .fr-config-dialog .fr-switch[data-state=checked] { background: var(--yb-primary); }
+.fr-switch span { width: 16px; height: 16px; border-radius: 50%; background: var(--yb-button-primary-text, #fff); }
+.fr-switch[data-state=checked] span { transform: translateX(16px); }
+.fr-switch:disabled { opacity: .45; cursor: not-allowed; }
+.fr-switch:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion=true]) .fr-switch span { transition: transform 140ms ease; }
+}
+@container report-body (width < 820px) {
+  .feasibility-content-actions { gap: 8px; }
+  :root .feasibility-content-actions .fr-content-totals { gap: 6px; }
+  .fr-content-totals progress { display: none; }
+  .fr-workspace .feasibility-content-reading .feasibility-analysis-document-actions { gap: 6px; }
+}
+@container report-body (width < 500px) {
+  .fr-workspace .feasibility-content-actions > div { gap: 6px; }
+  .fr-workspace .feasibility-content-design :is(.secondary-action,.primary-action) { padding-inline: 7px; }
+  .fr-workspace .feasibility-content-actions button svg { display: none; }
+}

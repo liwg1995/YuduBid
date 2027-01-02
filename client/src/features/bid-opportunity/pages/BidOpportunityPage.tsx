@@ -1,9 +1,12 @@
+import { BidMark } from '../../../shared/ui/BidVisuals';
+import ProjectCreateDialog, { ProjectCreateButton } from '../../../shared/ui/ProjectCreateDialog';
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
 import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDownIcon } from '@radix-ui/react-icons';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { MarkdownRenderer } from '../../../shared/ui';
+import { MarkdownPreview } from '../../../shared/ui';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import type { SectionId } from '../../../shared/types/navigation';
 import type { BidOpportunity, OpportunityDecisionOutcome, OpportunityDraft, OpportunityEnterpriseProfile, OpportunityMonitorDraft, OpportunitySnapshot, OpportunityStatus, OpportunityWorkflowStage } from '../types';
@@ -20,7 +23,6 @@ const emptySnapshot: OpportunitySnapshot = { opportunities: [], monitors: [], en
 const noticeTypes = ['采购意向', '供应商征集', '资格预审', '招标公告', '竞争性磋商', '竞争性谈判', '询价公告', '单一来源', '更正/补遗', '中标/成交', '废标/终止', '其他'];
 const statusLabels: Record<OpportunityStatus, string> = { new: '新机会', review: '待判断', following: '跟进中', won: '已中标', abandoned: '已放弃', archived: '已归档' };
 const workflowLabels: Record<OpportunityWorkflowStage, string> = { discovery: '新发现', screening: '初筛', qualification: '资格核验', decision: '决策评审', bidding: '立项投标', closed: '已结束' };
-const opportunityPageSize = 100;
 
 const emptyDraft: OpportunityDraft = {
   title: '', noticeType: '招标公告', sourceName: '手工录入', sourceUrl: '', projectCode: '', buyer: '', region: '', industry: '',
@@ -30,7 +32,7 @@ const emptyMonitor: OpportunityMonitorDraft = {
   name: '', enabled: true, industry: '', regions: '', noticeTypes: [], requiredKeywords: '', optionalKeywords: '', excludedKeywords: '', buyerKeywords: '', budgetMin: '', budgetMax: '',
 };
 
-interface BidOpportunityPageProps { onNavigate?: (section: SectionId) => void }
+interface BidOpportunityPageProps { onNavigate?: (section: SectionId, technicalProjectId?: string) => void }
 
 type DecisionFields = Pick<BidOpportunity, 'workflowStage' | 'decisionOutcome' | 'decisionReason' | 'decisionDueAt' | 'nextAction' | 'nextActionDueAt'>;
 
@@ -73,6 +75,8 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   const [monitorId, setMonitorId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [handoff, setHandoff] = useState<{ target: 'presales' | 'technical-plan'; source: BidOpportunity }>();
+  const [projectName, setProjectName] = useState('');
   const [opportunityOpen, setOpportunityOpen] = useState(false);
   const [monitorOpen, setMonitorOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -106,7 +110,6 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   const [batchOwner, setBatchOwner] = useState('');
   const [confirmAction, setConfirmAction] = useState<'bulk' | 'delete-monitor' | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [visibleCount, setVisibleCount] = useState(opportunityPageSize);
   const refreshedScanRuns = useRef(new Set<string>());
   const deferredKeyword = useDeferredValue(keyword);
   const currentFilters = useRef({ keyword: deferredKeyword, status, monitorId, inbox });
@@ -117,7 +120,13 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     const ids = new Set(activeItems.map((item) => item.opportunityId));
     return checkedIds.filter((id) => ids.has(id));
   }, [activeItems, checkedIds]);
-  const visibleItems = activeItems.slice(0, visibleCount);
+  const opportunities = useCollectionPage(activeItems, {
+    label: '投标机会', compact: true,
+    selection: {
+      index: activeItems.findIndex(item => item.opportunityId === selectedId),
+      onSelect: index => void selectOpportunity(activeItems[index].opportunityId),
+    },
+  });
   const enterpriseProfileConfigured = Boolean(snapshot.enterpriseProfile.industries.length || snapshot.enterpriseProfile.serviceRegions.length || snapshot.enterpriseProfile.capabilities.length || snapshot.enterpriseProfile.qualifications.length || snapshot.enterpriseProfile.personnel.length || snapshot.enterpriseProfile.performances.length || snapshot.enterpriseProfile.advantages.trim());
   const selectedDeadline = selected ? deadline(selected.bidDeadline) : null;
   const monitorRuleText = useMemo(() => {
@@ -151,7 +160,6 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
 
   useEffect(() => {
     currentFilters.current = { keyword: deferredKeyword, status, monitorId, inbox };
-    setVisibleCount(opportunityPageSize);
     void refreshList();
   }, [deferredKeyword, status, monitorId, inbox]);
 
@@ -360,16 +368,35 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     finally { setSaving(false); }
   }
 
-  async function createPresales() {
-    if (!selected) return;
+  function startHandoff(target: 'presales' | 'technical-plan') {
+    if (!selected || saving) return;
+    const linked = target === 'presales' ? selected.presalesProjectId : selected.technicalPlanProjectId;
+    if (linked) {
+      void handoffProject(target, selected, true);
+      return;
+    }
+    setProjectName(selected.title.slice(0, 160));
+    setHandoff({ target, source: selected });
+  }
+
+  async function handoffProject(target: 'presales' | 'technical-plan', source: BidOpportunity, enter: boolean, name?: string) {
     setSaving(true);
     try {
-      const result = await bridge().createPresalesProject(selected.opportunityId);
-      await load(selected.opportunityId);
-      showToast(result.existing ? '该机会已关联售前项目' : '售前项目已创建并关联', 'success');
-      if (onNavigate) onNavigate('presales-workbench');
-    } catch (error) { showToast(error instanceof Error ? error.message : '创建售前项目失败', 'error'); }
-    finally { setSaving(false); }
+      const result = target === 'presales'
+        ? await bridge().createPresalesProject(source.opportunityId, name)
+        : await bridge().sendTenderToTechnicalPlan(source.opportunityId, name);
+      setSelected(result.opportunity);
+      setHandoff(undefined);
+      showToast('message' in result ? result.message : result.existing ? '该机会已关联售前项目' : '售前项目已创建并关联', 'success');
+      if (enter && onNavigate) {
+        if (target === 'presales') onNavigate('presales-workbench');
+        else onNavigate('technical-plan', result.projectId);
+      } else {
+        await load(source.opportunityId);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '项目流转失败', 'error');
+    } finally { setSaving(false); }
   }
 
   function openProfile() {
@@ -466,12 +493,14 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
     finally { setSaving(false); }
   }
 
-  async function sendTender(target: 'technical-plan' | 'rejection-check') {
+  async function sendToCheck() {
     if (!selected) return;
     setSaving(true);
     try {
-      const result = target === 'technical-plan' ? await bridge().sendTenderToTechnicalPlan(selected.opportunityId) : await bridge().sendTenderToRejectionCheck(selected.opportunityId);
-      setSelected(result.opportunity); showToast(result.message, 'success'); if (onNavigate) onNavigate(target);
+      const result = await bridge().sendTenderToRejectionCheck(selected.opportunityId);
+      setSelected(result.opportunity);
+      showToast(result.message, 'success');
+      onNavigate?.('rejection-check');
     } catch (error) { showToast(error instanceof Error ? error.message : '招标文件流转失败', 'error'); }
     finally { setSaving(false); }
   }
@@ -532,7 +561,7 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
   return (
     <div className={`bid-opportunity-page is-${viewMode}${modern ? ' modern-opportunity-page' : ''}`}>
       {modern ? <header className="modern-opportunity-head">
-        <div><span>OPPORTUNITY / WORKSPACE</span><h1>{details ? '机会研判' : '投标机会'}</h1><p>{details ? '筛选、研判并推进具体机会。' : '掌握机会盘面与待办。'}</p></div>
+        <div><h1><BidMark kind="opportunity" />{details ? '机会研判' : '投标机会'}</h1><p>{details ? '筛选、研判并推进具体机会。' : '查看商机进展、截标时间和待办任务。'}</p></div>
         {actions}
       </header> : <header className="opportunity-command-bar">
         <div><span className="section-kicker">招投标情报</span><h2>{details ? '机会详情' : '投标机会总览'}</h2><p>{details ? '筛选、研判并推进具体投标机会。' : '集中查看商机盘面、扫描结果和投标推进情况。'}</p></div>
@@ -575,17 +604,18 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
 
         <main className="opportunity-list-panel">
           <div className="opportunity-list-head"><div><strong>{inbox ? inboxOptions.find(([value]) => value === inbox)?.[1] : status ? statusLabels[status as OpportunityStatus] : monitorId ? '方案匹配结果' : '全部机会'}</strong><span>共 {activeItems.length} 条{enterpriseProfileConfigured ? ' · 画像匹配优先' : ''}</span></div><div className="opportunity-list-tools"><button type="button" className={batchMode ? 'is-active' : ''} onClick={() => { setBatchMode(!batchMode); setSelectedIds([]); }}>{batchMode ? '退出批量' : '批量处理'}</button><select aria-label="状态筛选" value={status} onChange={(event) => { setStatus(event.target.value); setInbox(''); }}><option value="">全部状态</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div></div>
-          {batchMode && !loading && !loadError && <div className="opportunity-batch-bar"><label><input type="checkbox" checked={activeItems.length > 0 && selectedIds.length === activeItems.length} onChange={(event) => setSelectedIds(event.target.checked ? activeItems.map((item) => item.opportunityId) : [])} />全选</label><span>已选 {selectedIds.length} 条</span><select aria-label="批量状态" value={batchStatus} onChange={(event) => setBatchStatus(event.target.value)}><option value="">状态不变</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><input aria-label="批量负责人" value={batchOwner} onChange={(event) => setBatchOwner(event.target.value)} placeholder="分配负责人" /><button type="button" onClick={() => { if (!selectedIds.length) return showToast('请先勾选需要处理的机会', 'info'); if (!batchStatus && !batchOwner.trim()) return showToast('请选择目标状态或填写负责人', 'info'); setConfirmAction('bulk'); }} disabled={saving || keyword !== deferredKeyword || !selectedIds.length}>应用</button></div>}
-          <div className="opportunity-list-scroll">
-            {loading ? <div className="opportunity-list-skeleton" aria-label="正在加载本地机会库">{[0, 1, 2, 3].map((item) => <div key={item}><i /><span /><span /><small /></div>)}</div> : loadError ? <div className="opportunity-empty is-error"><strong>机会库加载失败</strong><span>{loadError}</span><button type="button" className="secondary-action" onClick={refreshList}>重新加载</button></div> : activeItems.length ? <>{visibleItems.map((item) => {
+          {batchMode && !loading && !loadError && <div className="opportunity-batch-bar"><label><input type="checkbox" checked={activeItems.length > 0 && selectedIds.length === activeItems.length} onChange={(event) => setSelectedIds(event.target.checked ? activeItems.map((item) => item.opportunityId) : [])} />{activeItems.length > opportunities.items.length ? '跨页全选' : '全选'}</label><span>已选 {selectedIds.length} 条</span><select aria-label="批量状态" value={batchStatus} onChange={(event) => setBatchStatus(event.target.value)}><option value="">状态不变</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><input aria-label="批量负责人" value={batchOwner} onChange={(event) => setBatchOwner(event.target.value)} placeholder="分配负责人" /><button type="button" onClick={() => { if (!selectedIds.length) return showToast('请先勾选需要处理的机会', 'info'); if (!batchStatus && !batchOwner.trim()) return showToast('请选择目标状态或填写负责人', 'info'); setConfirmAction('bulk'); }} disabled={saving || keyword !== deferredKeyword || !selectedIds.length}>应用</button></div>}
+          <div className="opportunity-list-scroll" key={opportunities.page}>
+            {loading ? <div className="opportunity-list-skeleton" aria-label="正在加载本地机会库">{[0, 1, 2, 3].map((item) => <div key={item}><i /><span /><span /><small /></div>)}</div> : loadError ? <div className="opportunity-empty is-error"><strong>机会库加载失败</strong><span>{loadError}</span><button type="button" className="secondary-action" onClick={refreshList}>重新加载</button></div> : activeItems.length ? <>{opportunities.items.map((item) => {
               const due = deadline(item.bidDeadline);
               return <div key={item.opportunityId} className={`opportunity-list-row ${batchMode ? 'is-batch' : ''}`}>{batchMode && <label className="opportunity-row-check"><input type="checkbox" checked={selectedIds.includes(item.opportunityId)} onChange={(event) => setSelectedIds(event.target.checked ? [...selectedIds, item.opportunityId] : selectedIds.filter((id) => id !== item.opportunityId))} /><span className="sr-only">选择 {item.title}</span></label>}<button type="button" className={`opportunity-list-item ${selectedId === item.opportunityId ? 'is-selected' : ''}`} onClick={() => selectOpportunity(item.opportunityId)}>
                 <div className="opportunity-item-top"><span className={`opportunity-grade is-${item.valueScore >= 72 ? 'high' : item.valueScore >= 48 ? 'medium' : 'low'}`}>{item.valueScore}</span><div><strong title={item.title}>{item.title}</strong><span title={`${item.noticeType} · ${item.buyer || '采购人待确认'} · ${item.region || '地区待确认'}`}>{item.noticeType} · {item.buyer || '采购人待确认'} · {item.region || '地区待确认'}</span>{item.projectClusterId && <small>项目链路 · {item.announcementStage === 'intention' ? '意向阶段' : item.announcementStage === 'tender' ? '采购公告阶段' : item.noticeType}</small>}</div></div>
                 <div className="opportunity-item-meta"><span>{money(item.budget)}</span><span className={`is-${due.level}`}>{due.text}</span><em>{statusLabels[item.status]}</em></div>
                 <div className="opportunity-item-tags">{Boolean(item.enterpriseMatchScore) && <span className={`is-enterprise-match is-${item.enterpriseMatchLevel}`} title={item.enterpriseMatchReasons?.join('；')}>画像匹配 {item.enterpriseMatchScore}</span>}{item.matchedKeywords.slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}{item.riskFlags.slice(0, 1).map((risk) => <span key={risk} className="is-risk">{risk}</span>)}</div>
               </button></div>;
-            })}{visibleItems.length < activeItems.length && <button type="button" className="opportunity-load-more" onClick={() => setVisibleCount((count) => count + opportunityPageSize)}>继续加载（已显示 {visibleItems.length} / {activeItems.length}）</button>}</> : <div className="opportunity-empty"><strong>当前视图暂无机会</strong><span>可以录入公告、导入本地文件，或调整筛选条件。</span></div>}
+            })}</> : <div className="opportunity-empty"><strong>当前视图暂无机会</strong><span>可以录入公告、导入本地文件，或调整筛选条件。</span></div>}
           </div>
+          {!loading && !loadError && opportunities.pagination}
         </main>
 
         <aside className="opportunity-detail-panel" key={selectedId}>
@@ -611,7 +641,9 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
                 {selected.deepAnalysis && <section><h4>AI 风险与待确认</h4>{selected.deepAnalysis.risks.map((risk, index) => <div className="opportunity-ai-risk" key={`${risk.title}-${index}`}><strong>{risk.title}</strong><p>{risk.detail}</p>{risk.evidence.quote && <small>{risk.evidence.verified ? '证据已验证' : '证据待人工核验'}：{risk.evidence.quote}</small>}</div>)}{selected.deepAnalysis.pendingConfirmations.length > 0 && <ul>{selected.deepAnalysis.pendingConfirmations.map((item) => <li key={item}>{item}</li>)}</ul>}</section>}
                 <section><h4>风险与待确认</h4>{selected.riskFlags.length ? <ul>{selected.riskFlags.map((risk) => <li key={risk}>{risk}</li>)}</ul> : <p>当前规则未发现明显时效或信息缺口，正式投标前仍需核验招标文件。</p>}</section>
                 <section><h4>命中监控</h4>{selected.monitorMatches?.length ? selected.monitorMatches.map((match) => <div className="opportunity-match-row" key={match.monitorId}><span>{match.monitorName}</span><b>{match.matchScore}</b><small>{match.reasons?.join('；') || match.matchedKeywords.join(' · ') || '基础条件匹配'}</small></div>) : <p>尚未命中监控方案。</p>}</section>
-                <section className="opportunity-presales-card"><div><h4>{selected.presalesProjectId ? '已关联售前项目' : '进入售前跟进'}</h4><p>将项目、客户、预算、截止日期和风险摘要带入售前工作台。</p></div><button type="button" className={`primary-action${selected.presalesProjectId ? '' : ' create-action'}`} onClick={createPresales} disabled={saving}>{selected.presalesProjectId ? '打开售前项目' : '创建售前项目'}</button></section>
+                <section className="opportunity-presales-card"><div><h4>{selected.presalesProjectId ? '已关联售前项目' : '进入售前跟进'}</h4><p>将项目、客户、预算、截止日期和风险摘要带入售前工作台。</p></div>{selected.presalesProjectId
+                  ? <button type="button" className="primary-action" onClick={() => startHandoff('presales')} disabled={saving}>打开售前项目</button>
+                  : <ProjectCreateButton disabled={saving} onClick={() => startHandoff('presales')}>创建售前项目</ProjectCreateButton>}</section>
               </div>}
               {detailTab === 'decision' && <div className="opportunity-decision-workspace">
                 <section><div className="opportunity-decision-section-head"><div><h4>投标决策流程</h4><p>从线索初筛推进到资格核验、决策评审和正式立项。</p></div><span>{workflowLabels[decisionDraft.workflowStage]}</span></div>
@@ -620,7 +652,7 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
                 <section><h4>决策结论</h4><div className="opportunity-decision-choices">{([['undecided', '暂未决策'], ['bid', '决定投标'], ['no_bid', '决定不投']] as Array<[OpportunityDecisionOutcome, string]>).map(([value, label]) => <button type="button" className={decisionDraft.decisionOutcome === value ? `is-active is-${value}` : ''} key={value} onClick={() => editDecision({ decisionOutcome: value })}>{label}</button>)}</div><div className="opportunity-decision-fields"><label><span>决策完成期限</span><input type="datetime-local" value={decisionDraft.decisionDueAt} onChange={(event) => editDecision({ decisionDueAt: event.target.value })} /></label><label className="is-wide"><span>{decisionDraft.decisionOutcome === 'no_bid' ? '不投标原因 *' : '决策依据与备注'}</span><textarea rows={3} value={decisionDraft.decisionReason} onChange={(event) => editDecision({ decisionReason: event.target.value })} /></label></div></section>
                 <section><h4>下一步行动</h4><div className="opportunity-decision-fields"><label className="is-wide"><span>行动内容</span><input value={decisionDraft.nextAction} onChange={(event) => editDecision({ nextAction: event.target.value })} placeholder="例如：核验信息安全资质有效期" /></label><label><span>行动期限</span><input type="datetime-local" value={decisionDraft.nextActionDueAt} onChange={(event) => editDecision({ nextActionDueAt: event.target.value })} /></label></div></section>
                 <section className="opportunity-tender-handoff"><div><h4>正式招标文件</h4>{selected.tenderFile ? <p><strong>{selected.tenderFile.fileName}</strong><span>{selected.tenderFile.parserLabel || '本地解析'} · {new Date(selected.tenderFile.importedAt).toLocaleString()}</span></p> : <p>导入正式招标文件后，可直接流转到资格分析和投标内容生产环节。</p>}</div><button type="button" className="secondary-action" onClick={importTenderFile} disabled={saving}>{selected.tenderFile ? '重新导入' : '导入文件'}</button></section>
-                {selected.tenderFile && <section className="opportunity-handoff-actions"><h4>进入投标生产</h4><p>同一份本地招标文件会写入目标模块，不重复解析。</p><div><button type="button" onClick={() => sendTender('technical-plan')} disabled={saving}>技术方案</button><button type="button" onClick={() => sendTender('rejection-check')} disabled={saving}>废标项检查</button><button type="button" onClick={createPresales} disabled={saving}>售前工作台</button></div></section>}
+                {selected.tenderFile && <section className="opportunity-handoff-actions"><h4>进入投标生产</h4><p>同一份本地招标文件会写入目标模块，不重复解析。</p><div><button type="button" onClick={() => startHandoff('technical-plan')} disabled={saving}>技术方案</button><button type="button" onClick={sendToCheck} disabled={saving}>废标项检查</button><button type="button" onClick={() => startHandoff('presales')} disabled={saving}>售前工作台</button></div></section>}
                 <button type="button" className="primary-action opportunity-save-decision" onClick={saveDecisionWorkflow} disabled={saving}>{saving ? '保存中…' : '保存决策流程'}</button>
               </div>}
               {detailTab === 'timeline' && <div className="opportunity-project-timeline">
@@ -630,13 +662,20 @@ function BidOpportunityPage({ onNavigate }: BidOpportunityPageProps) {
                 </article>)}
                 {!!selected.relationCandidates?.length && <div className="opportunity-relation-candidates"><h4>可能属于同一项目</h4>{selected.relationCandidates.map((candidate) => <article key={candidate.clusterId}><div><strong>{candidate.title}</strong><span>{candidate.buyer || '采购人待确认'} · 已有 {candidate.noticeCount} 条公告</span><small>{candidate.reason} · 置信度 {Math.round(candidate.confidence * 100)}%</small></div><button type="button" onClick={() => mergeRelation(candidate.clusterId)}>合并链路</button></article>)}</div>}
               </div>}
-              {detailTab === 'content' && <div className="opportunity-content-view">{selected.content ? <MarkdownRenderer allowRawHtml={false}>{selected.content}</MarkdownRenderer> : <div className="opportunity-empty"><strong>暂无公告正文</strong><span>编辑机会后粘贴公告内容，或重新导入公告文件。</span></div>}{selected.sourceUrl && <button type="button" className="secondary-action" onClick={() => window.yibiao?.openExternal(selected.sourceUrl)}>打开公告原文</button>}</div>}
+              {detailTab === 'content' && <div className="opportunity-content-view">{selected.content ? <MarkdownPreview>{selected.content}</MarkdownPreview> : <div className="opportunity-empty"><strong>暂无公告正文</strong><span>编辑机会后粘贴公告内容，或重新导入公告文件。</span></div>}{selected.sourceUrl && <button type="button" className="secondary-action" onClick={() => window.yibiao?.openExternal(selected.sourceUrl)}>打开公告原文</button>}</div>}
               {detailTab === 'events' && <div className="opportunity-event-list">{selected.events?.map((event) => <article key={event.eventId}><i /><div><strong>{event.title}</strong><span>{new Date(event.createdAt).toLocaleString()}</span>{event.detail && <p>{event.detail}</p>}</div></article>)}</div>}
             </div>
           </> : <div className="opportunity-empty detail"><strong>选择一条机会查看决策详情</strong><span>详情区会展示规则匹配、截止风险和售前衔接入口。</span></div>}
         </aside>
       </div>}
 
+      {handoff && <ProjectCreateDialog title={handoff.target === 'presales' ? '新建售前项目' : '新建方案生成项目'}
+        description={handoff.target === 'presales'
+          ? '将客户、预算、截止日期和风险摘要带入新项目，并关联当前投标机会。'
+          : '将本次导入的招标文件带入新项目，并关联当前投标机会。'}
+        initialName={handoff.source.title.slice(0, 160)} name={projectName} maxLength={160}
+        onNameChange={setProjectName} placeholder="请输入项目名称" busy={saving} onCancel={() => setHandoff(undefined)}
+        onCreate={(name, enter) => handoffProject(handoff.target, handoff.source, enter, name)} />}
       <Dialog.Root open={opportunityOpen} onOpenChange={setOpportunityOpen}><Dialog.Portal><Dialog.Overlay className="dialog-overlay" /><Dialog.Content className="opportunity-dialog"><div className="opportunity-dialog-head"><div><Dialog.Title>{draft.opportunityId ? '编辑投标机会' : '录入投标机会'}</Dialog.Title><Dialog.Description>录入公告关键信息；正文中的预算与投标截止时间会辅助自动提取。</Dialog.Description></div><Dialog.Close className="dialog-close">×</Dialog.Close></div>
         <div className="opportunity-form-grid"><label className="is-wide"><span>机会名称 *</span><input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label><label><span>公告类型</span><select value={draft.noticeType} onChange={(e) => setDraft({ ...draft, noticeType: e.target.value })}>{noticeTypes.map((item) => <option key={item}>{item}</option>)}</select></label><label><span>项目编号</span><input value={draft.projectCode} onChange={(e) => setDraft({ ...draft, projectCode: e.target.value })} /></label><label><span>采购人</span><input value={draft.buyer} onChange={(e) => setDraft({ ...draft, buyer: e.target.value })} /></label><label><span>地区</span><input value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value })} /></label><label><span>行业</span><input value={draft.industry} onChange={(e) => setDraft({ ...draft, industry: e.target.value })} /></label><label><span>预算（元）</span><input type="number" value={draft.budget} onChange={(e) => setDraft({ ...draft, budget: e.target.value })} /></label><label><span>发布时间</span><input type="date" value={draft.publishDate} onChange={(e) => setDraft({ ...draft, publishDate: e.target.value })} /></label><label><span>投标截止</span><input type="datetime-local" value={draft.bidDeadline} onChange={(e) => setDraft({ ...draft, bidDeadline: e.target.value })} /></label><label><span>负责人</span><input value={draft.owner} onChange={(e) => setDraft({ ...draft, owner: e.target.value })} /></label><label className="is-wide"><span>公告来源 URL</span><input value={draft.sourceUrl} onChange={(e) => setDraft({ ...draft, sourceUrl: e.target.value })} /></label><label className="is-wide"><span>项目摘要</span><textarea rows={3} value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} /></label><label className="is-wide"><span>公告正文</span><textarea rows={10} value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} /></label><label className="is-wide"><span>跟进备注</span><textarea rows={3} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></label></div>
         <div className="opportunity-dialog-actions"><Dialog.Close className="secondary-action">取消</Dialog.Close><button type="button" className="primary-action" onClick={saveOpportunity} disabled={saving}>{saving ? '保存中…' : '保存机会'}</button></div>

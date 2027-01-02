@@ -8,7 +8,10 @@ function normalizeLayers(value) {
  return Array.isArray(value)&&value.every(layer=>layers.has(layer)) ? [...new Set(value)] : undefined;
 }
 
+// “无需 UI 页面”等排除项不能触发对应技能，也不能被流程名称重新带回。
+const excludedTarget=/(?:无须|无需|不必|不要|不用|不需(?:要)?|不)\s*(?:另行|额外|重新)?\s*(?:做|写|改动?|修改|包含|涉及|提供|实现|开发|设计|添加|新增|制作|编写)?\s*(?:任何|新的?|现有|已有)?\s*(?:(前后端)|((?:前端|网页|页面|界面|UI|front[ -]?end)(?:\s*(?:界面|页面|UI|布局))?)|后端|服务端|back[ -]?end|数据库|接口|API)/gi;
 function scopeOf(text='') {
+ text=text.replace(excludedTarget,'');
  if (/(?:全栈|full[ -]?stack|前后端|前端和后端|前端与后端)/i.test(text)) return ['frontend','backend'];
  const frontendOnly=/(?:只|仅)(?:需|做|开发|改|实现|涉及|包含|调整|修改){0,2}(?:前端|页面|界面)|front[ -]?end only/i.test(text);
  const backendOnly=/(?:只|仅)(?:需|做|开发|改|实现|涉及|包含|调整|修改){0,2}(?:后端|接口|服务端)|back[ -]?end only/i.test(text);
@@ -23,6 +26,15 @@ function moduleLayers(module) {
   ...(module.previewEntry||module.previewRoute?['frontend']:[]),
   ...(normalizeLayers(module.layers) ?? scopeOf([module.name,module.scope,module.parallelFile].filter(Boolean).join('\n'))),
  ])];
+}
+
+function stageLayers(description='',workflow,modules=[]) {
+ const scoped=[...new Set(modules.flatMap(moduleLayers))];
+ if(scoped.length||modules.length&&modules.every(module=>normalizeLayers(module.layers)))return scoped;
+ const requested=scopeOf(description);
+ if(requested.length)return requested;
+ const excluded=new Set([...description.matchAll(excludedTarget)].flatMap(([,both,ui])=>both?['frontend','backend']:[ui?'frontend':'backend']));
+ return scopeOf(workflow).filter(layer=>!excluded.has(layer));
 }
 
 function skillLayers(skill) {
@@ -66,6 +78,12 @@ function namedSelection(text, catalog) {
  const matches=[];
  for(const [name,skills] of byName){
   if(skills.length!==1)continue;
+  if(name==='software-lifecycle-docs'){
+   if(require('./factoryLifecycleDocuments.cjs').requestsLifecycle(text)){
+    matches.push({skill:skills[0],start:normalized.indexOf(name),length:name.length});
+   }
+   continue;
+  }
   for(let start=normalized.indexOf(name);start>=0;start=normalized.indexOf(name,start+name.length)){
    const before=normalized.slice(0,start).split(/[。！？；;!?\n]/).at(-1);
    const after=normalized.slice(start+name.length);
@@ -101,4 +119,4 @@ function applicationInstructions(skills, stage='implement') {
  ].filter(Boolean).map(instruction=>'\n'+instruction).join('');
 }
 
-module.exports={isUiDesignSkill,workspaceStage,normalizeLayers,scopeOf,moduleLayers,select,skillLayers,namedSelection,applicationInstructions};
+module.exports={isUiDesignSkill,workspaceStage,normalizeLayers,scopeOf,moduleLayers,stageLayers,select,skillLayers,namedSelection,applicationInstructions};

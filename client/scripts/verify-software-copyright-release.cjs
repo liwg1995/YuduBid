@@ -34,6 +34,9 @@ function main() {
     'electron/services/softwareCopyrightService.cjs',
     'electron/services/softwareCopyrightCaseStore.cjs',
     'electron/services/softwareCopyrightCodePipeline.cjs',
+    'electron/services/softwareCopyrightSource.cjs',
+    'electron/services/softwareProjectTechnologyDetector.cjs',
+    'electron/services/codeGenerationService.cjs',
     'electron/services/softwareCopyrightDraftHistory.cjs',
     'electron/ipc/softwareCopyrightIpc.cjs',
     'electron/preload.cjs',
@@ -42,6 +45,8 @@ function main() {
     'doc/软著模块操作指南.md',
     'doc/软著模块发布候选版验收清单.md',
     'scripts/verify-software-copyright-artifact.cjs',
+    'scripts/software-copyright-fixture.cjs',
+    'scripts/verify-software-copyright-desktop.cjs',
     'scripts/verify-document-security.cjs',
     'electron/utils/safeImageDimensions.cjs',
     'vendor/safe-image-size/index.cjs',
@@ -57,7 +62,10 @@ function main() {
 
   assert(packageJson.build?.asar === true, 'Electron 打包未启用 asar');
   assert(packageJson.build?.files?.includes('electron/**/*') && packageJson.build?.files?.includes('dist/**/*'), 'Electron 打包文件范围不完整');
-  assert(packageJson.build?.files?.includes('vendor/**/*'), 'Electron 打包未包含本地安全依赖');
+  // file: 生产依赖会由打包器写入 node_modules，产物检查再核对 ASAR 中的文件。
+  assert(packageJson.dependencies?.['image-size'] === 'file:vendor/safe-image-size', '未声明本地禁用版 image-size');
+  const localImageSize = fs.readFileSync(path.join(clientDir, 'vendor/safe-image-size/index.cjs'));
+  assert(fs.readFileSync(require.resolve('image-size')).equals(localImageSize), '实际加载的 image-size 与本地禁用版不一致');
   assert(packageJson.dependencies?.['adm-zip'], '软著 ZIP 交付依赖未声明');
   assert(packageJson.scripts?.['verify:software-copyright:artifact'], '发布产物检查命令未声明');
   assert(packageJson.build?.mac?.identity === null, '当前未签名版应明确设置 mac.identity = null');
@@ -81,9 +89,7 @@ function main() {
   }
   record('IPC 与 preload', '提交辅助和交付批次通道已对齐');
 
-  checkNodeSyntax('electron/services/softwareCopyrightService.cjs');
-  checkNodeSyntax('electron/ipc/softwareCopyrightIpc.cjs');
-  checkNodeSyntax('electron/preload.cjs');
+  for (const file of requiredFiles.filter(file => file.endsWith('.cjs'))) checkNodeSyntax(file);
   record('Electron 语法', 'Main、IPC 和 preload 检查通过');
 
   runNode('scripts/verify-code-generation.cjs');

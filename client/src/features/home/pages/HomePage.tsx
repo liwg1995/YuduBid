@@ -36,11 +36,11 @@ export const featureCards: Array<{ title: string; text: string; section: Section
   },
   {
     title: '论文导师',
-    text: '支持论文选题、文献综述、研究设计、图表制作、写作与答辩准备。',
+    text: '从写作计划开始，或直接梳理文献、撰写章节、修改论文和准备答辩。',
     section: 'thesis-diagnosis',
     tone: 'amber',
     icon: 'thesis',
-    tags: ['诊断', '图表', '成稿'],
+    tags: ['选题', '写作', '答辩'],
   },
   {
     title: '公文写作',

@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
 const productionCsp = [
   "default-src 'self'",
@@ -36,6 +37,10 @@ function productionCspPlugin(): Plugin {
 export default defineConfig(({ command }) => ({
   base: './',
   plugins: [react(), ...(command === 'build' ? [productionCspPlugin()] : [])],
+  resolve: {
+    // remark 的浏览器解码器依赖 document。默认入口使用同一份字符表，开发和打包的 Worker 都能运行。
+    alias: { 'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')) },
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -35,6 +35,7 @@ export interface ThesisTutorProfile {
 
 export interface ThesisTutorHistoryItem {
   id: string;
+  chapterId?: string;
   panel: ThesisTutorPanel;
   panelLabel: string;
   title: string;
@@ -63,6 +64,13 @@ export interface ThesisTutorPanelResult {
   updated_at: string;
 }
 
+export interface ThesisTutorEdit {
+  panel: ThesisTutorPanel;
+  chapterId?: string;
+  input?: string;
+  draft?: string;
+}
+
 export type ThesisTutorChapterStatus = 'not_started' | 'writing' | 'drafted' | 'needs_revision' | 'done';
 
 export interface ThesisTutorChapter {
@@ -72,6 +80,7 @@ export interface ThesisTutorChapter {
   goal: string;
   material: string;
   advisorFeedback: string;
+  input?: string;
   draft: string;
   updated_at: string;
 }

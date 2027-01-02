@@ -11,6 +11,24 @@ function recoverTask(value,project){
 }
 function documentRequirement(task,skills=[]){return require('./factoryDeliveryValidation.cjs').contract(task,skills).minimum;}
 
+const {requestsLifecycle}=require('./factoryLifecycleDocuments.cjs');
+const declinesLifecycle=text=>!requestsLifecycle(text)&&/(?:请勿|不启用|不使用|不用|不要|不需要|无需|别|禁止|禁用|停用|取消|移除|do not|don't)[^。；，,\n]{0,20}(?:技能|skills?\b|software-lifecycle-docs)/i.test(text);
+// 兼容旧任务已保存的交付约定，新任务仅使用用户选择的技能。
+function documentContract(task, request, skills=[], projectName=''){
+  // 用户明确的输出格式优先于技能示例和模型重述。
+  if (/(?:不要|不用|无需|不需要|不生成|不输出)[^。；，,\n]{0,10}(?:word|docx)|(?:仅|只)(?:需要|需|交付|输出|生成|用)?\s*(?:markdown|md)\b/i.test(request)) return {kinds:[],minimum:0};
+  const intent=skills.find(skill=>skill.autoDocument)?.autoDocument;
+  if(!intent)return require('./factoryDeliveryValidation.cjs').contract(task+'\n'+request,skills,projectName);
+  // 默认技能正文可能包含 Word 生成要求。交付格式只取自用户，不取自自动匹配的规范或模型改写。
+  return {...intent,projectName:projectName.trim().slice(0,100)};
+}
+function documentInstructions(skills) {
+  const intent=skills.find(skill=>skill.autoDocument)?.autoDocument;
+  if(!intent)return '';
+  return intent.minimum?'\n按本轮文档范围生成原生 Word 文档，执行技能规定的生成、审计和追踪核对。'
+    :'\n本轮按文档技能的内容与追踪规范编写 Markdown 原件。用户未要求 Word，不执行 Word 生成和排版脚本。';
+}
+
 function documentFiles(root){
   const documents={};let visited=0;
   function walk(directory){for(const item of fs.readdirSync(directory,{withFileTypes:true})){if(++visited>10000)throw Error('交付目录文件过多，请整理输出目录后重试。');if(item.isSymbolicLink()||['archive','.git','.factory-skills','node_modules','source'].includes(item.name))continue;const name=path.join(directory,item.name);if(item.isDirectory())walk(name);else if(/\.docx$/i.test(name)&&fs.statSync(name).size<=25*1024*1024){const bytes=fs.readFileSync(name);try{const zip=new (require('adm-zip'))(bytes),body=zip.readAsText('word/document.xml');if(zip.getEntry('[Content_Types].xml')&&body?.includes('<w:document'))documents[path.relative(root,name).split(path.sep).join('/')]=createHash('sha256').update(bytes).digest('hex');}catch{/* invalid files are not deliverables */}}}}
@@ -21,4 +39,4 @@ function assessDocuments(task,root){if(!task.deliveryContract)task={...task,deli
  return receipt;}
 function validateDocuments(task,root){const receipt=assessDocuments(task,root);const plans=require('./factoryTaskPlan.cjs');task.plan=plans.reconcile(plans.refresh(task.plan,root),receipt,{finished:true,checks:task.checks||[]});const pending=plans.pending(task.plan);if(pending.length){receipt.passed=false;receipt.issues.push(...pending.map(item=>'任务未完成：'+item.title));}task.validation=receipt;if(!receipt.passed){const error=Error('原任务尚未完成：'+receipt.issues.join(' '));error.code='FACTORY_DELIVERY_INCOMPLETE';error.validation=receipt;throw error;}return receipt.artifacts.length?receipt.artifacts.map(item=>item.file):undefined;}
 
-module.exports={continuation,recoverTask,documentRequirement,documentFiles,validateDocuments,assessDocuments};
+module.exports={continuation,recoverTask,documentRequirement,documentFiles,validateDocuments,assessDocuments,declinesLifecycle,documentContract,documentInstructions};

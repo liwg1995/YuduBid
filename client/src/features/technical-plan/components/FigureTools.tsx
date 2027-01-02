@@ -5,7 +5,7 @@ import KnowledgeImagePicker from '../../knowledge-base/components/KnowledgeImage
 import VersionComparison from './VersionComparison';
 import { Pencil2Icon, ImageIcon } from '@radix-ui/react-icons';
 import type { ContentGenerationOptions, PlanExpansionPreviewBlock } from '../../../shared/types/contracts/technicalPlan';
-import FigureLightbox, { type FigurePreview } from './FigureLightbox';
+import BidImageViewer, { type FigurePreview } from '../../../shared/ui/BidImageViewer';
 import FigureOptions from './FigureOptions';
 import FigureDrawProgress from './FigureDrawProgress';
 import FigureSourcePicker from './FigureSourcePicker';
@@ -13,7 +13,7 @@ import { isSoftwareKind, softwareTemplate } from '../../../shared/utils/software
 import FigureStudio, { isDirected } from './FigureStudio';
 import { figureBlocks, replaceFigure, flowTable, vectorDefaults } from '../../../shared/utils/figureDocument.mjs';
 import { allowReplacement, isLocalFigure } from './figureSync';
-import type { FigureDraft, FigureResponse } from '../../../shared/types/figure';
+import type { FigureDraft, FigureRequest, FigureResponse } from '../../../shared/types/figure';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { AppDialog, useToast, useAppDialog } from '../../../shared/ui';
 import type { TechnicalPlanProjectPayload } from '../types';
@@ -32,6 +32,8 @@ function embeddedPictures(blocks: PlanExpansionPreviewBlock[]): OriginalPicture[
 }
 
 interface Props extends TechnicalPlanProjectPayload {
+  /** 其它报告复用绘图工作区时，由调用方绑定自己的项目、存储和正文校验。 */
+  figureAction?: (payload: FigureRequest) => Promise<FigureResponse>;
   initialIndex?: number;
   chapterTitle?: string;
   sourceBlocks?: PlanExpansionPreviewBlock[];
@@ -53,8 +55,12 @@ export default function FigureTools({
   sourceBlocks,
   chapterTitle,
   defaults,
+  figureAction,
 }: Props) {
   const { showToast, dismissToast } = useToast();
+  const requestFigure = useCallback((payload: TechnicalPlanProjectPayload & FigureRequest) =>
+    figureAction ? figureAction(payload) : window.yibiao!.technicalPlan.figureAction(payload), [figureAction]);
+  const hasVersions = !figureAction && workflowKind !== 'existing-plan-expansion';
   const errorToast = useRef<number | undefined>(undefined);
   const dismissError = useCallback(() => {
     if (errorToast.current !== undefined) dismissToast(errorToast.current);
@@ -106,8 +112,7 @@ export default function FigureTools({
     if (!open || !key) return;
     let cancelled = false;
     setLinked(undefined);
-    window
-      .yibiao!.technicalPlan.figureAction({
+    requestFigure({
         projectId,
         workflowKind,
         nodeId,
@@ -124,7 +129,7 @@ export default function FigureTools({
     return () => {
       cancelled = true;
     };
-  }, [open, key, projectId, workflowKind, nodeId, origin]);
+  }, [open, key, projectId, workflowKind, nodeId, origin, requestFigure]);
   const source = key && linked?.key === key ? linked : undefined;
   const history = versions.find((row) => String(row.version_id) === version);
   const slot = key || selected?.originalKey;
@@ -149,7 +154,7 @@ export default function FigureTools({
   const originalKey = savedUrl ? undefined : key || selected?.originalKey;
   const preview = useCallback(
     (data: FigureDraft) =>
-      window.yibiao!.technicalPlan.figureAction({
+      requestFigure({
         projectId,
         workflowKind,
         nodeId,
@@ -159,7 +164,7 @@ export default function FigureTools({
         originalKey,
         url: savedUrl,
       }),
-    [projectId, workflowKind, nodeId, origin, savedUrl, originalKey],
+    [projectId, workflowKind, nodeId, origin, savedUrl, originalKey, requestFigure],
   );
   const busyAction = async (fn: () => Promise<void>) => {
     dismissError();
@@ -192,9 +197,9 @@ export default function FigureTools({
       setIndex(initialIndex ?? (firstSvg >= 0 ? firstSvg : available.length || !originals.length ? 0 : -1));
       setCaption('');
       setLightbox(null);
-      if (workflowKind !== 'existing-plan-expansion')
+      if (hasVersions)
         setVersions(
-          (await window.yibiao!.technicalPlan.figureAction({ ...scope, action: 'history' })).versions || [],
+          (await requestFigure({ ...scope, action: 'history' })).versions || [],
         );
       if (import.meta.env.DEV)
         console.debug('[配图管理]', { embedded: originals.length, figures: available.length, firstSvg });
@@ -202,7 +207,7 @@ export default function FigureTools({
     });
   const getDraft = async () => {
     const stored = savedUrl
-      ? await window.yibiao!.technicalPlan.figureAction({ ...scope, action: 'draft', url: savedUrl })
+      ? await requestFigure({ ...scope, action: 'draft', url: savedUrl })
       : undefined;
     setHistoryDrafts(stored?.history || []);
     const res = fresh[selected.url] || stored?.draft;
@@ -265,7 +270,7 @@ export default function FigureTools({
   };
   const render = async (data: FigureDraft, keepTable = false) =>
     accept(
-      await window.yibiao!.technicalPlan.figureAction({
+      await requestFigure({
         ...scope,
         action: 'render',
         draft: data,
@@ -310,7 +315,7 @@ export default function FigureTools({
       setDrawing(true);
       let result: FigureResponse;
       try {
-        result = await window.yibiao!.technicalPlan.figureAction({
+        result = await requestFigure({
           ...scope,
           action: 'draw',
           direction,
@@ -329,29 +334,34 @@ export default function FigureTools({
       }
       await accept(result, false, slot);
     });
+  const close = async () => {
+    if (busy) return;
+    if (figureAction && (studio || changed) && !await confirm({
+      title: '放弃本次配图修改？', description: '已应用的图稿需要保存修改后才会写入章节。关闭会丢失本次修改。',
+      confirmLabel: '放弃修改', cancelLabel: '继续编辑', danger: true,
+    })) return;
+    setOpen(false);
+    setLightbox(null);
+  };
   return (
     <>
       <button type="button" className="secondary-action" disabled={disabled || busy} onClick={start}>
+        {figureAction && <ImageIcon aria-hidden />}
         {initialIndex !== undefined
           ? '检查与重绘'
-          : workflowKind === 'existing-plan-expansion'
-            ? '配图管理'
-            : '配图与版本'}
+          : figureAction ? 'SVG / Visio' : hasVersions ? '配图与版本' : '配图管理'}
       </button>
       <AppDialog
         open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setLightbox(null);
-        }}
+        onOpenChange={next => { if (!next) void close(); }}
         preventClose={busy}
-        cardClassName="bid-figure-dialog"
+        cardClassName={figureAction ? "bid-figure-dialog fr-figure-dialog" : "bid-figure-dialog"}
         title={
           studio
             ? picture
               ? '编辑图形'
               : '新建 SVG'
-            : workflowKind === 'existing-plan-expansion'
+            : !hasVersions
               ? '章节配图管理'
               : '章节配图与版本'
         }
@@ -362,12 +372,14 @@ export default function FigureTools({
                 ? '编辑原图中的文字和样式，保留原有布局与连线。'
                 : '修改节点、连线与样式，预览后应用到本节。'
               : '手动新建 SVG。请将示例节点替换为本节内容，应用后再保存修改。'
-            : '编辑图形在本地完成。生成或重绘配图会使用文本模型。'
+            : figureAction
+              ? '手动编辑在本地完成。生成或重绘会调用文本模型，应用后请保存到本节。'
+              : '编辑图形在本地完成。生成或重绘配图会使用文本模型。'
         }
         actions={
           !studio && (
             <>
-              <button className="secondary-action" disabled={busy} onClick={() => setOpen(false)}>
+              <button className="secondary-action" disabled={busy} onClick={() => void close()}>
                 取消
               </button>
               <button
@@ -500,7 +512,7 @@ export default function FigureTools({
                         </button>
                       )}
                     </div>
-                    {lightbox && <FigureLightbox {...lightbox} onClose={() => setLightbox(null)} />}
+                    {lightbox && <BidImageViewer {...lightbox} onClose={() => setLightbox(null)} />}
                     {drawing && (
                       <FigureDrawProgress
                         kind={kind}
@@ -543,7 +555,7 @@ export default function FigureTools({
                                   disabled={busy}
                                   onClick={() =>
                                     void busyAction(async () => {
-                                      const result = await window.yibiao!.technicalPlan.figureAction({
+                                      const result = await requestFigure({
                                         ...scope,
                                         action: 'export',
                                         format,
@@ -566,13 +578,13 @@ export default function FigureTools({
                       <div className="figure-editor-preview figure-empty">
                         <ImageIcon aria-hidden="true" />
                         <strong>在本节末尾新增配图</strong>
-                        <small>可以手动新建 SVG，也可以在右侧生成配图。</small>
+                        <small>可手动新建 SVG 或 Visio，也可根据本节内容生成。</small>
                       </div>
                     )}
                     {!selected && (
                       <div className="figure-create">
                         <div>
-                          <strong>手动新建 SVG</strong>
+                          <strong>{figureAction ? '手动绘图' : '手动新建 SVG'}</strong>
                           <small>选择图型后从示例开始，保留已有图片。</small>
                         </div>
                         <FigureOptions
@@ -586,10 +598,14 @@ export default function FigureTools({
                           }}
                           disabled={busy || disabled}
                         />
+                        {figureAction && !embedded && <VisioStudio requestFigure={requestFigure} scope={scope}
+                          defaults={vector.visio} chapterTitle={chapterTitle || ''} disabled={busy || disabled}
+                          onApply={res => accept(res, true)} />}
                       </div>
                     )}
                   </div>
                   <div className="figure-editor-settings">
+                    {figureAction && <strong className="fr-draw-heading">根据正文绘图</strong>}
                     {(embedded || selected?.originalKey) && (
                       <div className="figure-original-info">
                         <strong>{picture?.title}</strong>
@@ -600,8 +616,8 @@ export default function FigureTools({
                         </small>
                       </div>
                     )}
-                    {(isVisio || (!selected && !embedded)) && (
-                      <VisioStudio key={selected?.url || 'new'} scope={{...scope, originalKey:slot}} url={selected?.url}
+                    {(isVisio || (!figureAction && !selected && !embedded)) && (
+                      <VisioStudio requestFigure={requestFigure} key={selected?.url || 'new'} scope={{...scope, originalKey:slot}} url={selected?.url}
                         source={visioSources[selected?.url]} defaults={vector.visio} chapterTitle={chapterTitle || ''}
                         disabled={busy || disabled} onApply={res=>accept(res,true)} />
                     )}

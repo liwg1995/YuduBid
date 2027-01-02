@@ -1,7 +1,6 @@
 import { memo, useId } from 'react';
 import type { FactorySopDraft } from '../../shared/types/factoryRequirements';
-import { factorySopSequence } from './factorySopOrder';
-import { factoryDisplayName } from './factoryDisplayName';
+import { factorySopSequence, factorySopStageName } from './factorySopOrder';
 
 /** Read-only standard-flow canvas, using the editor's node and connector styles. */
 function FactorySopDiagram({ draft }: { draft: FactorySopDraft }) {
@@ -26,7 +25,7 @@ function FactorySopDiagram({ draft }: { draft: FactorySopDraft }) {
       </svg>
       {nodes.map((node, index) => <div key={node.id} className="factory-sop-node factory-sop-preview-node" style={{ left: node.position.x, top: node.position.y }} data-human={node.type === 'approval'}>
         <small>{String(index + 1).padStart(2, '0')} · {node.type === 'approval' ? '个人复核' : node.type === 'script' ? '脚本节点' : node.type === 'sop' ? '子流程' : node.type === 'preview' ? '预览节点' : '处理节点'}</small>
-        <strong title={node.name}>{factoryDisplayName(node.id === 'accept' ? '交付复核' : node.name)}</strong>
+        <strong title={factorySopStageName(node)}>{factorySopStageName(node)}</strong>
         <span title={node.artifactOutputs?.map(item => item.path).join('、')}>{(node.parallelGroup ? '并行 · ' : '') + (node.artifactOutputs?.map(item => item.path).join('、') || '通过后继续，退回后返工')}</span>
       </div>)}
     </div>

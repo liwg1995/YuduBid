@@ -1,12 +1,3 @@
-import type { WordExportProgressEvent } from '../../../shared/types/ipc';
-
-export interface ThesisTutorOperationProgress {
-  requestId: string;
-  phase: WordExportProgressEvent['phase'];
-  progress: number;
-  message: string;
-}
-
 export type { ThesisTutorChartTemplate } from './thesisTutorChartTemplates';
 export type { ThesisTutorPanelCopy } from './thesisTutorPanelConfig';
 export type {
@@ -18,17 +9,12 @@ export type {
 export { chartTemplates } from './thesisTutorChartTemplates';
 export {
   citationOptions,
-  defaultProfile,
   degreeOptions,
   degreeTypeOptions,
   panelCopy,
   panelOrder,
-  profileUsageByPanel,
   researchTypeOptions,
   stageOptions,
-  thesisTutorFlowModules,
-  thesisTutorNoticeItems,
-  thesisTutorUsageSteps,
   writingScopeOptions,
 } from './thesisTutorPanelConfig';
 export {
@@ -36,10 +22,8 @@ export {
   checkCategoryOptions,
   checkSeverityOptions,
   checkStatusOptions,
-  feedbackEnabledPanels,
   feedbackPriorityOptions,
   feedbackStatusOptions,
-  referenceEnabledPanels,
   referenceTypeOptions,
   referenceVerificationOptions,
 } from './thesisTutorWorkspaceOptions';

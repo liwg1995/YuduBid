@@ -6,6 +6,7 @@ import type { SectionId } from '../shared/types/navigation';
 import TaskMonitor from './TaskMonitor';
 import AssistantWidget from '../features/plugin-host/components/AssistantWidget';
 import { moduleNavigationIcons, navigationIcons } from './Sidebar';
+import { thesisLinks, useThesisNavigation } from './useThesisNavigation';
 import { PRODUCT_NAME } from '../shared/productName';
 import AppIcon from '../shared/ui/AppIcon';
 import { ModernThemeToggle } from '../shared/ui/ModernThemeControls';
@@ -23,6 +24,7 @@ interface Props {
 
 export default function ModernShell({ activeSection, children, developerMode, featureModuleSettings, assistantPluginEnabled = false, moduleReveal, onModuleRevealHandled, onSectionChange }: Props) {
   const groups = getAppMenuGroups(developerMode, featureModuleSettings, true);
+  const thesis = useThesisNavigation(activeSection);
   const activeGroup = groups.find((group) => group.items.some((item) => item.id === activeSection))
     || (activeSection.startsWith('factory-') ? groups.find(group => group.id === 'factory') : undefined);
   const [selectedGroupId, setSelectedGroupId] = useState(activeGroup?.id || 'workspace');
@@ -33,7 +35,7 @@ export default function ModernShell({ activeSection, children, developerMode, fe
   const navigationOpenerRef = useRef<HTMLElement | null>(null);
   const previousSectionRef = useRef(activeSection);
   const navigationToggleRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (activeGroup) setSelectedGroupId(activeGroup.id); }, [activeGroup?.id]);
+  useEffect(() => { if (activeGroup) setSelectedGroupId(activeGroup.id); }, [activeGroup?.id, activeSection]);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1100px)');
     const onChange = () => { setCompactNavigation(media.matches); };
@@ -55,15 +57,21 @@ export default function ModernShell({ activeSection, children, developerMode, fe
     navigationOpenerRef.current = moduleReveal.opener ?? null;
     setSelectedGroupId(moduleReveal.moduleId);
     setNavigationSearch('');
-    setNavigationOpen(true);
+    const enterThesis = moduleReveal.moduleId === 'thesis-tutor';
+    setNavigationOpen(!enterThesis || !compactNavigation);
+    if (enterThesis) onSectionChange(thesis.resume());
     onModuleRevealHandled();
   }, [moduleReveal, onModuleRevealHandled]);
 
   const selectedGroup = groups.find((group) => group.id === selectedGroupId) || groups[0];
   const searchTerm = navigationSearch.trim().toLowerCase();
-  const navigationItems = searchTerm ? groups.flatMap((group) => group.items).filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(searchTerm)) : selectedGroup.items;
+  const thesisSelected = selectedGroup.id === 'thesis-tutor';
+  const groupItems = thesisSelected ? thesisLinks : selectedGroup.items;
+  const navigationItems = searchTerm ? groups.flatMap((group) => group.items).filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(searchTerm)) : groupItems;
+  const currentItem = searchTerm ? activeSection : thesis.current;
   const navigationHidden = !navigationOpen;
-  const showCompactNavigation = navigationHidden && !compactNavigation && activeSection !== 'settings' && !(activeSection === 'home' && selectedGroup.id === 'workspace');
+  const showCompactNavigation = compactNavigation ? thesisSelected && activeGroup?.id === 'thesis-tutor'
+    : navigationHidden && activeSection !== 'settings' && !(activeSection === 'home' && selectedGroup.id === 'workspace');
   const descriptor = getSectionDescriptor(activeSection, developerMode, featureModuleSettings, true);
   const showGroupLabel = activeGroup && activeGroup.id !== 'workspace' && activeGroup.label !== descriptor.label;
   const SettingsIcon = navigationIcons.settings;
@@ -82,16 +90,26 @@ export default function ModernShell({ activeSection, children, developerMode, fe
         <nav>
           {navigationItems.map((item) => {
             const Icon = navigationIcons[item.id];
+            const detail = searchTerm ? (item.id.startsWith('thesis-') ? '论文导师' : '') : thesisSelected ? item.description : '';
             return (
-              <button type="button" key={item.id} tabIndex={navigationHidden ? -1 : 0} className={activeSection === item.id ? 'is-active' : ''}
-                aria-current={activeSection === item.id ? 'page' : undefined} onClick={() => {
-                  if (item.id === activeSection) {
+              <button type="button" key={item.id} tabIndex={navigationHidden ? -1 : 0} className={currentItem === item.id ? 'is-active' : ''}
+                aria-current={currentItem === item.id ? 'page' : undefined} aria-label={item.label}
+                aria-description={detail || undefined} onClick={() => {
+                  const destination = searchTerm ? item.id : thesis.destination(item.id);
+                  if (destination.startsWith('thesis-')) {
+                    setNavigationSearch('');
+                    setSelectedGroupId('thesis-tutor');
+                  }
+                  if (destination === activeSection) {
                     if (compactNavigation) setNavigationOpen(false);
                     return;
                   }
-                  onSectionChange(item.id);
+                  onSectionChange(destination);
                 }}>
-                <Icon aria-hidden="true" /><span>{item.label}</span><span aria-hidden="true">›</span>
+                <Icon aria-hidden="true" />
+                {detail
+                  ? <span className="modern-task-label">{item.label}<small>{detail}</small></span>
+                  : <><span>{item.label}</span><span aria-hidden="true">›</span></>}
               </button>
             );
           })}
@@ -118,6 +136,9 @@ export default function ModernShell({ activeSection, children, developerMode, fe
                   if (group.id === 'workspace') {
                     setNavigationOpen(false);
                     onSectionChange('home');
+                  } else if (group.id === 'thesis-tutor' && activeSection === 'home') {
+                    setNavigationOpen(!compactNavigation);
+                    onSectionChange(thesis.resume());
                   } else {
                     setNavigationOpen(true);
                   }
@@ -168,10 +189,10 @@ export default function ModernShell({ activeSection, children, developerMode, fe
           <nav className="modern-compact-navigation" aria-label={`${selectedGroup.label}功能导航`}>
             <span>{selectedGroup.label}</span>
             <div>
-              {selectedGroup.items.map((item) => (
-                <button type="button" key={item.id} className={activeSection === item.id ? 'is-active' : ''}
-                  aria-current={activeSection === item.id ? 'page' : undefined}
-                  onClick={() => { onSectionChange(item.id); if (item.id === 'home') setNavigationOpen(false); }}>
+              {groupItems.map((item) => (
+                <button type="button" key={item.id} className={thesis.current === item.id ? 'is-active' : ''}
+                  aria-current={thesis.current === item.id ? 'page' : undefined}
+                  onClick={() => { onSectionChange(thesis.destination(item.id)); if (item.id === 'home') setNavigationOpen(false); }}>
                   {item.label}
                 </button>
               ))}

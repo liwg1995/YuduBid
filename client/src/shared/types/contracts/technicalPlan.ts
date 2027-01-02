@@ -117,6 +117,8 @@ export interface BackgroundTaskState {
       retry_total?: number;
       retry_completed?: number;
       retry_success?: number;
+      scope?: 'full' | 'single' | 'retry' | 'expand';
+      document?: { total: number; succeeded: number; failed: number; pending: number };
       generation_total: number;
       generation_completed: number;
       outline_expansion_total?: number;

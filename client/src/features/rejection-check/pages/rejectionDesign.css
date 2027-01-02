@@ -27,7 +27,6 @@
 :root .modern-rejection-document-row strong { overflow:visible; font-size:14px; line-height:22px; font-weight:500; white-space:normal; overflow-wrap:anywhere; }
 :root .modern-rejection-document-row small,:root .modern-rejection-combined { color:var(--modern-secondary, #b1bad0); font-size:12px; line-height:20px; }
 :root .modern-rejection-document-row button { min-height:32px; font-size:14px; line-height:22px; }
-:root .modern-rejection-source-empty { padding:24px 16px; margin:16px; color:var(--modern-secondary, #b1bad0); font-size:14px; line-height:22px; }
 :root .modern-rejection-source-actions { gap:8px; padding:8px 16px; }
 :root :is(.modern-rejection-source-actions button,.modern-rejection-head-action,.modern-rejection-result-actions button,.modern-rejection-footer button,.modern-rejection-reader-head button,.modern-rejection-items-tabs button) { min-height:32px; padding:4px 12px; border-radius:6px; font-size:14px; line-height:22px; }
 :root .modern-rejection-reader-head { flex-wrap:wrap; gap:8px 16px; padding:16px; }

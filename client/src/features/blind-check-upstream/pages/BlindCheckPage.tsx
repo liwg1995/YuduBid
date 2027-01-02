@@ -9,6 +9,7 @@ import '../shared-upload.css';
 import '../option-cards.css';
 import '../appearance.css';
 import '../blindDesign.css';
+import '../../../shared/ui/bidVisuals.css';
 import TaskProgressSummary from '../../../shared/ui/TaskProgressSummary';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRightIcon, CopyIcon, FileTextIcon, ListBulletIcon, MagicWandIcon, Pencil1Icon, ReloadIcon, TrashIcon, UploadIcon } from '@radix-ui/react-icons';
@@ -672,7 +673,7 @@ export default function BlindCheckPage() {
             const paths = resolveDroppedFilePaths(event.dataTransfer.files);
             if (paths.length && !mutationDisabled) void chooseFile(paths.slice(0, 1));
           }}>
-            <span className="blind-modern-dropzone-icon"><UploadIcon /></span>
+            <span aria-hidden="true" className="blind-modern-dropzone-icon"><UploadIcon /></span>
             <strong>{file ? '更换待检标书' : '导入待检标书'}</strong>
             <p>拖入 DOCX 文件，或从电脑中选择</p>
             <button type="button" className="primary-action" disabled={mutationDisabled} onClick={() => void chooseFile()}>{busy === 'file' ? '处理中...' : '选择 DOCX 文件'}</button>

@@ -19,7 +19,7 @@
 .modern-workflow-heading { flex: 0 0 auto; border-bottom: 1px solid var(--modern-divider, #2d3b50); padding: 11px 17px 12px; background: var(--modern-panel, #151f30); }
 .modern-workflow-heading-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .modern-workflow-location { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; white-space: nowrap; color: var(--modern-secondary, #7d90aa); font-size: 11px; }
-.modern-workflow-location > span:first-child { color: var(--modern-link, #ac9ff1); }
+.modern-workflow-heading .modern-workflow-location { flex: 1; padding-inline-start: 12px; border-inline-start: 1px solid var(--yb-border); font-size: 13px; color: var(--yb-text); }
 .modern-workflow-location > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modern-shell .modern-workflow-back { flex: 0 0 auto; min-height: 32px; border: 1px solid var(--modern-control-border, #59617e); border-radius: 6px; padding: 0 12px; color: var(--day-link, #ded7ff); background: var(--modern-subtle, #293149); font-size: 12px; font-weight: 700; cursor: pointer; }
 .modern-shell .modern-workflow-back:hover:not(:disabled) { border-color: var(--day-focus, #a899f3); background: var(--modern-hover, #37395a); }
@@ -56,7 +56,18 @@
 .modern-workflow-step-label .is-success { color: var(--day-success, #74d8ba); }
 .modern-workflow-step-label .is-error { color: var(--day-danger, #ffacb7); }
 .modern-workflow-step-label .is-running, .modern-workflow-step-label .is-waiting { color: var(--day-link, #d0c5ff); }
-.modern-workflow-next-hint { flex: 0 0 auto; margin: 0; padding: 8px 16px; border-top: 1px solid var(--yb-border); color: var(--yb-text-soft); background: var(--yb-surface); font-size: 13px; line-height: 1.5; }
+.modern-workflow-commandbar { flex-wrap: wrap; gap: 6px 14px; }
+.modern-workflow-commandbar > div:last-child { margin-inline-start: auto; justify-content: flex-end; }
+.modern-workflow-next-hint {
+  flex: 1 1 190px; margin: 0; min-width: 0; text-align: end; font-size: 12px;
+  line-height: 18px; color: var(--yb-text-soft); overflow-wrap: anywhere;
+}
+.modern-workflow-main { container-type: inline-size; }
+@container (max-width: 740px) {
+  .modern-workflow-commandbar .modern-workflow-next-hint { order: -1; flex-basis: 100%; text-align: start; }
+  .modern-workflow-main .modern-workflow-commandbar { gap: 6px; padding: 7px 10px; flex-direction: row; align-items: center; }
+  .modern-workflow-main .modern-workflow-command { gap: 4px; padding-inline: 8px; }
+}
 .modern-workflow-commandbar .modern-workflow-command { font-size: 13px; }
 
 /* 多阶段流程按需打开：避免业务导航、流程、目录并排争夺正文宽度。 */
@@ -65,13 +76,77 @@
 .modern-workflow-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 16px; background: var(--yb-surface); }
 .modern-workflow-heading-top { flex: 1; }
 .modern-workflow-stage-picker { display: inline-flex; align-items: center; gap: 16px; min-height: 32px; border: 1px solid var(--yb-control-border); border-radius: 6px; padding: 4px 12px; color: var(--yb-text); background: var(--yb-control-bg); font: inherit; font-size: 14px; cursor: pointer; }
-.modern-workflow-stage-picker span { color: var(--modern-label, var(--yb-text-soft)); font-size: 12px; }
+.modern-workflow-stage-picker span { font-variant-numeric: tabular-nums; color: var(--modern-label, var(--yb-text-soft)); font-size: 12px; }
 .modern-workflow-stage-popover { z-index: 80; width: 300px; max-width: calc(100vw - 32px); overflow: hidden; border: 1px solid var(--yb-border); border-radius: 8px; background: var(--yb-surface); box-shadow: 0 12px 32px var(--day-shadow, #0005); }
-.modern-workflow-stage-popover .modern-workflow-steps { display: flex; max-height: min(560px, 75vh); border: 0; padding: 16px; color: var(--yb-text); background: var(--yb-surface); }
+.modern-workflow-stage-popover .modern-workflow-steps {
+  display: flex;
+  box-sizing: border-box;
+  max-height: min(560px, 75vh, calc(var(--radix-popover-content-available-height, 75vh) - 2px));
+  border: 0;
+  padding: 16px;
+  color: var(--yb-text);
+  background: var(--yb-surface);
+}
 .modern-workflow-stage-popover .modern-workflow-steps-head { display: flex; }
-.modern-workflow-stage-popover .modern-workflow-steps nav { flex-direction: column; overflow-y: auto; }
-.modern-workflow-stage-popover .modern-workflow-steps nav button { min-height: 48px; min-width: 0; padding: 6px 8px; }
-.modern-workflow-stage-popover .modern-workflow-step-label { font-size: 14px; font-weight: 500; }
+.modern-workflow-stage-popover .modern-workflow-steps nav { flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.modern-workflow-stage-popover .modern-workflow-steps nav button { flex-shrink: 0; min-height: 42px; min-width: 0; padding: 6px 8px; }
+.modern-workflow-stage-popover .modern-workflow-step-label {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
+  font-size: 14px; font-weight: 500; text-align: start; flex-wrap: wrap; white-space: normal;
+}
+.modern-workflow-stage-popover .modern-workflow-step-label .workflow-status { margin: 0; }
 .modern-workflow-stage-popover .modern-workflow-steps > p { display: none; }
 .modern-workflow-stage-popover button:focus-visible, .modern-workflow-stage-picker:focus-visible { outline: 2px solid var(--yb-primary); outline-offset: -2px; }
 @media (max-width: 760px) { .modern-workflow-heading { align-items: stretch; flex-direction: column; gap: 8px; } .modern-workflow-stage-picker { justify-content: space-between; } }
+
+.modern-shell .modern-workflow-back { display: inline-flex; align-items: center; gap: 6px; }
+.modern-shell .modern-workflow-stage-picker { gap: 10px; font-weight: 600; white-space: nowrap; }
+.modern-shell .modern-workflow-stage-picker:is(:hover, [data-state="open"]) {
+  border-color: var(--yb-indicator-accent);
+  background: var(--yb-indicator-accent-bg);
+  color: var(--yb-indicator-accent);
+}
+.modern-workflow-stage-picker span { font-weight: 500; font-variant-numeric: tabular-nums; }
+.bid-workflow-progress { display: inline-flex; gap: 3px; }
+.bid-workflow-progress i { width: 9px; height: 5px; border-radius: 2px; background: var(--yb-indicator-track); }
+.bid-workflow-progress [data-status="success"] { background: var(--yb-indicator-success); }
+.bid-workflow-progress [data-status="current"] { width: 16px; background: var(--yb-indicator-active-bg); }
+.bid-workflow-progress [data-status="error"] { background: var(--yb-indicator-danger); }
+.modern-workflow-stage-picker[data-state="open"] > svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .modern-workflow-stage-picker > svg { transition: transform .18s; }
+}
+@media (max-width: 1100px) { .bid-workflow-progress { display: none; } }
+
+.modern-workflow-stage-popover .modern-workflow-step-index {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  color: var(--yb-indicator-neutral);
+  background: var(--yb-indicator-neutral-bg);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
+.modern-workflow-stage-popover button.is-past .modern-workflow-step-index {
+  background: var(--yb-indicator-success-bg);
+  color: var(--yb-indicator-success);
+}
+.modern-workflow-stage-popover .modern-workflow-steps nav button.is-current .modern-workflow-step-index {
+  background: var(--yb-indicator-active-bg);
+  color: var(--yb-indicator-active-text);
+}
+.modern-workflow-stage-popover .modern-workflow-step-label .is-error,
+.modern-workflow-stage-popover .modern-workflow-step-label:has(.is-error) + .modern-workflow-step-mark { color: var(--yb-indicator-danger); }
+.modern-workflow-stage-popover .modern-workflow-step-label .is-success { color: var(--yb-indicator-success); }
+.modern-workflow-command > span { display: inline-flex; }
+.modern-workflow-commandbar .modern-workflow-command.is-danger:hover:enabled {
+  background: var(--yb-indicator-danger-bg);
+  color: var(--yb-indicator-danger);
+  border-color: currentColor;
+}
+@media (min-width: 701px) and (max-width: 820px) {
+  .modern-shell .modern-workflow-commandbar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .modern-shell .modern-workflow-commandbar > div:last-child { margin-inline-start: auto; }
+}

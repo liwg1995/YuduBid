@@ -1100,12 +1100,12 @@ function createBidOpportunityService({ app, db, fileService, presalesWorkbenchSe
     return fs.readFileSync(filePath, 'utf-8');
   }
 
-  function sendTenderToTechnicalPlan(opportunityIdValue) {
+  function sendTenderToTechnicalPlan(opportunityIdValue, name) {
     const opportunityId = text(opportunityIdValue, 80); const opportunity = getOpportunity(opportunityId); const markdown = readTenderMarkdown(opportunityId);
     if (!technicalPlanStore?.createProject || !technicalPlanStore?.forWorkflow) throw new Error('技术方案模块尚未初始化');
     let projectId = opportunity.technicalPlanProjectId;
     if (!projectId) {
-      const created = technicalPlanStore.createProject({ workflowKind: 'technical-plan', projectName: opportunity.title });
+      const created = technicalPlanStore.createProject({ workflowKind: 'technical-plan', projectName: text(name, 160) || opportunity.title });
       projectId = created.project.id;
       db.prepare('UPDATE bid_opportunities SET technical_plan_project_id=?,updated_at=? WHERE opportunity_id=?').run(projectId, now(), opportunityId);
     }
@@ -1123,16 +1123,15 @@ function createBidOpportunityService({ app, db, fileService, presalesWorkbenchSe
     return { ...result, opportunity: getOpportunity(opportunityId) };
   }
 
-  function createPresalesProject(opportunityId) {
+  function createPresalesProject(opportunityId, name) {
     const opportunity = getOpportunity(opportunityId);
     if (opportunity.presalesProjectId) {
       presalesWorkbenchService.switchProject(opportunity.presalesProjectId);
       return { opportunity, existing: true, projectId: opportunity.presalesProjectId };
     }
     const result = presalesWorkbenchService.createProject({
-      projectName: opportunity.title,
+      projectName: text(name, 160) || opportunity.title,
       profile: {
-        projectName: opportunity.title,
         customerName: opportunity.buyer,
         industry: opportunity.industry,
         currentStage: '线索识别',

@@ -1,4 +1,13 @@
 import type { FactorySopDraft, FactorySopNode } from '../../shared/types/factoryRequirements';
+import { factoryDisplayName } from './factoryDisplayName';
+
+// 对齐主进程 displayStage。沿用旧模板的节点 ID，不改动保存的模板。
+export function factorySopStageName(node: Pick<FactorySopNode, 'id' | 'name'>) {
+  if (node.id === 'accept') return '交付复核';
+  if (node.id === 'mr') return '准备交付说明';
+  return factoryDisplayName(node.name);
+}
+
 export function factorySopSequence(draft: FactorySopDraft): FactorySopNode[] {
   const result: FactorySopNode[] = [];
   let node = draft.workflow.nodes.find(item => !draft.workflow.edges.some(edge => edge.target === item.id));

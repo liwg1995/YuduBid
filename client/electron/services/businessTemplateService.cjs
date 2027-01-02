@@ -4,7 +4,10 @@ const { randomUUID, createHash } = require('node:crypto');
 const { getPreparedBusinessWordPath } = require('../utils/paths.cjs');
 const AdmZip = require('adm-zip');
 const { appendAttachmentWord, attachmentMarkerKey, buildAttachmentWord, describeAttachmentSlots } = require('./businessAttachments.cjs');
-const { neutralWordText, neutralizeWordBuffer } = require('./wordNeutralText.cjs');
+const { neutralWordText, neutralizeWordBuffer, hasWordSignature, signedWordError } = require('./wordNeutralText.cjs');
+const { keepBidSignatures } = require('./bidWordPagination.cjs');
+const { assertBusinessTemplateIntegrity, createBusinessEdits } = require('./businessTemplateIntegrity.cjs');
+const { inspectBusinessTables, planBusinessRows, validateRows } = require('./businessTableRows.cjs');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 
 const { listBusinessForms, extractBusinessForms, listMarkdownBusinessForms, extractMarkdownBusinessForms } = require('./businessFormExtraction.cjs');
@@ -161,6 +164,27 @@ function wordText(node) {
   return Array.from(node.getElementsByTagNameNS(WORD, 't')).map(part=>part.textContent).join('').trim();
 }
 
+// 签署位置可能复用普通姓名、企业名的插槽名。只按所在段落和单元格判断，
+// 不影响同名普通位置（如“投标人：{{企业名称}}（盖章）”）。
+const signingLabel = text => /(?:签字|签名|签章|盖章|公章|印章|签署|印鉴|手签|用印)(?:处|栏|区)?[）)]?[：:]?$/.test(text.replace(/\s/g, ''));
+function signingCells(doc) {
+  const protectedCells = new Set();
+  for (const table of Array.from(doc.getElementsByTagNameNS(WORD, 'tbl'))) {
+    let headers;
+    for (const row of directWordChildren(table, 'tr')) {
+      const cells = describeTableRow(row);
+      const labels = cells.map(({ cell }) => signingLabel(wordText(cell)));
+      if (!headers) headers = cells.filter((_, i) => labels[i]);
+      cells.forEach(({ cell, start, end }, i) => {
+        if (labels[i - 1] || headers.some(header => header.cell !== cell && start < header.end && end > header.start)) {
+          for (const p of directWordChildren(cell, 'p')) protectedCells.add(p);
+        }
+      });
+    }
+  }
+  return protectedCells;
+}
+
 function scopeParts(text) {
   const parts = priceScope(text).split(' / ');
   return { lot: parts.find(part => part.includes('标段')), pack: parts.find(part => part.includes('包')) };
@@ -231,7 +255,9 @@ function quoteColumns(doc) {
   return rows;
 }
 
-function qualifiedFields(doc, emptyCells, fixed, locations, entryName) {
+function qualifiedFields(doc, emptyCells, fixed, locations, entryName, plans) {
+  const batchRows = new Map();
+  for (const plan of plans) for (const row of plan.body || []) batchRows.set(row, plan.info);
   // 表前的标段与包号可沿用，表格行内的范围只在该行生效，不污染下一行或表后投标函。
   const scopeByParagraph = new Map(), rowByParagraph = new Map();
   const part = entryName.match(/(header|footer)(\d+)/);
@@ -282,7 +308,7 @@ function qualifiedFields(doc, emptyCells, fixed, locations, entryName) {
       const entries = locations[key] ||= [];
       if (entries.at(-1)?.source !== scope.source) {
         const { source, spare, optional, signature } = scope;
-        entries.push({ source, spare, optional, signature });
+        entries.push({ source, spare, optional, signature, ...(scope.batchId && { batchId: scope.batchId }) });
       }
     }
     return key;
@@ -304,6 +330,11 @@ function qualifiedFields(doc, emptyCells, fixed, locations, entryName) {
     for (const cell of cells) for (const p of directWordChildren(cell, 'p')) {
       if (detail) rowByParagraph.set(p, '分项' + line);
       const scope = scopeByParagraph.get(p);
+      const batch = batchRows.get(row);
+      if (batch) {
+        scope.batchId = batch.id;
+        if (batch.kind === 'quote') batch.scope = [scope.lot, scope.pack].filter(Boolean).join(' / ');
+      }
       if (source) scope.source = source;
       if (data?.spare) scope.spare = true;
       if (data?.uncertain) {
@@ -342,24 +373,48 @@ function quoteDrafts(input=[]) {
   });
 }
 
-function fillTemplate(buffer, values = {}) {
+function fillTemplate(buffer, values = {}, tableRows = [], { paginate = false } = {}) {
+  const edits = [];
+  let tables = [], extraRows = [], allowedCells = [];
   const zip = new AdmZip(buffer);
+  const signed = hasWordSignature(zip);
+  if (signed && tableRows?.length) throw signedWordError('批量回填明细或扩行');
   const fields = new Set();
   const fixed = {};
   const locations = Object.create(null);
   for (const { entry, doc, groups } of templateParagraphs(zip)) {
     let changed = false;
     const emptyCells = blankTableFields(doc);
-    const qualify=qualifiedFields(doc, emptyCells, fixed, locations, entry.entryName);
+    const protectedCells = signingCells(doc);
+    const main = entry.entryName === 'word/document.xml';
+    const plans = main ? inspectBusinessTables(doc, buffer) : [];
+    if (main) tables = plans.map(plan => plan.info);
+    const batch = main ? planBusinessRows(plans, tableRows) : null;
+    const qualify = qualifiedFields(doc, emptyCells, fixed, locations, entry.entryName, plans);
+    const recordEdit = createBusinessEdits(doc, entry.entryName, edits);
+    // 制表符或手动换行会切开文字组，签字提示仅能延续到同一段的下一组。
+    let signingParagraph;
     for (const nodes of groups) {
+      let paragraph = nodes[0];
+      while (paragraph && paragraph.localName !== 'p') paragraph = paragraph.parentNode;
+      if (batch?.managed.has(paragraph)) continue;
       const text = nodes.map((node) => node.textContent).join('');
+      const followsSignature = signingParagraph === paragraph;
+      signingParagraph = signingLabel(text) || (followsSignature && !text.trim()) ? paragraph : undefined;
       const matches = [...text.matchAll(/\{\{\s*([^{}\r\n]{1,80}?)\s*\}\}/g)]
-        .filter((match) => !attachmentMarkerKey(match[1]));
+        .filter(match => {
+          if (attachmentMarkerKey(match[1])) return false;
+          if (/日期|时间/.test(match[1])) return true;
+          const prefix = text.slice(0, match.index);
+          return !protectedCells.has(paragraph) && !signingLabel(prefix) && !(followsSignature && !prefix.trim());
+        });
       for (const match of matches) fields.add(qualify(match[1].trim(),nodes[0]));
       for (const match of matches.reverse()) {
         const key = qualify(match[1].trim(),nodes[0]);
         const value = readFieldValue(values, key);
         if (!value) continue;
+        if (signed) throw signedWordError('回填字段');
+        recordEdit(nodes[0], value, match[0], match.index);
         let offset = 0;
         const end = match.index + match[0].length;
         for (const node of nodes) {
@@ -376,10 +431,13 @@ function fillTemplate(buffer, values = {}) {
       }
     }
     for (const { name:label, paragraph } of emptyCells) {
+      if (batch?.managed.has(paragraph) || protectedCells.has(paragraph)) continue;
       const name=qualify(label,paragraph);
       fields.add(name);
       const value = readFieldValue(values, name);
       if (!value) continue;
+      if (signed) throw signedWordError('回填单元格');
+      recordEdit(paragraph, value);
       for (const placeholder of Array.from(paragraph.getElementsByTagNameNS(WORD, 't'))) placeholder.textContent = '';
       const prefix = paragraph.prefix ? paragraph.prefix + ':' : '';
       const run = directWordChildren(paragraph, 'r')[0] || paragraph.appendChild(doc.createElementNS(WORD, prefix + 'r'));
@@ -388,9 +446,17 @@ function fillTemplate(buffer, values = {}) {
       text.textContent = value;
       changed = true;
     }
+    if (batch?.managed.size) {
+      ({ extraRows, allowedCells } = batch.apply());
+      changed = true;
+    }
+    if (main && paginate && !signed) {
+      changed = keepBidSignatures(doc) || changed;
+    }
     if (changed) zip.updateFile(entry.entryName, Buffer.from(new XMLSerializer().serializeToString(doc), 'utf8'));
   }
-  return { fields: [...fields].filter(Boolean), fixed, locations, toBuffer: () => zip.toBuffer() };
+  return { fields: [...fields].filter(Boolean), fixed, locations, tables, edits, extraRows, allowedCells, signed,
+    toBuffer: () => signed ? buffer : zip.toBuffer() };
 }
 
 function createBusinessTemplateService(dialog, getCredentialLibraryService, app, getTenderSource, getTenderParsedSource, buildWord) {
@@ -405,11 +471,21 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
     return getPreparedBusinessWordPath({ getPath: () => scope });
   }
 
+  async function draftHash(key) {
+    try {
+      return createHash('sha256').update(await fs.readFile(sessionPath(key))).digest('hex');
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
   async function readPrepared(key, read) {
     await sessionQueues.get(key)?.catch(() => {});
     try {
       const metadata = JSON.parse(await fs.readFile(preparedPath(key) + '.source.json', 'utf8'));
       if (!metadata || metadata.version !== sourceVersion(key)) return null;
+      // 旧项目只有来源与成稿摘要。新项目还要核对当前草稿，防止还原快照后借用同标段的旧卷。
+      if (Object.hasOwn(metadata, 'draftHash') && metadata.draftHash !== await draftHash(key)) return null;
       const buffer = await fs.readFile(preparedPath(key));
       if (metadata.hash !== createHash('sha256').update(buffer).digest('hex')) return null;
       return read === fs.readFile ? buffer : await read(preparedPath(key));
@@ -418,7 +494,8 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       throw error;
     }
   }
-  async function savePrepared(prepareKey, document, expectedVersion) {
+  async function savePrepared(prepareKey, document, expectedVersion, expectedQueue) {
+    if (sessionQueues.get(prepareKey) !== expectedQueue) throw new Error('商务草稿已变化，请按当前草稿重新准备');
     const queued = (sessionQueues.get(prepareKey) || Promise.resolve()).catch(() => {}).then(async () => {
       const target = preparedPath(prepareKey);
       if (expectedVersion !== sourceVersion(prepareKey)) throw new Error('招标文件或标段已变化，请重新准备商务部分');
@@ -428,7 +505,8 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       const temporaryMetadata = temporary + '.json';
       try {
         await fs.writeFile(temporary, document, { flag: 'wx' });
-        await fs.writeFile(temporaryMetadata, JSON.stringify({ version: expectedVersion, hash: createHash('sha256').update(document).digest('hex') }), { encoding: 'utf8', flag: 'wx' });
+        const stamp = { version: expectedVersion, hash: createHash('sha256').update(document).digest('hex'), draftHash: await draftHash(prepareKey) };
+        await fs.writeFile(temporaryMetadata, JSON.stringify(stamp), { encoding: 'utf8', flag: 'wx' });
         if (expectedVersion !== sourceVersion(prepareKey)) throw new Error('招标文件已变化，旧商务部分未保存');
         await fs.rename(temporary, target);
         await fs.rename(temporaryMetadata, metadata);
@@ -443,17 +521,22 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
   const templates = new WeakMap();
   const tenderSources = new WeakMap();
   function installTemplate(sender, file, buffer, name) {
-    const { fields, fixed, locations } = fillTemplate(buffer);
+    const { fields, fixed, locations, tables } = fillTemplate(buffer);
     const profileBindings = Object.fromEntries(fields.flatMap((field) => {
       const key = profileFields.get(normalizeLabel(field));
       return key ? [[field, key]] : [];
     }));
     const attachmentSlots = describeAttachmentSlots(buffer);
-    templates.set(sender, { file, buffer, name });
-    return { name: neutralWordText(name), fields, fixed, locations, profileBindings, attachmentSlots };
+    templates.set(sender, { file, buffer, name, fields, tables });
+    return { name: neutralWordText(name), fields, fixed, locations, tables, profileBindings, attachmentSlots };
   }
   const sessionContexts = new WeakMap();
   const sessionQueues = new Map();
+  function checkContext(sender, context) {
+    if (sessionContexts.get(sender) !== context || (context && sourceVersion(context.key) !== context.version)) {
+      throw new Error('项目或招标文件已变化，请重新进入生成设置');
+    }
+  }
   function sessionPath(key) { return path.join(path.dirname(preparedPath(key)), 'business-session.zip'); }
   function sourceVersion(key) {
     preparedPath(key);
@@ -469,24 +552,29 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
   }
   return {
     async resetSession(sender, key) {
-      await sessionQueues.get(key)?.catch(() => {});
-      await fs.rm(sessionPath(key), { force: true });
-      await fs.rm(preparedPath(key), { force: true });
-      await fs.rm(preparedPath(key) + '.source.json', { force: true });
+      const queued = (sessionQueues.get(key) || Promise.resolve()).catch(() => {}).then(async () => {
+        await fs.rm(sessionPath(key), { force: true });
+        await fs.rm(preparedPath(key), { force: true });
+        await fs.rm(preparedPath(key) + '.source.json', { force: true });
+      });
+      sessionQueues.set(key, queued);
+      await queued;
       return this.loadSession(sender, key);
     },
     async loadSession(sender, key) {
-      await sessionQueues.get(key)?.catch(() => {});
       const version = sourceVersion(key);
-      sessionContexts.set(sender, { key, version });
+      const context = { key, version };
+      sessionContexts.set(sender, context);
       templates.delete(sender);
       tenderSources.delete(sender);
+      await sessionQueues.get(key)?.catch(() => {});
       let zip;
       try { zip = new AdmZip(await fs.readFile(sessionPath(key))); }
       catch (error) { if (error.code === 'ENOENT') return null; throw new Error('商务工作草稿读取失败，请检查项目文件'); }
       let data;
       try { data = JSON.parse(zip.readAsText('session.json', 'utf8')); if (!data || typeof data !== 'object') throw new Error(); }
       catch { throw new Error('商务工作草稿结构损坏，可重新读取或清除后重建'); }
+      checkContext(sender, context);
       if (data.version !== version) return null;
       const template = zip.getEntry('template.docx')
         ? installTemplate(sender, data.template.file, zip.readFile('template.docx'), data.template.name) : null;
@@ -499,7 +587,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
         formSource = { name: neutralWordText(source.name), sourceKind: source.markdown !== undefined ? 'reconstructed' : 'original-word',
           candidates: candidates.map(({ id, title, tableCount, preview }) => ({ id, title: neutralWordText(title), tableCount, preview: neutralWordText(preview) })) };
       }
-      return { template, formSource, quotes:quoteDrafts(data.quotes), values: data.values, companyId: data.companyId, attachmentIds: data.attachmentIds, selectedForms: data.selectedForms, preserveNumbers: data.preserveNumbers !== false, formDraft: data.formDraft };
+      return { template, formSource, tableRows: validateRows(template?.tables || [], data.tableRows), quotes:quoteDrafts(data.quotes), values: data.values, companyId: data.companyId, attachmentIds: data.attachmentIds, selectedForms: data.selectedForms, preserveNumbers: data.preserveNumbers !== false, formDraft: data.formDraft };
     },
     saveSession(sender, key, payload) {
       const context = sessionContexts.get(sender);
@@ -507,7 +595,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       const template = templates.get(sender);
       const source = payload.formSourceActive ? tenderSources.get(sender) : null;
       const values = {};
-      for (const field of template ? fillTemplate(template.buffer).fields : []) values[field] = readFieldValue(payload.values, field);
+      for (const field of template?.fields || []) values[field] = readFieldValue(payload.values, field);
       const attachmentIds = {};
       for (const field of ['employeeIds', 'projectIds', 'certificateIds', 'imageIds']) {
         const ids = payload.attachmentIds?.[field] || [];
@@ -519,7 +607,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       const zip = new AdmZip();
       if (template) zip.addFile('template.docx', template.buffer);
       if (source?.buffer) zip.addFile('source.docx', source.buffer);
-      const data = { version: context.version, quotes:quoteDrafts(payload.quotes), values, attachmentIds, companyId: String(payload.companyId || ''),
+      const data = { version: context.version, tableRows: validateRows(template?.tables || [], payload.tableRows), quotes:quoteDrafts(payload.quotes), values, attachmentIds, companyId: String(payload.companyId || ''),
         selectedForms: payload.selectedForms, preserveNumbers: payload.preserveNumbers !== false, formDraft: payload.formDraft ?? null,
         template: template ? { file: template.file, name: template.name } : null,
         source: source ? { file: source.file, name: source.name, markdown: source.markdown } : null };
@@ -541,6 +629,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
     },
     async saveDraftWord({ content, prepareKey }, buildWord) {
       const version = prepareKey ? sourceVersion(prepareKey) : null;
+      const expectedQueue = sessionQueues.get(prepareKey);
       const markdown = String(content || '').trim();
       if (!markdown || markdown.length > 300000) throw new Error('商务卷草稿为空或过长');
       const selection = prepareKey ? null : await dialog.showSaveDialog({
@@ -554,22 +643,26 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
         outline: [{ id: '', title: '商务卷', content: markdown }],
       }));
       if (prepareKey) {
-        await savePrepared(prepareKey, document, version);
+        await savePrepared(prepareKey, document, version, expectedQueue);
         return 'prepared';
       }
       await fs.writeFile(selection.filePath, document);
       return selection.filePath;
     },
     async select(sender) {
+      const context = sessionContexts.get(sender);
       const { canceled, filePaths } = await dialog.showOpenDialog({
         properties: ['openFile'], filters: [{ name: 'Word 模板', extensions: ['docx'] }],
       });
       if (canceled || !filePaths[0]) return null;
       const file = filePaths[0];
       const buffer = await fs.readFile(file);
+      checkContext(sender, context);
       return installTemplate(sender, file, buffer, path.basename(file));
     },
     async inspectTenderForms(sender, projectKey) {
+      const context = sessionContexts.get(sender);
+      if (projectKey && context && context.key !== projectKey) throw new Error('项目已变化，请重新进入生成设置');
       let projectFile;
       if (projectKey !== undefined) {
         const match = /^(technical-plan|existing-plan-expansion):([a-z0-9_-]{1,120})$/.exec(projectKey);
@@ -591,6 +684,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       if (canceled || !filePaths[0]) return null;
       const file = filePaths[0];
       const buffer = await fs.readFile(file);
+      checkContext(sender, context);
       const candidates = listBusinessForms(buffer);
       const name = projectFile ? '当前项目主文件.docx' : path.basename(file);
       tenderSources.set(sender, { file, buffer, name });
@@ -604,6 +698,7 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
       return extractMarkdownBusinessForms(source.markdown, ids);
     },
     async useTenderForms(sender, ids, editedMarkdown, preserveNumbers = true) {
+      const context = sessionContexts.get(sender);
       const source = tenderSources.get(sender);
       if (!source) throw new Error('请先读取招标文件中的商务表单');
       let buffer;
@@ -622,18 +717,25 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
         buffer = await buildWord({ documentScope: 'bid', exportMode: 'basic', project_name: '商务表单整理稿',
           outline: [{ id: 'business-forms', title: '商务表单', content }] });
       } else buffer = extractBusinessForms(source.buffer, ids, preserveNumbers !== false);
+      checkContext(sender, context);
       return installTemplate(sender, source.file, buffer, source.name.replace(/\.[^.]+$/, '') + (source.markdown !== undefined ? '-商务表单整理稿.docx' : '-商务原表.docx'));
     },
-    async export(sender, values, attachments, prepareKey) {
+    async export(sender, values, attachments, prepareKey, tableRows = []) {
       const version = prepareKey ? sourceVersion(prepareKey) : null;
+      const expectedQueue = sessionQueues.get(prepareKey);
+      const context = sessionContexts.get(sender);
+      if (prepareKey && context && (context.key !== prepareKey || context.version !== version)) {
+        throw new Error('项目或招标文件已变化，请重新进入生成设置');
+      }
       const template = templates.get(sender);
       if (!template) throw new Error('请先选择商务标模板');
-      const filled = fillTemplate(template.buffer, values);
+      const filled = fillTemplate(template.buffer, values, tableRows, { paginate: true });
       const { canceled, filePath } = prepareKey ? {} : await dialog.showSaveDialog({
         defaultPath: neutralWordText(template.name).replace(/\.docx$/i, '') + '-商务标.docx',
         filters: [{ name: 'Word 文档', extensions: ['docx'] }],
       });
       if (!prepareKey && (canceled || !filePath)) return null;
+      let appendix;
       let outputBuffer = filled.toBuffer();
       if (attachments) {
         const selection = {};
@@ -643,20 +745,34 @@ function createBusinessTemplateService(dialog, getCredentialLibraryService, app,
           selection[key] = ids;
         }
         if (Object.values(selection).some((ids) => ids.length)) {
+          if (filled.signed) throw signedWordError('追加资信附件');
           const library = getCredentialLibraryService?.();
           if (!library || typeof attachments.companyId !== 'string' || !attachments.companyId) throw new Error('请重新选择资信库企业');
           const snapshot = library.load(attachments.companyId);
-          const appendix = await buildAttachmentWord(snapshot, selection, (image) => library.readAttachmentImage(image));
+          appendix = await buildAttachmentWord(snapshot, selection, (image) => library.readAttachmentImage(image));
           outputBuffer = appendAttachmentWord(outputBuffer, appendix);
         }
       }
+      assertBusinessTemplateIntegrity(template.buffer, outputBuffer, {
+        edits: filled.edits, appendix, extraRows: filled.extraRows, allowedCells: filled.allowedCells,
+      });
       const document = neutralizeWordBuffer(outputBuffer);
       if (prepareKey) {
-        await savePrepared(prepareKey, document, version);
+        checkContext(sender, context);
+        await savePrepared(prepareKey, document, version, expectedQueue);
         return 'prepared';
       }
       const [source, output] = await Promise.all([template.file ? fs.realpath(template.file).catch(() => path.resolve(template.file)) : null, fs.realpath(filePath).catch(() => path.resolve(filePath))]);
-      if (source && source.toLowerCase() === output.toLowerCase()) throw new Error('请选择其他位置，避免覆盖原模板');
+      if (source) {
+        const stat = file => fs.stat(file, { bigint: true }).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        const [from, to] = await Promise.all([stat(source), stat(output)]);
+        if (source.toLowerCase() === output.toLowerCase() || (from && to && from.dev === to.dev && from.ino === to.ino)) {
+          throw new Error('请选择其他位置，避免覆盖原模板');
+        }
+      }
       await fs.writeFile(filePath, document);
       return filePath;
     },

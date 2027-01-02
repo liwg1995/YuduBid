@@ -8,6 +8,8 @@ const { createRenderWindowQueue } = require('./renderWindowQueue.cjs');
 const MAX_CAPTURE_DIMENSION = 8192;
 let mermaidScriptPath = null;
 const renderQueue = createRenderWindowQueue(createWindow, { label: 'Mermaid 图' });
+// 滚动阅读时的预览不能排在批量导出后面，也不能改变导出的布局、主题和窗口尺寸。
+const previewQueue = createRenderWindowQueue(createWindow, { label: '图表预览', idleMs: 60000 });
 let lifecycleRegistered = false;
 
 function resolveMermaidScript() {
@@ -32,11 +34,12 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      webSecurity: false,
       backgroundThrottling: false,
     },
   });
   win.setMenuBarVisibility(false);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
   return win;
 }
 
@@ -44,38 +47,36 @@ function registerLifecycle() {
   if (lifecycleRegistered || !app?.once) return;
   lifecycleRegistered = true;
   app.once('before-quit', renderQueue.shutdown);
+  app.once('before-quit', previewQueue.shutdown);
 }
 
-function escapeHtml(value) {
-  return String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function createRenderDocument() {
+async function loadRenderer(win) {
   const scriptUrl = pathToFileURL(resolveMermaidScript()).toString();
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;min-width:0;min-height:0;overflow:hidden;background:#fff}#root{display:inline-block;padding:24px;overflow:visible;background:#fff}</style></head><body><div id="root"></div><script src="${escapeHtml(scriptUrl)}"></script></body></html>`;
+  await win.loadFile(path.join(__dirname, 'mermaidRender.html'));
+  await win.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.onload = () => resolve(true);
+    script.onerror = () => reject(new Error('未加载本地图表资源'));
+    script.src = ${JSON.stringify(scriptUrl)};
+    document.head.appendChild(script);
+  })`);
 }
 
-async function renderMermaid(code, { capturePng = false, documentLayout = false } = {}) {
+async function renderMermaid(code, { capturePng = false, documentLayout = false, preview = false, dark = false } = {}) {
   const candidates = mermaidRenderCandidates(code);
   if (!candidates.length) throw new Error('Mermaid 内容为空');
-  return renderQueue.run(async (renderWindow, needsLoad) => {
+  const queue = preview ? previewQueue : renderQueue;
+  return queue.run(async (renderWindow, needsLoad) => {
     let diagramError;
     try {
-      if (needsLoad) {
-        const url = `data:text/html;charset=utf-8,${encodeURIComponent(createRenderDocument())}`;
-        await renderWindow.loadURL(url);
-      }
+      if (needsLoad) await loadRenderer(renderWindow);
       const result = await renderWindow.webContents.executeJavaScript(`(async () => {
           const api = window.mermaid && (window.mermaid.default || window.mermaid);
           if (!api) throw new Error('未加载 Mermaid 浏览器脚本');
           api.initialize({
             startOnLoad: false,
             securityLevel: 'strict',
-            theme: 'default',
+            theme: ${JSON.stringify(dark ? 'dark' : 'default')},
             htmlLabels: false,
             flowchart: { htmlLabels: false },
             ...(${JSON.stringify(documentLayout)} ? { fontSize: 20, themeVariables: { fontSize: '20px' }, flowchart: { htmlLabels: false, nodeSpacing: 24, rankSpacing: 36 } } : {}),
@@ -115,6 +116,12 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
           root.innerHTML = normalizedSvg;
           const svgElement = root.querySelector('svg');
           if (!svgElement) throw new Error('Mermaid 未返回有效 SVG');
+          if (${preview}) {
+            // 返回独立 SVG 图片，主界面无需插入数百个图形元素或执行其样式。
+            const svg = new XMLSerializer().serializeToString(svgElement);
+            root.replaceChildren();
+            return { svg };
+          }
           const viewBox = svgElement.viewBox?.baseVal;
           // Flowcharts usually use a positive viewBox with width="100%". Give
           // those SVGs an intrinsic size so long diagrams are not stretched or
@@ -181,7 +188,7 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
       return { svg, png: image.toPNG(), nodeRanges: result.nodeRanges, clip: result.clip, smallestFont: result.smallestFont };
     } catch (error) {
       // Reuse the healthy renderer after a diagram's syntax fails.
-      if (error !== diagramError) renderQueue.dispose(renderWindow);
+      if (error !== diagramError) queue.dispose(renderWindow);
       throw error;
     }
   });
@@ -190,6 +197,11 @@ async function renderMermaid(code, { capturePng = false, documentLayout = false 
 function createLocalImageRenderService() {
   registerLifecycle();
   return {
+    async previewMermaid(code, dark) {
+      if (typeof code !== 'string' || code.length > 50000) throw new Error('图表代码最多支持 5 万字');
+      const { svg } = await renderMermaid(code, { preview: true, dark: dark === true });
+      return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+    },
     async renderMermaidToSvg(code) {
       const { svg } = await renderMermaid(code);
       return svg;
@@ -229,6 +241,7 @@ function createLocalImageRenderService() {
     },
     dispose() {
       renderQueue.dispose();
+      previewQueue.dispose();
     },
   };
 }

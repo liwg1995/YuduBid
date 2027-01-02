@@ -22,7 +22,7 @@
     },
     {
       "id": "generic-backend-delivery-deliver",
-      "prompt": "工作领域：后端服务、数据与 API。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。代码已由「发起 MR」节点提交、推送并创建 MR/PR：按 mr-body.md 把链接、分支和提交 SHA 写进交付物清单；本节点不再修改代码、推送或创建 PR，不得合并。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+      "prompt": "工作领域：后端服务、数据与 API。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。以 mr-body.md 记录为准，不得虚构提交、推送或 MR/PR。本节点只写交付汇总，不修改源码。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
     },
     {
       "id": "generic-backend-delivery-mr",
@@ -52,7 +52,7 @@
     },
     {
       "id": "generic-frontend-delivery-deliver",
-      "prompt": "工作领域：前端页面、交互、可访问性与响应式。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。代码已由「发起 MR」节点提交、推送并创建 MR/PR：按 mr-body.md 把链接、分支和提交 SHA 写进交付物清单；本节点不再修改代码、推送或创建 PR，不得合并。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+      "prompt": "工作领域：前端页面、交互、可访问性与响应式。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。以 mr-body.md 记录为准，不得虚构提交、推送或 MR/PR。本节点只写交付汇总，不修改源码。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
     },
     {
       "id": "generic-frontend-delivery-mr",
@@ -82,7 +82,7 @@
     },
     {
       "id": "issue-fix-production-deliver",
-      "prompt": "工作领域：缺陷根因、复现与回归。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。代码已由「发起 MR」节点提交、推送并创建 MR/PR：按 mr-body.md 把链接、分支和提交 SHA 写进交付物清单；本节点不再修改代码、推送或创建 PR，不得合并。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
+      "prompt": "工作领域：缺陷根因、复现与回归。核对各阶段实际产物与验证证据，将完成内容、真实测试结果、已知限制及交付物清单写到 delivery.md。未绑定仓库时交付任务工作区中的源码和报告，无需 Git Token。以 mr-body.md 记录为准，不得虚构提交、推送或 MR/PR。本节点只写交付汇总，不修改源码。\n\n完成本节点约定的工作并交付产物。\n\n### 输入\n\n- 任务需求：{{input}}\n- 仓库上下文：{{repository}}"
     },
     {
       "id": "issue-fix-production-mr",

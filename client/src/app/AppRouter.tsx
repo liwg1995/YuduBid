@@ -26,11 +26,7 @@ const GrantApplicationProjectsPage = lazy(() => import('../features/grant-applic
 const KnowledgeLibraryPage = lazy(() => import('../features/knowledge-base/pages/KnowledgeLibraryPage'));
 const CredentialLibraryPage = lazy(() => import('../features/credential-library/pages/CredentialLibraryPage'));
 const OfficialDocumentDraftingPage = lazy(() => import('../features/official-document/pages/OfficialDocumentDraftingPage'));
-const PatentDisclosurePage = lazy(() => import('../features/patent-generation/pages/PatentDisclosurePage'));
-const PatentIterationPage = lazy(() => import('../features/patent-generation/pages/PatentIterationPage'));
-const PatentMiningPage = lazy(() => import('../features/patent-generation/pages/PatentMiningPage'));
-const PatentPriorArtPage = lazy(() => import('../features/patent-generation/pages/PatentPriorArtPage'));
-const PatentProjectsPage = lazy(() => import('../features/patent-generation/pages/PatentProjectsPage'));
+const PatentGenerationPage = lazy(() => import('../features/patent-generation/pages/PatentGenerationPage'));
 const PresalesProjectsPage = lazy(() => import('../features/presales-workbench/pages/PresalesProjectsPage'));
 const PresalesWorkbenchPage = lazy(() => import('../features/presales-workbench/pages/PresalesWorkbenchPage'));
 const ProjectHistoryPage = lazy(() => import('../features/project-management/pages/ProjectHistoryPage'));
@@ -48,7 +44,7 @@ interface AppRouterProps {
   developerMode: boolean;
   featureModuleSettings?: FeatureModuleSettings | null;
   pluginNavigationTarget?: PluginNavigationTarget | null;
-  onSectionChange: (section: SectionId) => void;
+  onSectionChange: (section: SectionId, technicalProjectId?: string) => void;
   onRevealModule: (moduleId: FeatureModuleId | 'factory', opener?: HTMLButtonElement) => void;
   onDeveloperModeChange: (developerMode: boolean) => void;
   onFeatureModuleSettingsChange: (settings: FeatureModuleSettings) => void;
@@ -72,7 +68,13 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
     case 'factory-document-templates':
     case 'factory-document-review':
     case 'factory-document-archive':
-      return getStoredUiAppearance() === 'modern' ? <FactoryPage section={activeSection === 'factory-documents' ? 'factory-tasks' : activeSection === 'factory-document-review' ? 'factory-review' : activeSection === 'factory-document-archive' ? 'factory-archive' : 'factory-templates'} onNavigate={(section) => onSectionChange(section === 'factory-tasks' ? 'factory-documents' : section === 'factory-templates' ? 'factory-document-templates' : section === 'factory-review' ? 'factory-document-review' : section === 'factory-archive' ? 'factory-document-archive' : section)} /> : null;
+      return getStoredUiAppearance() === 'modern' ? (
+        <FactoryPage
+          section={activeSection === 'factory-documents' ? 'factory-tasks' : activeSection === 'factory-document-review' ? 'factory-review' : activeSection === 'factory-document-archive' ? 'factory-archive' : 'factory-templates'}
+          onBackToFlow={() => onSectionChange('factory-tasks')}
+          onNavigate={section => onSectionChange(section === 'factory-tasks' ? 'factory-documents' : section === 'factory-templates' ? 'factory-document-templates' : section === 'factory-review' ? 'factory-document-review' : section === 'factory-archive' ? 'factory-document-archive' : section)}
+        />
+      ) : null;
     case 'factory-tasks':
     case 'factory-templates':
     case 'factory-review':
@@ -130,16 +132,12 @@ function AppRouteContent({ activeSection, developerMode, featureModuleSettings, 
       return <CodeGenerationPage onNavigate={onSectionChange} />;
     case 'software-copyright':
       return <SoftwareCopyrightPage />;
-    case 'patent-mining':
-      return <PatentMiningPage onNavigate={onSectionChange} />;
     case 'patent-projects':
-      return <PatentProjectsPage onNavigate={onSectionChange} />;
+    case 'patent-mining':
     case 'patent-disclosure':
-      return <PatentDisclosurePage onNavigate={onSectionChange} />;
     case 'patent-prior-art':
-      return <PatentPriorArtPage onNavigate={onSectionChange} />;
     case 'patent-iteration':
-      return <PatentIterationPage onNavigate={onSectionChange} />;
+      return <PatentGenerationPage section={activeSection} onNavigate={onSectionChange} />;
     case 'knowledge-base':
       return <KnowledgeLibraryPage />;
     case 'credential-library':

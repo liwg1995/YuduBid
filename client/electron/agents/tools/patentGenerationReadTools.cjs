@@ -14,7 +14,7 @@ function summarizePatentGenerationState(state = {}) {
     unresolvedFactCount,
     hasFactSuggestions: Boolean(selectedPoint?.factSupplements?.some((item) => item.source === 'ai' && hasText(item.content))),
     hasDisclosure: Boolean(state.activeDraftId && state.disclosureDrafts?.length),
-    hasPriorArt: hasText(state.priorArtMarkdown),
+    hasPriorArt: hasText(state.priorArtMarkdown) && (!state.priorArtPointId || state.priorArtPointId === state.selectedPatentPointId),
     revisionCount: Array.isArray(state.revisionLogs) ? state.revisionLogs.length : 0,
     activeTask: ['running', 'pausing', 'stopping'].includes(state.task?.status) ? { type: String(state.task.type || '').slice(0, 60), progress: Math.max(0, Math.min(100, Number(state.task.progress || 0))) } : null,
     updatedAt: String(state.updated_at || '').slice(0, 40),

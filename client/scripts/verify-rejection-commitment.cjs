@@ -51,7 +51,38 @@ async function integration(actual, { invalidQuote = false } = {}) {
  assert(row, '逐字核验结果进入权威矩阵');
  return row;
 }
+async function checkDuration(commitmentRequired, quote = '承诺工期超过 90 个日历日，或技术文件出现投标人名称的，按无效投标处理。', bidContent = '示例乙方信息技术有限公司承诺在合同签订后 120 个日历日内完成部署和验收。', status = 'partial') {
+ const result = await runRejectionItemCheck({ collectJsonResponse: async ({ messages, logTitle }) => {
+  const prompt = messages[0].content;
+  if (logTitle === '建立招标要求清单') return { requirements: [{ kind: 'mandatory', quote, requirement: quote, commitmentRequired, commitmentTexts: [] }] };
+  if (/投标.*证据/.test(logTitle)) {
+   const [req] = JSON.parse(prompt.split('【要求】')[1].split('\n【投标原文')[0]);
+   return { evidence: [{ id: req.id, quotes: [bidContent], location: '应答正文' }] };
+  }
+  const req = JSON.parse(prompt.split('【要求】')[1].split('\n【全文证据】')[0]);
+  return { requirementId: req.id, complianceMatrix: [{ requirement: quote, response: status === 'met' ? '满足' : '120 日超过上限 90 日', evidence: bidContent, status }] };
+ } }, { mode: 'full', tenderContent: quote, bidContent }, () => {}, () => {});
+ return result.complianceMatrix.find(row => row.requirement === quote);
+}
 (async () => {
+ for (const required of [undefined, false, true]) {
+  const row = await checkDuration(required);
+  assert.equal(row.status, 'partial');
+  assert.equal(row.commitmentCheck?.status, required ? 'unverifiable' : undefined);
+  assert.equal(row.response, '120 日超过上限 90 日');
+  assert(requirementRisk(row).rejectionRisk);
+  const sheet = rejectionSheets({ rejectionCheckResult: { complianceMatrix: [row] } }).find(sheet => sheet.name === '强制响应异常');
+  assert.equal(sheet.cellStyles['1,4'], 3);
+  assert(sheet.rows[1].includes(row.response));
+  assert(sheet.rows[1][sheet.rows[0].indexOf('风险提示')].includes('废标风险'));
+  if (required) assert(sheet.rows[1].includes(row.commitmentCheck.message));
+ }
+ for (const [quote, actual] of [['承诺工期不得超过90个日历日。', '承诺工期为120个日历日。'], ['投标报价不超过100万元。', '投标报价为110万元。'], ['人员数量不少于5人。', '人员数量为3人。']]) {
+  assert.equal((await checkDuration(false, quote, actual, 'met')).status, 'partial');
+ }
+ assert.equal((await checkDuration(false, '投标报价不超过100万元。', '投标报价为110元。', 'met')).status, 'met', '不比较不同单位');
+ assert.equal((await checkDuration(false, '承诺工期不得超过90天。', '承诺工期为90天。', 'met')).status, 'met');
+
  const good = await integration(fixed);assert.equal(good.status, 'met');
  const changed = await integration(fixed.replace('三年', '二年'));assert.equal(changed.status, 'partial', '覆盖模型的语义满足结论');
  assert.equal((await integration('')).status, 'missing');

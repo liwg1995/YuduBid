@@ -62,11 +62,16 @@ function tableNode(html: string): MarkdownNode {
 export default function remarkSafeHtmlTables() {
   return (tree: MarkdownNode) => {
     if (typeof DOMParser === 'undefined') return;
-    const visit = (parent: MarkdownNode) => {
+    const visit = (parent: MarkdownNode, inCell = false) => {
       if (!parent.children) return;
+      const tableCell = inCell || parent.type === 'tableCell';
       for (let index = 0; index < parent.children.length; index += 1) {
         const node = parent.children[index];
-        if (node.type !== 'html' || !node.value || !/<table\b/i.test(node.value)) { visit(node); continue; }
+        if (tableCell && node.type === 'html' && /^<br\s*\/?>$/i.test(node.value || '')) {
+          parent.children[index] = { type: 'break' };
+          continue;
+        }
+        if (node.type !== 'html' || !node.value || !/<table\b/i.test(node.value)) { visit(node, tableCell); continue; }
         const pattern = /<table\b[\s\S]*?<\/table>/gi;
         const replacements: MarkdownNode[] = [];
         let offset = 0;

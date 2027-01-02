@@ -1,5 +1,6 @@
 const { visioType } = require('../../src/shared/utils/visioCatalog.mjs');
 const { chooseVector } = require('./contentVectorPolicy.cjs');
+const { generateImageWithRetry } = require('./imageGenerationRetry.cjs');
 const { vectorDefaults, figureMarkdown, inspectIllustrations } = require('../../src/shared/utils/figureDocument.mjs');
 const fs = require('node:fs');
 const { softwareFigures } = require('../../src/shared/utils/softwareFigures.mjs');
@@ -99,8 +100,9 @@ function availableFigures(options, aiService, configStore) {
 function countFigures(content) {
   return inspectIllustrations(content).count;
 }
-function figureFailureReason(error) {
+function figureFailureReason(error, stage) {
   if (error?.figureReason) return error.figureReason;
+  if (stage === 'image' && error?.stage && typeof error.retryable === 'boolean') return error.message;
   // 远端异常可能包含完整网页、请求参数或凭据，不能直接存入项目。
   switch (error?.code) {
     case 'JSON_OUTPUT_TRUNCATED': return '模型输出达到长度上限，请缩小绘图范围。';
@@ -150,7 +152,7 @@ async function augmentExpansion({outline,vectorContext,forceFigure,direction,svg
     } catch (error) {
       content = content.slice(0, offset);
       if (stopped() || paused?.() || signal?.aborted || !onFigureFailure) throw error;
-      const reason = figureFailureReason(error);
+      const reason = figureFailureReason(error, key);
       console.debug('[plan-expansion:figure-failed]', { stage:key, code:error?.code, reason });
       onFigureFailure(key, reason);
       return;
@@ -229,7 +231,15 @@ async function augmentExpansion({outline,vectorContext,forceFigure,direction,svg
   await stage('image',!flowTable && options.useAiImages&&index<options.maxAiImages,async () => {
     onStage?.('illustrating', 'AI 配图');
     const result=await ask('AI配图','{"needed":true,"title":"图示名称","prompt":"依据已知技术内容描述图示"}');
-    if(result.needed){const asset=await aiService.generateImage({signal,title:result.title||item.title,prompt:[direction,result.prompt].filter(Boolean).join('\n'),logTitle:`方案扩写-AI生图-${item.id}`});guard();if(!asset?.file_path||!fs.existsSync(asset.file_path)||!asset.asset_url)throw new Error('AI 配图未保存到本地。');content+=`\n\n![${result.title||'技术方案配图'}](${asset.asset_url})`;}
+    if (!result.needed) return;
+    const asset = await generateImageWithRetry(aiService, {
+      signal, title: result.title || item.title,
+      prompt: [direction, result.prompt].filter(Boolean).join('\n'),
+      logTitle: `方案扩写-AI生图-${item.id}`,
+    }, { interrupted: () => stopped() || paused?.(), onRetry: onFigureProgress });
+    guard();
+    if (!asset?.file_path || !fs.existsSync(asset.file_path) || !asset.asset_url) throw new Error('AI 配图未保存到本地。');
+    content += `\n\n![${result.title || '技术方案配图'}](${asset.asset_url})`;
   });
   if (!useVisio && !prioritizeSvg && !flowTable && options.useSvgImages &&
       (required || profile?.needed) && (onlyFigures?.includes('svg') || !countFigures(content))) {

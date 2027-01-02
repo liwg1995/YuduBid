@@ -1,13 +1,18 @@
-import { ChevronDownIcon, ChevronRightIcon } from '@radix-ui/react-icons';
-import { useId, useState } from 'react';
+import { CheckCircledIcon, ChevronDownIcon, ChevronRightIcon, CrossCircledIcon, InfoCircledIcon, MagicWandIcon, MixerHorizontalIcon } from '@radix-ui/react-icons';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import AppSwitch from '../../../shared/ui/AppSwitch';
 import InlineSpinner from '../../../shared/ui/InlineSpinner';
 import type { TextModelConfig, TextModelPresetConfig } from '../../../shared/types/config';
 
+export interface ParameterFeedback {
+  status: 'loading' | 'success' | 'info' | 'error';
+  message: string;
+}
+
 interface Props {
   model: TextModelPresetConfig;
   reasoningEfforts: string[];
-  loading: boolean;
+  feedback?: ParameterFeedback;
   onFill: () => void;
   onChange: (partial: Partial<TextModelConfig>) => void;
 }
@@ -18,24 +23,45 @@ const numericParameters = [
   { key: 'concurrency_limit', label: '并发上限', unit: '', min: 1 },
 ] as const;
 
-export default function TextModelAdvancedSettings({ model, reasoningEfforts, loading, onFill, onChange }: Props) {
+export default function TextModelAdvancedSettings({ model, reasoningEfforts, feedback, onFill, onChange }: Props) {
   const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  const feedbackId = useId();
+  const loading = feedback?.status === 'loading';
   const limitsHintId = useId();
   const maxConcurrency = model.provider === '100milionseek' ? 5 : 100;
   const exceedsConcurrency = (model.concurrency_limit ?? 0) > maxConcurrency;
 
+  useLayoutEffect(() => {
+    if (open) panel.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [open]);
+
   return (
-    <div className="settings-model-advanced">
+    <div className="settings-model-advanced" ref={panel}>
       <div className="settings-model-advanced-header">
         <button type="button" className="settings-model-advanced-toggle" aria-expanded={open} aria-controls={panelId}
           onClick={() => setOpen((previous) => !previous)}>
-          <ChevronRightIcon aria-hidden="true" />
+          <MixerHorizontalIcon aria-hidden="true" />
           <span>高级参数</span>
+          <ChevronRightIcon className="settings-model-advanced-chevron" aria-hidden="true" />
+          {!open && !feedback && <small aria-hidden="true">
+            {model.request_mode === 'stream' ? '流式请求' : '普通请求'}
+            {model.concurrency_limit && model.concurrency_limit > 0 ? ` · 并发 ${model.concurrency_limit}` : ''}
+          </small>}
         </button>
+        <span id={feedbackId} className="settings-parameter-feedback" data-status={feedback?.status}
+          role="status" aria-live="polite" aria-atomic="true">
+          {feedback && !loading && <>
+            {feedback.status === 'success' ? <CheckCircledIcon aria-hidden="true" /> :
+              feedback.status === 'error' ? <CrossCircledIcon aria-hidden="true" /> : <InfoCircledIcon aria-hidden="true" />}
+            <span>{feedback.message}</span>
+          </>}
+        </span>
         {open && (
-          <button type="button" className="inline-action" aria-label="自动填充高级参数" onClick={onFill} disabled={loading}>
-            {loading && <InlineSpinner />}
+          <button type="button" className="inline-action" aria-label={loading ? '正在填充高级参数' : '自动填充高级参数'}
+            aria-busy={loading} aria-describedby={feedbackId} onClick={onFill} disabled={loading}>
+            {loading ? <InlineSpinner /> : <MagicWandIcon aria-hidden="true" />}
             {loading ? '正在填充…' : '自动填充'}
           </button>
         )}
@@ -71,13 +97,12 @@ export default function TextModelAdvancedSettings({ model, reasoningEfforts, loa
           <div className="settings-model-advanced-limits" role="group" aria-label="用量限制">
             {numericParameters.map(({ key, label, unit, min }) => (
               <label key={key}>
-                <span>{label}</span>
-                <span className="settings-model-advanced-number" data-unit={unit || undefined}>
+                <span>{label}{unit && <small id={`${limitsHintId}-${key}`}>{unit}</small>}</span>
+                <span className="settings-model-advanced-number">
                   <input type="number" aria-label={label} aria-describedby={unit ? `${limitsHintId}-${key} ${limitsHintId}` : limitsHintId} min={min} step="1"
                     max={key === 'concurrency_limit' ? maxConcurrency : undefined}
                     value={model[key] ?? ''}
                     onChange={(event) => onChange({ [key]: event.target.value === '' ? undefined : Math.max(min, event.target.valueAsNumber) })} />
-                  {unit && <small id={`${limitsHintId}-${key}`}>{unit}</small>}
                 </span>
               </label>
             ))}

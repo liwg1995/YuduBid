@@ -7,6 +7,44 @@ const { availablePort, portConflict, bindingToken } = require('./factoryPreviewR
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const running = status => ['preparing', 'ready', 'stopping'].includes(status);
 
+// 仅识别直接运行的 Node 入口和它实际引用的本地模块。启动器、显式环境配置和其他数据库沿用项目设置。
+function nodePreviewOptions(projects, project, pkg, script) {
+  if (typeof script !== 'string') return {};
+  const entry = /^node\s+(?:--[\w-]+\s+)*([\w./-]+\.[cm]?js)\s*$/.exec(script.trim())?.[1];
+  if (!entry) return {};
+  const prefix = pkg.directory === '.' ? '' : pkg.directory + '/';
+  const files = new Set([path.posix.normalize(entry)]);
+  let sqlite = false, dbPath = false, health = false;
+  for (const file of files) {
+    if (!/^[\w./-]+\.[cm]?js$/.test(file) || file.startsWith('../') || file.startsWith('/')) continue;
+    let source;
+    try { source = projects.readFile({ id: project.id, file: prefix + file }).content; }
+    catch { continue; }
+    sqlite ||= /['"]node:sqlite['"]/.test(source);
+    dbPath ||= /\bprocess\.env(?:\.DB_PATH\b|\[['"]DB_PATH['"]\])/.test(source) ||
+      /\{[^{}]*\bDB_PATH\b[^{}]*\}\s*=\s*process\.env\b/.test(source);
+    health ||= /['"]\/health['"]/.test(source);
+    if (sqlite && dbPath && health) break;
+    for (const [, specifier] of source.matchAll(/(?:\brequire\s*\(\s*|\bfrom\s+|\bimport\s+)['"](\.{1,2}\/[\w./-]+)['"]/g)) {
+      if (files.size >= 12) break;
+      const module = path.posix.join(path.posix.dirname(file), specifier);
+      files.add(path.posix.extname(module) ? module : module + '.js');
+    }
+  }
+  const useTemporaryDb = sqlite && dbPath && !['.env', '.env.development', '.env.local', '.env.development.local']
+    .some(name => fs.existsSync(path.join(project.root, pkg.directory, name)));
+  return { useTemporaryDb, health };
+}
+
+async function probeHealth(port) {
+  let response;
+  try {
+    response = await fetch('http://127.0.0.1:' + port + '/health', { redirect: 'manual', signal: AbortSignal.timeout(1200) });
+    await response.body?.cancel();
+  } catch { throw Error('健康检查 /health 未响应，请查看服务日志。'); }
+  if (!response.ok) throw Error('健康检查 /health 返回 HTTP ' + response.status + '，请检查数据库与服务日志。');
+}
+
 function createFactoryApplicationPreview({ app, projects, previews, applicationAddress, openExternal,
   allocatePort = availablePort, startupMs = 120000, sessionMs = 30 * 60 * 1000 }) {
   const root = path.join(app.getPath('userData'), 'workspace', 'factory-preview-sessions');
@@ -103,13 +141,16 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
     check(session);
     if (result.status !== 'passed') throw Error('项目构建失败，请查看日志，修复后重试。');
   }
-  async function startServer(session, pkg, backendPort) {
+  async function startServer(session, project, pkg, backendPort) {
     const script = pkg.scripts['start:dev'] ? 'start:dev' : pkg.scripts.dev ? 'dev' : 'start';
     if (!pkg.scripts[script]) throw Error('没有找到可启动的项目脚本，可在高级设置中连接自行启动的服务。');
     if (script === 'start' && /(?:dist[\\/]|build[\\/]|next\s+start)/.test(pkg.scripts[script])) await build(session, pkg);
     // Preserve custom startup hooks instead of replacing shell pipelines with a bare Vite server.
     const simpleVite = /^(?:npx\s+)?vite(?:\s+--[^;&|<>`$\n]+)?$/.test(pkg.scripts[script]);
     const preset = pkg.dependencies.vite && simpleVite ? 'vite' : pkg.dependencies.next ? 'next' : 'generic';
+    const options = preset === 'generic' ? nodePreviewOptions(projects, project, pkg, pkg.scripts[script]) : {};
+    check(session);
+    if (options.useTemporaryDb) session.dataDirectory ||= fs.mkdtempSync(path.join(root, 'sqlite-'));
     for (let attempt = 0; attempt < 3; attempt += 1) {
       check(session);
       const port = await allocatePort(), token = bindingToken();
@@ -117,11 +158,12 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
       let output = '', exited = false, result;
       save(session, { stage: (attempt ? '端口冲突，正在自动更换端口 · ' : '正在启动服务 · ') + pkg.directory });
       const run = await command(session, pkg, 'serve', { script, preset, port, token, backendPort,
+        previewDatabase: options.useTemporaryDb ? path.join(session.dataDirectory, 'preview.sqlite') : undefined,
         onOutput: chunk => { output = (output + chunk).slice(-24000); },
       });
       run.finished.then(value => { result = value; exited = true; });
-      const deadline = Date.now() + startupMs;
-      let ready = false;
+      let deadline = Date.now() + startupMs;
+      let ready = false, healthError;
       while (Date.now() < deadline && !exited && !session.cancelled && !closed) {
         if (portConflict(output)) break;
         // A successful HTTP request alone could belong to another process which won the port race.
@@ -129,7 +171,22 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
           try {
             const response = await fetch('http://127.0.0.1:' + port + '/', { redirect: 'manual', signal: AbortSignal.timeout(1000) });
             await response.body?.cancel();
-            ready = response.status >= 200 && response.status < 500;
+            if (response.status >= 200 && response.status < 500) {
+              if (options.health) {
+                try { await probeHealth(port); }
+                catch (error) {
+                  if (!healthError) {
+                    deadline = Math.min(deadline, Date.now() + 10000);
+                    session.logs += '\n' + error.message + '\n';
+                    save(session, { stage: '正在等待服务健康检查通过 · ' + pkg.directory });
+                  }
+                  healthError = error;
+                  await delay(300);
+                  continue;
+                }
+              }
+              ready = true;
+            }
           } catch { /* Wait for the server which announced the binding. */ }
           if (ready) break;
         }
@@ -137,7 +194,7 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
       }
       check(session);
       if (ready && !exited && !portConflict(output)) {
-        session.servers.push({ port, runId: run.runId });
+        session.servers.push({ port, runId: run.runId, health: options.health });
         run.finished.then(() => {
           if (!session.cancelled) {
             session.serverExited = true;
@@ -154,12 +211,20 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
         console.info('[factory-preview-port-retry]', { projectId: session.value.projectId, directory: pkg.directory, attempt: attempt + 1 });
         continue;
       }
+      if (timedOut && healthError) throw healthError;
       throw Error(portConflict(output) ? '连续更换端口仍无法启动，请查看服务日志。' : timedOut ? '服务未在指定时间内就绪。请检查启动脚本是否使用 PORT 环境变量，并查看日志。' : '项目服务启动失败，请查看日志并检查运行配置。');
     }
   }
   async function release(session) {
     for (const runId of session.runs) try { projects.stop({ id: session.value.projectId, runId }); } catch { /* Only stop our own runs. */ }
     await Promise.all([...session.runs].map(runId => projects.sop.waitRun(session.value.projectId, runId)));
+    if (session.dataDirectory) {
+      try { await fs.promises.rm(session.dataDirectory, { recursive: true, force: true, maxRetries: 3 }); }
+      catch (error) {
+        console.warn('[factory-preview-db-cleanup]', { projectId: session.value.projectId, code: error.code });
+        session.logs += '\n临时数据库清理失败，请关闭占用文件的程序。\n';
+      }
+    }
     if (session.snapshot) previews.remove(session.snapshot.id);
     clearTimeout(session.timer);
     if (session.locked) {
@@ -203,14 +268,15 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
         let backendPort;
         if (detected.backend) {
           await install(session, project, detected.backend);
-          backendPort = await startServer(session, detected.backend);
+          backendPort = await startServer(session, project, detected.backend);
         }
         // Next dev and Vite serve source directly; a full build is only needed for static output.
-        const port = await startServer(session, detected.primary, backendPort);
+        const port = await startServer(session, project, detected.primary, backendPort);
         check(session);
         await complete(session, project, { status: 'ready', stage: '预览服务已就绪', mode: 'application', url: 'http://127.0.0.1:' + port,
           ports: session.servers.map(server => server.port),
-          note: detected.backend ? '前后端服务已启动；请实际核对登录、查询和保存。数据库等外部依赖仍需项目本身正确配置。' : hasPage ? '页面服务已启动；登录和数据操作取决于项目接口是否可用。' : '应用服务已启动，请核对页面、接口和运行配置。',
+          note: session.dataDirectory ? '已为本次预览分配临时数据库，停止或更新预览后清空。请实际核对查询和保存。' :
+            detected.backend ? '前后端服务已启动；请实际核对登录、查询和保存。数据库等外部依赖仍需项目本身正确配置。' : hasPage ? '页面服务已启动；登录和数据操作取决于项目接口是否可用。' : '应用服务已启动，请核对页面、接口和运行配置。',
         });
       } else {
         let [entry] = await findStaticPreviewEntries(project.root, detected.candidates);
@@ -264,7 +330,7 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
       // Capture can complete while cancellation is in progress.
       if (session.snapshot) previews.remove(session.snapshot.id);
       active.delete(id);
-      save(session, { status: 'stopped', stage: '预览已停止', logs: session.logs.slice(-24000) });
+      save(session, { status: 'stopped', stage: '预览已停止', note: undefined, logs: session.logs.slice(-24000) });
       return { ...session.value };
     })();
     return session.stopping;
@@ -281,6 +347,8 @@ function createFactoryApplicationPreview({ app, projects, previews, applicationA
       await openExternal(url.href);
     } else {
       const url = new URL(route, session.value.url);
+      for (const server of session.servers) if (server.health) await probeHealth(server.port);
+      check(session);
       try {
         const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2200) });
         await response.body?.cancel();

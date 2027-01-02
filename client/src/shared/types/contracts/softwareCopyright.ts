@@ -14,6 +14,7 @@ export interface SoftwareCopyrightCase {
 }
 
 export interface SoftwareCopyrightCaseList {
+  firstUse?: boolean;
   activeCaseId: string;
   cases: SoftwareCopyrightCase[];
 }
@@ -222,6 +223,8 @@ export interface SoftwareCopyrightTask {
   started_at: string;
   updated_at: string;
   error?: string;
+  notice?: string;
+  canUseTemplate?: boolean;
   recovery?: {
     title: string;
     message: string;
@@ -383,6 +386,7 @@ export interface SoftwareCopyrightState {
   analysis: SoftwareCopyrightAnalysis | null;
   fields: SoftwareCopyrightFields;
   options: SoftwareCopyrightOptions;
+  codeMaterialOutdated?: boolean;
   imageModel: {
     available: boolean;
     status: string;

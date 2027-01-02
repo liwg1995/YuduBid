@@ -61,6 +61,72 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     await assert.rejects(fetch(opened));
     assert.equal((await fetch('http://127.0.0.1:' + occupiedPort)).status, 200, '停止预览不影响占用端口的其他程序');
 
+    // 零依赖单服务。真实 SQLite 读写不能改写已有数据库、源码版本或下一次预览的数据。
+    fs.mkdirSync(path.join(source, 'src'));
+    fs.writeFileSync(path.join(source, 'src/db.js'), "module.exports = require('node:sqlite').DatabaseSync;", 'utf8');
+    fs.writeFileSync(path.join(source, 'start.js'), `
+      const Database = require('./src/db');
+      const db = new Database(process.env.DB_PATH || 'daily.sqlite');
+      db.exec('CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY)');
+      let healthy = true;
+      require('node:http').createServer((req, res) => {
+        if(req.url === '/health') {
+          db.prepare('SELECT 1').get();
+          res.statusCode = healthy ? 200 : 503;
+          return res.end('health');
+        }
+        if(req.method === 'POST' && req.url === '/unhealthy') healthy = false;
+        if(req.method === 'POST' && req.url === '/tickets') db.exec('INSERT INTO tickets DEFAULT VALUES');
+        res.end(String(db.prepare('SELECT COUNT(*) AS n FROM tickets').get().n));
+      }).listen(Number(process.env.PORT), '127.0.0.1');
+    `, 'utf8');
+    pkg({ scripts: { start: 'node start.js' } });
+    const daily = new (require('node:sqlite').DatabaseSync)(path.join(source, 'daily.sqlite'));
+    daily.exec('CREATE TABLE tickets(id INTEGER PRIMARY KEY); INSERT INTO tickets DEFAULT VALUES');
+    daily.close();
+    const original = await factorySourceFingerprint(source);
+    const temporaryDatabases = () => fs.readdirSync(path.join(root, 'workspace/factory-preview-sessions')).filter(name => name.startsWith('sqlite-'));
+    for (let i = 0; i < 2; i++) {
+      service.start({ id: project.id });
+      ready = await wait(['ready', 'failed']);
+      assert.equal(ready.status, 'ready', JSON.stringify(ready));
+      assert.match(ready.note, /临时数据库/);
+      assert.equal(temporaryDatabases().length, 1);
+      assert.equal(await (await fetch(ready.url + '/tickets')).text(), '0');
+      assert.equal(await (await fetch(ready.url + '/tickets', { method: 'POST' })).text(), '1');
+      assert.equal((await service.inspect({ id: project.id })).outdated, false);
+      await service.open({ id: project.id });
+      await fetch(ready.url + '/unhealthy', { method: 'POST' });
+      await assert.rejects(service.open({ id: project.id }), /健康检查.*503/);
+      await service.stop({ id: project.id });
+      await assert.rejects(fetch(ready.url + '/health'));
+      assert.equal(temporaryDatabases().length, 0);
+      assert.equal(await factorySourceFingerprint(source), original);
+      assert(!projects.get(project.id).sopOwner);
+    }
+    assert(!fs.existsSync(path.join(source, 'package-lock.json')));
+    assert(!stages.some(stage => stage.includes('安装项目依赖')));
+    // 明确配置的数据库保持原项目行为。
+    fs.writeFileSync(path.join(source, '.env'), 'DB_PATH=daily.sqlite\n', 'utf8');
+    pkg({ scripts: { start: 'node --env-file=.env start.js' } });
+    service.start({ id: project.id });
+    ready = await wait(['ready', 'failed']);
+    assert.equal(ready.status, 'ready');
+    assert.equal(await (await fetch(ready.url + '/tickets')).text(), '1');
+    assert.equal(temporaryDatabases().length, 0);
+    await service.stop({ id: project.id });
+    fs.unlinkSync(path.join(source, '.env'));
+    pkg({ scripts: { start: 'node start.js' } });
+    const originalServer = fs.readFileSync(path.join(source, 'start.js'), 'utf8');
+    fs.writeFileSync(path.join(source, 'start.js'), originalServer.replace('let healthy = true;', 'let healthy = false;'), 'utf8');
+    service.start({ id: project.id });
+    const unhealthy = await wait(['failed', 'ready']);
+    assert.equal(unhealthy.status, 'failed', '首页可打开但健康检查失败时不能标记就绪');
+    assert.match(unhealthy.error, /健康检查.*503/);
+    assert.equal(temporaryDatabases().length, 0);
+    assert(!projects.get(project.id).sopOwner);
+    pkg({ scripts: { dev: 'node server.cjs', build: 'node build.cjs' } });
+
     // Missing build output is built in Main, then served without a caller-supplied port.
     service.start({ id: project.id, mode: 'static' });
     ready = await wait(['ready', 'failed']);
@@ -160,7 +226,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     fs.writeFileSync(saved, JSON.stringify({ projectId: project.id, status: 'ready', stage: '服务就绪' }), 'utf8');
     assert.equal(service.state({ id: project.id }).status, 'interrupted', '重启后不能沿用失效地址');
     unsubscribe();
-    console.log('预览准备通过：后台状态、构建、依赖安装、中文路径、真实端口冲突重试、前后端动态端口与Vite代理联动、路由、会话复用、取消、失败清理、外部服务保留和重启恢复。');
+    console.log('预览准备通过：后台状态、零依赖 SQLite 隔离及清理、健康检查、构建、依赖安装、中文路径、真实端口冲突重试、前后端动态端口与Vite代理联动、路由、会话复用、取消、失败清理、外部服务保留和重启恢复。');
   } finally {
     if (project) await service.stop({ id: project.id });
     for (const fn of quit) fn();

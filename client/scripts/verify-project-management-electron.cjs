@@ -8,8 +8,8 @@ const { createProjectManagementService } = require('../electron/services/project
 const { getProjectManagementDir } = require('../electron/utils/paths.cjs');
 
 const ipcChannels = [
-  'load-state', 'list-projects', 'read-dictionaries', 'save-dictionary', 'create-project',
-  'switch-project', 'delete-project', 'delete-projects', 'save-profile',
+  'load-state', 'list-projects', 'read-dictionaries', 'save-dictionary', 'create-project', 'save-draft', 'generate-stage',
+  'switch-project', 'delete-project', 'delete-projects', 'save-profile', 'read-stage-result',
   'save-planning-input', 'generate-planning', 'save-planning-result',
   'save-discovery-input', 'generate-discovery', 'save-discovery-result',
   'save-execution-input', 'generate-execution', 'save-execution-result',
@@ -29,6 +29,7 @@ app.setPath('userData', userDataDir);
 function removeIpcHandlers() {
   for (const channel of ipcChannels) ipcMain.removeHandler(channel);
   ipcMain.removeAllListeners('project-management:subscribe');
+  ipcMain.removeAllListeners('project-management:unsubscribe');
 }
 
 async function run() {
@@ -68,7 +69,7 @@ async function run() {
         const requiredMethods = ${JSON.stringify([
           'loadState', 'listProjects', 'readDictionaries', 'saveDictionary', 'createProject',
           'switchProject', 'deleteProject', 'deleteProjects', 'saveProfile', 'savePlanningInput',
-          'generatePlanning', 'savePlanningResult', 'clear', 'onEvent',
+          'generatePlanning', 'savePlanningResult', 'clear', 'onEvent', 'saveDraft', 'generateStage', 'readStageResult',
         ])};
         const missingMethods = requiredMethods.filter((name) => typeof api?.[name] !== 'function');
         if (missingMethods.length) throw new Error('preload API 缺失：' + missingMethods.join('、'));
@@ -101,9 +102,15 @@ async function run() {
             background: '建设统一项目管理与交付平台',
             objectives: '验证 preload、IPC、Service 与 Store 全链路',
           });
-          const generated = await api.generatePlanning({});
+          const receipt = await api.saveDraft({ projectId, changes: {
+            riskResult: '检查回执不含其他阶段文稿', reportingInput: { completedWork: '已完成接口联调' },
+          } });
+          const generated = await api.generateStage({ projectId, moduleId: 'planning' });
           const projectsBeforeDelete = await api.listProjects();
           const switched = await api.switchProject(initial.projectId);
+          const fromHistory = await api.loadState(projectId);
+          const historyText = await api.readStageResult({ projectId, moduleId: 'risk' });
+          const afterPreview = await api.loadState();
           const deleted = await api.deleteProject(projectId);
           const projectsAfterDelete = await api.listProjects();
 
@@ -111,6 +118,11 @@ async function run() {
             initialProjectId: initial.projectId,
             projectId,
             savedBackground: saved.planningInput.background,
+            receiptKeys: Object.keys(receipt).sort(),
+            historyText,
+            historyInput: fromHistory.reportingInput.completedWork,
+            activeAfterPreview: afterPreview.projectId,
+            summary: projectsBeforeDelete.projects.find(item => item.id === projectId),
             generatedResult: generated.planningResult,
             generatedTask: generated.task,
             projectNamesBeforeDelete: projectsBeforeDelete.projects.map((item) => item.name),
@@ -127,6 +139,12 @@ async function run() {
 
     assert.notEqual(result.projectId, result.initialProjectId);
     assert.equal(result.savedBackground, '建设统一项目管理与交付平台');
+    assert.deepEqual(result.receiptKeys, ['profile', 'projectId', 'updated_at']);
+    assert.equal(result.historyText, '检查回执不含其他阶段文稿');
+    assert.equal(result.historyInput, '已完成接口联调');
+    assert.equal(result.activeAfterPreview, result.initialProjectId);
+    assert.equal(result.summary.state, undefined);
+    assert.deepEqual(result.summary.completedModules, ['planning', 'risk']);
     assert.match(result.generatedResult, /Electron 全链路规划结果/);
     assert.equal(result.generatedTask.status, 'success');
     assert.equal(result.generatedTask.progress, 100);

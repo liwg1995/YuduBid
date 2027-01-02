@@ -34,6 +34,10 @@ function createFullAccessTools({root, signal, onWrite, sandbox, environment = pr
     },
     async command({command,cwd}){
       if(typeof command!=='string'||!command.trim()||command.length>16000||command.includes('\0'))throw Error('命令无效或过长。');
+      // 工作区文件写入隔离并不保证宿主进程隔离。避免联调清理误停其他项目的同名服务。
+      if(sandbox && /(?:^|[;&|(\n]\s*)(?:\s*(?:command|exec|sudo)\s+)?\s*(?:\/(?:usr\/)?(?:local\/)?(?:s?bin)\/)?(?:pkill|killall)(?=\s|$)/m.test(command)){
+        throw Error('不能按名称批量停止进程。请在同一条命令内启动、检查和清理临时服务，只停止本次启动并记录的子进程 PID。');
+      }
       const directory=fs.realpathSync(target(cwd||'.'));
       if(sandbox){const relative=path.relative(fs.realpathSync(root),directory);if(relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('命令目录必须位于工作区内。');}
       return new Promise((resolve,reject)=>{

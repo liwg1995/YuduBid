@@ -7,7 +7,7 @@ function createFileReadWindow({ paged }) {
     const previous = visible.get(action.path);
     const totalCharacters = file.content.length;
     const sameVersion = file.hash && file.hash === previous?.hash;
-    if (paged && sameVersion && offset >= previous.start && offset < previous.end && Math.min(offset + limit, totalCharacters) <= previous.end) {
+    if (paged && action.refresh !== true && sameVersion && offset >= previous.start && offset < previous.end && Math.min(offset + limit, totalCharacters) <= previous.end) {
       const nextOffset = previous.end < totalCharacters ? previous.end : undefined;
       return { file: file.file, hash: file.hash, offset, totalCharacters, nextOffset, truncated: nextOffset !== undefined, alreadyRead: true,
         notice: nextOffset === undefined ? '上下文中已有该范围的内容。用已读片段继续修改或核验。' : '上下文中已有该范围的内容。需要后续正文时，直接使用 nextOffset。' };

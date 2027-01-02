@@ -1,4 +1,9 @@
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
 import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeftIcon, CheckCircledIcon, ExclamationTriangleIcon, FileIcon, FileTextIcon, ImageIcon,
+  LockClosedIcon, MagnifyingGlassIcon, ReloadIcon, TrashIcon,
+} from '@radix-ui/react-icons';
 import type { BidStoragePreview, BidStorageItem } from '../../../shared/types/storage';
 import { AppDialog, InlineSpinner, useAppDialog, useToast } from '../../../shared/ui';
 
@@ -11,7 +16,6 @@ interface Props {
 const sizeOf = (items: BidStorageItem[]) => items.reduce((n, item) => n + item.bytes, 0);
 const fileCount = (items: BidStorageItem[]) => items.reduce((n, item) => n + item.files.length, 0);
 const label = (item: BidStorageItem) => (item.kind === 'image' ? '生成配图' : '临时文件');
-const pageSize = 50;
 
 export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props) {
   const { confirm } = useAppDialog();
@@ -21,7 +25,6 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
   const [error, setError] = useState('');
   const [protectedView, setProtectedView] = useState(false);
   const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(pageSize);
   const [selected, setSelected] = useState(new Set<string>());
   const [attempt, setAttempt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -57,7 +60,6 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
   }, [attempt]);
 
   useEffect(() => {
-    setLimit(pageSize);
     if (list.current) list.current.scrollTop = 0;
   }, [protectedView, query, data]);
 
@@ -72,8 +74,12 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
         .toLowerCase()
         .includes(term),
   );
+  const files = useCollectionPage(visible, {
+    label: '方案文件明细', resetKey: `${protectedView}:${term}`, compact: true, disabled: moving,
+  });
   const chosen = candidates.filter((item) => selected.has(item.id));
   const all = visible.length > 0 && visible.every((item) => selected.has(item.id));
+  const partial = !all && visible.some((item) => selected.has(item.id));
 
   function toggle(items: BidStorageItem[], checked: boolean) {
     setSelected((current) => {
@@ -89,6 +95,7 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
   async function move() {
     if (!data || !chosen.length || protectedView || moving) return;
     const hidden = chosen.length - visible.filter((item) => selected.has(item.id)).length;
+    const otherPages = chosen.length - hidden - files.items.filter(item => selected.has(item.id)).length;
     if (
       !(await confirm({
         title: '将所选方案文件移到回收站？',
@@ -97,10 +104,12 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
           fileCount(chosen) +
           ' 个文件，' +
           formatBytes(sizeOf(chosen)) +
-          (hidden ? '，其中 ' + hidden + ' 项不在当前搜索结果中。' : '。') +
+          (otherPages ? '，其中 ' + otherPages + ' 项位于其他页' : '') +
+          (hidden ? '，' + hidden + ' 项不在当前搜索结果中。' : '。') +
           '同组图稿和源文件一起移动。仅核对本机项目，外部文档可能仍需这些图稿。清空系统回收站后才会释放磁盘空间。',
         confirmLabel: '确认移入回收站',
         danger: true,
+        cardClassName: 'storage-confirm-dialog',
       }))
     )
       return;
@@ -121,8 +130,7 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
   return (
     <AppDialog
       open
-      kicker="存储空间"
-      title="方案清理预览"
+      title={<><FileTextIcon aria-hidden="true" />方案清理预览</>}
       description="核对方案生成、扩写、章节历史和项目快照。保留最近 7 天改动的文件。"
       cardClassName="storage-space-dialog bid-storage-dialog"
       preventClose={moving}
@@ -132,10 +140,10 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
       actions={
         <>
           <button className="secondary-action" type="button" onClick={onBack} disabled={moving}>
-            返回存储空间
+            <ArrowLeftIcon aria-hidden="true" />返回存储空间
           </button>
           <button className="secondary-action" type="button" onClick={refresh} disabled={moving || loading}>
-            重新扫描
+            <ReloadIcon aria-hidden="true" />重新扫描
           </button>
           {data && (
             <button
@@ -144,6 +152,7 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
               onClick={move}
               disabled={moving || protectedView || !chosen.length}
             >
+              {moving ? <InlineSpinner /> : <TrashIcon aria-hidden="true" />}
               {moving ? '正在核对…' : '移入回收站'}
             </button>
           )}
@@ -156,12 +165,12 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
           正在核对文件引用…
         </div>
       )}
-      {status === 'error' && <p role="alert">{error}</p>}
+      {status === 'error' && <div className="bid-storage-warning is-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{error}</div>}
       {data && (
         <>
           {data.warning && (
             <div role="alert" className="bid-storage-warning">
-              {data.warning}
+              <ExclamationTriangleIcon aria-hidden="true" />{data.warning}
             </div>
           )}
           <div className="bid-storage-filter">
@@ -172,7 +181,7 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
                 aria-pressed={!protectedView}
                 onClick={() => setProtectedView(false)}
               >
-                可清理 {candidates.length} 项
+                <CheckCircledIcon aria-hidden="true" />可清理 {candidates.length} 项
               </button>
               <button
                 type="button"
@@ -180,17 +189,20 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
                 aria-pressed={protectedView}
                 onClick={() => setProtectedView(true)}
               >
-                保留 {kept.length} 项
+                <LockClosedIcon aria-hidden="true" />保留 {kept.length} 项
               </button>
             </div>
-            <input
-              type="search"
-              placeholder="搜索文件、项目或原因"
-              aria-label="搜索方案文件"
-              disabled={moving}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
+            <label className="bid-storage-query">
+              <MagnifyingGlassIcon aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="搜索文件、项目或原因"
+                aria-label="搜索方案文件"
+                disabled={moving}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
           </div>
           <div className="bid-storage-summary">
             {!protectedView && !!visible.length && (
@@ -198,6 +210,7 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
                 <input
                   type="checkbox"
                   checked={all}
+                  ref={(node) => { if (node) node.indeterminate = partial; }}
                   disabled={moving}
                   onChange={(event) => toggle(visible, event.target.checked)}
                 />
@@ -207,19 +220,19 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
             <span>
               {visible.length} 项 · {formatBytes(sizeOf(visible))}
             </span>
-            <strong aria-live="polite">
+            <strong aria-live="polite" data-selected={chosen.length > 0}>
               已选 {fileCount(chosen)} 个文件 · {formatBytes(sizeOf(chosen))}
             </strong>
           </div>
-          <div className="bid-storage-list" ref={list} tabIndex={0} aria-label="方案文件明细">
+          <div className="bid-storage-list" key={files.page} ref={list} tabIndex={0} aria-label="方案文件明细">
             {!visible.length && (
               <div className="storage-space-status">
                 {term ? '未找到匹配的文件' : protectedView ? '没有需保留的文件' : '没有可清理的方案文件'}
               </div>
             )}
-            {visible.slice(0, limit).map((item) => (
+            {files.items.map((item) => (
               <div key={item.id} className="bid-storage-item" data-selected={selected.has(item.id)}>
-                {!item.reason && (
+                {item.reason ? <LockClosedIcon aria-hidden="true" /> : (
                   <input
                     type="checkbox"
                     disabled={moving}
@@ -229,9 +242,13 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
                   />
                 )}
                 <div>
-                  <span>
-                    {label(item)} · {item.reason || (item.kind === 'image' ? '未发现项目引用' : item.project)}
-                  </span>
+                  <div className="bid-storage-origin">
+                    <strong className={`is-${item.kind}`}>
+                      {item.kind === 'image' ? <ImageIcon aria-hidden="true" /> : <FileIcon aria-hidden="true" />}
+                      {label(item)}
+                    </strong>
+                    <span>{item.reason || (item.kind === 'image' ? '未发现项目引用' : item.project)}</span>
+                  </div>
                   {item.files.map((file) => (
                     <div key={file.name} className="bid-storage-file">
                       <span>{file.name}</span>
@@ -241,12 +258,8 @@ export default function BidStorageDialog({ formatBytes, onBack, onClose }: Props
                 </div>
               </div>
             ))}
-            {visible.length > limit && (
-              <button type="button" className="secondary-action" onClick={() => setLimit((n) => n + pageSize)}>
-                显示更多
-              </button>
-            )}
           </div>
+          {files.pagination}
         </>
       )}
     </AppDialog>

@@ -17,17 +17,17 @@ import type { CodeGenerationSelectResult, CodeGenerationState } from './contract
 import type { GrantApplicationPanel, GrantApplicationProfile, GrantApplicationProject, GrantApplicationProjectList, GrantApplicationState, GrantFormFieldMapping, GrantProposalModuleKey, GrantProposalTemplateMapping, GrantProposalVisualSettings, GrantTemplateFillReport } from './contracts/grantApplication';
 import type { FeasibilityBackgroundTaskState, FeasibilityContentGenerationOptions, FeasibilityOutlineTemplate, FeasibilityProjectInfo, FeasibilityProjectList, FeasibilityProjectPayload, FeasibilityProjectRecord, FeasibilityReportState, FeasibilityReportStep, FeasibilityTaskEvent } from './contracts/feasibilityReport';
 import type { KnowledgeAnalysisSnapshot, KnowledgeBaseEvent, KnowledgeBaseIndex, KnowledgeBaseMigrationResult, KnowledgeBaseMigrationStatus, KnowledgeBaseMutationResult, KnowledgeBaseStartMatchingResult, KnowledgeBaseUploadResult, KnowledgeDocument, KnowledgeFolder, KnowledgeImage, KnowledgeImageDeleteResult, KnowledgeImageFolder, KnowledgeImageReferenceResult, KnowledgeImageUploadResult, KnowledgeItem } from './contracts/knowledgeBase';
-import type { BusinessAttachmentSlots, BusinessCredentialSelection, CredentialCertificate, CredentialCompany, CredentialEmployee, CredentialImageFieldKey, CredentialLibraryImportResult, CredentialLibraryMutationResult, CredentialLibraryProfile, CredentialLibrarySnapshot, CredentialOtherMaterial, CredentialProject, CredentialRecordSavePayload } from './contracts/credentialLibrary';
+import type { BusinessTable, BusinessTableBatch, BusinessAttachmentSlots, BusinessCredentialSelection, CredentialCertificate, CredentialCompany, CredentialEmployee, CredentialImageFieldKey, CredentialLibraryImportResult, CredentialLibraryMutationResult, CredentialLibraryProfile, CredentialLibrarySnapshot, CredentialOtherMaterial, CredentialProject, CredentialRecordSavePayload } from './contracts/credentialLibrary';
 import type { OfficialDocumentPromptInput } from '../prompts/officialDocument';
 import type { OfficialDocumentImportResult, OfficialDocumentState } from './contracts/officialDocument';
 import type { PatentCaseInfo, PatentDisclosureDraftFile, PatentGenerationSelectProjectResult, PatentGenerationState, PatentPoint, PatentRevisionResult, PatentWorkspaceProjectList } from './contracts/patentGeneration';
 import type { PresalesAnalysisInput, PresalesArchitectureInput, PresalesDiagramInput, PresalesExportRecord, PresalesManualMaterialInput, PresalesMaterialItem, PresalesPresentationInput, PresalesProjectList, PresalesProjectProfile, PresalesProjectState, PresalesResearchInput } from './contracts/presalesWorkbench';
 import type { BidOpportunity, OpportunityDecisionOutcome, OpportunityDraft, OpportunityEnterpriseProfile, OpportunityMonitor, OpportunityMonitorDraft, OpportunityScanBatch, OpportunityScanRun, OpportunitySnapshot, OpportunitySource, OpportunityStatus, OpportunityWorkflowStage } from './contracts/bidOpportunity';
-import type { ProjectManagementCommercialInput, ProjectManagementComplianceInput, ProjectManagementDeliveryInput, ProjectManagementDictionaries, ProjectManagementDiscoveryInput, ProjectManagementExecutionInput, ProjectManagementPlanningInput, ProjectManagementProfile, ProjectManagementProjectList, ProjectManagementReportingInput, ProjectManagementRetrospectiveInput, ProjectManagementRiskInput, ProjectManagementStakeholderInput, ProjectManagementState } from './contracts/projectManagement';
+import type { ProjectDraft, ProjectModuleId, ProjectManagementCommercialInput, ProjectManagementComplianceInput, ProjectManagementDeliveryInput, ProjectManagementDictionaries, ProjectManagementDiscoveryInput, ProjectManagementExecutionInput, ProjectManagementPlanningInput, ProjectManagementProfile, ProjectManagementProjectList, ProjectManagementReportingInput, ProjectManagementRetrospectiveInput, ProjectManagementRiskInput, ProjectManagementStakeholderInput, ProjectManagementState } from './contracts/projectManagement';
 import type { RejectionCheckWorkspaceState, RejectionDocumentRole } from './contracts/rejectionCheck';
 import type { SoftwareCopyrightAiIllustration, SoftwareCopyrightCase, SoftwareCopyrightCaseList, SoftwareCopyrightCaseMutationResult, SoftwareCopyrightCodeManifest, SoftwareCopyrightCodeMaterialReviewChecks, SoftwareCopyrightDraftFile, SoftwareCopyrightDraftSaveResult, SoftwareCopyrightDraftValidationResult, SoftwareCopyrightDraftVersion, SoftwareCopyrightDraftVersionComparison, SoftwareCopyrightExportBatch, SoftwareCopyrightFields, SoftwareCopyrightManualAssetReviewChecks, SoftwareCopyrightManualReviewChecks, SoftwareCopyrightManualReviewState, SoftwareCopyrightOptions, SoftwareCopyrightSelectResult, SoftwareCopyrightState, SoftwareCopyrightSubmissionReview } from './contracts/softwareCopyright';
 import type { BidAnalysisTaskState, ContentGenerationOptions, ContentGenerationPlanState, ContentGenerationRuntimeState, ContentGenerationSectionState, GlobalFactGroupState, TechnicalPlanProject, TechnicalPlanProjectList, TechnicalPlanProjectPayload, TechnicalPlanState, TechnicalPlanStep, TechnicalPlanWorkflowKind, TechnicalVolumeConfig } from './contracts/technicalPlan';
-import type { ThesisTutorBibliographyCandidate, ThesisTutorBibliographyPreview, ThesisTutorGeneratePayload, ThesisTutorHistoryItem, ThesisTutorImportSourceResult, ThesisTutorProfile, ThesisTutorReference, ThesisTutorState, ThesisTutorWorkspaceTransferResult } from './contracts/thesisTutor';
+import type { ThesisTutorBibliographyCandidate, ThesisTutorBibliographyPreview, ThesisTutorEdit, ThesisTutorGeneratePayload, ThesisTutorHistoryItem, ThesisTutorImportSourceResult, ThesisTutorProfile, ThesisTutorReference, ThesisTutorState, ThesisTutorWorkspaceTransferResult } from './contracts/thesisTutor';
 import type { OutlineData, OutlineItem, OutlineMode } from './outline';
 import type { InstalledPluginRecord, PluginEvent, PluginMutationResult } from './plugin';
 
@@ -328,6 +328,13 @@ interface TechnicalPlanUpdateStep {
 
 export interface YuDuBidBridge {
   factory: {
+    formalStatus(id: string): Promise<import('./factoryFormal').FactoryFormalState>;
+    formalSelect(id: string): Promise<import('./factoryFormal').FactoryFormalState>;
+    formalPrepare(id: string): Promise<import('./factoryFormal').FactoryFormalState>;
+    formalStart(input: import('./factoryFormal').FactoryFormalRequest): Promise<import('./factoryFormal').FactoryFormalState>;
+    formalReview(input: import('./factoryFormal').FactoryFormalReviewRequest): Promise<import('./factoryFormal').FactoryFormalState>;
+    formalCancel(id: string): Promise<import('./factoryFormal').FactoryFormalState>;
+    formalOpen(input: { id: string; code?: string }): Promise<void>;
     conversationCliStatus(executor: string, options?: { runtime?: 'native' | 'docker'; dockerImage?: string }): Promise<import('./factoryConversations').FactoryConversationCliStatus>;
     onConversationUpdate(callback:(event:{id:string;workspace?:import('./factoryProjects').FactoryProject;workspaceDelta?:boolean;state?:import('./factoryConversations').FactoryConversation;live?:import('./factoryConversations').FactoryConversation['live']})=>void):()=>void;
     deliverablesList(source:import('./factoryDeliverables').FactoryDeliverableSource):Promise<import('./factoryDeliverables').FactoryDeliverable[]>;
@@ -365,8 +372,13 @@ export interface YuDuBidBridge {
     schedulesStop(input:{id:string;runId?:string}):Promise<void>;
     schedulesRemove(input:{id:string;expectedRevision:number}):Promise<void>;
     conversationRequirementCreate(payload:{id:string;title:string;description:string;workflowId:string;expectedWorkflowVersion?:number;expectedMessageId:string;requestId:string}):Promise<string>;
-    conversationRemove(payload:{id:string;mode?:'keep'|'all';expectedUpdatedAt?:string}):Promise<{retained:boolean;retainedId?:string;workspacePath?:string}>;
-    conversationRemovalPreview(payload:{id:string}):Promise<{id:string;title:string;updatedAt:string;workspacePath?:string;canDeleteAll:boolean;reason?:string}>;
+    conversationRemove(payload:{id:string;mode?:'keep'|'all';expectedUpdatedAt?:string;expectedScope?:string}):Promise<{
+      retained:boolean; retainedId?:string; workspacePath?:string; workspaceOnly?:boolean;
+    }>;
+    conversationRemovalPreview(payload:{id:string}):Promise<{
+      id:string; title:string; updatedAt:string; workspacePath?:string; canDeleteAll:boolean; reason?:string;
+      scope:string; workspaceCount:number; workflows:Array<{id:string;title:string;takeover:boolean}>;
+    }>;
     deliverablesLocation(input:{source:import('./factoryDeliverables').FactoryDeliverableSource;documentId?:string}):Promise<{path?:string;kind:'workspace'|'snapshot'|'text'}>;
     deliverablesOpenFolder(input:{source:import('./factoryDeliverables').FactoryDeliverableSource;documentId?:string}):Promise<{path?:string;kind:'workspace'|'snapshot'|'text'}>;
     conversationTakeover(payload:{requirementId:string}):Promise<string>;
@@ -389,7 +401,8 @@ export interface YuDuBidBridge {
     executionCliTest(id:string):Promise<import('./factoryRequirements').FactoryExecutionResource>;
     executionDefaults():Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
     executionDefaultsSave(input:import('./factoryRequirements').FactoryExecutionDefaults):Promise<import('./factoryRequirements').FactoryExecutionDefaults>;
-    mcpReviews():Promise<{id:string;status:string;createdAt:string;serverName:string;serverRevision:number;tool:string;argumentsText:string;projectId:string;runId:string;error?:string;projectName?:string;requestLabel?:string}[]>;
+    onMcpReviewsChanged(callback: () => void): () => void;
+    mcpReviews(pendingOnly?: boolean):Promise<{id:string;status:string;createdAt:string;serverName:string;serverRevision:number;tool:string;argumentsText:string;projectId:string;runId:string;error?:string;projectName?:string;requestLabel?:string}[]>;
     mcpReviewDecide(input:{id:string;decision:'approve'|'deny'}):Promise<void>;
     roleAssetsList():Promise<import('./factoryRoleAssets').FactoryRoleAssets>;
     roleAssetGet(input:{kind:'skill';id:string;revision?:number}):Promise<import('./factoryRoleAssets').FactorySkillSnapshot>;
@@ -410,6 +423,7 @@ export interface YuDuBidBridge {
     rolesRemove(payload:{id:string;expectedRevision:number}):Promise<void>;
     sopGet(id: string): Promise<import('./factoryRequirements').FactorySopTemplate>;
     sopCopy(payload: { id: string }): Promise<string>;
+    sopDelete(payload: { id: string }): Promise<void>;
     sopSave(payload: { id: string; expectedRevision: number; draft: import('./factoryRequirements').FactorySopDraft }): Promise<import('./factoryRequirements').FactorySopTemplate>;
     sopPublish(payload: { id: string; expectedRevision: number }): Promise<import('./factoryRequirements').FactorySopTemplate>;
     repositoryConfigure(payload: { targetId?: string; id: string; provider: import('./factoryRequirements').FactoryScmProvider; webUrl?: string; repository?: string; token?: string }): Promise<import('./factoryRequirements').FactoryRepositoryDelivery>;
@@ -431,6 +445,7 @@ export interface YuDuBidBridge {
     repositoryPrepare(payload: { targetId?: string; id: string; projectId: string }): Promise<void>;
     repositoryPublish(payload: { targetId?: string; id: string; previewId: string; createPullRequest?: boolean }): Promise<void>;
     repositoryStop(payload: { targetId?: string; id: string }): Promise<void>;
+    requirementAcceptance(input:import('./factoryRequirements').FactoryAcceptanceInput):Promise<import('./factoryRequirements').FactoryAcceptanceResult>;
     requirementList(): Promise<import('./factoryRequirements').FactoryRequirementSummary[]>;
     developmentPreviewStart(input:{id:string;previewId:string}): Promise<unknown>;
     developmentPreviewStop(input:{id:string;previewId:string}): Promise<unknown>;
@@ -445,7 +460,7 @@ export interface YuDuBidBridge {
     requirementWorkflows(): Promise<import('./factoryRequirements').FactoryRequirementWorkflow[]>;
     requirementCreate(payload: import('./factoryRequirements').FactoryRequirementInput): Promise<string>;
     requirementDevelopmentUpdate(payload: import('./factoryRequirements').FactoryDevelopmentUpdate): Promise<import('./factoryRequirements').FactoryRequirement>;
-    requirementStart(payload: { id: string; target?: string; questionId?:string; answers?:{id:string;value:string}[] }): Promise<void>;
+    requirementStart(payload: { id: string; tokenBudget?:number; target?: string; questionId?:string; answers?:{id:string;value:string}[] }): Promise<void>;
     requirementStop(payload: { id: string }): Promise<void>;
     requirementReview(payload: { id: string; decision: 'approve' | 'return'; note?: string; expectedReviewId?:string }): Promise<void>;
     codingModelList(payload: { scope?: string; provider: 'custom' | 'ollama'; baseUrl: string; apiKey?: string; clearApiKey?: boolean }): Promise<ModelListResult>;
@@ -537,6 +552,7 @@ export interface YuDuBidBridge {
   appName: string;
   platform: string;
   getVersion: () => Promise<string>;
+  previewMermaid: (code: string, dark: boolean) => Promise<string>;
   setAppIcon: (name: AppIconName) => Promise<boolean>;
   setWindowTheme: (source: 'dark' | 'light' | 'system') => Promise<boolean>;
   getLatestVersion: (source?: UpdateSource) => Promise<LatestReleaseInfo>;
@@ -625,29 +641,32 @@ export interface YuDuBidBridge {
     switchProject: (projectId: string) => Promise<GrantApplicationState>;
     renameProject: (payload: { projectId?: string; projectName?: string; name?: string }) => Promise<{ projects: GrantApplicationProjectList; state: GrantApplicationState }>;
     deleteProject: (projectId: string) => Promise<{ success: boolean; projects: GrantApplicationProjectList; state: GrantApplicationState }>;
-    saveWorkspace: (payload: { panel: GrantApplicationPanel; profile: GrantApplicationProfile; input: { taskText: string; materialText: string }; output?: string }) => Promise<GrantApplicationState>;
-    saveOutput: (payload: { panel: GrantApplicationPanel; output: string }) => Promise<GrantApplicationState>;
-    importMaterial: (payload: { panel: GrantApplicationPanel }) => Promise<{ success: boolean; message?: string; fileName?: string; parserProvider?: string; state: GrantApplicationState }>;
+    saveWorkspace: (payload: { projectId?: string; extractMissingChapters?: boolean; panel: GrantApplicationPanel; profile: GrantApplicationProfile; input: { taskText: string; materialText: string }; output?: string }) => Promise<GrantApplicationState>;
+    saveOutput: (payload: { projectId?: string; panel: GrantApplicationPanel; output: string }) => Promise<GrantApplicationState>;
+    importMaterial: (payload: { projectId?: string; panel: GrantApplicationPanel }) => Promise<{ success: boolean; message?: string; fileName?: string; parserProvider?: string; state: GrantApplicationState }>;
     exportWorkspaceJson: () => Promise<{ success: boolean; canceled?: boolean; message?: string; filePath?: string; state: GrantApplicationState }>;
     exportFormFields: () => Promise<{ success: boolean; canceled?: boolean; message?: string; filePath?: string; state: GrantApplicationState }>;
     getFormFields: () => Promise<{ success: boolean; mapping: GrantFormFieldMapping; state: GrantApplicationState }>;
     importProposalTemplate: () => Promise<{ success: boolean; message?: string; fileName?: string; parserProvider?: string; mapping?: GrantProposalTemplateMapping; state: GrantApplicationState }>;
     exportFilledProposalTemplate: () => Promise<{ success: boolean; canceled?: boolean; message?: string; filePath?: string; report?: GrantTemplateFillReport; state: GrantApplicationState }>;
-    generate: (payload: { panel: GrantApplicationPanel; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
-    generateProposalModule: (payload: { moduleKey: GrantProposalModuleKey; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
-    saveProposalModule: (payload: { moduleKey: GrantProposalModuleKey; content: string }) => Promise<GrantApplicationState>;
-    saveProposalVisualSettings: (payload: { settings: GrantProposalVisualSettings }) => Promise<GrantApplicationState>;
-    polishProposalModule: (payload: { moduleKey: GrantProposalModuleKey; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
+    generate: (payload: { projectId?: string; panel: GrantApplicationPanel; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
+    generateProposalModule: (payload: { projectId?: string; moduleKey: GrantProposalModuleKey; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
+    saveProposalModule: (payload: { projectId?: string; moduleKey: GrantProposalModuleKey; content: string }) => Promise<GrantApplicationState>;
+    saveProposalVisualSettings: (payload: { projectId?: string; settings: GrantProposalVisualSettings }) => Promise<GrantApplicationState>;
+    polishProposalModule: (payload: { projectId?: string; moduleKey: GrantProposalModuleKey; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
     combineProposalModules: () => Promise<GrantApplicationState>;
-    generateProposalModuleQualityCheck: (payload: { moduleKey: GrantProposalModuleKey; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
-    generateProposalFinalReview: (payload: { profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
-    generateQualityReview: (payload: { profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
+    generateProposalModuleQualityCheck: (payload: { projectId?: string; moduleKey: GrantProposalModuleKey; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
+    generateProposalFinalReview: (payload: { projectId?: string; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
+    generateQualityReview: (payload: { projectId?: string; profile: GrantApplicationProfile; input: { taskText: string; materialText: string } }) => Promise<GrantApplicationState>;
     clear: () => Promise<{ success: boolean; state: GrantApplicationState }>;
     onEvent: (callback: (event: GrantApplicationState) => void) => () => void;
   };
   projectManagement: {
-    loadState: () => Promise<ProjectManagementState>;
+    loadState: (projectId?: string) => Promise<ProjectManagementState>;
     listProjects: () => Promise<ProjectManagementProjectList>;
+    saveDraft: (payload: { projectId: string; changes: ProjectDraft }) => Promise<Pick<ProjectManagementState, 'projectId' | 'updated_at' | 'profile'>>;
+    generateStage: (payload: { projectId: string; moduleId: ProjectModuleId }) => Promise<ProjectManagementState>;
+    readStageResult: (payload: { projectId: string; moduleId: ProjectModuleId }) => Promise<string>;
     readDictionaries: () => Promise<ProjectManagementDictionaries>;
     saveDictionary: (payload: { kind: keyof ProjectManagementDictionaries; items: string[] }) => Promise<ProjectManagementDictionaries>;
     createProject: (payload?: { projectName?: string; profile?: Partial<ProjectManagementProfile> }) => Promise<{ state: ProjectManagementState; projects: ProjectManagementProjectList }>;
@@ -685,15 +704,15 @@ export interface YuDuBidBridge {
     saveComplianceInput: (payload: ProjectManagementComplianceInput) => Promise<ProjectManagementState>;
     generateCompliance: (payload: { profile: ProjectManagementProfile; complianceInput: ProjectManagementComplianceInput; planningResult?: string; discoveryResult?: string; executionResult?: string; riskResult?: string; stakeholderResult?: string; deliveryResult?: string; reportingResult?: string; commercialResult?: string; retrospectiveResult?: string }) => Promise<ProjectManagementState>;
     saveComplianceResult: (payload: { complianceResult: string }) => Promise<ProjectManagementState>;
-    clear: () => Promise<{ success: boolean; state: ProjectManagementState }>;
-    onEvent: (callback: (event: ProjectManagementState) => void) => () => void;
+    clear: (projectId?: string) => Promise<{ success: boolean; state: ProjectManagementState }>;
+    onEvent: (callback: (event: ProjectManagementState) => void, knownUpdate?: string) => () => void;
   };
   presalesWorkbench: {
     loadState: (projectId?: string) => Promise<PresalesProjectState>;
     listProjects: () => Promise<PresalesProjectList>;
     createProject: (payload?: { projectName?: string; profile?: Partial<PresalesProjectProfile> }) => Promise<{ state: PresalesProjectState; projects: PresalesProjectList }>;
     switchProject: (projectId: string) => Promise<PresalesProjectState>;
-    deleteProject: (projectId: string) => Promise<{ success: boolean; state: PresalesProjectState; projects: PresalesProjectList }>;
+    deleteProject: (projectId: string) => Promise<{ success: boolean; state: PresalesProjectState | null; projects: PresalesProjectList }>;
     saveProfile: (profile: PresalesProjectProfile) => Promise<PresalesProjectState>;
     saveAnalysisInput: (input: PresalesAnalysisInput) => Promise<PresalesProjectState>;
     saveAnalysisResult: (payload: { markdown: string }) => Promise<PresalesProjectState>;
@@ -737,8 +756,8 @@ export interface YuDuBidBridge {
     updateDecisionWorkflow: (payload: { opportunityId: string; workflowStage: OpportunityWorkflowStage; decisionOutcome: OpportunityDecisionOutcome; decisionReason?: string; decisionDueAt?: string; nextAction?: string; nextActionDueAt?: string }) => Promise<BidOpportunity>;
     saveMonitor: (payload: OpportunityMonitorDraft) => Promise<{ monitor: OpportunityMonitor; monitors: OpportunityMonitor[] }>;
     deleteMonitor: (monitorId: string) => Promise<{ success: boolean; monitors: OpportunityMonitor[] }>;
-    createPresalesProject: (opportunityId: string) => Promise<{ opportunity: BidOpportunity; projectId: string; existing?: boolean }>;
-    sendTenderToTechnicalPlan: (opportunityId: string) => Promise<{ success: boolean; message: string; projectId: string; opportunity: BidOpportunity }>;
+    createPresalesProject: (opportunityId: string, name?: string) => Promise<{ opportunity: BidOpportunity; projectId: string; existing?: boolean }>;
+    sendTenderToTechnicalPlan: (opportunityId: string, name?: string) => Promise<{ success: boolean; message: string; projectId: string; opportunity: BidOpportunity }>;
     sendTenderToRejectionCheck: (opportunityId: string) => Promise<{ success: boolean; message: string; opportunity: BidOpportunity }>;
     getEnterpriseProfile: () => Promise<OpportunityEnterpriseProfile>;
     saveEnterpriseProfile: (payload: OpportunityEnterpriseProfile) => Promise<OpportunityEnterpriseProfile>;
@@ -763,8 +782,11 @@ export interface YuDuBidBridge {
     saveHistory: (payload: { history: ThesisTutorHistoryItem[] }) => Promise<ThesisTutorState>;
     saveProfileLock: (payload: { locked: boolean }) => Promise<ThesisTutorState>;
     generate: (payload: ThesisTutorGeneratePayload) => Promise<ThesisTutorState>;
+    saveEdits: (edits: ThesisTutorEdit[]) => Promise<{ updated_at: string }>;
     saveDraft: (payload: {
       panel?: ThesisTutorGeneratePayload['panel'];
+      importedSourceFileName?: string;
+      snapshot?: boolean;
       draft?: string;
       sourceText?: string;
       userInput?: string;
@@ -777,12 +799,12 @@ export interface YuDuBidBridge {
       checkItems?: ThesisTutorGeneratePayload['checkItems'];
       activeCheckId?: string;
     }) => Promise<ThesisTutorState>;
-    importSource: () => Promise<ThesisTutorImportSourceResult>;
+    importSource: (preview?: boolean) => Promise<ThesisTutorImportSourceResult>;
     exportWorkspace: () => Promise<ThesisTutorWorkspaceTransferResult>;
     exportProjectPackage: () => Promise<ThesisTutorWorkspaceTransferResult>;
     importWorkspace: () => Promise<ThesisTutorWorkspaceTransferResult>;
     clear: () => Promise<{ success: boolean; state: ThesisTutorState }>;
-    onEvent: (callback: (event: ThesisTutorState) => void) => () => void;
+    onEvent: (callback: (event: ThesisTutorState) => void, replay?: boolean) => () => void;
   };
   knowledgeBase: {
     getMigrationStatus: () => Promise<KnowledgeBaseMigrationStatus>;
@@ -889,7 +911,8 @@ export interface YuDuBidBridge {
     saveOutlineConfig: (payload: FeasibilityProjectPayload & { outlineTemplate: FeasibilityOutlineTemplate; targetWords: number; referenceDocumentIds: string[] }) => Promise<FeasibilityReportState>;
     saveOutline: (payload: FeasibilityProjectPayload & { outlineData: OutlineData }) => Promise<FeasibilityReportState>;
     saveKeyParameters: (payload: FeasibilityProjectPayload & { markdown: string }) => Promise<FeasibilityReportState>;
-    saveChapterContent: (payload: FeasibilityProjectPayload & { nodeId: string; content: string }) => Promise<FeasibilityReportState>;
+    figureAction: (payload: FeasibilityProjectPayload & ({ action: 'check'; ids?: string[]; printArea?: { width: number; height: number } } | import('./figure').FigureRequest)) => Promise<import('./figure').FigureResponse>;
+    saveChapterContent: (payload: FeasibilityProjectPayload & { nodeId: string; content: string; expectedContent?: string }) => Promise<FeasibilityReportState>;
     saveContentGenerationOptions: (payload: FeasibilityProjectPayload & { contentGenerationOptions: FeasibilityContentGenerationOptions }) => Promise<FeasibilityReportState>;
     startAnalysis: (payload: FeasibilityProjectPayload) => Promise<FeasibilityBackgroundTaskState>;
     startOutline: (payload: FeasibilityProjectPayload & { outlineTemplate: FeasibilityOutlineTemplate; targetWords: number; referenceDocumentIds: string[] }) => Promise<FeasibilityBackgroundTaskState>;
@@ -932,7 +955,7 @@ export interface YuDuBidBridge {
     saveCodeMaterialReview: (payload: { checks: SoftwareCopyrightCodeMaterialReviewChecks; notes?: string }) => Promise<SoftwareCopyrightState>;
     generateSubmissionGuide: () => Promise<SoftwareCopyrightSubmissionReview>;
     openSubmissionGuideDirectory: () => Promise<{ success: boolean; path: string }>;
-    createCase: (payload: { name: string }) => Promise<SoftwareCopyrightCaseMutationResult>;
+    createCase: (payload: { name: string; softwareName?: string; version?: string }) => Promise<SoftwareCopyrightCaseMutationResult>;
     switchCase: (id: string) => Promise<SoftwareCopyrightCaseMutationResult>;
     duplicateCase: (payload: { id: string; name?: string }) => Promise<SoftwareCopyrightCaseMutationResult>;
     deleteCase: (id: string) => Promise<{ item: SoftwareCopyrightCase; state: SoftwareCopyrightState; cases: SoftwareCopyrightCaseList }>;
@@ -941,7 +964,9 @@ export interface YuDuBidBridge {
     selectProject: () => Promise<SoftwareCopyrightSelectResult>;
     saveFields: (fields: Partial<SoftwareCopyrightFields>) => Promise<SoftwareCopyrightState>;
     generateTechnicalFeatures: (payload: { fields: SoftwareCopyrightFields }) => Promise<{ technicalFeatures: string; state: SoftwareCopyrightState }>;
-    saveOptions: (options: Partial<SoftwareCopyrightOptions>) => Promise<SoftwareCopyrightState>;
+    saveOptions: (options: Partial<SoftwareCopyrightOptions> & {
+      fileSelection?: Pick<CodeGenerationState, 'selectedPaths' | 'sortMode'>;
+    }) => Promise<SoftwareCopyrightState>;
     saveManualAssetReview: (payload: { checks: SoftwareCopyrightManualAssetReviewChecks; notes?: string }) => Promise<SoftwareCopyrightState>;
     importManualScreenshots: () => Promise<{ success: boolean; message?: string; state: SoftwareCopyrightState }>;
     updateManualScreenshot: (payload: { id: string; caption: string; placement?: string }) => Promise<SoftwareCopyrightState>;
@@ -962,7 +987,7 @@ export interface YuDuBidBridge {
     regenerateCodeMaterial: (payload?: { fields?: Partial<SoftwareCopyrightFields>; sourceMode?: 'project' | 'code-generation'; codeExcludedPaths?: string[]; codeIncludedPaths?: string[]; codeClean?: SoftwareCopyrightOptions['codeClean'] }) => Promise<{ state: SoftwareCopyrightState; manifest: SoftwareCopyrightCodeManifest }>;
     saveDraft: (payload: { key: string; content: string }) => Promise<SoftwareCopyrightDraftSaveResult>;
     validateDraft: () => Promise<SoftwareCopyrightDraftValidationResult>;
-    startGeneration: (payload?: { fields?: Partial<SoftwareCopyrightFields>; useAiImages?: boolean; sourceMode?: 'project' | 'code-generation'; codeExcludedPaths?: string[]; codeIncludedPaths?: string[]; codeClean?: SoftwareCopyrightOptions['codeClean'] }) => Promise<unknown>;
+    startGeneration: (payload?: { fields?: Partial<SoftwareCopyrightFields>; useLocalTemplate?: boolean; useAiImages?: boolean; sourceMode?: 'project' | 'code-generation'; codeExcludedPaths?: string[]; codeIncludedPaths?: string[]; codeClean?: SoftwareCopyrightOptions['codeClean'] }) => Promise<unknown>;
     confirmDraft: () => Promise<SoftwareCopyrightState>;
     exportFinal: (payload?: { exportItems?: SoftwareCopyrightOptions['exportItems'] }) => Promise<unknown>;
     clear: () => Promise<{ success: boolean; message?: string; state: SoftwareCopyrightState }>;
@@ -978,7 +1003,7 @@ export interface YuDuBidBridge {
     deleteProject: (projectId: string) => Promise<PatentWorkspaceProjectList>;
     loadState: () => Promise<PatentGenerationState>;
     saveCaseInfo: (payload: Partial<PatentCaseInfo>) => Promise<PatentGenerationState>;
-    generateTechnicalTopic: () => Promise<PatentGenerationState>;
+    generateTechnicalTopic: (options?: { preview: boolean; caseName: string }) => Promise<PatentGenerationState>;
     selectPatentPoint: (pointId: string) => Promise<PatentGenerationState>;
     generateFactSupplements: (pointId: string) => Promise<PatentGenerationState>;
     saveFactSupplements: (payload: { pointId: string; supplements: NonNullable<PatentPoint['factSupplements']> }) => Promise<PatentGenerationState>;
@@ -988,6 +1013,8 @@ export interface YuDuBidBridge {
     stopMining: () => Promise<PatentGenerationState>;
     generateDisclosureDraft: () => Promise<PatentGenerationState>;
     readDisclosureDraft: (draftId?: string) => Promise<PatentDisclosureDraftFile>;
+    activateDisclosureDraft: (draftId: string) => Promise<PatentGenerationState>;
+    saveWorkingNotes: (payload: Pick<PatentGenerationState, 'caseId' | 'priorArtSourceText' | 'revisionInstruction' | 'revisionKind'>) => Promise<PatentGenerationState>;
     saveDisclosureDraft: (payload: { id: string; content: string }) => Promise<PatentGenerationState>;
     generatePriorArtAnalysis: (payload: { sourceText: string }) => Promise<PatentGenerationState>;
     savePriorArtMarkdown: (markdown: string) => Promise<PatentGenerationState>;
@@ -1067,14 +1094,14 @@ export interface YuDuBidBridge {
       rows?: Array<{title:string; label:string; source:string; notes:string[]; evidence:Array<{id:string; title:string; quote:string}>}>;
     }>;
     resetBusinessSession: (key: string) => Promise<unknown>;
-    loadBusinessSession: (key: string) => Promise<{ quotes?:import('../utils/bidQuote.mjs').QuoteDraft[]; template: Awaited<ReturnType<YuDuBidBridge['export']['selectBusinessTemplate']>>; formSource: Awaited<ReturnType<YuDuBidBridge['export']['inspectTenderForms']>>; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null } | null>;
-    saveBusinessSession: (key: string, payload: { quotes?:import('../utils/bidQuote.mjs').QuoteDraft[]; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null; formSourceActive: boolean }) => Promise<boolean>;
+    loadBusinessSession: (key: string) => Promise<{ tableRows?: BusinessTableBatch[]; quotes?:import('../utils/bidQuote.mjs').QuoteDraft[]; template: Awaited<ReturnType<YuDuBidBridge['export']['selectBusinessTemplate']>>; formSource: Awaited<ReturnType<YuDuBidBridge['export']['inspectTenderForms']>>; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null } | null>;
+    saveBusinessSession: (key: string, payload: { tableRows?: BusinessTableBatch[]; quotes?:import('../utils/bidQuote.mjs').QuoteDraft[]; values: Record<string, string>; companyId: string; attachmentIds: Omit<BusinessCredentialSelection, 'companyId'>; selectedForms: string[]; preserveNumbers?: boolean; formDraft: string | null; formSourceActive: boolean }) => Promise<boolean>;
     inspectTenderForms: (projectKey?: string) => Promise<{ name: string; sourceKind?: 'original-word' | 'reconstructed'; candidates: Array<{ id: string; title: string; tableCount: number; preview: string }> } | null>;
     readTenderFormDraft: (ids: string[]) => Promise<string>;
-    useTenderForms: (ids: string[], editedMarkdown?: string, preserveNumbers?: boolean) => Promise<{ name: string; fields: string[]; fixed?: Record<string,string>; locations?: import('../utils/bidQuote.mjs').FieldLocations; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
-    selectBusinessTemplate: () => Promise<{ name: string; fields: string[]; fixed?: Record<string,string>; locations?: import('../utils/bidQuote.mjs').FieldLocations; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
-    fillBusinessTemplate: (values: Record<string, string>, attachments?: BusinessCredentialSelection, prepareKey?: string) => Promise<string | null>;
-    previewWord: (payload: { project_name?: string; documentProfile?: 'feasibility-report'; outline: OutlineItem[] }) => Promise<string>;
+    useTenderForms: (ids: string[], editedMarkdown?: string, preserveNumbers?: boolean) => Promise<{ name: string; fields: string[]; tables?: BusinessTable[]; fixed?: Record<string,string>; locations?: import('../utils/bidQuote.mjs').FieldLocations; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
+    selectBusinessTemplate: () => Promise<{ name: string; fields: string[]; tables?: BusinessTable[]; fixed?: Record<string,string>; locations?: import('../utils/bidQuote.mjs').FieldLocations; profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>; attachmentSlots: BusinessAttachmentSlots } | null>;
+    fillBusinessTemplate: (values: Record<string, string>, attachments?: BusinessCredentialSelection, prepareKey?: string, tableRows?: BusinessTableBatch[]) => Promise<string | null>;
+    previewWord: (payload: { project_name?: string; projectId?: string; documentProfile?: 'feasibility-report'; outline: OutlineItem[] }) => Promise<string>;
     exportWord: (payload: unknown) => Promise<WordExportResult>;
     showExportFile: (filePath: string) => Promise<{ success: boolean; path: string }>;
     reviewBidDocument: import('./contracts/bidOutput').ReviewBidDocument;

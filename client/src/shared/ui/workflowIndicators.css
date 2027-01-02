@@ -1,0 +1,97 @@
+/* 业务流程中的小字号信息。前景既用于标签内，也用于页面、表格和选中行上的数字。 */
+:root {
+  --yb-indicator-neutral: #33425c;
+  --yb-indicator-neutral-bg: #e9edf5;
+  --yb-indicator-accent: #104cad;
+  --yb-indicator-accent-bg: #e3efff;
+  --yb-indicator-success: #006047;
+  --yb-indicator-success-bg: #daf5e9;
+  --yb-indicator-warning: #853e03;
+  --yb-indicator-warning-bg: #ffedd0;
+  --yb-indicator-danger: #aa1738;
+  --yb-indicator-danger-bg: #ffe5ec;
+  --yb-indicator-active-bg: #1656b5;
+  --yb-indicator-active-text: #fff;
+  --yb-indicator-track: #dbe1ee;
+}
+:root[data-ui-theme="aurora"],
+:root[data-ui-appearance="modern"] {
+  --yb-indicator-accent: #4725b3;
+  --yb-indicator-accent-bg: #eee9ff;
+  --yb-indicator-active-bg: #5941bc;
+}
+:root[data-ui-theme="dark"] {
+  --yb-indicator-neutral: #e0e8f9;
+  --yb-indicator-neutral-bg: #354159;
+  --yb-indicator-accent: #acd9ff;
+  --yb-indicator-accent-bg: #1c3d60;
+  --yb-indicator-success: #82efc1;
+  --yb-indicator-success-bg: #153e37;
+  --yb-indicator-warning: #ffcf83;
+  --yb-indicator-warning-bg: #49351d;
+  --yb-indicator-danger: #ffb0bb;
+  --yb-indicator-danger-bg: #502332;
+  --yb-indicator-active-bg: #93caff;
+  --yb-indicator-active-text: #131933;
+  --yb-indicator-track: #3c4760;
+}
+:root[data-ui-appearance="modern"][data-ui-theme="dark"] {
+  --yb-indicator-accent: #d4caff;
+  --yb-indicator-accent-bg: #3a315f;
+  --yb-indicator-active-bg: #bcadff;
+}
+
+:root :is(.yb-indicator, .yb-figure, .yb-step-number) {
+  --indicator-ink: var(--yb-indicator-neutral);
+  --indicator-surface: var(--yb-indicator-neutral-bg);
+  color: var(--indicator-ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+:is(.yb-indicator, .yb-figure)[data-tone="accent"] {
+  --indicator-ink: var(--yb-indicator-accent);
+  --indicator-surface: var(--yb-indicator-accent-bg);
+}
+:is(.yb-indicator, .yb-figure)[data-tone="success"],
+.yb-step-number[data-state="done"] {
+  --indicator-ink: var(--yb-indicator-success);
+  --indicator-surface: var(--yb-indicator-success-bg);
+}
+:is(.yb-indicator, .yb-figure)[data-tone="warning"] {
+  --indicator-ink: var(--yb-indicator-warning);
+  --indicator-surface: var(--yb-indicator-warning-bg);
+}
+:is(.yb-indicator, .yb-figure)[data-tone="danger"] {
+  --indicator-ink: var(--yb-indicator-danger);
+  --indicator-surface: var(--yb-indicator-danger-bg);
+}
+:root :is(.yb-indicator, .yb-step-number) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 5px;
+  background: var(--indicator-surface);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+:root .yb-step-number {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 13px;
+}
+.yb-indicator[data-tone="selected"],
+.yb-step-number[data-state="current"] {
+  --indicator-ink: var(--yb-indicator-active-text);
+  --indicator-surface: var(--yb-indicator-active-bg);
+  border-color: transparent;
+}
+:root .yb-step-number svg { width: 15px; height: 15px; }

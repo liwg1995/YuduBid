@@ -77,8 +77,23 @@ async function verify({ send, evaluate, until, origin, delay, root }) {
     })()`),
       mode + ' 清单不能正常滚动',
     );
-    await click('显示更多');
-    assert.equal(await evaluate('document.querySelectorAll(".bid-storage-item").length'), count);
+    const pageButton = (name) => evaluate(`document.querySelector('.bid-storage-dialog nav button[aria-label="${name}"]').click()`);
+    const rows = () => evaluate('Array.from(document.querySelectorAll(".bid-storage-item"), row => row.innerText)');
+    const paged = await rows();
+    assert.equal(paged.length, 8);
+    while (paged.length < count) {
+      await pageButton('下一页');
+      await until('document.querySelector(".bid-storage-list").scrollTop === 0');
+      await delay(80);
+      const items = await rows();
+      assert.equal(items.length, Math.min(8, count - paged.length));
+      paged.push(...items);
+    }
+    assert.equal(new Set(paged).size, count);
+    assert(await evaluate(`document.querySelector('.bid-storage-dialog nav button[aria-label="下一页"]').disabled`));
+    await click('移入回收站');
+    await until('document.querySelector(".app-action-dialog-card")?.innerText.includes("1 项位于其他页")');
+    await click('取消');
     const search = async (term) =>
       evaluate(`(() => {
       const input=document.querySelector('.bid-storage-filter input');

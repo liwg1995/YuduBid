@@ -12,10 +12,11 @@ import type {
   ProjectManagementRetrospectiveInput,
   ProjectManagementRiskInput,
   ProjectManagementStakeholderInput,
+  ProjectModuleId,
 } from '../types';
 
 export interface ProjectManagementModule {
-  id: string;
+  id: ProjectModuleId;
   label: string;
   title: string;
   description: string;
@@ -31,7 +32,7 @@ export type ProjectManagementExportProgress = WordExportProgressEvent & { module
 
 export const projectManagementOpenWorkbenchKey = 'project-management-open-workbench';
 
-export const moduleDocumentTitles: Record<string, string> = {
+export const moduleDocumentTitles: Record<ProjectModuleId, string> = {
   planning: '项目启动与规划方案',
   discovery: '需求分析与 PRD 框架',
   execution: '排期与推进计划',
@@ -69,103 +70,6 @@ export const defaultProfile: ProjectManagementProfile = {
   paymentTerms: '',
   teamRoles: '',
   keyConstraints: '',
-};
-
-export const defaultPlanningInput: ProjectManagementPlanningInput = {
-  background: '',
-  objectives: '',
-  scope: '',
-  knownRisks: '',
-  extraRequirements: '',
-};
-
-export const defaultDiscoveryInput: ProjectManagementDiscoveryInput = {
-  interviewNotes: '',
-  userRoles: '',
-  businessProcesses: '',
-  featureRequests: '',
-  acceptanceNotes: '',
-  extraRequirements: '',
-};
-
-export const defaultExecutionInput: ProjectManagementExecutionInput = {
-  workstreams: '',
-  milestones: '',
-  resources: '',
-  dependencies: '',
-  blockers: '',
-  cadence: '',
-  extraRequirements: '',
-};
-
-export const defaultRiskInput: ProjectManagementRiskInput = {
-  riskSignals: '',
-  currentIssues: '',
-  stakeholderPressure: '',
-  scheduleBudgetImpact: '',
-  mitigationActions: '',
-  escalationNeeds: '',
-  extraRequirements: '',
-};
-
-export const defaultStakeholderInput: ProjectManagementStakeholderInput = {
-  stakeholders: '',
-  conflicts: '',
-  changeRequests: '',
-  meetingNotes: '',
-  communicationHistory: '',
-  decisionsNeeded: '',
-  extraRequirements: '',
-};
-
-export const defaultDeliveryInput: ProjectManagementDeliveryInput = {
-  testStatus: '',
-  uatScope: '',
-  releaseChecklist: '',
-  acceptanceCriteria: '',
-  trainingHandover: '',
-  rollbackPlan: '',
-  extraRequirements: '',
-};
-
-export const defaultReportingInput: ProjectManagementReportingInput = {
-  reportPeriod: '',
-  audience: '',
-  completedWork: '',
-  progressMetrics: '',
-  risksIssues: '',
-  nextPlan: '',
-  extraRequirements: '',
-};
-
-export const defaultCommercialInput: ProjectManagementCommercialInput = {
-  contractTerms: '',
-  paymentMilestones: '',
-  acceptanceTriggers: '',
-  invoiceCollectionStatus: '',
-  blockers: '',
-  renewalUpsellOpportunities: '',
-  extraRequirements: '',
-};
-
-export const defaultRetrospectiveInput: ProjectManagementRetrospectiveInput = {
-  projectOutcome: '',
-  goalsReview: '',
-  keyEvents: '',
-  problemsLessons: '',
-  teamClientFeedback: '',
-  reusableAssets: '',
-  extraRequirements: '',
-};
-
-export const defaultComplianceInput: ProjectManagementComplianceInput = {
-  systemScope: '',
-  dataTypes: '',
-  integrations: '',
-  deploymentEnvironment: '',
-  complianceStatus: '',
-  securityRisks: '',
-  extraRequirements: '',
 };
 
 export const modules: ProjectManagementModule[] = [
@@ -207,7 +111,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'risk',
-    label: '风险问题',
+    label: '风险与问题',
     title: '提前识别风险，并在危机出现时给出止损路径',
     description: '适合延期、预算压缩、成员离职、需求蔓延、客户升级投诉等高风险场景。',
     source: '风险矩阵、危机应对、实战判断力和异常处理流程。',
@@ -219,7 +123,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'stakeholder',
-    label: '沟通变更',
+    label: '沟通与变更',
     title: '管理干系人预期，减少反复和隐性冲突',
     description: '适合客户、老板、商务、研发、测试、运维多方目标不一致，或需求变更频繁时使用。',
     source: '干系人心理学、向上管理、变更控制、会议纪要和沟通框架。',
@@ -231,7 +135,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'delivery',
-    label: '交付上线',
+    label: '交付与上线',
     title: '围绕测试、验收、上线和交接完成最后一公里',
     description: '适合测试验证、UAT、上线准备、培训交接、验收报告和上线后稳定性跟踪。',
     source: '上线检查清单、里程碑报告、验收交付和运维交接模板。',
@@ -243,7 +147,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'reporting',
-    label: '汇报周月报',
+    label: '周报与月报',
     title: '面向不同对象输出项目状态、风险和下一步',
     description: '适合生成项目周报、月报、里程碑汇报、管理层简报和客户进度报告。',
     source: 'SCQA 汇报结构、多视角周报/月报和里程碑报告模板。',
@@ -255,7 +159,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'commercial',
-    label: '商务回款',
+    label: '商务与回款',
     title: '把交付目标、合同条款和回款节点联动起来',
     description: '适合乙方 IT 服务项目管理，跟踪报价、合同、付款条件、验收触发和续约机会。',
     source: '报价、合同、回款追踪、续约策略和中国 IT 服务场景模板。',
@@ -267,7 +171,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'retrospective',
-    label: '复盘沉淀',
+    label: '项目复盘',
     title: '把项目经验沉淀为可复用的案例、SOP 和知识库',
     description: '适合阶段结束、项目结项、危机处理后，把得失、流程改进和经验教训整理成组织资产。',
     source: '4L 复盘、项目总结模板、案例库、SOP 和文档版本管理流程。',
@@ -279,7 +183,7 @@ export const modules: ProjectManagementModule[] = [
   },
   {
     id: 'compliance',
-    label: '合规本土化',
+    label: '合规与本土化',
     title: '覆盖中国 IT 项目的备案、安全和生态集成约束',
     description: '适合小程序、企业微信、支付宝、数据安全、ICP备案、公安备案和等保相关项目。',
     source: '中国数据源、安全合规、企业微信集成和实战案例模块。',
@@ -403,11 +307,59 @@ export const complianceInputFields: Array<{ key: keyof ProjectManagementComplian
   { key: 'extraRequirements', label: '额外要求', placeholder: '例如：输出上线准入清单、整改清单、客户确认事项、非法律意见说明。' },
 ];
 
-export function formatProjectManagementTime(value?: string) {
-  if (!value) return '待记录';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('zh-CN', { hour12: false });
+interface StageDetails {
+  question: string;
+  example: string;
+  generate: string;
+  mainField: string;
+  fields: ReadonlyArray<{ key: string; label: string; placeholder: string }>;
+}
+
+export const stages: Record<ProjectModuleId, StageDetails> = {
+  planning: {
+    question: '这个项目要解决什么问题？', example: '例如，园区有三套登记系统，希望两个月内统一访客预约和入园流程。',
+    generate: '生成启动规划', mainField: 'background', fields: planningInputFields,
+  },
+  discovery: {
+    question: '客户提出了哪些需求？', example: '可以直接粘贴访谈记录、会议纪要，或写下客户最想解决的问题。',
+    generate: '生成需求文档', mainField: 'interviewNotes', fields: discoveryInputFields,
+  },
+  execution: {
+    question: '接下来要做哪些工作？', example: '例如，下周确认原型，月底前完成接口联调，测试人员只有一位。',
+    generate: '生成推进计划', mainField: 'workstreams', fields: executionInputFields,
+  },
+  risk: {
+    question: '什么情况可能影响交付？', example: '例如，接口文档晚了一周，客户仍要求按原定日期上线。',
+    generate: '生成应对方案', mainField: 'riskSignals', fields: riskInputFields,
+  },
+  stakeholder: {
+    question: '这次沟通需要确认什么？', example: '可以粘贴会议记录，写明谁提出了变更、各方的分歧和待确认事项。',
+    generate: '生成沟通方案', mainField: 'meetingNotes', fields: stakeholderInputFields,
+  },
+  delivery: {
+    question: '上线前还要完成哪些事？', example: '例如，测试已经完成，还需要客户签字、操作培训和数据备份。',
+    generate: '生成交付方案', mainField: 'releaseChecklist', fields: deliveryInputFields,
+  },
+  reporting: {
+    question: '这段时间项目进展如何？', example: '例如，本周完成了两次联调，下周试运行，客户还没确认验收时间。',
+    generate: '生成汇报材料', mainField: 'completedWork', fields: reportingInputFields,
+  },
+  commercial: {
+    question: '合同约定了哪些付款条件？', example: '可以粘贴合同中的付款约定，或写明已付款项和下次回款条件。',
+    generate: '生成回款计划', mainField: 'contractTerms', fields: commercialInputFields,
+  },
+  retrospective: {
+    question: '项目最终做得怎么样？', example: '例如，按期完成了试点，验收晚了两周，希望复盘联调和确认流程。',
+    generate: '生成复盘报告', mainField: 'projectOutcome', fields: retrospectiveInputFields,
+  },
+  compliance: {
+    question: '需要检查什么系统？', example: '例如，面向企业员工的小程序，涉及手机号、定位和第三方支付。',
+    generate: '生成合规清单', mainField: 'systemScope', fields: complianceInputFields,
+  },
+};
+
+export function isModuleId(value: string | undefined): value is ProjectModuleId {
+  return modules.some(module => module.id === value);
 }
 
 export function projectSearchText(project: ProjectManagementProjectRecord) {
@@ -418,6 +370,6 @@ export function projectSearchText(project: ProjectManagementProjectRecord) {
     project.projectType,
     project.projectGroup,
     project.currentStage,
-    project.updated_at,
+    project.updated_at.slice(0, 10),
   ].join(' ').toLowerCase();
 }

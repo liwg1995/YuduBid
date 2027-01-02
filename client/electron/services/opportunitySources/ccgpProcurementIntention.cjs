@@ -4,7 +4,7 @@ const { assertRemoteHttpUrl, fetchRemoteWithTimeout, readResponseText } = requir
 
 const adapterType = 'ccgp-procurement-intention';
 const allowedHost = 'cgyx.ccgp.gov.cn';
-const userAgent = 'Mozilla/5.0 (compatible; OpenBidKit/0.8; user-initiated local opportunity monitor)';
+const userAgent = 'Mozilla/5.0 (compatible; YuduBid/0.8; user-initiated local opportunity monitor)';
 
 function clean(value) {
   return String(value || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();

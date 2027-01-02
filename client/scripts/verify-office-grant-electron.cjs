@@ -102,7 +102,10 @@ if (!process.versions.electron) {
     assert.match(restoredA.outputs.proposal, /甲课题具体研究目标/);
     assert.equal(restoredA.outputs.diagnosis, '甲课题前序诊断成果');
     assert.doesNotMatch(restoredA.outputs.proposal, /乙课题独有正文/);
-    assert.match(research.switchProject(expected.projectB.id).outputs.proposal, /乙课题独有正文/);
+    const restoredB = research.switchProject(expected.projectB.id);
+    assert.equal(restoredB.proposalModules.background, '乙课题独有正文');
+    assert.match(restoredB.outputs.proposal, /附件未提供，已完成初步访谈/, '重启后保留独立手改整稿');
+    assert.match(research.combineProposalModules().outputs.proposal, /乙课题独有正文/);
     research.switchProject(expected.projectA.id);
 
     const exporter = createExportService({ configStore });

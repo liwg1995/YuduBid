@@ -3,6 +3,7 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const cheerio = require('cheerio');
 const { inspectOriginalDocx } = require('./planExpansion.cjs');
+const { formatHeadingNumber } = require('./wordHeadingNumber.cjs');
 let cached;
 
 // Numbering properties inherit independently: a child style may only override ilvl.
@@ -91,12 +92,6 @@ function createHeadingNumbering(source) {
 function headingLabels(source) {
   const { numbering, definition: levelDefinition, start, resolve } = createHeadingNumbering(source);
   const counters = new Map();
-  const chinese = value => {
-    if (value < 10) return '零一二三四五六七八九'[value];
-    if (value < 100) return `${value < 20 ? '' : chinese(Math.floor(value / 10))}十${value % 10 ? chinese(value % 10) : ''}`;
-    return String(value);
-  };
-  const format = (value, type) => type?.startsWith('chineseCounting') ? chinese(value) : type === 'upperLetter' || type === 'lowerLetter' ? String.fromCharCode((type === 'upperLetter' ? 65 : 97) + (value - 1) % 26) : type === 'decimalZero' ? String(value).padStart(2, '0') : String(value);
   return source.sections.map(section => {
     const resolved = resolve(section);
     const numId = resolved?.numId, ilvl = resolved?.ilvl ?? 0;
@@ -109,9 +104,12 @@ function headingLabels(source) {
       values[ilvl] = values[ilvl] === undefined ? start(numId, ilvl) : values[ilvl] + 1;
       values.length = ilvl + 1;
       counters.set(numId, values);
+      const legal = numbering(current).children('w\\:isLgl');
+      const decimalPath = legal.length > 0 && !/^(0|false|off)$/i.test(legal.attr('w:val'));
       const label = pattern.replace(/%([1-9])/g, (_, digit) => {
         const level = Number(digit) - 1, entry = definition(level);
-        return format(values[level] || start(numId, level), entry && numbering(entry).children('w\\:numFmt').attr('w:val'));
+        const format = decimalPath ? 'decimal' : entry && numbering(entry).children('w\\:numFmt').attr('w:val');
+        return formatHeadingNumber(values[level] || start(numId, level), format);
       });
       title = `${label} ${title}`;
     }

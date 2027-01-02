@@ -1,4 +1,4 @@
-import type { FactoryDevelopmentAction } from './factoryRequirements';
+import type { FactoryDevelopmentAction, FactoryRepositorySummary } from './factoryRequirements';
 export interface FactoryTaskPlanItem {documentCode?:string;id:string;kind:'work'|'requirement'|'design'|'test'|'check'|'custom';title:string;status:'pending'|'in_progress'|'completed'|'blocked';reason?:string;evidence:{file?:string;hash?:string;command?:string;runId?:string}[]}
 export interface FactoryTaskPlan {revision:number;items:FactoryTaskPlanItem[]}
 export interface FactoryArtifactImpact {file:string;hash:string;status:'current'|'stale'|'unknown';changed:string[];dependencies:string[]}
@@ -32,7 +32,7 @@ export interface FactoryConversation extends FactoryConversationSummary {
   lastUsage?:{input:number|null;output:number|null;cached:number|null};
   contextSummary?: {generation?:number;content:string;throughMessageId:string;at:string;messageCount:number};
   projectContext?:FactoryProjectContext;
-  requirements?:{id:string;title:string;status:string;developmentAction?:FactoryDevelopmentAction;sourceMessageId?:string}[];
+  requirements?:{id:string;title:string;status:string;developmentAction?:FactoryDevelopmentAction;repository?:FactoryRepositorySummary;sourceMessageId?:string}[];
   messages: { permissions?:FactoryPermissionMode; id: string; role: 'user' | 'assistant'; executionIntro?:string; replyToId?:string; pending?:boolean; workflowProposal?:FactoryWorkflowProposal; workflowControl?:FactoryWorkflowControl; content: string; reasoning?:string; references?:FactoryConversationReference[]; allowDevelopment?:boolean; status?:string; error?:string; trigger?:'message'|'steer'; queuedAt?:string; at: string; runId?: string }[];
   queue?:FactoryQueuedMessage[]; queuePaused?:boolean; steerId?:string; activeMessageId?:string;
   phase?: 'discussion' | 'workspace' | 'collaboration';

@@ -1,3 +1,4 @@
+import { LayersIcon, ActivityLogIcon, ClockIcon, CheckboxIcon, StarIcon } from '@radix-ui/react-icons';
 import type { OpportunitySnapshot, OpportunityWorkflowStage } from '../types';
 
 interface OpportunityOverviewProps {
@@ -52,11 +53,11 @@ export function OpportunityOverview({ snapshot, loading, loadError, workflowLabe
     </section>}
 
     <section className="opportunity-overview-kpis" aria-label="机会盘面">
-      <button type="button" onClick={onOpenDetails}><span>全部机会</span><strong>{snapshot.counts.total}</strong><small>新发现 {snapshot.counts.new}</small></button>
-      <button type="button" onClick={onOpenDetails}><span>活跃商机</span><strong>{metrics.activeCount}</strong><small>预算池 {formatMoney(metrics.pipelineBudget)}</small></button>
-      <button type="button" className={metrics.deadlines.urgent ? 'is-warning' : ''} onClick={onOpenDetails}><span>临近截标</span><strong>{metrics.deadlines.urgent}</strong><small>逾期公告 {metrics.deadlines.overdue}</small></button>
-      <button type="button" className={metrics.tasks.overdue ? 'is-danger' : ''} onClick={onOpenDetails}><span>待办任务</span><strong>{metrics.tasks.overdue + metrics.tasks.today}</strong><small>其中逾期 {metrics.tasks.overdue}</small></button>
-      <button type="button" onClick={onOpenDetails}><span>重点跟进</span><strong>{snapshot.counts.following}</strong><small>待判断 {snapshot.counts.review}</small></button>
+      <button type="button" onClick={onOpenDetails}><span><LayersIcon aria-hidden="true" />全部机会</span><strong>{snapshot.counts.total}</strong><small>新发现 {snapshot.counts.new}</small></button>
+      <button type="button" onClick={onOpenDetails}><span><ActivityLogIcon aria-hidden="true" />活跃商机</span><strong>{metrics.activeCount}</strong><small>预算池 {formatMoney(metrics.pipelineBudget)}</small></button>
+      <button type="button" className={metrics.deadlines.urgent ? 'is-warning' : ''} onClick={onOpenDetails}><span><ClockIcon aria-hidden="true" />临近截标</span><strong>{metrics.deadlines.urgent}</strong><small>逾期公告 {metrics.deadlines.overdue}</small></button>
+      <button type="button" className={metrics.tasks.overdue ? 'is-danger' : ''} onClick={onOpenDetails}><span><CheckboxIcon aria-hidden="true" />待办任务</span><strong>{metrics.tasks.overdue + metrics.tasks.today}</strong><small>其中逾期 {metrics.tasks.overdue}</small></button>
+      <button type="button" onClick={onOpenDetails}><span><StarIcon aria-hidden="true" />重点跟进</span><strong>{snapshot.counts.following}</strong><small>待判断 {snapshot.counts.review}</small></button>
     </section>
 
     <div className="opportunity-overview-main-grid">

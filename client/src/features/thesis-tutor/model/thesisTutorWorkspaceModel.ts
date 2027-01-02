@@ -18,6 +18,8 @@ export function toMarkdownList(items: string[]) {
 }
 
 export function getNextPanel(currentPanel: ThesisTutorPanel) {
+  // 图表可在写作中随时插入，无需先绘图才能开始初稿。
+  if (currentPanel === 'data') return 'drafting';
   const currentIndex = panelOrder.indexOf(currentPanel);
   return currentIndex >= 0 && currentIndex < panelOrder.length - 1
     ? panelOrder[currentIndex + 1]

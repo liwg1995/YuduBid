@@ -51,6 +51,13 @@ async function requirementProgress(id) {
 
 const bridge = {
   factory: {
+    formalStatus: input => invoke('factory:formal-status', input),
+    formalSelect: input => invoke('factory:formal-select', input),
+    formalPrepare: input => invoke('factory:formal-prepare', input),
+    formalStart: input => invoke('factory:formal-start', input),
+    formalReview: input => invoke('factory:formal-review', input),
+    formalCancel: input => invoke('factory:formal-cancel', input),
+    formalOpen: input => invoke('factory:formal-open', input),
     onConversationUpdate: callback => {const listener=(_event,value)=>callback(value);ipcRenderer.on('factory:conversation-update',listener);return()=>ipcRenderer.removeListener('factory:conversation-update',listener);},
     conversationCliStatus: (executor, options) => invoke('factory:conversation-cli-status', { executor, ...options }),
     deliverablesList: input => invoke('factory:deliverables-list',input),
@@ -112,7 +119,12 @@ const bridge = {
     executionCliTest: id => invoke('factory:execution-cli-test',id),
     executionDefaults: () => invoke('factory:execution-defaults'),
     executionDefaultsSave: input => invoke('factory:execution-defaults-save',input),
-    mcpReviews: () => invoke('factory:mcp-reviews'),
+    mcpReviews: (pendingOnly = false) => invoke('factory:mcp-reviews', pendingOnly),
+    onMcpReviewsChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('factory:mcp-reviews-changed', listener);
+      return () => ipcRenderer.removeListener('factory:mcp-reviews-changed', listener);
+    },
     mcpReviewDecide: input => invoke('factory:mcp-review-decide',input),
     roleAssetsList: () => invoke('factory:role-assets-list'),
     roleAssetGet: input => invoke('factory:role-asset-get',input),
@@ -132,6 +144,7 @@ const bridge = {
     rolesRemove: payload => invoke('factory:roles-remove',payload),
     sopGet: (id) => invoke('factory:sop-get', id),
     sopCopy: (payload) => invoke('factory:sop-copy', payload),
+    sopDelete: (payload) => invoke('factory:sop-delete', payload),
     sopSave: (payload) => invoke('factory:sop-save', payload),
     sopPublish: (payload) => invoke('factory:sop-publish', payload),
     repositoryConfigure: (payload) => invoke('factory:repository-configure', payload),
@@ -153,6 +166,7 @@ const bridge = {
     repositoryPrepare: (payload) => invoke('factory:repository-prepare', payload),
     repositoryPublish: (payload) => invoke('factory:repository-publish', payload),
     repositoryStop: (payload) => invoke('factory:repository-stop', payload),
+    requirementAcceptance: input => invoke('factory:requirement-acceptance',input),
     requirementList: () => invoke('factory:requirement-list'),
     developmentPreviewStart: (input) => invoke('factory:development-preview-start', input),
     developmentPreviewStop: (input) => invoke('factory:development-preview-stop', input),
@@ -263,6 +277,7 @@ const bridge = {
   appName: '禹都AI解决方案助手',
   platform: process.platform,
   getVersion: () => invoke('app:get-version'),
+  previewMermaid: (code, dark) => invoke('app:preview-mermaid', code, dark),
   setAppIcon: (name) => invoke('app:set-icon', name),
   setWindowTheme: (source) => invoke('app:set-window-theme', source),
   getLatestVersion: (source) => invoke('app:get-latest-version', source),
@@ -392,8 +407,11 @@ const bridge = {
     },
   },
   projectManagement: {
-    loadState: () => invoke('project-management:load-state'),
+    loadState: (projectId) => invoke('project-management:load-state', projectId),
     listProjects: () => invoke('project-management:list-projects'),
+    saveDraft: (payload) => invoke('project-management:save-draft', payload),
+    generateStage: (payload) => invoke('project-management:generate-stage', payload),
+    readStageResult: (payload) => invoke('project-management:read-stage-result', payload),
     readDictionaries: () => invoke('project-management:read-dictionaries'),
     saveDictionary: (payload) => invoke('project-management:save-dictionary', payload),
     createProject: (payload) => invoke('project-management:create-project', payload),
@@ -431,12 +449,15 @@ const bridge = {
     saveComplianceInput: (payload) => invoke('project-management:save-compliance-input', payload),
     generateCompliance: (payload) => invoke('project-management:generate-compliance', payload),
     saveComplianceResult: (payload) => invoke('project-management:save-compliance-result', payload),
-    clear: () => invoke('project-management:clear'),
-    onEvent: (callback) => {
-      ipcRenderer.send('project-management:subscribe');
+    clear: (projectId) => invoke('project-management:clear', projectId),
+    onEvent: (callback, knownUpdate) => {
       const listener = (_event, payload) => callback(payload);
       ipcRenderer.on('project-management:event', listener);
-      return () => ipcRenderer.removeListener('project-management:event', listener);
+      ipcRenderer.send('project-management:subscribe', knownUpdate);
+      return () => {
+        ipcRenderer.removeListener('project-management:event', listener);
+        if (!ipcRenderer.listenerCount('project-management:event')) ipcRenderer.send('project-management:unsubscribe');
+      };
     },
   },
   presalesWorkbench: {
@@ -488,8 +509,8 @@ const bridge = {
     updateDecisionWorkflow: (payload) => invoke('bid-opportunity:update-decision-workflow', payload),
     saveMonitor: (payload) => invoke('bid-opportunity:save-monitor', payload),
     deleteMonitor: (monitorId) => invoke('bid-opportunity:delete-monitor', monitorId),
-    createPresalesProject: (opportunityId) => invoke('bid-opportunity:create-presales-project', opportunityId),
-    sendTenderToTechnicalPlan: (opportunityId) => invoke('bid-opportunity:send-tender-to-technical-plan', opportunityId),
+    createPresalesProject: (opportunityId, name) => invoke('bid-opportunity:create-presales-project', opportunityId, name),
+    sendTenderToTechnicalPlan: (opportunityId, name) => invoke('bid-opportunity:send-tender-to-technical-plan', opportunityId, name),
     sendTenderToRejectionCheck: (opportunityId) => invoke('bid-opportunity:send-tender-to-rejection-check', opportunityId),
     getEnterpriseProfile: () => invoke('bid-opportunity:get-enterprise-profile'),
     saveEnterpriseProfile: (payload) => invoke('bid-opportunity:save-enterprise-profile', payload),
@@ -519,17 +540,21 @@ const bridge = {
     saveHistory: (payload) => invoke('thesis-tutor:save-history', payload),
     saveProfileLock: (payload) => invoke('thesis-tutor:save-profile-lock', payload),
     generate: (payload) => invoke('thesis-tutor:generate', payload),
+    saveEdits: (edits) => invoke('thesis-tutor:save-edits', edits),
     saveDraft: (payload) => invoke('thesis-tutor:save-draft', payload),
-    importSource: () => invoke('thesis-tutor:import-source'),
+    importSource: (preview) => invoke('thesis-tutor:import-source', preview),
     exportWorkspace: () => invoke('thesis-tutor:export-workspace'),
     exportProjectPackage: () => invoke('thesis-tutor:export-project-package'),
     importWorkspace: () => invoke('thesis-tutor:import-workspace'),
     clear: () => invoke('thesis-tutor:clear'),
-    onEvent: (callback) => {
-      ipcRenderer.send('thesis-tutor:subscribe');
+    onEvent: (callback, replay = true) => {
       const listener = (_event, payload) => callback(payload);
       ipcRenderer.on('thesis-tutor:event', listener);
-      return () => ipcRenderer.removeListener('thesis-tutor:event', listener);
+      ipcRenderer.send('thesis-tutor:subscribe', replay);
+      return () => {
+        ipcRenderer.removeListener('thesis-tutor:event', listener);
+        if (!ipcRenderer.listenerCount('thesis-tutor:event')) ipcRenderer.send('thesis-tutor:unsubscribe');
+      };
     },
   },
   knowledgeBase: {
@@ -645,6 +670,7 @@ const bridge = {
     saveOutlineConfig: (payload) => invoke('feasibility-report:save-outline-config', payload),
     saveOutline: (payload) => invoke('feasibility-report:save-outline', payload),
     saveKeyParameters: (payload) => invoke('feasibility-report:save-key-parameters', payload),
+    figureAction: (payload) => invoke('feasibility-report:figure-action', payload),
     saveChapterContent: (payload) => invoke('feasibility-report:save-chapter-content', payload),
     saveContentGenerationOptions: (payload) => invoke('feasibility-report:save-content-generation-options', payload),
     startAnalysis: (payload) => invoke('feasibility-report:start-analysis', payload),
@@ -744,7 +770,7 @@ const bridge = {
     deleteProject: (projectId) => invoke('patent-generation:delete-project', projectId),
     loadState: () => invoke('patent-generation:load-state'),
     saveCaseInfo: (payload) => invoke('patent-generation:save-case-info', payload),
-    generateTechnicalTopic: () => invoke('patent-generation:generate-technical-topic'),
+    generateTechnicalTopic: (options) => invoke('patent-generation:generate-technical-topic', options),
     selectPatentPoint: (pointId) => invoke('patent-generation:select-patent-point', pointId),
     generateFactSupplements: (pointId) => invoke('patent-generation:generate-fact-supplements', pointId),
     saveFactSupplements: (payload) => invoke('patent-generation:save-fact-supplements', payload),
@@ -754,6 +780,8 @@ const bridge = {
     stopMining: () => invoke('patent-generation:stop-mining'),
     generateDisclosureDraft: () => invoke('patent-generation:generate-disclosure-draft'),
     readDisclosureDraft: (draftId) => invoke('patent-generation:read-disclosure-draft', draftId),
+    activateDisclosureDraft: (draftId) => invoke('patent-generation:activate-disclosure-draft', draftId),
+    saveWorkingNotes: (payload) => invoke('patent-generation:save-working-notes', payload),
     saveDisclosureDraft: (payload) => invoke('patent-generation:save-disclosure-draft', payload),
     generatePriorArtAnalysis: (payload) => invoke('patent-generation:generate-prior-art-analysis', payload),
     savePriorArtMarkdown: (markdown) => invoke('patent-generation:save-prior-art-markdown', markdown),
@@ -848,7 +876,7 @@ const bridge = {
     readTenderFormDraft: (ids) => invoke('export:read-tender-form-draft', ids),
     useTenderForms: (ids, editedMarkdown, preserveNumbers) => invoke('export:use-tender-forms', ids, editedMarkdown, preserveNumbers),
     selectBusinessTemplate: () => invoke('export:select-business-template'),
-    fillBusinessTemplate: (values, attachments, prepareKey) => invoke('export:fill-business-template', values, attachments, prepareKey),
+    fillBusinessTemplate: (values, attachments, prepareKey, tableRows) => invoke('export:fill-business-template', values, attachments, prepareKey, tableRows),
     previewWord: (payload) => invoke('export:preview-word', payload),
     exportWord: (payload) => invoke('export:word', payload),
     showExportFile: (filePath) => invoke('export:show-file', filePath),

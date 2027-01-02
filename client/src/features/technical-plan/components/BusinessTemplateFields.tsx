@@ -1,16 +1,20 @@
+import { neutralText } from '../../../shared/utils/neutralText.mjs';
 import BidQuoteReview from './BidQuoteReview';
+import BusinessTableEditor from './BusinessTableEditor';
+import { batchQuoteValues, validateRows } from '../../../shared/utils/businessTable.mjs';
 import { quoteGroups, reviewBusinessFields, totalDifferences, type FieldLocations, type QuoteDraft } from '../../../shared/utils/bidQuote.mjs';
 import type { BidDocumentReview } from '../../../shared/types/contracts/bidOutput';
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
 import { useAppDialog } from '../../../shared/ui';
 import { handleTabListKeyDown } from '../../../shared/utils/keyboardTabs';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import './businessTemplateFields.css';
-import type { BusinessAttachmentSlots, BusinessCredentialSelection, CredentialCompany, CredentialLibraryProfile, CredentialLibrarySnapshot } from '../../../shared/types/contracts/credentialLibrary';
+import type { BusinessTable, BusinessTableBatch, BusinessAttachmentSlots, BusinessCredentialSelection, CredentialCompany, CredentialLibraryProfile, CredentialLibrarySnapshot } from '../../../shared/types/contracts/credentialLibrary';
 
 interface BusinessTemplate {
   name: string;
   fields: string[];
+  tables?: BusinessTable[];
   fixed?: Record<string,string>;
   locations?: FieldLocations;
   profileBindings: Partial<Record<string, keyof CredentialLibraryProfile>>;
@@ -20,7 +24,6 @@ interface BusinessTemplate {
 type AttachmentIds = Omit<BusinessCredentialSelection, 'companyId'>;
 const emptyAttachments: AttachmentIds = { employeeIds: [], projectIds: [], certificateIds: [], imageIds: [] };
 const slotLabels = { append: '追加到文末', positioned: '填入模板所有对应位置', invalid: '标记须单独占一段' };
-const displayName = (value: string) => value.replace(/易标|yibiao/gi, '投标工具');
 
 export default function BusinessTemplateFields({ review, prepareKey, preparedRevision, projectKey, onDirtyChange, onRegisterSave }: { review?: BidDocumentReview; onDirtyChange?: (dirty: boolean) => void; onRegisterSave?: (save: (() => Promise<boolean>) | null) => void; prepareKey?: string; preparedRevision?: number; projectKey?: string }) {
   const { showToast } = useToast();
@@ -28,6 +31,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   const [tab, setTab] = useState<'quote' | 'template'>(review ? 'quote' : 'template');
   const [sessionReload, setSessionReload] = useState(0);
   const [template, setTemplate] = useState<BusinessTemplate | null>(null);
+  const [tableRows, setTableRows] = useState<BusinessTableBatch[]>([]);
   const [quotes, setQuotes] = useState<QuoteDraft[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [companies, setCompanies] = useState<CredentialCompany[] | null>(null);
@@ -47,7 +51,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   const savedSignature = useRef('');
   const sessionPromise = useRef<Promise<boolean> | null>(null);
   // 模板元数据只在更换时变化，revision 已区分同名文件。避免每次击键序列化整份原表位置。
-  const signature = JSON.stringify([template?.name, values, companyId, attachmentIds, formSource, selectedForms, preserveNumbers, formDraft, quotes, revision]);
+  const signature = JSON.stringify([template?.name, values, companyId, attachmentIds, formSource, selectedForms, preserveNumbers, formDraft, tableRows, quotes, revision]);
   const sessionDirty = sessionReady && !!projectKey && signature !== savedSignature.current;
   useEffect(() => { onDirtyChange?.(sessionDirty || sessionSaving); }, [sessionDirty, sessionSaving, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
@@ -65,14 +69,21 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
       const nextSelected = saved?.selectedForms ?? [];
       setPreserveNumbers(saved?.preserveNumbers ?? true);
       const nextDraft = saved?.formDraft ?? null;
+      setTableRows(saved?.tableRows ?? []);
+      setCompanies(null); setCredentials(null);
       setQuotes(saved?.quotes ?? []);
       setTemplate(nextTemplate); setValues(nextValues); setCompanyId(nextCompany); setAttachmentIds(nextAttachments);
       setFormSource(nextSource); setSelectedForms(nextSelected); setFormDraft(nextDraft); setRevision(0);
-      savedSignature.current = JSON.stringify([nextTemplate?.name, nextValues, nextCompany, nextAttachments, nextSource, nextSelected, saved?.preserveNumbers ?? true, nextDraft, saved?.quotes ?? [], 0]);
+      savedSignature.current = JSON.stringify([nextTemplate?.name, nextValues, nextCompany, nextAttachments, nextSource, nextSelected, saved?.preserveNumbers ?? true, nextDraft, saved?.tableRows ?? [], saved?.quotes ?? [], 0]);
       if (nextCompany && window.yibiao?.credentialLibrary) {
         try {
-          const [records, snapshot] = await Promise.all([window.yibiao.credentialLibrary.listCompanies(), window.yibiao.credentialLibrary.load(nextCompany)]);
-          if (active) { setCompanies(records); setCredentials(snapshot); }
+          const records = await window.yibiao.credentialLibrary.listCompanies();
+          if (!active) return;
+          setCompanies(records);
+          if (records.some(company => company.companyId === nextCompany)) {
+            const snapshot = await window.yibiao.credentialLibrary.load(nextCompany);
+            if (active) setCredentials(snapshot);
+          }
         } catch { if (active) showToast('已恢复商务草稿，关联企业或附件可能已变更，请重新核对资信库', 'info'); }
       }
       if (active) { setSessionError(''); setSessionReady(true); }
@@ -81,26 +92,35 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   }, [projectKey, sessionReload]);
   async function saveSession() {
     if (busy) return false;
-    if (!projectKey || signature === savedSignature.current) return true;
-    if (!sessionReady) return true;
-    if (sessionPromise.current) { if (!await sessionPromise.current) return false; return saveSession(); }
+    if (!projectKey || !sessionReady) return true;
+    // 在途写入可能覆盖用户刚撤回的值。等它落盘后再比较本次快照。
+    while (sessionPromise.current) if (!await sessionPromise.current) return false;
+    if (signature === savedSignature.current) { setSessionError(''); return true; }
     setSessionSaving(true);
     const pending = (async () => {
       try {
         if (!window.yibiao?.export) throw new Error('商务工作草稿保存服务不可用');
-        await window.yibiao.export.saveBusinessSession(projectKey, { quotes, values, companyId, attachmentIds, selectedForms, preserveNumbers, formDraft, formSourceActive: !!formSource });
+        await window.yibiao.export.saveBusinessSession(projectKey, { tableRows, quotes, values, companyId, attachmentIds, selectedForms, preserveNumbers, formDraft, formSourceActive: !!formSource });
         savedSignature.current = signature; setSessionError(''); setPrepared(false);
         return true;
       } catch (error) { setSessionError(error instanceof Error ? error.message : '保存失败'); return false; }
-      finally { setSessionSaving(false); sessionPromise.current = null; }
     })();
     sessionPromise.current = pending;
-    return pending;
+    try { return await pending; }
+    finally { setSessionSaving(false); sessionPromise.current = null; }
   }
   const flushSession = useRef(saveSession);
   flushSession.current = saveSession;
   useEffect(() => () => { void flushSession.current(); }, []);
-  useEffect(() => { onRegisterSave?.(saveSession); return () => onRegisterSave?.(null); });
+  useLayoutEffect(() => {
+    onRegisterSave?.(async () => {
+      if (busy) return false;
+      setBusy(true);
+      try { return await saveSession(); }
+      finally { setBusy(false); }
+    });
+    return () => onRegisterSave?.(null);
+  });
   useEffect(() => {
     if (!sessionDirty || busy || sessionSaving || sessionError) return;
     const timer = window.setTimeout(() => { void saveSession(); }, 700);
@@ -120,9 +140,25 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   });
   const fieldGrid = useRef<HTMLDivElement>(null);
   const activeField = useRef(-1);
-  const checks = useMemo(() => reviewBusinessFields(template?.fields || [], values, template?.locations), [template, values]);
-  const groups = useMemo(() => quoteGroups([...checks.quoteFields, ...Object.keys(template?.fixed || {})],
-    { ...values, ...template?.fixed }), [checks, template, values]);
+  const { fields, locations, batchValues } = useMemo(() => {
+    const active = new Set(tableRows.map(batch => batch.id));
+    const locations: FieldLocations = Object.create(null);
+    for (const [field, entries] of Object.entries(template?.locations || {})) {
+      locations[field] = entries.filter(item => !item.batchId || !active.has(item.batchId));
+    }
+    // 同名字段在清单外仍可单独填写，移除清单时恢复全部原始位置。
+    const fields = (template?.fields || []).filter(field => locations[field]?.length !== 0);
+    return { fields, locations, batchValues: batchQuoteValues(template?.tables || [], tableRows) };
+  }, [template, tableRows]);
+  const checks = useMemo(() => reviewBusinessFields(fields, values, locations), [fields, values, locations]);
+  const groups = useMemo(() => {
+    // 设备数量、历史业绩合同金额等仍需填写，但不参与本次投标报价复算。
+    const nonPrice = new Set(template?.tables?.filter(table => table.kind !== 'quote').map(table => table.id));
+    const priceFields = checks.quoteFields.filter(field =>
+      !locations[field]?.length || locations[field].some(item => !item.batchId || !nonPrice.has(item.batchId)));
+    return quoteGroups([...priceFields, ...Object.keys(template?.fixed || {}), ...Object.keys(batchValues)],
+      { ...values, ...template?.fixed, ...batchValues });
+  }, [checks, template, values, batchValues, locations]);
   const differences = useMemo(() => groups.flatMap(group => totalDifferences(group.totals)), [groups]);
   const pending = new Set(checks.pending);
   const signatures = new Set(checks.signatures);
@@ -140,7 +176,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   }
 
   function locate(field: string) {
-    const index = template?.fields.indexOf(field);
+    const index = fields.indexOf(field);
     if (index == null || index < 0) return;
     const input = fieldGrid.current?.querySelector<HTMLInputElement>(`[data-field-index="${index}"]`);
     input?.focus({ preventScroll: true });
@@ -148,14 +184,14 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   }
 
   function nextField(targets: Set<string>) {
-    const next = template?.fields.find((name, i) => i > activeField.current && targets.has(name)) || targets.values().next().value;
+    const next = fields.find((name, i) => i > activeField.current && targets.has(name)) || targets.values().next().value;
     if (next) locate(next);
   }
 
   function totalSource(field: string) {
-    const text = displayName(field) + ' · ' + (template?.fixed?.[field] || values[field]);
+    const text = neutralText(field) + ' · ' + neutralText(template?.fixed?.[field] || values[field]);
     if (template?.fixed && Object.hasOwn(template.fixed, field)) return <span>{text}（原件）</span>;
-    const source = template?.locations?.[field]?.[0]?.source;
+    const source = locations[field]?.[0]?.source;
     return <button type="button" onClick={() => locate(field)} disabled={busy}>{text}{source && ' · ' + source}</button>;
   }
 
@@ -163,6 +199,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
     activeField.current = -1;
     setRevision((value) => value + 1);
     setTemplate(selected);
+    setTableRows([]);
     setCompanies(null);
     setCompanyId('');
     setCredentials(null);
@@ -203,8 +240,8 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   }
 
   async function confirmReplacement() {
-    if (!template || (!Object.values(values).some(Boolean) && !companyId)) return true;
-    return confirm({title:'更换商务模板',description:'更换后将清空当前模板的填写值和附件选择。手工核对分组会保留，请重新核对适用范围。',confirmLabel:'继续更换'});
+    if (!template || (!Object.values(values).some(Boolean) && !tableRows.length && !companyId)) return true;
+    return confirm({title:'更换商务模板',description:'更换后将清空当前模板的填写值、清单和附件选择。手工核对分组会保留，请重新核对适用范围。',confirmLabel:'继续更换'});
   }
 
   async function useForms() {
@@ -240,6 +277,28 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
     }
   }
 
+  function changeTable(id: string, batch: BusinessTableBatch | null) {
+    const next = tableRows.filter(item => item.id !== id);
+    if (batch) next.push(batch);
+    setTableRows(validateRows(template?.tables || [], next));
+    activeField.current = -1;
+    setPrepared(false);
+  }
+
+  const hasAttachments = Object.values(attachmentIds).some(ids => ids.length);
+  const companyMissing = sessionReady && !!companyId && !companies?.some(item => item.companyId === companyId);
+  async function changeCompany(next: string) {
+    if (companyId === next && (next || !hasAttachments)) return;
+    if ((hasAttachments || (companyId && (tableRows.length || Object.values(values).some(Boolean)))) && !await confirm({
+      title: next ? '切换资信库企业' : '解除企业关联',
+      description: '现有清单和已填文字会保留，请重新核对资料归属。已选附件会清空。',
+      confirmLabel: next ? '继续切换' : '确认解除',
+    })) return;
+    setCompanyId(next);
+    setCredentials(null);
+    setAttachmentIds(emptyAttachments);
+  }
+
   async function loadCompanies() {
     const library = window.yibiao?.credentialLibrary;
     if (!library) return;
@@ -247,9 +306,11 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
     try {
       const records = await library.listCompanies();
       setCompanies(records);
-      setCredentials(null);
-      setAttachmentIds(emptyAttachments);
-      setCompanyId(records.length === 1 ? records[0].companyId : '');
+      if (!companyId) await changeCompany(records.length === 1 ? records[0].companyId : '');
+      else if (!records.some(item => item.companyId === companyId)) {
+        setCredentials(null);
+        showToast('原企业已不在资信库中，请重新选择企业并核对清单和附件。', 'info');
+      }
       if (!records.length) showToast('资信库暂无企业资料', 'info');
     } catch (error) {
       showToast(error instanceof Error ? error.message : '读取资信库失败', 'error');
@@ -266,7 +327,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
       const { profile } = await library.load(companyId);
       const additions = Object.entries(template.profileBindings).flatMap(([field, key]) => {
         const value = key ? profile[key] : undefined;
-        return !values[field]?.trim() && typeof value === 'string' && value.trim()
+        return fields.includes(field) && !values[field]?.trim() && typeof value === 'string' && value.trim()
           ? [[field, value.trim().replace(/[\r\n]+/g, ' ')] as const] : [];
       });
       if (additions.length) setValues((current) => ({ ...current, ...Object.fromEntries(additions) }));
@@ -302,17 +363,21 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
   }
 
   async function exportTemplate() {
-    if (Object.values(attachmentIds).some((ids) => ids.length) && (!credentials || !companyId)) {
+    if (hasAttachments && (!credentials || !companyId)) {
       showToast('关联资信资料尚未恢复，请重新选择企业并核对附件后导出', 'error'); return;
     }
-    if (!await saveSession()) { showToast('商务工作草稿未保存，请重试后再导出', 'error'); return; }
     setBusy(true);
     try {
+      if (!await saveSession()) { showToast('商务工作草稿未保存，请重试后再导出', 'error'); return; }
       const exporter = window.yibiao?.export;
       if (!exporter) throw new Error('请在桌面客户端中导出商务标');
-      const saved = await exporter.fillBusinessTemplate(values, credentials ? { companyId, ...attachmentIds } : undefined, prepareKey);
+      const saved = await exporter.fillBusinessTemplate(values, credentials ? { companyId, ...attachmentIds } : undefined, prepareKey, tableRows);
       if (saved && prepareKey) setPrepared(true);
-      if (saved) showToast(prepareKey ? '商务部分已保存，可继续生成技术文件' : '商务标已导出', 'success');
+      if (saved) {
+        const count = tableRows.reduce((n, batch) => n + batch.rows.length, 0);
+        const note = count ? '，已回填 ' + count + ' 条明细并核对原表结构' : '';
+        showToast((prepareKey ? '商务部分已保存' : '商务标已导出') + note, 'success');
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : '导出商务标失败', 'error');
     } finally {
@@ -332,7 +397,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
         </div>}
         {projectKey && <div className="business-bid-session-status" role="status">
           <span>{sessionError || (!sessionReady ? '正在读取草稿…' : sessionSaving ? '正在保存…' : sessionDirty ? '修改待保存' : '已保存到当前项目')}</span>
-          {(sessionDirty || sessionError) && sessionReady && <button type="button" className="secondary-action" disabled={sessionSaving} onClick={() => void saveSession()}>立即保存</button>}
+          {(sessionDirty || sessionError) && sessionReady && <button type="button" className="secondary-action" disabled={busy || sessionSaving} onClick={() => void saveSession()}>立即保存</button>}
           {sessionError && <button type="button" className="secondary-action" onClick={() => { void (async () => {
             if (sessionDirty && !await confirm({ title: '重新读取已保存草稿', description: '本次未保存修改将被已保存版本替换。可以先点立即保存，再重新读取。', confirmLabel: '放弃本次修改并读取' })) return;
             setSessionReload((value) => value + 1);
@@ -344,7 +409,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
           })(); }}>清除损坏草稿并重建</button>}
         </div>}
       </div>
-      <fieldset className="business-bid-session-content" disabled={!sessionReady}>
+      <fieldset className="business-bid-session-content" disabled={!sessionReady || busy}>
         {review && <div className="bid-tools-scroll" role="tabpanel" id="business-panel-quote"
           aria-labelledby="business-tab-quote" hidden={tab !== 'quote'}>
           {sessionReady && <BidQuoteReview review={review} groups={groups} drafts={quotes} onChange={setQuotes} />}
@@ -392,7 +457,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
                 </div>
                 {formDraft !== null && <label className="business-bid-draft-editor">整理稿内容（Markdown）
                   <span>可修正解析遗漏和表格；切换所选章节或重新读取整理稿会重置修订。生成模板后继续填写企业字段。</span>
-                  <textarea value={formDraft} maxLength={300000} disabled={busy} onChange={(event) => setFormDraft(event.target.value)} />
+                  <textarea value={neutralText(formDraft)} maxLength={300000} disabled={busy} onChange={(event) => setFormDraft(event.target.value)} />
                 </label>}
               </section>
             )}
@@ -406,27 +471,33 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
                   {!!companies?.length && (
                     <>
                       <select aria-label="资信库企业" value={companyId} disabled={busy}
-                        onChange={(event) => {
-                          setCompanyId(event.target.value);
-                          setCredentials(null);
-                          setAttachmentIds(emptyAttachments);
-                        }}>
+                        onChange={event => void changeCompany(event.target.value)}>
+                        {companyMissing && <option value={companyId} disabled>原企业不可用</option>}
                         <option value="">请选择企业</option>
-                        {companies.map((company) => <option key={company.companyId} value={company.companyId}>{displayName(company.companyName)}</option>)}
+                        {companies.map((company) => <option key={company.companyId} value={company.companyId}>{neutralText(company.companyName)}</option>)}
                       </select>
-                      {Object.keys(template.profileBindings).length > 0 && <button type="button" className="secondary-action" disabled={busy || !companyId} onClick={fillFromCredentials}>填入空白字段</button>}
-                      <button type="button" className="secondary-action" disabled={busy || !companyId} onClick={loadAttachments}>选择资信附件</button>
+                      {Object.keys(template.profileBindings).length > 0 && <button type="button" className="secondary-action" disabled={busy || !companyId || companyMissing} onClick={fillFromCredentials}>填入空白字段</button>}
+                      <button type="button" className="secondary-action" disabled={busy || !companyId || companyMissing} onClick={loadAttachments}>选择资信附件</button>
                     </>
                   )}
+                  {(companyMissing || (hasAttachments && !credentials)) && <div className="business-bid-missing-company" role="status">
+                    <span>未能恢复关联企业或附件。请刷新资信库，或解除关联后重新核对。</span>
+                    <button type="button" className="secondary-action" disabled={busy} onClick={() => void changeCompany('')}>解除企业关联</button>
+                  </div>}
                 </div>
-                {!template.fields.length && <p>未识别到可填写字段。可直接添加资信附件，也可以在 Word 中添加字段标记后重新导入。</p>}
+                {!!template.tables?.length && <div className="business-table-list">
+                  {template.tables.map(table => <BusinessTableEditor key={table.id} table={table} companyId={companyMissing ? '' : companyId}
+                    batch={tableRows.find(batch => batch.id === table.id)} disabled={busy}
+                    onChange={batch => changeTable(table.id, batch)} />)}
+                </div>}
+                {!fields.length && !template.tables?.length && <p>未识别到可填写字段。可直接添加资信附件，也可以在 Word 中添加字段标记后重新导入。</p>}
                 {!!differences.length && <div className="business-total-review">
                   <strong>申报总价不一致 · 请核对金额和计价口径</strong>
                   {differences.map(({ first, other, delta }) => <div key={other}>
                     {totalSource(first)}<span>与</span>{totalSource(other)}<strong>相差 {delta} 元</strong>
                   </div>)}
                 </div>}
-                {!!template.fields.length && <div className="business-field-review">
+                {!!fields.length && <div className="business-field-review">
                   <button type="button" className="secondary-action" disabled={busy || !remaining}
                     onClick={() => nextField(pending)}>下一待填（{remaining}）</button>
                   {!!signatures.size && <button type="button" className="secondary-action" disabled={busy}
@@ -437,15 +508,15 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
                   <span>{remaining ? '在输入框按回车跳至下一待填。' : ''}{signatures.size ? '文字不代替签署。' : ''}</span>
                 </div>}
                 <div className="business-bid-fields" ref={fieldGrid}>
-                  {template.fields.map((field, index) => (
+                  {fields.map((field, index) => (
                     <label className="business-bid-field" key={field}>
-                      <strong>{displayName(field)}</strong>
+                      <strong>{neutralText(field)}</strong>
                       <small>
                         {statusText(field)}
-                        {template.locations?.[field]?.length ? ' · ' + template.locations[field][0].source : ''}
-                        {(template.locations?.[field]?.length ?? 0) > 1 && ` 等 ${template.locations![field].length} 处`}
+                        {locations[field]?.length ? ' · ' + locations[field][0].source : ''}
+                        {(locations[field]?.length ?? 0) > 1 && ` 等 ${locations[field].length} 处`}
                       </small>
-                      <input type="text" maxLength={5000} value={values[field] ?? ''} disabled={busy} data-field-index={index}
+                      <input type="text" maxLength={5000} value={neutralText(values[field])} disabled={busy} data-field-index={index}
                         onFocus={() => { activeField.current = index; }}
                         onKeyDown={event => {
                           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || !remaining) return;
@@ -474,7 +545,7 @@ export default function BusinessTemplateFields({ review, prepareKey, preparedRev
                         {items.length ? items.map(([id, label, imageUrl]) => (
                           <label key={id}>
                             <input type="checkbox" checked={attachmentIds[key].includes(id)} onChange={() => toggleAttachment(key, id)} />
-                            <span>{displayName(label || '未命名资料')}
+                            <span>{neutralText(label || '未命名资料')}
                               {imageUrl && attachmentIds.imageIds.includes(id) && (
                                 <img className="business-bid-attachment-preview" src={imageUrl} alt="所选证明材料预览" loading="lazy" />
                               )}

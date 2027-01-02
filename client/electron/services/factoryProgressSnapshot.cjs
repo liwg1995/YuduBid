@@ -1,8 +1,10 @@
-const fields=['id','status','executor','kind','script','command','startedAt','finishedAt','exitCode','error','result','question','versionBefore','versionAfter','versionError','writtenFiles','parentRunId','scriptRuns','scriptEvidence','deliveryValidation','failureCode','recovery','loadedSkills','boundSkills','injectedSkills','skillUsage'];
+const fields=['id','status','modelUsage','executor','codingModel','kind','script','command','startedAt','finishedAt','exitCode','error','result','question','versionBefore','versionAfter','versionError','writtenFiles','parentRunId','scriptRuns','scriptEvidence','deliveryValidation','failureCode','recovery','loadedSkills','boundSkills','injectedSkills','skillUsage'];
 function progressRun(run){
  const value=Object.fromEntries(fields.filter(key=>run[key]!==undefined).map(key=>[key,run[key]]));
  value.result=String(run.result||'').slice(0,3000);value.error=String(run.error||'').slice(0,2000);
  const running=['running','stopping'].includes(run.status);
+ const last=running&&run.events?.at(-1);
+ if(last?.action==='model'&&last.phase==='started')value.modelPendingSince=last.at;
  const events=running||run.eventCount===undefined?(run.events||[]).filter(item=>!['model','context-budget'].includes(item.action)):[];
  value.eventCount=running?events.length:run.eventCount??events.length;
  value.eventsTruncated=value.eventCount>60;

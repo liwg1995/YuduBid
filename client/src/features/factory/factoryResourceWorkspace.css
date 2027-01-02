@@ -1,0 +1,227 @@
+/* 资源分类已标明当前位置，保留面板标题供读屏识别。 */
+.factory-resources-page :is(.factory-role-surface, .factory-skill-library) > .factory-resource-heading {
+  position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; padding: 0; border: 0;
+}
+.factory-resources-page .factory-role-surface {
+  --factory-role-nav-inset: 14px;
+  --factory-role-detail-inset: clamp(20px, 3cqi, 44px);
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.factory-role-surface .factory-role-library > aside { gap: 10px; }
+.factory-resources-page .factory-skill-library .factory-skill-library-body { padding: 0 18px 6px; }
+.factory-resources-page .factory-skill-library .factory-skill-library-tools { margin: 0; padding: 14px 0; }
+.factory-skill-library .factory-skill-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
+.factory-skill-library .factory-skill-card {
+  align-items: center; border: 0; border-top: 1px solid var(--yb-border-soft); border-radius: 0;
+  padding: 12px 4px; background: transparent; gap: 12px;
+}
+.factory-skill-library .factory-skill-card:hover { background: var(--yb-control-bg); }
+.factory-skill-library .factory-skill-card-controls { align-self: center; }
+.factory-skill-library .factory-skill-card-open { gap: 12px; min-height: 54px; }
+.factory-skill-library .factory-skill-card-open > span:last-child { gap: 4px; }
+.factory-skill-library .factory-skill-card-open strong { font-size: 14px; }
+.factory-skill-library .factory-skill-icon {
+  width: 38px; height: 38px; flex: 0 0 38px; font-size: 18px; border-radius: 9px;
+}
+.factory-skill-library .factory-skill-card-open em { font-size: 12px; color: var(--yb-text-soft); }
+@container factory-content (min-width: 840px) {
+  .factory-skill-library .factory-skill-card-open > span:last-child {
+    grid-template-columns: minmax(0, 1fr) minmax(175px, 20%); align-items: center; column-gap: 20px;
+  }
+  .factory-skill-library .factory-skill-card-open em { grid-column: 2; grid-row: 1 / 3; }
+  .factory-skill-library .factory-skill-card-open small { grid-column: 1; }
+}
+@container factory-content (max-width: 520px) {
+  .factory-skill-library .factory-skill-card-controls { align-self: start; }
+  .factory-skill-library .factory-skill-card-open { align-items: start; }
+  .factory-skill-library .factory-skill-card-open strong { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* 同一层级的五类资源共用导航，切换时保持工作面板和主要操作的位置。 */
+.factory-page.factory-resources-page > .factory-resource-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--yb-border-soft);
+  border-radius: 10px;
+  background: var(--yb-card-bg);
+  overflow: visible;
+}
+.factory-page.factory-resources-page > .factory-resource-nav > button {
+  min-width: 0;
+  min-height: 38px;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  padding: 6px 4px;
+  background: transparent;
+  color: var(--yb-text-soft);
+  font-size: 13px;
+}
+.factory-page.factory-resources-page > .factory-resource-nav > button:hover { background: var(--yb-control-bg); color: var(--yb-text); }
+.factory-page.factory-resources-page > .factory-resource-nav > button[aria-current=page] {
+  color: var(--yb-indicator-accent);
+  background: var(--yb-indicator-accent-bg);
+  font-weight: 650;
+}
+.factory-resources-page .factory-resource-nav svg { width: 16px; height: 16px; flex: none; }
+.factory-resources-page .factory-resource-scroll { scrollbar-gutter: auto; }
+.factory-resources-page .factory-resource-surface { border-radius: 10px; }
+.factory-resources-page .factory-resource-scroll:is([data-section=git],[data-section=models]) > .factory-resource-surface > .factory-resource-heading,
+.factory-resources-page .factory-resource-scroll[data-section=records] .factory-resource-heading > h2 {
+  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0; border: 0;
+}
+.factory-resources-page .factory-resource-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 10px 18px;
+}
+.factory-resources-page .factory-role-catalog-title {
+  display: flex; align-items: center; gap: 8px; padding: 0 2px;
+}
+.factory-resources-page .factory-role-catalog-title h3 { font-size: 14px; }
+.factory-resources-page .factory-role-library > aside {
+  padding-block: 17px 10px;
+  background: color-mix(in srgb, var(--yb-control-bg) 66%,var(--yb-card-bg));
+  min-height: 0;
+  gap: 12px;
+}
+.factory-resources-page .factory-role-list-toolbar input, .factory-resources-page button.factory-role-add {
+  height: 34px; min-height: 34px; font-size: 13px; background: var(--yb-card-bg);
+}
+.factory-resources-page .factory-role-list-toolbar button.factory-role-add { padding-inline: 8px; }
+.factory-resources-page .factory-role-group ul:not([hidden]) { padding: 0; margin: 2px 0 8px; border: 0; }
+.factory-resources-page .factory-role-group .factory-role-row {
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  min-height: 34px;
+  padding: 5px 10px 5px 20px;
+  gap: 8px;
+  font-size: 13px;
+}
+.factory-resources-page .factory-role-row-icon { display: inline-flex; color: var(--yb-indicator-accent); }
+.factory-role-row-icon [data-tone=success] { color: var(--yb-indicator-success); }
+.factory-role-row-icon [data-tone=warning] { color: var(--yb-indicator-warning); }
+.factory-role-emblem:has([data-tone=success]) { color: var(--yb-indicator-success); background: var(--yb-indicator-success-bg); }
+.factory-role-emblem:has([data-tone=warning]) { color: var(--yb-indicator-warning); background: var(--yb-indicator-warning-bg); }
+.factory-resources-page .factory-role-row:not([aria-current]) .factory-role-row-name { color: var(--modern-label, var(--yb-text)); }
+.factory-resources-page .factory-role-readonly > header { align-items: center; gap: 10px 16px; }
+.factory-resources-page .factory-role-readonly > header button,
+.factory-resources-page .factory-role-editor > header h3,
+.factory-resources-page .factory-role-prompt > header :is(h4, button) {
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.factory-role-identity { flex: 1 1 205px; display: flex; align-items: center; min-width: 0; gap: 12px; }
+.factory-role-emblem {
+  display: grid; place-items: center; border-radius: 12px; flex: none;
+  background: var(--yb-indicator-accent-bg); color: var(--yb-indicator-accent); width: 42px; height: 42px;
+}
+.factory-role-emblem svg { width: 22px; height: 22px; }
+.factory-resources-page .factory-role-readonly .factory-role-title {
+  display: flex; gap: 3px 10px; align-items: center; flex-wrap: wrap; min-width: 0;
+}
+.factory-resources-page .factory-role-readonly .factory-role-title p {
+  margin: 0; flex-basis: 100%; color: var(--yb-text-soft); font-size: 12px; overflow-wrap: anywhere;
+}
+.factory-resources-page .factory-role-readonly .factory-role-title h3 { margin: 0; font-size: 18px; line-height: 1.4; }
+.factory-resources-page .factory-role-title .yb-indicator { font-size: 11px; font-weight: 550; }
+.factory-role-surface .factory-role-readonly > .factory-role-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 24px;
+  padding: 13px 16px; background: var(--yb-control-bg); border: 0; border-radius: 9px;
+}
+.factory-resources-page .factory-role-facts dt,
+.factory-role-readonly .factory-role-context dt {
+  display: flex; align-items: center; gap: 6px; color: var(--yb-text-soft); font-weight: 500; font-size: 12px; margin: 0;
+}
+.factory-role-facts > div { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+.factory-role-facts dt svg { align-self: center; width: 14px; height: 14px; }
+.factory-role-readonly :is(.factory-role-context,.factory-role-facts) dd { font-size: 13px; font-weight: 500; }
+.factory-role-readonly .factory-role-facts dd[data-bound=true] { color: var(--yb-indicator-success); }
+.factory-role-readonly .factory-role-facts dd[data-bound=false] { color: var(--yb-text-soft); font-weight: 400; }
+.factory-page .factory-role-readonly :is(.factory-role-facts, .factory-role-instructions) :is(dd, p) code {
+  color: var(--yb-indicator-success); font-size: 12px; background: transparent; font-weight: 550;
+}
+.factory-resources-page .factory-role-prompt > header h4 { font-size: 14px; font-weight: 620; }
+.factory-resources-page .factory-role-prompt > header h4 svg { color: var(--yb-indicator-accent); }
+.factory-resources-page .factory-role-prompt > header button { font-size: 12px; min-height: 30px; padding: 4px 8px; }
+.factory-resources-page .factory-role-prompt > pre { font-size: 12px; line-height: 1.75; padding: 14px 16px; }
+.factory-resources-page .factory-role-prompt > .factory-role-instructions {
+  height: 100%; padding: 0; white-space: normal; border: 0; background: transparent; border-radius: 0; font-size: 13px;
+}
+.factory-role-prompt .factory-role-instructions > p {
+  max-width: 58em; margin: 0 0 16px; line-height: 1.8; color: var(--modern-label, var(--yb-text));
+}
+.factory-role-prompt .factory-role-instructions .markdown-body { font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+.factory-role-prompt .factory-role-instructions .markdown-body :is(h1,h2,h3,h4,h5,h6) { font-size: 14px; line-height: 1.55; }
+.factory-role-readonly .factory-role-context {
+  display: grid; gap: 12px; padding: 16px 0; border: 0; border-top: 1px solid var(--yb-border-soft);
+}
+.factory-role-readonly .factory-role-context > div {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: baseline; gap: 12px;
+}
+.factory-role-context dd { display: flex; flex-wrap: wrap; gap: 6px; }
+.factory-role-context dd span {
+  padding: 1px 8px; border-radius: 5px; color: var(--yb-indicator-accent); font-size: 12px;
+  background: color-mix(in srgb,var(--yb-indicator-accent-bg) 65%, var(--yb-card-bg));
+}
+.factory-resources-page .factory-role-library .factory-role-editor :is(input,textarea,select) { font-size: 13px; }
+
+/* 仓库和执行器按行展示，跨页选择与待确认操作保留在各自的列表内。 */
+.factory-resources-page .factory-git-manager-body { padding: 18px; }
+.factory-resources-page .factory-git-list-heading h3,
+.factory-resources-page .factory-tool-search h3,
+.factory-resources-page .factory-execution-list h3 { font-size: 15px; }
+.factory-resources-page .factory-git-list-tools {
+  justify-content: flex-start; padding: 8px 10px; background: var(--yb-control-bg); border-radius: 6px;
+}
+.factory-resources-page .factory-git-list-tools > div { margin-inline-start: auto; }
+.factory-resources-page .factory-git-managed-list,
+.factory-resources-page .factory-execution-list { gap: 0; }
+.factory-resources-page .factory-git-managed-row,
+.factory-resources-page .factory-execution-list > article {
+  padding: 14px 4px; border-radius: 0; border: 0; border-top: 1px solid var(--yb-border-soft);
+}
+.factory-resources-page .factory-git-managed-row:has(input:checked) { background: var(--yb-control-bg); }
+.factory-resources-page .factory-git-managed-row strong { overflow-wrap: anywhere; }
+.factory-resources-page .factory-execution-list > header { padding-bottom: 10px; }
+.factory-resources-page .factory-execution-list { padding-top: 0; border-top: 0; }
+.factory-resources-page .factory-execution-defaults {
+  padding: 14px 16px; border-radius: 8px; border: 0; background: var(--yb-control-bg); min-width: 0;
+}
+.factory-resources-page .factory-execution-defaults select { min-width: 0; max-width: 100%; background: var(--yb-card-bg); }
+.factory-resources-page .factory-model-connection-meta { display: flex; align-items: center; gap: 8px; }
+.factory-resources-page .factory-execution-row-actions button[aria-label^='删除配置'] { color: var(--yb-indicator-danger); background: transparent; border-color: transparent; }
+.factory-resources-page .factory-skill-card[data-enabled=false] .factory-skill-icon { background: var(--yb-control-bg); color: var(--yb-text-soft); }
+.factory-resources-page .factory-mcp-review-body article:not([data-pending=true]) {
+  padding: 14px 2px 0; border: 0; border-radius: 0; border-top: 1px solid var(--yb-border-soft);
+}
+.factory-resources-page .factory-mcp-review-body article[data-pending=true] {
+  background: color-mix(in srgb, var(--yb-indicator-warning-bg) 40%,var(--yb-card-bg));
+}
+@container factory-content (max-width: 880px) {
+  .factory-page.factory-resources-page > .factory-resource-nav { grid-template-columns: 1fr 1fr 1.2fr 1.7fr 1.4fr; }
+  .factory-page.factory-resources-page > .factory-resource-nav > button { gap: 4px; font-size: 12px; }
+}
+@container factory-content (max-width: 660px) {
+  .factory-page.factory-resources-page > .factory-resource-nav { display: flex; flex-wrap: wrap; gap: 2px; }
+  .factory-page.factory-resources-page > .factory-resource-nav > button { flex: 1 0 auto; min-height: 32px; padding: 4px 7px; }
+  .factory-resources-page .factory-role-library > aside { gap: 8px; padding-block: 12px; }
+  .factory-resources-page .factory-role-library .factory-role-list { max-height: min(210px, 30dvh); }
+  .factory-resources-page .factory-role-library > section { padding: 16px; }
+  .factory-resources-page .factory-execution-list > article { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .factory-resources-page .factory-resource-body > .factory-execution-body { padding: 14px; }
+  .factory-resources-page .factory-execution-row-actions { flex-wrap: wrap; }
+  .factory-resources-page .factory-tool-search input { order: 3; width: 100%; }
+}
+.factory-resource-model-name { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.factory-resources-page .factory-skill-card[data-enabled=false] .factory-skill-card-open { opacity: 1; color: var(--yb-text-soft); }
+.factory-resources-page .factory-skill-card-open .factory-skill-usage { white-space: normal; overflow-wrap: anywhere; }
+@container factory-content (max-width: 600px) {
+  .factory-resources-page .factory-skill-library-tools { flex-wrap: wrap; gap: 8px; }
+  .factory-resources-page .factory-skill-library-tools input { width: 100%; order: 4; }
+  .factory-resources-page .factory-skill-library .factory-skill-card-open { gap: 8px; }
+  .factory-resources-page .factory-skill-card-open em { flex-wrap: wrap; white-space: normal; }
+  .factory-resources-page .factory-skill-library .factory-skill-card-controls { gap: 4px; }
+}

@@ -1,3 +1,9 @@
+import { useCollectionPage } from '../../../shared/ui/CollectionPagination';
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, FileTextIcon, GearIcon, Pencil2Icon, UploadIcon } from '@radix-ui/react-icons';
+import { AppDialog, useAppDialog } from '../../../shared/ui';
+import { registerNavigationBlocker } from '../../../shared/navigationBlocker';
+import { emptyProfile, ProjectProfileForm, MaterialEntryDialog, PresentationForm, DiagramForm } from '../components/PresalesStageForms';
+import PresalesExportMenu from '../components/PresalesExportMenu';
 import PresalesPackagePreviewDialog from '../components/PresalesPackagePreviewDialog';
 import { AsyncDialogRoot, AsyncDialogContent, AsyncDialogClose } from '../../../shared/ui/AsyncDialog';
 import EmptyState from '../../../shared/ui/EmptyState';
@@ -10,7 +16,8 @@ import BusinessTaskProgress from '../../../shared/ui/BusinessTaskProgress';
 import WorkspaceLoadError from '../../../shared/ui/WorkspaceLoadError';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import MarkdownRenderer from '../../../shared/ui/MarkdownRenderer';
+import MarkdownPreview from '../../../shared/ui/MarkdownPreview';
+import { unwrapMarkdownDocument } from '../../../shared/utils/markdownDocument.mjs';
 import AgentFloatingPanel from '../../../shared/ui/AgentFloatingPanel';
 import { useToast } from '../../../shared/ui/ToastProvider';
 import type { AgentHostStatus, AgentRunResult, WordExportProgressEvent } from '../../../shared/types/ipc';
@@ -26,20 +33,8 @@ import type {
   PresalesResearchInput,
 } from '../types';
 import '../presalesWorkbench.css';
-import './modernPresalesWorkbench.css';
+import './presalesDesk.css';
 import { getStoredUiAppearance } from '../../../shared/uiAppearance';
-
-const emptyProfile: PresalesProjectProfile = {
-  projectName: '',
-  customerName: '',
-  industry: '',
-  currentStage: '线索识别',
-  opportunitySource: '',
-  expectedValue: '',
-  decisionDate: '',
-  owner: '',
-  keyBackground: '',
-};
 
 const emptyAnalysisInput: PresalesAnalysisInput = {
   rawNotes: '',
@@ -153,15 +148,19 @@ type PresentationOutlinePageDraft = {
   bodyLines: string[];
 };
 
-const workflowSteps: Array<{ id: PresalesStepId; title: string; desc: string }> = [
-  { id: 'project', title: '项目资料', desc: '先建项目' },
-  { id: 'materials', title: '客户材料', desc: '资料线索' },
-  { id: 'analysis', title: '客户分析', desc: '画像痛点' },
-  { id: 'research', title: '调研准备', desc: '议程问题' },
-  { id: 'architecture', title: '方案架构', desc: '方案骨架' },
-  { id: 'diagrams', title: '图表草稿', desc: 'Mermaid' },
-  { id: 'presentation', title: '汇报材料', desc: '页纲与方案' },
+const workflowSteps: Array<{ id: PresalesStepId; title: string }> = [
+  { id: 'project', title: '项目资料' },
+  { id: 'materials', title: '客户材料' },
+  { id: 'analysis', title: '客户分析' },
+  { id: 'research', title: '调研准备' },
+  { id: 'architecture', title: '方案架构' },
+  { id: 'diagrams', title: '图表草稿' },
+  { id: 'presentation', title: '汇报材料' },
 ];
+
+const outputNames = {
+  analysis: '分析报告', research: '调研提纲', architecture: '方案架构', diagrams: '图表草稿', presentation: '汇报页纲',
+};
 
 interface PresalesWorkbenchPageProps {
   onNavigate?: (section: SectionId) => void;
@@ -183,21 +182,16 @@ function hasText(value?: string) {
   return Boolean(value?.trim());
 }
 
-function getNextStepId(stepId: PresalesStepId) {
-  const index = workflowSteps.findIndex((step) => step.id === stepId);
-  return workflowSteps[index + 1]?.id;
-}
-
 function getRecommendedStep(state: PresalesProjectState): PresalesStepId {
-  const hasProfile = hasText(state.profile.customerName) || hasText(state.profile.industry) || hasText(state.profile.keyBackground);
-  if (!hasProfile) return 'project';
-  if (!state.materials.length) return 'materials';
-  if (!hasText(state.analysisResult.markdown)) return 'analysis';
-  if (!hasText(state.researchResult.markdown)) return 'research';
-  if (!hasText(state.architectureResult.markdown)) return 'architecture';
-  if (!hasText(state.diagramResult.markdown)) return 'diagrams';
-  if (!hasText(state.presentationResult.markdown)) return 'presentation';
-  return 'presentation';
+  if (state.task?.status === 'running' || state.task?.status === 'error') return state.task.type;
+  // 已经开始编制的项目可以没有附件，重开时直接继续，避免反复回到空材料页。
+  const stages = workflowSteps.slice(2);
+  if (isStepDone(state, 'presentation')) return 'presentation';
+  if (!stages.some(step => isStepDone(state, step.id))) {
+    if (!isStepDone(state, 'project')) return 'project';
+    if (!state.materials.length) return 'materials';
+  }
+  return stages.find(step => !isStepDone(state, step.id))?.id || 'presentation';
 }
 
 function getGenerationProgressMessage(type: PresalesGenerationStepId, progress: number) {
@@ -245,23 +239,9 @@ function cleanPresentationLine(line: string) {
 
 function stripPresentationTitle(line: string) {
   return cleanPresentationLine(line)
-    .replace(/^(第\s*)?\d{1,2}\s*(页|P)?\s*[:：.\-、]?\s*/i, '')
+    .replace(/^(第\s*)?\d+\s*(页|P)?\s*[:：.\-、]?\s*/i, '')
     .replace(/^页面标题\s*[:：]\s*/, '')
     .trim();
-}
-
-function extractPresentationPageTitles(markdown?: string) {
-  const titles: string[] = [];
-  String(markdown || '').split(/\r?\n/).forEach((line) => {
-    const trimmed = line.trim();
-    const headingMatch = trimmed.match(/^#{1,4}\s*((?:第\s*)?\d{1,2}\s*(?:页|P)?\s*[:：.\-、]\s*.+)$/i);
-    const listTitleMatch = trimmed.match(/^[-*+]\s*(?:页码\s*[:：]?\s*)?(?:第\s*)?(\d{1,2})\s*(?:页|P)?\s*[:：.\-、]\s*(.+)$/i);
-    if (headingMatch || listTitleMatch) {
-      const title = stripPresentationTitle(headingMatch ? headingMatch[1] : `${listTitleMatch?.[1]} ${listTitleMatch?.[2]}`);
-      if (title) titles.push(title.slice(0, 42));
-    }
-  });
-  return titles.slice(0, 20);
 }
 
 function getPptStyleLabel(value: string) {
@@ -289,20 +269,21 @@ function getPresentationLayoutType(title: string, index: number) {
   return getPptLayoutTypeLabel(getPresentationLayoutValue(title, index));
 }
 
-function parsePresentationOutlineDraft(markdown?: string): PresentationOutlinePageDraft[] {
+function parsePresentationOutlineDraft(markdown?: string) {
   const lines = String(markdown || '').split(/\r?\n/);
   const pages: PresentationOutlinePageDraft[] = [];
+  const preamble: string[] = [];
   let current: PresentationOutlinePageDraft | null = null;
 
   lines.forEach((line) => {
     const trimmed = line.trim();
-    const headingMatch = trimmed.match(/^#{1,4}\s*((?:第\s*)?\d{1,2}\s*(?:页|P)?\s*[:：.\-、]\s*.+)$/i);
-    const listTitleMatch = trimmed.match(/^[-*+]\s*(?:页码\s*[:：]?\s*)?(?:第\s*)?(\d{1,2})\s*(?:页|P)?\s*[:：.\-、]\s*(.+)$/i);
+    const headingMatch = trimmed.match(/^#{1,4}\s*((?:第\s*)?\d+\s*(?:页|P)?\s*[:：.\-、]\s*.+)$/i);
+    const listTitleMatch = trimmed.match(/^[-*+]\s*(?:页码\s*[:：]?\s*)?(?:第\s*)?(\d+)\s*(?:页|P)?\s*[:：.\-、]\s*(.+)$/i);
     if (headingMatch || listTitleMatch) {
       if (current) pages.push(current);
       const title = stripPresentationTitle(headingMatch ? headingMatch[1] : `${listTitleMatch?.[1]} ${listTitleMatch?.[2]}`);
       current = {
-        id: `outline-${pages.length}-${title || Date.now()}`,
+        id: `outline-${pages.length}`,
         title: title || `汇报页面 ${pages.length + 1}`,
         layoutType: 'auto',
         bodyLines: [],
@@ -313,34 +294,27 @@ function parsePresentationOutlineDraft(markdown?: string): PresentationOutlinePa
       const layoutMatch = cleanPresentationLine(line).match(/^版式类型\s*[:：]\s*(.+)$/);
       if (layoutMatch) {
         const matched = pptLayoutTypeOptions.find((option) => option.label === layoutMatch[1] || option.value === layoutMatch[1]);
-        current.layoutType = matched?.value || 'auto';
-        return;
+        if (matched) { current.layoutType = matched.value; return; }
       }
+      const field = cleanPresentationLine(line).match(/^(?:页面标题|标题)\s*[:：]\s*(.+)$/);
+      if (field) current.title = field[1];
       current.bodyLines.push(line);
-    }
+    } else preamble.push(line);
   });
 
   if (current) pages.push(current);
-  return pages.slice(0, 20);
+  return { preamble: preamble.join('\n'), pages };
 }
 
-function buildPresentationOutlineMarkdown(pages: PresentationOutlinePageDraft[]) {
-  return pages.map((page, index) => {
-    const layoutLine = page.layoutType !== 'auto' ? [`- 版式类型：${getPptLayoutTypeLabel(page.layoutType)}`] : [];
-    const bodyLines = page.bodyLines
-      .filter((line) => !/^版式类型\s*[:：]/.test(cleanPresentationLine(line)))
-      .join('\n')
-      .trim();
-    const fallbackBody = [
-      '- 核心观点：围绕客户关注点展开说明。',
-      '- 页面内容要点：',
-      '  - 待补充页面内容。',
-      '- 推荐图表/素材：待补充。',
-      '- 讲解备注：待补充。',
-      '- 待补充信息：待确认。',
-    ].join('\n');
-    return [`## 第 ${index + 1} 页：${page.title || `汇报页面 ${index + 1}`}`, ...layoutLine, bodyLines || fallbackBody].join('\n');
-  }).join('\n\n');
+function buildPresentationOutlineMarkdown(pages: PresentationOutlinePageDraft[], preamble: string) {
+  const sections = pages.map((page, index) => {
+    const layout = page.layoutType !== 'auto' ? [`- 版式类型：${getPptLayoutTypeLabel(page.layoutType)}`] : [];
+    // 导出器优先采用显式标题字段，编辑标题时同步更新它，并保留大纲前言和各页原文。
+    const body = page.bodyLines.map(line => /^(?:页面标题|标题)\s*[:：]/.test(cleanPresentationLine(line))
+      ? `- 页面标题：${page.title.trim()}` : line);
+    return [`## 第 ${index + 1} 页：${page.title.trim()}`, ...layout, ...body].join('\n').trimEnd();
+  });
+  return [preamble.trimEnd(), ...sections].filter(Boolean).join('\n\n');
 }
 
 function buildPresalesProposalWordOutline(state: PresalesProjectState) {
@@ -428,7 +402,12 @@ function buildPresalesProposalWordOutline(state: PresalesProjectState) {
 
 function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   const { showToast } = useToast();
+  const { confirm } = useAppDialog();
+  const [settingsStep, setSettingsStep] = useState<PresalesGenerationStepId>();
+  const [editingOutline, setEditingOutline] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
   const [state, setState] = useState<PresalesProjectState | null>(null);
+  const exportsPage = useCollectionPage(state?.exportRecords ?? [], { label: '导出记录', resetKey: String(recordsOpen) });
   const [activeStep, setActiveStep] = useState<PresalesStepId>('project');
   const [profileDraft, setProfileDraft] = useState<PresalesProjectProfile>(emptyProfile);
   const [analysisDraft, setAnalysisDraft] = useState<PresalesAnalysisInput>(emptyAnalysisInput);
@@ -439,6 +418,14 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   const [manualMaterialDraft, setManualMaterialDraft] = useState<PresalesManualMaterialInput>(emptyManualMaterialInput);
   const [manualMaterialOpen, setManualMaterialOpen] = useState(false);
   const [activeMaterialId, setActiveMaterialId] = useState('');
+  const materialList = state?.materials ?? [];
+  const materialsPage = useCollectionPage(materialList, {
+    label: '客户材料', compact: true, scrollListIntoView: true,
+    selection: {
+      index: materialList.findIndex(item => item.id === activeMaterialId),
+      onSelect: index => setActiveMaterialId(materialList[index].id),
+    },
+  });
   const [materialPreview, setMaterialPreview] = useState({ requestKey: '', markdown: '', error: '', loading: false });
   const [materialPreviewRevision, setMaterialPreviewRevision] = useState(0);
   const materialRequestKey = `${state?.projectId || ''}:${activeMaterialId}`;
@@ -471,6 +458,7 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   const [outlineExportProgress, setOutlineExportProgress] = useState<OutlineExportProgressState>({ message: '', error: '' });
   const [presentationExportFormats, setPresentationExportFormats] = useState<{ pptx: boolean; html: boolean }>({ pptx: true, html: false });
   const [presentationExportOptionsOpen, setPresentationExportOptionsOpen] = useState(false);
+  const [deckSettings, setDeckSettings] = useState({ deliveryMode: 'customer', pptStyle: 'auto' });
   const [useAiVisuals, setUseAiVisuals] = useState(false);
   const [imageModelAvailability, setImageModelAvailability] = useState<{ available: boolean; message?: string }>({ available: false, message: '正在检测生图模型' });
   const [packagePreviewOpen, setPackagePreviewOpen] = useState(false);
@@ -488,7 +476,8 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   const agentContinuousLaunchingRef = useRef(false);
   const agentContinuousPersistenceReadyRef = useRef(false);
   const generationLockRef = useRef(false);
-  const workspaceBusy = isLoading || isSaving || isImporting || isSavingManualMaterial
+  const exporting = isExportingPackage || isPreviewingPackage || isExportingPptx || isExportingOutline || wordExportProgress.running;
+  const workspaceBusy = exporting || isLoading || isSaving || isImporting || isSavingManualMaterial
     || isGeneratingAnalysis || isGeneratingResearch || isGeneratingArchitecture
     || isGeneratingDiagrams || isGeneratingPresentation || state?.task?.status === 'running';
 
@@ -496,83 +485,65 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     return state?.profile.projectName?.trim() || state?.profile.customerName?.trim() || '未命名售前项目';
   }, [state]);
 
-  const presentationExportCheck = useMemo(() => {
-    const pageTitles = extractPresentationPageTitles(state?.presentationResult.markdown);
-    const warnings: string[] = [];
-    if (!state) {
-      return {
-        pageTitles,
-        estimatedPages: 0,
-        qualityScore: 0,
-        styleLabel: getPptStyleLabel(presentationDraft.pptStyle),
-        deliveryModeLabel: getDeliveryModeLabel(presentationDraft.deliveryMode),
-        visualStatus: '正在检测',
-        warnings: ['售前项目尚未加载完成'],
-      };
-    }
-    if (!hasText(state.presentationResult.markdown)) warnings.push('还没有生成汇报页纲，导出页纲前请先生成。');
-    if (pageTitles.length > 0 && pageTitles.length < 4) warnings.push('当前页纲页数偏少，建议补充到 6 页以上再导出。');
-    if (!hasText(state.profile.customerName)) warnings.push('客户名称未填写，页纲和售前方案会显示“未填写”。');
-    if (!hasText(state.profile.industry)) warnings.push('行业领域未填写，页纲里的行业语境会偏弱。');
-    if (!state.materials.length) warnings.push('尚未导入或录入客户材料，内容依据会偏弱。');
-    if (!hasText(state.analysisResult.markdown)) warnings.push('缺少客户分析报告，痛点和现状页会偏空。');
-    if (!hasText(state.architectureResult.markdown)) warnings.push('缺少方案架构草案，方案页表达会偏弱。');
-    if (!hasText(state.diagramResult.markdown)) warnings.push('缺少图表草稿，页纲里的图表建议会偏泛。');
+  const savedOutline = useMemo(() => parsePresentationOutlineDraft(state?.presentationResult.markdown),
+    [state?.presentationResult.markdown]);
+  const outlineDirty = useMemo(() => editingOutline && JSON.stringify(outlineDraftPages) !== JSON.stringify(savedOutline.pages),
+    [editingOutline, outlineDraftPages, savedOutline]);
+  const changed = (draft: unknown, saved: unknown) => Boolean(state) && JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = {
+    project: changed(profileDraft, state?.profile),
+    materials: manualMaterialOpen && Object.values(manualMaterialDraft).some(text => text.trim()),
+    analysis: changed(analysisDraft, state?.analysisInput),
+    research: changed(researchDraft, state?.researchInput),
+    architecture: changed(architectureDraft, state?.architectureInput),
+    diagrams: changed(diagramDraft, state?.diagramInput),
+    presentation: changed(presentationDraft, state?.presentationInput),
+  };
+  const dirtyStep = workflowSteps.find(({ id }) => dirty[id] || (id === 'presentation' && outlineDirty));
+  useEffect(() => {
+    if (!dirtyStep && !isSaving && !isImporting && !isSavingManualMaterial && !exporting) return;
+    return registerNavigationBlocker(destination => {
+      if (destination === 'presales-workbench') return Promise.resolve(true);
+      if (isSaving || isImporting || isSavingManualMaterial || exporting) {
+        showToast('操作完成后再离开工作台', 'info');
+        return Promise.resolve(false);
+      }
+      return confirm({
+        title: '离开售前工作台？', description: '工作台中有未保存的修改，离开后将丢失。',
+        cancelLabel: '继续编辑', confirmLabel: '放弃修改并离开', danger: true,
+      });
+    });
+  }, [dirtyStep, isSaving, isImporting, isSavingManualMaterial, exporting, confirm, showToast]);
 
-    const completedItems = [
-      hasText(state.profile.customerName),
-      hasText(state.profile.industry),
-      state.materials.length > 0,
-      hasText(state.analysisResult.markdown),
-      hasText(state.architectureResult.markdown),
-      hasText(state.diagramResult.markdown),
-      hasText(state.presentationResult.markdown),
-    ].filter(Boolean).length;
-    const qualityScore = Math.max(30, Math.round((completedItems / 7) * 100));
-    const visualEnabled = useAiVisuals && imageModelAvailability.available;
-    return {
-      pageTitles,
-      estimatedPages: pageTitles.length || 6,
-      qualityScore,
-      styleLabel: getPptStyleLabel(presentationDraft.pptStyle),
-      deliveryModeLabel: getDeliveryModeLabel(presentationDraft.deliveryMode),
-      visualStatus: visualEnabled ? '已启用' : imageModelAvailability.available ? '未启用' : '不可用',
-      warnings,
-    };
-  }, [imageModelAvailability.available, presentationDraft.deliveryMode, presentationDraft.pptStyle, state, useAiVisuals]);
+  const presentationWarnings = useMemo(() => {
+    if (!state) return [];
+    const items: string[] = [];
+    if (!savedOutline.pages.length) items.push('未识别到编号页标题，请核对页纲格式。');
+    else if (savedOutline.pages.length < 4) items.push('内容页较少，请核对是否覆盖了汇报目标。');
+    if (!hasText(state.profile.customerName)) items.push('项目资料缺少客户名称。');
+    if (!hasText(state.profile.industry)) items.push('项目资料缺少行业信息。');
+    if (!state.materials.length) items.push('尚未添加客户材料。');
+    if (!hasText(state.analysisResult.markdown)) items.push('尚未生成客户分析。');
+    if (!hasText(state.architectureResult.markdown)) items.push('尚未生成方案架构。');
+    if (!hasText(state.diagramResult.markdown)) items.push('尚未生成图表草稿。');
+    return items;
+  }, [state, savedOutline]);
 
-  const pptStructurePreview = useMemo(() => {
-    const fallbackTitles = ['项目概览', '客户现状与痛点', '调研准备与关键问题', '方案架构与核心能力', '核心图表与表达建议', '汇报重点与下一步行动'];
-    const sourceTitles = presentationExportCheck.pageTitles.length ? presentationExportCheck.pageTitles : fallbackTitles;
-    const sourceLabel = presentationExportCheck.pageTitles.length ? 'AI 页纲' : '兜底结构';
-    return {
-      pages: [
-        { title: activeProjectName, type: '封面页', source: '系统生成' },
-        { title: '汇报结构', type: '目录页', source: '系统生成' },
-        ...sourceTitles.map((title, index) => ({
-          title,
-          type: getPresentationLayoutType(title, index),
-          source: sourceLabel,
-        })),
-      ],
-    };
-  }, [activeProjectName, presentationExportCheck.pageTitles]);
-
-  function applyState(nextState: PresalesProjectState) {
+  function applyState(nextState: PresalesProjectState, savedStep?: PresalesStepId) {
     setState(nextState);
     setAgentRun(null);
     setAgentConfirmOpen(false);
-    setProfileDraft((current) => state?.projectId === nextState.projectId
+    setProfileDraft((current) => savedStep !== 'project' && state?.projectId === nextState.projectId
       && JSON.stringify(current) !== JSON.stringify(state.profile) ? current : nextState.profile);
-    setAnalysisDraft((current) => state?.projectId === nextState.projectId
+    setAnalysisDraft((current) => savedStep !== 'analysis' && state?.projectId === nextState.projectId
       && JSON.stringify(current) !== JSON.stringify(state.analysisInput) ? current : nextState.analysisInput);
-    setResearchDraft((current) => state?.projectId === nextState.projectId
+    setResearchDraft((current) => savedStep !== 'research' && state?.projectId === nextState.projectId
       && JSON.stringify(current) !== JSON.stringify(state.researchInput) ? current : nextState.researchInput);
-    setArchitectureDraft((current) => state?.projectId === nextState.projectId
+    setArchitectureDraft((current) => savedStep !== 'architecture' && state?.projectId === nextState.projectId
       && JSON.stringify(current) !== JSON.stringify(state.architectureInput) ? current : nextState.architectureInput);
-    setDiagramDraft((current) => state?.projectId === nextState.projectId
+    setDiagramDraft((current) => savedStep !== 'diagrams' && state?.projectId === nextState.projectId
       && JSON.stringify(current) !== JSON.stringify(state.diagramInput) ? current : nextState.diagramInput);
-    setPresentationDraft((current) => state?.projectId === nextState.projectId
+    setPresentationDraft((current) => savedStep !== 'presentation' && state?.projectId === nextState.projectId
       && JSON.stringify(current) !== JSON.stringify(state.presentationInput) ? current : nextState.presentationInput);
     setActiveMaterialId((current) => {
       if (current && nextState.materials.some((material) => material.id === current)) return current;
@@ -596,7 +567,6 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
         applyState(nextState);
         setActiveStep(getRecommendedStep(nextState));
         setImageModelAvailability(availability);
-        setUseAiVisuals(Boolean(availability.available));
       })
       .catch((error) => {
         if (!mounted) return;
@@ -657,13 +627,14 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   }, [agentContinuousMessage, agentContinuousStatus, state?.projectId]);
 
   useEffect(() => {
-    setOutlineDraftPages(parsePresentationOutlineDraft(state?.presentationResult.markdown));
-  }, [state?.presentationResult.markdown]);
+    setOutlineDraftPages(savedOutline.pages);
+    setEditingOutline(false);
+  }, [savedOutline]);
 
   useEffect(() => {
+    if (!activeMaterialId || activeStep !== 'materials') return;
     let mounted = true;
-    setMaterialPreview({ requestKey: materialRequestKey, markdown: '', error: '', loading: Boolean(activeMaterialId) });
-    if (!activeMaterialId) return;
+    setMaterialPreview({ requestKey: materialRequestKey, markdown: '', error: '', loading: true });
 
     Promise.resolve().then(() => getPresalesBridge().readMaterialMarkdown(activeMaterialId))
       .then((markdown) => {
@@ -678,85 +649,24 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
       });
 
     return () => { mounted = false; };
-  }, [materialRequestKey, activeMaterialId, materialPreviewRevision, showToast]);
+  }, [materialRequestKey, activeMaterialId, activeStep, materialPreviewRevision, showToast]);
 
-  async function saveProfile() {
+  async function saveInputs(step: Exclude<PresalesStepId, 'materials'>, advance = false) {
     if (workspaceBusy || generationLockRef.current) return;
     setIsSaving(true);
     try {
-      const nextState = await getPresalesBridge().saveProfile(profileDraft);
-      applyState(nextState);
-      showToast('项目资料已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存失败' });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function saveAnalysisInput() {
-    if (workspaceBusy || generationLockRef.current) return;
-    setIsSaving(true);
-    try {
-      const nextState = await getPresalesBridge().saveAnalysisInput(analysisDraft);
-      applyState(nextState);
-      showToast('分析材料已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存失败' });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function saveResearchInput() {
-    if (workspaceBusy || generationLockRef.current) return;
-    setIsSaving(true);
-    try {
-      const nextState = await getPresalesBridge().saveResearchInput(researchDraft);
-      applyState(nextState);
-      showToast('调研设置已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存失败' });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function saveArchitectureInput() {
-    if (workspaceBusy || generationLockRef.current) return;
-    setIsSaving(true);
-    try {
-      const nextState = await getPresalesBridge().saveArchitectureInput(architectureDraft);
-      applyState(nextState);
-      showToast('架构输入已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存失败' });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function saveDiagramInput() {
-    if (workspaceBusy || generationLockRef.current) return;
-    setIsSaving(true);
-    try {
-      const nextState = await getPresalesBridge().saveDiagramInput(diagramDraft);
-      applyState(nextState);
-      showToast('图表设置已保存', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存失败' });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function savePresentationInput() {
-    if (workspaceBusy || generationLockRef.current) return;
-    setIsSaving(true);
-    try {
-      const nextState = await getPresalesBridge().savePresentationInput(presentationDraft);
-      applyState(nextState);
-      showToast('汇报设置已保存', 'success');
+      const api = getPresalesBridge();
+      const save = {
+        project: () => api.saveProfile(profileDraft),
+        analysis: () => api.saveAnalysisInput(analysisDraft),
+        research: () => api.saveResearchInput(researchDraft),
+        architecture: () => api.saveArchitectureInput(architectureDraft),
+        diagrams: () => api.saveDiagramInput(diagramDraft),
+        presentation: () => api.savePresentationInput(presentationDraft),
+      };
+      applyState(await save[step](), step);
+      if (advance) setActiveStep('materials');
+      showToast(step === 'project' ? '项目资料已保存' : '生成设置已保存', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存失败' });
     } finally {
@@ -766,15 +676,16 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
 
   async function savePresentationOutlineDraft() {
     if (workspaceBusy || generationLockRef.current) return;
-    if (!outlineDraftPages.length) {
-      showToast('当前还没有可编辑的汇报页纲', 'info');
+    if (!outlineDraftPages.length || outlineDraftPages.some(page => !page.title.trim())) {
+      showToast('请填写每一页的标题', 'info');
       return;
     }
     setIsSaving(true);
     try {
-      const markdown = buildPresentationOutlineMarkdown(outlineDraftPages);
+      const markdown = buildPresentationOutlineMarkdown(outlineDraftPages, savedOutline.preamble);
       const nextState = await getPresalesBridge().savePresentationResult({ markdown });
       applyState(nextState);
+      setEditingOutline(false);
       showToast('汇报页纲已保存', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error', { title: '保存大纲失败' });
@@ -842,7 +753,8 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     }));
     try {
       const nextState = await runner();
-      applyState(nextState);
+      applyState(nextState, type);
+      setSettingsStep(current => current === type ? undefined : current);
       setLocalTaskProgress((current) => ({
         ...current,
         [type]: {
@@ -1055,7 +967,6 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     setIsExportingOutline(true);
     setOutlineExportProgress({ message: '正在导出售前汇报页纲。', error: '' });
     try {
-      await getPresalesBridge().savePresentationInput(presentationDraft);
       const result = await getPresalesBridge().exportPresentationOutline();
       if (result.canceled) {
         setOutlineExportProgress({ message: '', error: '' });
@@ -1124,9 +1035,9 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     setIsExportingPptx(true);
     setPptExportProgress({ message: '正在保存汇报设置', status: 'running' });
     try {
-      await getPresalesBridge().savePresentationInput(presentationDraft);
+      applyState(await getPresalesBridge().savePresentationInput({ ...presentationDraft, ...deckSettings }), 'presentation');
       setPptExportProgress({ message: '正在导出汇报材料', status: 'running' });
-      const result = await getPresalesBridge().exportPresentationPptx({ useAiVisuals, formats });
+      const result = await getPresalesBridge().exportPresentationPptx({ useAiVisuals: useAiVisuals && selectedFormats.pptx && imageModelAvailability.available, formats });
       if (result.canceled) {
         setPptExportProgress(null);
         showToast('已取消导出', 'info');
@@ -1263,6 +1174,7 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
   }
 
   async function clearExportRecords() {
+    if (!await confirm({ title: '清除导出记录？', description: '已导出的文件会保留在原位置。', confirmLabel: '清除记录', danger: true })) return;
     try {
       const result = await getPresalesBridge().clearExportRecords();
       applyState(result.state);
@@ -1285,71 +1197,55 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     return index > 0 ? normalized.slice(0, index) : normalized;
   }
 
-  function toggleDiagramType(diagramType: string) {
-    setDiagramDraft((current) => {
-      const exists = current.selectedDiagramTypes.includes(diagramType);
-      const selectedDiagramTypes = exists
-        ? current.selectedDiagramTypes.filter((item) => item !== diagramType)
-        : [...current.selectedDiagramTypes, diagramType];
-      return { ...current, selectedDiagramTypes };
-    });
-  }
-
-  function renderTaskCard(type: PresalesStepId) {
-    const localTask = ['analysis', 'research', 'architecture', 'diagrams', 'presentation'].includes(type)
-      ? localTaskProgress[type as PresalesGenerationStepId]
-      : undefined;
+  function renderTaskCard(type: PresalesGenerationStepId) {
+    const localTask = localTaskProgress[type];
     const remoteTask = state?.task && state.task.type === type ? state.task : null;
     const task = localTask || remoteTask;
-    if (!task) return null;
+    if (!task || task.status === 'success') return null;
     const progress = Math.max(0, Math.min(100, task.progress ?? 0));
-    return (
-      <div role="status" aria-live="polite" className={`presales-task-card ${task.status === 'error' ? 'is-error' : task.status === 'success' ? 'is-success' : ''}`}>
-        <BusinessTaskProgress label={task.message || getGenerationProgressMessage(type as PresalesGenerationStepId, progress)} percent={task.status === 'error' || (localTask && task.status === 'running') ? undefined : progress} status={task.status === 'error' ? 'exception' : task.status === 'success' ? 'success' : 'active'} />
-        <p>{task.status === 'success' ? '生成完成，结果已写入当前售前项目。' : task.status === 'error' ? '生成未完成，请根据错误信息调整后重试。' : '正在按阶段生成内容，完成后会自动写入当前售前项目。'}</p>
-      </div>
-    );
+    return <div role={task.status === 'error' ? 'alert' : 'status'} className="ps-task">
+      <BusinessTaskProgress label={task.message || getGenerationProgressMessage(type, progress)}
+        percent={task.status === 'error' || localTask ? undefined : progress} status={task.status === 'error' ? 'exception' : 'active'} />
+    </div>;
+  }
+
+  function openDeckOptions() {
+    setDeckSettings({ deliveryMode: presentationDraft.deliveryMode, pptStyle: presentationDraft.pptStyle });
+    setUseAiVisuals(false);
+    setPresentationExportOptionsOpen(true);
   }
 
   function renderPresentationExportOptionsDialog() {
-    const canExport = presentationExportFormats.pptx || presentationExportFormats.html;
-    return (
-      <Dialog.Root open={presentationExportOptionsOpen} onOpenChange={setPresentationExportOptionsOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="presales-ppt-export-dialog">
-            <div className="presales-ppt-export-head">
-              <div>
-                <Dialog.Title>导出汇报材料</Dialog.Title>
-                <Dialog.Description>
-                  请选择本次要导出的格式，可以同时导出 PPTX 和 HTML 演示。
-                </Dialog.Description>
-              </div>
-              <Dialog.Close className="detail-help-close" type="button" aria-label="关闭导出设置">×</Dialog.Close>
-            </div>
-            <div className="presales-export-option-panel">
-              <label className="presales-ai-visual-toggle is-inline">
-                <input disabled={workspaceBusy} type="checkbox" checked={presentationExportFormats.pptx} onChange={(event) => setPresentationExportFormats((current) => ({ ...current, pptx: event.target.checked }))} />
-                <span>PPTX</span>
-              </label>
-              <label className="presales-ai-visual-toggle is-inline">
-                <input disabled={workspaceBusy} type="checkbox" checked={presentationExportFormats.html} onChange={(event) => setPresentationExportFormats((current) => ({ ...current, html: event.target.checked }))} />
-                <span>HTML 演示</span>
-              </label>
-            </div>
-            <p className="presales-export-option-note">
-              PPTX 适合客户侧继续编辑；HTML 演示适合浏览器全屏播放，带翻页和舒适动效。
-            </p>
-            <div className="presales-package-preview-actions">
-              <Dialog.Close className="secondary-action" type="button">取消</Dialog.Close>
-              <button type="button" className="primary-action" onClick={confirmPresentationExport} disabled={!canExport || isExportingPptx}>
-                {isExportingPptx ? '导出中...' : '确定导出'}
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-    );
+    const { pptx, html } = presentationExportFormats;
+    return <AppDialog open={presentationExportOptionsOpen} onOpenChange={setPresentationExportOptionsOpen}
+      title="导出演示文稿" description="选择文件格式和交付版本。" cardClassName="ps-dialog ps-exports"
+      actions={<>
+        <button type="button" className="secondary-action" onClick={() => setPresentationExportOptionsOpen(false)}>取消</button>
+        <button type="button" className="primary-action" onClick={confirmPresentationExport}
+          disabled={(!pptx && !html) || workspaceBusy}>确定导出</button>
+      </>}>
+      <fieldset className="ps-fields ps-dialog-scroll" disabled={workspaceBusy}>
+        <div className="ps-diagrams is-wide">
+          <label><input type="checkbox" checked={pptx} onChange={event => setPresentationExportFormats({ pptx: event.target.checked, html })} />PPTX</label>
+          <label><input type="checkbox" checked={html} onChange={event => setPresentationExportFormats({ pptx, html: event.target.checked })} />HTML 演示</label>
+        </div>
+        <label><span>交付版本</span>
+          <select value={deckSettings.deliveryMode} onChange={event => setDeckSettings({ ...deckSettings, deliveryMode: event.target.value })}>
+            {deliveryModeOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </label>
+        <label><span>演示风格</span>
+          <select value={deckSettings.pptStyle} onChange={event => setDeckSettings({ ...deckSettings, pptStyle: event.target.value })}>
+            {pptStyleOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </label>
+        {pptx && <div className="is-wide ps-visuals">
+          <label><input type="checkbox" checked={useAiVisuals} disabled={!imageModelAvailability.available}
+            onChange={event => setUseAiVisuals(event.target.checked)} />使用 AI 配图</label>
+          <small>{imageModelAvailability.available ? '将调用已配置的图片模型，可能产生费用。' : '启用前请在设置中测试图片模型。'}</small>
+        </div>}
+      </fieldset>
+    </AppDialog>;
   }
 
   function renderPptExportProgressDialog() {
@@ -1499,63 +1395,6 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     );
   }
 
-  function renderMarkdownResult(markdown: string | undefined, emptyTitle: string, emptyText: string) {
-    return (
-      <div className="presales-analysis-result">
-        {markdown?.trim() ? (
-          <MarkdownRenderer allowRawHtml={false}>{markdown}</MarkdownRenderer>
-        ) : (
-          <div className="presales-empty-material">
-            <strong>{emptyTitle}</strong>
-            <span>{emptyText}</span>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  function renderPresentationExportCheck() {
-    const previewTitles = presentationExportCheck.pageTitles.length
-      ? presentationExportCheck.pageTitles
-      : ['项目概览', '客户现状与痛点', '调研准备与关键问题', '方案架构与核心能力', '核心图表与表达建议', '汇报重点与下一步行动'];
-    return (
-      <div className="presales-ppt-check">
-        <div className="presales-ppt-check-head">
-          <div>
-            <span className="section-kicker">页纲检查</span>
-            <h4>汇报页纲完整度</h4>
-          </div>
-          <strong className={presentationExportCheck.qualityScore >= 80 ? 'is-good' : presentationExportCheck.qualityScore >= 55 ? 'is-warn' : 'is-risk'}>
-            {presentationExportCheck.qualityScore} 分
-          </strong>
-        </div>
-        <div className="presales-ppt-check-metrics">
-          <span>预计页数：<b>{presentationExportCheck.estimatedPages + 2}</b></span>
-          <span>内容页：<b>{presentationExportCheck.estimatedPages}</b></span>
-          <span>听众：<b>{presentationDraft.audience.trim() || '未填写'}</b></span>
-          <span>目标：<b>{presentationDraft.presentationGoal.trim() ? '已填写' : '未填写'}</b></span>
-          <span>强调：<b>{presentationDraft.emphasis.trim() ? '已填写' : '未填写'}</b></span>
-        </div>
-        <div className="presales-ppt-page-preview">
-          {previewTitles.slice(0, 10).map((title, index) => (
-            <span key={`${title}-${index}`}><b>{String(index + 1).padStart(2, '0')}</b>{title}</span>
-          ))}
-          {previewTitles.length > 10 ? <span><b>+</b>另有 {previewTitles.length - 10} 页</span> : null}
-        </div>
-        <div className={presentationExportCheck.warnings.length ? 'presales-ppt-check-warnings' : 'presales-ppt-check-warnings is-ok'}>
-          {presentationExportCheck.warnings.length ? (
-            presentationExportCheck.warnings.slice(0, 5).map((warning) => <span key={warning}>{warning}</span>)
-          ) : (
-            <span>关键材料已齐备，可以导出。</span>
-          )}
-        </div>
-        <div className="presales-ppt-check-actions">
-          <button type="button" className="secondary-action" onClick={() => setPptStructurePreviewOpen(true)}>预览页纲结构</button>
-        </div>
-      </div>
-    );
-  }
-
   function updateOutlineDraftPage(index: number, patch: Partial<PresentationOutlinePageDraft>) {
     setOutlineDraftPages((current) => current.map((page, pageIndex) => (pageIndex === index ? { ...page, ...patch } : page)));
   }
@@ -1571,210 +1410,121 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
     });
   }
 
-  function deleteOutlineDraftPage(index: number) {
-    setOutlineDraftPages((current) => current.filter((_, pageIndex) => pageIndex !== index));
-  }
-
-  function renderPresentationOutlineEditor() {
-    return (
-      <div className="presales-outline-editor">
-        <div className="presales-outline-editor-head">
-          <div>
-            <span className="section-kicker">页纲编辑</span>
-            <h4>汇报页面编排</h4>
-          </div>
-          <button type="button" className="secondary-action" onClick={savePresentationOutlineDraft} disabled={isSaving || !outlineDraftPages.length}>保存大纲</button>
-        </div>
-        {outlineDraftPages.length ? (
-          <div className="presales-outline-page-list">
-            {outlineDraftPages.map((page, index) => (
-              <article key={page.id}>
-                <b>{String(index + 1).padStart(2, '0')}</b>
-                <label>
-                  <span>页面标题</span>
-                  <input disabled={workspaceBusy} value={page.title} onChange={(event) => updateOutlineDraftPage(index, { title: event.target.value })} />
-                </label>
-                <label>
-                  <span>版式类型</span>
-                  <select disabled={workspaceBusy} value={page.layoutType} onChange={(event) => updateOutlineDraftPage(index, { layoutType: event.target.value })}>
-                    {pptLayoutTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                </label>
-                <div>
-                  <button type="button" className="secondary-action" onClick={() => moveOutlineDraftPage(index, -1)} disabled={index === 0}>上移</button>
-                  <button type="button" className="secondary-action" onClick={() => moveOutlineDraftPage(index, 1)} disabled={index === outlineDraftPages.length - 1}>下移</button>
-                  <button type="button" className="secondary-action" onClick={() => deleteOutlineDraftPage(index)}>删除</button>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="presales-empty-material">
-            <strong>还没有可编辑页纲</strong>
-            <span>先点击“生成汇报页纲”，生成后即可在这里调整标题、顺序和页面表达方式。</span>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  function renderPresentationExportRecords() {
-    const records = state?.exportRecords || [];
-    return (
-      <div className="presales-export-records">
-        <div className="presales-export-records-head">
-          <div>
-            <span className="section-kicker">导出记录</span>
-            <h4>最近导出的售前材料</h4>
-            <small>只清除记录，不删除本地文件。</small>
-          </div>
-          <div className="presales-export-records-head-actions">
-            <span>{records.length ? `共 ${records.length} 条` : '暂无记录'}</span>
-            {records.length ? <button type="button" className="secondary-action" onClick={clearExportRecords}>清除记录</button> : null}
-          </div>
-        </div>
-        {records.length ? (
-          <div className="presales-export-record-list">
-            {records.map((record) => (
-              <article key={record.id}>
-                <div>
-                  <strong>{record.fileName}</strong>
-                  <span>{formatDateTime(record.exportedAt)} · {getExportRecordTypeLabel(record.type)} · {record.type === 'word' ? '售前方案' : record.type === 'outline' ? `${record.pageCount || '-'} 页 · Markdown` : `${getPptStyleLabel(record.pptStyle)} · ${getDeliveryModeLabel(record.deliveryMode)} · ${record.pageCount || '-'} 页 · ${record.useAiVisuals ? '含 AI 视觉图' : '无 AI 视觉图'}`}</span>
-                  <small title={record.filePath}>{record.filePath}</small>
-                </div>
-                <button type="button" className="secondary-action" onClick={() => showExportFile(record.filePath)}>打开位置</button>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="presales-empty-material">
-            <strong>还没有售前材料导出记录</strong>
-            <span>导出成功后会在这里记录 Word 方案、汇报页纲和文件位置。</span>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  function renderPptStructurePreviewDialog() {
-    return (
-      <Dialog.Root open={pptStructurePreviewOpen} onOpenChange={setPptStructurePreviewOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="content-regenerate-modal" />
-          <Dialog.Content className="presales-package-preview-dialog presales-ppt-structure-dialog">
-            <div className="presales-package-preview-head">
-              <div>
-                <Dialog.Title>汇报页纲详情</Dialog.Title>
-                <Dialog.Description>查看汇报页纲的页面顺序、版式类型和内容来源；此处仅供预览，不执行导出。</Dialog.Description>
-              </div>
-              <button type="button" className="secondary-action" onClick={() => setPptStructurePreviewOpen(false)}>关闭</button>
-            </div>
-            <div className="presales-ppt-structure-body">
-              <div className="presales-ppt-style-preview">
-                <div>
-                  <span className="section-kicker">页纲概况</span>
-                  <strong>共 {pptStructurePreview.pages.length} 页 · {presentationExportCheck.deliveryModeLabel}</strong>
-                  <small>听众：{presentationDraft.audience.trim() || '未填写'} · 目标：{presentationDraft.presentationGoal.trim() ? '已填写' : '未填写'}</small>
-                </div>
-              </div>
-              <div className="presales-ppt-structure-grid">
-                {pptStructurePreview.pages.map((page, index) => (
-                  <article key={`${page.title}-${index}`}>
-                    <b>{String(index + 1).padStart(2, '0')}</b>
-                    <div>
-                      <strong>{page.title}</strong>
-                      <span>{page.type} · {page.source}</span>
-                      {presentationDraft.deliveryMode === 'customer' ? <small>正式版会隐藏内部备注</small> : <small>保留讲解备注和待补充信息</small>}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </div>
-            <div className="presales-package-preview-actions">
-              <button type="button" className="primary-action" onClick={() => setPptStructurePreviewOpen(false)}>关闭详情</button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-    );
-  }
-
-  function renderStepFooter(stepId: PresalesStepId) {
-    const nextStepId = getNextStepId(stepId);
-    const nextStep = workflowSteps.find((step) => step.id === nextStepId);
-    return (
-      <div className="presales-step-footer">
-        <span className={isStepDone(state, stepId) ? 'is-done' : ''}>
-          {isStepDone(state, stepId) ? '当前步骤已有结果' : '当前步骤待完善'}
-        </span>
-        <div>
-          {onNavigate ? (
-            <button type="button" className="secondary-action" onClick={() => onNavigate('presales-projects')}>返回售前项目</button>
-          ) : null}
-          {nextStepId && nextStep ? (
-            <button type="button" className="primary-action" onClick={() => setActiveStep(nextStepId)}>下一步：{nextStep.title}</button>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
   if (loadError) return <WorkspaceLoadError message={loadError} onRetry={() => setLoadRevision(value => value + 1)} />;
-  if (isLoading) return <WorkspaceLoading title="正在读取售前工作台" />;
+  if (isLoading || !state) return <WorkspaceLoading title="正在读取售前工作台" />;
 
-  const materials = state?.materials ?? [];
-  const showMaterialGuide = !materials.length && !manualMaterialOpen;
-  const materialActions = (
-    <div className="presales-section-actions">
-      <button type="button" className="secondary-action" aria-expanded={manualMaterialOpen} onClick={() => setManualMaterialOpen((value) => !value)}>
-        {manualMaterialOpen ? '收起录入' : '手动录入'}
-      </button>
-      <button type="button" className="primary-action" onClick={importMaterial} disabled={workspaceBusy}>{isImporting ? '解析中...' : '导入材料'}</button>
-    </div>
-  );
+  const stepIndex = workflowSteps.findIndex(step => step.id === activeStep);
+  const nextStep = workflowSteps[stepIndex + 1];
+  const materials = materialList;
+  const generationStep = activeStep === 'project' || activeStep === 'materials' ? undefined : activeStep;
+  const results = {
+    analysis: state.analysisResult, research: state.researchResult, architecture: state.architectureResult,
+    diagrams: state.diagramResult, presentation: state.presentationResult,
+  };
+  const result = generationStep && results[generationStep];
+  const hasResult = hasText(result?.markdown);
+  const arranging = activeStep === 'presentation' && editingOutline;
+  const reading = hasResult && !arranging && settingsStep !== activeStep && !dirty[activeStep];
+  const running = generationStep && (localTaskProgress[generationStep]?.status === 'running'
+    || (state.task?.type === activeStep && state.task.status === 'running'));
+  const panel = arranging ? 'outline' : reading ? 'result' : activeStep;
+  const canExportDeck = Boolean(savedOutline.pages.length);
+
+  const openStep = (step: PresalesStepId) => {
+    setSettingsStep(undefined);
+    setActiveStep(step);
+  };
+  const withSavedContent = (run: () => void) => {
+    if (dirtyStep) {
+      openStep(dirtyStep.id);
+      showToast('请先保存“' + dirtyStep.title + '”中的修改', 'info');
+    } else run();
+  };
+  const startGeneration = async (step: PresalesGenerationStepId) => {
+    if (workspaceBusy) return;
+    if (dirty.project) {
+      openStep('project');
+      showToast('请先保存项目资料，再生成' + outputNames[step], 'info');
+      return;
+    }
+    if (hasResult && !await confirm({
+      title: '重新生成' + outputNames[step] + '？',
+      description: '生成成功后会替换当前成果，其他阶段的内容会保留。', confirmLabel: '重新生成', danger: true,
+    })) return;
+    const run = {
+      analysis: generateAnalysis, research: generateResearch, architecture: generateArchitecture,
+      diagrams: generateDiagrams, presentation: generatePresentation,
+    };
+    await run[step]();
+  };
+  const cancelOutline = async () => {
+    if (outlineDirty && !await confirm({ title: '放弃页纲修改？', description: '将恢复上次保存的标题、顺序和版式。',
+      confirmLabel: '放弃修改', cancelLabel: '继续编排', danger: true })) return;
+    setOutlineDraftPages(savedOutline.pages);
+    setEditingOutline(false);
+  };
+  const closeMaterial = async () => {
+    if (dirty.materials && !await confirm({ title: '放弃这份材料？', description: '本次录入的内容还没有保存。',
+      confirmLabel: '放弃录入', cancelLabel: '继续填写', danger: true })) return;
+    setManualMaterialDraft(emptyManualMaterialInput);
+    setManualMaterialOpen(false);
+  };
+  const materialActions = <div className="ps-actions">
+    <button type="button" className="secondary-action" disabled={workspaceBusy} onClick={() => setManualMaterialOpen(true)}>
+      <Pencil2Icon aria-hidden />手动录入
+    </button>
+    <button type="button" className={materials.length ? 'secondary-action' : 'primary-action'} disabled={workspaceBusy}
+      onClick={importMaterial}><UploadIcon aria-hidden />{isImporting ? '解析中…' : '导入材料'}</button>
+  </div>;
 
   return (
-    <div className={`presales-workbench-page is-workbench-mode${getStoredUiAppearance() === 'modern' ? ' modern-presales-workbench' : ''}`}>
-      <main className={getStoredUiAppearance() === 'modern' ? 'modern-presales-workspace' : 'presales-workspace'}>
-        <section className="presales-workspace-head">
-          <div>
-            <span className="section-kicker">售前工作台</span>
-            <h2>{isLoading ? '加载售前项目中...' : activeProjectName}</h2>
-            <p>如需切换项目，请返回售前项目列表。</p>
-          </div>
-          <div className="presales-workspace-head-actions">
-            <span className="demo-soft-pill modern-update-time">{state?.updated_at ? `更新于 ${formatDateTime(state.updated_at)}` : '本地项目'}</span>
-            <div>
-              <button type="button" className="secondary-action" onClick={previewProjectPackage} disabled={isLoading || isPreviewingPackage}>
-                {isPreviewingPackage ? '预览中...' : '预览项目包'}
-              </button>
-              <button type="button" className="primary-action" onClick={exportProjectPackage} disabled={isLoading || isExportingPackage}>
-                {isExportingPackage ? '导出中...' : '导出项目包'}
-              </button>
-              {onNavigate ? (
-                <button type="button" className="secondary-action" onClick={() => onNavigate('presales-projects')}>返回售前项目</button>
-              ) : null}
-            </div>
-          </div>
-        </section>
-
-        <section className="presales-current-project-strip">
-          <span>客户：{state?.profile.customerName || '未填写'}</span>
-          <span>阶段：{state?.profile.currentStage || '未填写'}</span>
-          <span>负责人：{state?.profile.owner || '未填写'}</span>
-          <span>材料：{state?.materials.length || 0} 份</span>
-          <span>输出：{workflowSteps.filter((step) => step.id !== 'project' && step.id !== 'materials' && isStepDone(state, step.id)).length}/5</span>
-        </section>
-
+    <div className={`ps-desk${getStoredUiAppearance() === 'modern' ? ' modern-presales-workbench' : ''}`}>
+      <header className="ps-heading">
+        {onNavigate && <button type="button" className="ps-back" aria-label="返回售前项目" title="返回售前项目"
+          onClick={() => onNavigate('presales-projects')}><ArrowLeftIcon aria-hidden /><span>售前项目</span></button>}
+        <h1 title={activeProjectName}>{activeProjectName}</h1>
+        <button type="button" className="secondary-action ps-package" disabled={workspaceBusy}
+          aria-label="预览项目包" title="预览项目包" onClick={() => withSavedContent(previewProjectPackage)}>
+          <FileTextIcon aria-hidden /><span>{isPreviewingPackage ? '预览中…' : '预览项目包'}</span>
+        </button>
+        <PresalesExportMenu busy={workspaceBusy} primary={reading && activeStep === 'presentation'} options={[
+          { label: '售前方案 · Word', run: () => withSavedContent(exportPresalesProposalWord) },
+          { label: '汇报页纲 · Markdown', disabled: !hasText(state.presentationResult.markdown), run: () => withSavedContent(exportPresentationOutline) },
+          { label: '演示文稿 · PPTX / HTML', disabled: !canExportDeck, run: () => withSavedContent(openDeckOptions) },
+          { label: '导出项目包', run: () => withSavedContent(exportProjectPackage) },
+          { label: '导出记录', run: () => setRecordsOpen(true) },
+        ]} />
+      </header>
+      <main className={`ps-sheet${reading || arranging || (activeStep === 'materials' && materials.length) ? ' is-document' : ''}`}>
+        <div className="modern-presales-flow">
+          <nav aria-label="售前工作阶段">
+            {workflowSteps.map((step, index) => {
+              const current = activeStep === step.id;
+              const changed = dirty[step.id] || (step.id === 'presentation' && outlineDirty);
+              const done = isStepDone(state, step.id);
+              return <button key={step.id} type="button" onClick={() => openStep(step.id)}
+                title={changed ? step.title + '有未保存的修改' : step.title}
+                aria-current={current ? 'step' : undefined} className={changed ? 'has-draft' : done ? 'is-done' : ''}
+                aria-label={step.title + (changed ? '，未保存' : done ? '，已完成' : '')}>
+                <span className="yb-step-number" data-state={current ? 'current' : done && !changed ? 'done' : undefined} aria-hidden>
+                  {done && !changed ? <CheckIcon /> : index + 1}
+                </span>{step.title}
+              </button>;
+            })}
+          </nav>
+        </div>
         {agentStatus?.enabled && agentStatus.agents.some((agent) => agent.id === 'presales-agent') ? (
           <AgentFloatingPanel label="售前 Agent" className="presales-agent-panel">
             <div>
               <span className="section-kicker">售前 Agent</span>
-              <strong>{agentContinuousStatus !== 'idle'
+              <strong><span className="yb-figure" data-tone={agentContinuousStatus === 'completed' ? 'success'
+                : agentContinuousStatus === 'paused' || agentContinuousStatus === 'blocked' ? 'warning'
+                : agentContinuousStatus === 'running' || agentRun?.shadowEvaluation?.agentAction ? 'accent' : 'neutral'}>
+                {agentContinuousStatus !== 'idle'
                 ? `连续执行：${agentContinuousStatus === 'running' ? '进行中' : agentContinuousStatus === 'paused' ? '已暂停' : agentContinuousStatus === 'blocked' ? '需要处理' : '已完成'}`
                 : agentRun?.shadowEvaluation?.agentAction
                 ? `建议：${agentActionLabels[agentRun.shadowEvaluation.agentAction] || agentRun.shadowEvaluation.agentAction}`
-                : '让 Agent 检查当前项目并安排下一步'}</strong>
+                : '让 Agent 检查当前项目并安排下一步'}</span></strong>
               <p>{agentContinuousStatus !== 'idle' ? agentContinuousMessage : agentRun?.recommendation || 'Agent 可以规划单步，也可以一次确认后连续生成五阶段成果。'}</p>
             </div>
             <div className="presales-agent-actions">
@@ -1813,22 +1563,6 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {getStoredUiAppearance() === 'modern' ? <aside className="modern-presales-flow"><div><span>PRESALES / FLOW</span><strong>工作阶段</strong><small>{workflowSteps.filter((step) => isStepDone(state, step.id)).length} / {workflowSteps.length} 已完成</small></div><nav aria-label="售前工作阶段">{workflowSteps.map((step, index) => <button key={step.id} type="button" className={activeStep === step.id ? 'is-active' : ''} aria-current={activeStep === step.id ? 'step' : undefined} onClick={() => setActiveStep(step.id)}><b>{String(index + 1).padStart(2, '0')}</b><span><strong>{step.title}</strong><small>{step.desc}</small></span><em>{isStepDone(state, step.id) ? '✓' : '›'}</em></button>)}</nav></aside> : <nav className="presales-workflow-tabs">
-          {workflowSteps.map((step, index) => (
-            <button
-              key={step.id}
-              type="button"
-              className={`${activeStep === step.id ? 'is-active' : ''}${isStepDone(state, step.id) ? ' is-done' : ''}`}
-              onClick={() => setActiveStep(step.id)}
-            >
-              <b>{String(index + 1).padStart(2, '0')}</b>
-              <span>{step.title}</span>
-              <small>{step.desc}</small>
-              <em>{isStepDone(state, step.id) ? '已完成' : '待处理'}</em>
-            </button>
-          ))}
-        </nav>}
-
         <Dialog.Root open={agentConfirmOpen} onOpenChange={setAgentConfirmOpen}>
           <Dialog.Portal>
             <Dialog.Overlay className="content-regenerate-modal" />
@@ -1845,335 +1579,177 @@ function PresalesWorkbenchPage({ onNavigate }: PresalesWorkbenchPageProps) {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {activeStep === 'project' ? (
-          <section className="presales-section presales-step-panel">
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">项目资料</span>
-                <h3>先把售前机会放进一个项目</h3>
-              </div>
-              <button type="button" className="primary-action" onClick={saveProfile} disabled={workspaceBusy}>
-                {isSaving ? '保存中...' : '保存项目资料'}
-              </button>
-            </div>
-            <div className="presales-form-grid">
-              <label>
-                <span>项目名称</span>
-                <input disabled={workspaceBusy} value={profileDraft.projectName} onChange={(event) => setProfileDraft({ ...profileDraft, projectName: event.target.value })} placeholder="例如：智慧园区一体化平台售前项目" />
-              </label>
-              <label>
-                <span>客户名称</span>
-                <input disabled={workspaceBusy} value={profileDraft.customerName} onChange={(event) => setProfileDraft({ ...profileDraft, customerName: event.target.value })} placeholder="客户单位或集团名称" />
-              </label>
-              <label>
-                <span>行业领域</span>
-                <input disabled={workspaceBusy} value={profileDraft.industry} onChange={(event) => setProfileDraft({ ...profileDraft, industry: event.target.value })} placeholder="政企、制造、医疗、教育等" />
-              </label>
-              <label>
-                <span>当前阶段</span>
-                <input disabled={workspaceBusy} value={profileDraft.currentStage} onChange={(event) => setProfileDraft({ ...profileDraft, currentStage: event.target.value })} placeholder="线索识别 / 需求调研 / 方案汇报" />
-              </label>
-              <label>
-                <span>机会来源</span>
-                <input disabled={workspaceBusy} value={profileDraft.opportunitySource} onChange={(event) => setProfileDraft({ ...profileDraft, opportunitySource: event.target.value })} placeholder="客户拜访、伙伴推荐、市场线索等" />
-              </label>
-              <label>
-                <span>负责人</span>
-                <input disabled={workspaceBusy} value={profileDraft.owner} onChange={(event) => setProfileDraft({ ...profileDraft, owner: event.target.value })} placeholder="售前负责人或跟进人" />
-              </label>
-              <label>
-                <span>预估价值</span>
-                <input disabled={workspaceBusy} value={profileDraft.expectedValue} onChange={(event) => setProfileDraft({ ...profileDraft, expectedValue: event.target.value })} placeholder="预算规模、战略价值或合作价值" />
-              </label>
-              <label>
-                <span>决策时间</span>
-                <input disabled={workspaceBusy} type="date" value={profileDraft.decisionDate} onChange={(event) => setProfileDraft({ ...profileDraft, decisionDate: event.target.value })} />
-              </label>
-              <label className="is-wide">
-                <span>背景摘要</span>
-                <textarea disabled={workspaceBusy} value={profileDraft.keyBackground} onChange={(event) => setProfileDraft({ ...profileDraft, keyBackground: event.target.value })} placeholder="记录客户背景、机会背景、已有沟通结论和关键上下文。" />
-              </label>
-            </div>
-            {renderStepFooter('project')}
-          </section>
-        ) : null}
-
-        {activeStep === 'materials' ? (
-          <section className={`presales-section presales-step-panel presales-presentation-panel${showMaterialGuide ? ' has-material-guide' : ''}`}>
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">客户材料</span>
-                <h3>导入或补充客户信息</h3>
-                <p>客户材料将用于下一步的客户分析。</p>
-              </div>
-              {!showMaterialGuide && materialActions}
-            </div>
-            {manualMaterialOpen ? (
-              <div className="presales-manual-material-form">
-                <div className="presales-form-grid">
-                  <label>
-                    <span>记录标题</span>
-                    <input disabled={workspaceBusy}
-                      value={manualMaterialDraft.title}
-                      onChange={(event) => setManualMaterialDraft({ ...manualMaterialDraft, title: event.target.value })}
-                      placeholder="例如：客户初次沟通纪要"
-                    />
-                  </label>
-                </div>
-                <div className="presales-form-grid is-analysis">
-                  <label>
-                    <span>客户背景补充</span>
-                    <textarea disabled={workspaceBusy}
-                      value={manualMaterialDraft.customerBackground}
-                      onChange={(event) => setManualMaterialDraft({ ...manualMaterialDraft, customerBackground: event.target.value })}
-                      placeholder="只记录项目资料里没有覆盖的背景事实。"
-                    />
-                  </label>
-                  <label>
-                    <span>沟通纪要 / 原始线索</span>
-                    <textarea disabled={workspaceBusy}
-                      value={manualMaterialDraft.meetingNotes}
-                      onChange={(event) => setManualMaterialDraft({ ...manualMaterialDraft, meetingNotes: event.target.value })}
-                      placeholder="拜访、电话、微信沟通中听到的原话、事实和线索。"
-                    />
-                  </label>
-                  <label>
-                    <span>现有系统 / 现状描述</span>
-                    <textarea disabled={workspaceBusy}
-                      value={manualMaterialDraft.currentSituation}
-                      onChange={(event) => setManualMaterialDraft({ ...manualMaterialDraft, currentSituation: event.target.value })}
-                      placeholder="已有系统、数据、流程、运维或组织现状。"
-                    />
-                  </label>
-                </div>
-                <label className="presales-wide-field">
-                  <span>待确认问题</span>
-                  <textarea disabled={workspaceBusy}
-                    value={manualMaterialDraft.openQuestions}
-                    onChange={(event) => setManualMaterialDraft({ ...manualMaterialDraft, openQuestions: event.target.value })}
-                    placeholder="后续调研必须问清楚的问题。"
-                  />
-                </label>
-                <div className="presales-section-actions">
-                  <button type="button" className="secondary-action" onClick={() => setManualMaterialDraft(emptyManualMaterialInput)} disabled={workspaceBusy}>清空</button>
-                  <button type="button" className="primary-action" onClick={saveManualMaterial} disabled={workspaceBusy}>{isSavingManualMaterial ? '保存中...' : '保存为客户材料'}</button>
-                </div>
-              </div>
-            ) : null}
-            {showMaterialGuide && (
-              <EmptyState className="presales-material-guide" title="还没有客户材料" hint="导入客户文件，或手动记录沟通纪要和待确认的问题。">
+        <div key={panel + activeStep} className={'ps-body is-' + panel} aria-label={workflowSteps[stepIndex].title}>
+          {generationStep && renderTaskCard(generationStep)}
+          {activeStep === 'project' ? (
+            <ProjectProfileForm disabled={workspaceBusy} value={profileDraft} onChange={setProfileDraft} />
+          ) : activeStep === 'materials' ? (
+            materials.length === 0 ? (
+              <EmptyState className="ps-empty" title="添加客户材料" hint="导入客户文件，或记录走访和沟通内容。">
                 {materialActions}
               </EmptyState>
-            )}
-            {materials.length > 0 && (
-              <div className="presales-material-layout">
-                <div className="presales-material-list">
-                  {materials.map((material) => (
-                    <button
-                      type="button"
-                      className={material.id === activeMaterialId ? 'is-active' : ''}
-                      key={material.id}
-                      onClick={() => setActiveMaterialId(material.id)}
-                    >
+            ) : (
+              <div className="ps-materials">
+                <aside>
+                  <h2>客户材料 · <b className="yb-figure" data-tone="accent">{materials.length}</b></h2>
+                  <div>{materialsPage.items.map(material => (
+                    <button type="button" key={material.id} aria-current={material.id === activeMaterialId ? 'true' : undefined}
+                      onClick={() => setActiveMaterialId(material.id)}>
                       <strong>{material.name}</strong>
-                      <span>{material.type || '客户材料'} · {formatDateTime(material.importedAt)}</span>
+                      <small>{material.type || '客户材料'} · {new Date(material.importedAt).toLocaleDateString()}</small>
                     </button>
-                  ))}
-                </div>
-                <div className="presales-material-preview">
-                  {currentMaterialPreview.loading ? (
-                    <div className="presales-empty-material" role="status">
-                      <strong>正在读取材料</strong>
-                      <span>读取完成后显示当前材料内容。</span>
-                    </div>
-                  ) : currentMaterialPreview.error ? (
-                    <div className="presales-empty-material" role="alert">
-                      <strong>材料预览读取失败</strong>
-                      <span>{currentMaterialPreview.error}</span>
-                      <button type="button" className="secondary-action" onClick={() => setMaterialPreviewRevision((value) => value + 1)}>重试读取材料</button>
-                    </div>
-                  ) : currentMaterialPreview.markdown.trim() ? (
-                    <MarkdownRenderer allowRawHtml={false}>{currentMaterialPreview.markdown}</MarkdownRenderer>
-                  ) : (
-                    <div className="presales-empty-material">
-                      <strong>暂无预览</strong>
-                      <span>选择左侧材料后，这里会显示解析后的 Markdown 内容。</span>
-                    </div>
-                  )}
-                </div>
+                  ))}</div>
+                  {materialsPage.pagination}
+                </aside>
+                <article key={activeMaterialId} className="ps-reader" tabIndex={0} aria-label="材料预览">
+                  {currentMaterialPreview.loading ? <p role="status">正在读取材料…</p>
+                    : currentMaterialPreview.error ? <div role="alert">
+                      <p>{currentMaterialPreview.error}</p>
+                      <button type="button" className="secondary-action" onClick={() => setMaterialPreviewRevision(v => v + 1)}>重试</button>
+                    </div> : currentMaterialPreview.markdown.trim() ? <MarkdownPreview>{unwrapMarkdownDocument(currentMaterialPreview.markdown)}</MarkdownPreview>
+                    : <p>材料中没有可预览的文字。</p>}
+                </article>
               </div>
-            )}
-            {renderStepFooter('materials')}
-          </section>
-        ) : null}
-
-        {activeStep === 'analysis' ? (
-          <section className="presales-section presales-step-panel">
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">客户分析</span>
-                <h3>沉淀客户画像、痛点、约束和待确认问题</h3>
-                <p>系统会自动引用项目资料和客户材料；这里仅补充分析重点或材料里没有覆盖的信息。</p>
-              </div>
-              <div className="presales-section-actions">
-                <button type="button" className="secondary-action" onClick={saveAnalysisInput} disabled={workspaceBusy}>保存输入</button>
-                <button type="button" className="primary-action" onClick={generateAnalysis} disabled={workspaceBusy}>{isGeneratingAnalysis ? '分析中...' : '生成分析报告'}</button>
-              </div>
-            </div>
-            <PresalesAnalysisForm disabled={workspaceBusy} value={analysisDraft} onChange={setAnalysisDraft} />
-            {renderTaskCard('analysis')}
-            {renderMarkdownResult(state?.analysisResult.markdown, '还没有分析报告', '保存项目资料和客户材料后，点击“生成分析报告”。')}
-            {renderStepFooter('analysis')}
-          </section>
-        ) : null}
-
-        {activeStep === 'research' ? (
-          <section className="presales-section presales-step-panel">
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">调研准备</span>
-                <h3>生成会议议程、SPIN 问题和 Q&A 预案</h3>
-              </div>
-              <div className="presales-section-actions">
-                <button type="button" className="secondary-action" onClick={saveResearchInput} disabled={workspaceBusy}>保存设置</button>
-                <button type="button" className="primary-action" onClick={generateResearch} disabled={workspaceBusy}>{isGeneratingResearch ? '生成中...' : '生成调研准备'}</button>
-              </div>
-            </div>
-            <PresalesResearchForm disabled={workspaceBusy} value={researchDraft} onChange={setResearchDraft} />
-            {renderTaskCard('research')}
-            {renderMarkdownResult(state?.researchResult.markdown, '还没有调研准备包', '可先生成客户分析，再点击“生成调研准备”。')}
-            {renderStepFooter('research')}
-          </section>
-        ) : null}
-
-        {activeStep === 'architecture' ? (
-          <section className="presales-section presales-step-panel">
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">方案架构</span>
-                <h3>生成 HLD 骨架、风险清单和图表清单</h3>
-              </div>
-              <div className="presales-section-actions">
-                <button type="button" className="secondary-action" onClick={saveArchitectureInput} disabled={workspaceBusy}>保存输入</button>
-                <button type="button" className="primary-action" onClick={generateArchitecture} disabled={workspaceBusy}>{isGeneratingArchitecture ? '生成中...' : '生成方案架构'}</button>
-              </div>
-            </div>
-            <PresalesArchitectureForm disabled={workspaceBusy} value={architectureDraft} onChange={setArchitectureDraft} />
-            {renderTaskCard('architecture')}
-            {renderMarkdownResult(state?.architectureResult.markdown, '还没有方案架构草案', '可先生成客户分析和调研准备，再点击“生成方案架构”。')}
-            {renderStepFooter('architecture')}
-          </section>
-        ) : null}
-
-        {activeStep === 'diagrams' ? (
-          <section className="presales-section presales-step-panel">
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">图表草稿</span>
-                <h3>生成可预览的 Mermaid 图表草稿</h3>
-              </div>
-              <div className="presales-section-actions">
-                <button type="button" className="secondary-action" onClick={saveDiagramInput} disabled={workspaceBusy}>保存设置</button>
-                <button type="button" className="primary-action" onClick={generateDiagrams} disabled={workspaceBusy}>{isGeneratingDiagrams ? '生成中...' : '生成图表草稿'}</button>
-              </div>
-            </div>
-            <div className="presales-diagram-picker">
-              {diagramTypeOptions.map((diagramType) => (
-                <label key={diagramType}>
-                  <input disabled={workspaceBusy}
-                    type="checkbox"
-                    checked={diagramDraft.selectedDiagramTypes.includes(diagramType)}
-                    onChange={() => toggleDiagramType(diagramType)}
-                  />
-                  <span>{diagramType}</span>
-                </label>
-              ))}
-            </div>
-            <div className="presales-form-grid is-analysis">
-              <label>
-                <span>图表关注点</span>
-                <textarea disabled={workspaceBusy} value={diagramDraft.diagramFocus} onChange={(event) => setDiagramDraft({ ...diagramDraft, diagramFocus: event.target.value })} placeholder="例如：突出客户现有系统与目标系统边界、核心业务流程、数据流转和部署安全边界。" />
-              </label>
-              <label>
-                <span>风格要求</span>
-                <textarea disabled={workspaceBusy} value={diagramDraft.styleRequirements} onChange={(event) => setDiagramDraft({ ...diagramDraft, styleRequirements: event.target.value })} placeholder="例如：优先横向布局，节点不超过 12 个，复杂内容放到图后说明。" />
-              </label>
-            </div>
-            {renderTaskCard('diagrams')}
-            {renderMarkdownResult(state?.diagramResult.markdown, '还没有图表草稿', '可先生成方案架构草案，再选择图表类型并生成。')}
-            {renderStepFooter('diagrams')}
-          </section>
-        ) : null}
-
-        {activeStep === 'presentation' ? (
-          <section className="presales-section presales-step-panel">
-            <div className="presales-section-head">
-              <div>
-                <span className="section-kicker">汇报材料</span>
-                <h3>生成面向客户沟通的汇报页纲</h3>
-              </div>
-              <div className="presales-section-actions">
-                <button type="button" className="secondary-action" onClick={savePresentationInput} disabled={workspaceBusy}>保存设置</button>
-                <button type="button" className="primary-action" onClick={generatePresentation} disabled={workspaceBusy}>{isGeneratingPresentation ? '生成中...' : '生成汇报页纲'}</button>
-                <button type="button" className="secondary-action" onClick={exportPresentationOutline} disabled={isLoading || isExportingOutline || !state?.presentationResult.markdown?.trim()}>{isExportingOutline ? '导出中...' : '导出页纲'}</button>
-                <button type="button" className="secondary-action" onClick={exportPresalesProposalWord} disabled={isLoading || wordExportProgress.running}>{wordExportProgress.running ? '导出中...' : '导出售前方案'}</button>
-              </div>
-            </div>
-            <div className="presales-presentation-form">
-              <div className="presales-presentation-quick-fields">
-                <div className="presales-presentation-card-title">
-                  <strong>页纲参数</strong>
-                  <span>控制页纲类型和页数范围</span>
-                </div>
-                <label>
-                  <span>汇报类型</span>
-                  <select disabled={workspaceBusy} value={presentationDraft.presentationType} onChange={(event) => setPresentationDraft({ ...presentationDraft, presentationType: event.target.value })}>
-                    {presentationTypeOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+            )
+          ) : arranging ? (
+            <ol className="ps-arrange">
+              {outlineDraftPages.map((page, index) => (
+                <li key={page.id}>
+                  <span>{index + 1}</span>
+                  <input aria-label={`第 ${index + 1} 页标题`} disabled={workspaceBusy} value={page.title}
+                    placeholder="请输入页面标题" aria-invalid={!page.title.trim()}
+                    onChange={event => updateOutlineDraftPage(index, { title: event.target.value })} />
+                  <select aria-label={`第 ${index + 1} 页版式`} disabled={workspaceBusy} value={page.layoutType}
+                    onChange={event => updateOutlineDraftPage(index, { layoutType: event.target.value })}>
+                    {pptLayoutTypeOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
                   </select>
-                </label>
-                <label>
-                  <span>页数范围</span>
-                  <input disabled={workspaceBusy} value={presentationDraft.pageCount} onChange={(event) => setPresentationDraft({ ...presentationDraft, pageCount: event.target.value })} placeholder="例如：10-12 页、20 页左右" />
-                </label>
-              </div>
-              <label>
-                <span>目标听众</span>
-                <textarea disabled={workspaceBusy} value={presentationDraft.audience} onChange={(event) => setPresentationDraft({ ...presentationDraft, audience: event.target.value })} placeholder="例如：客户分管领导、信息中心、业务部门、采购负责人。" />
-              </label>
-              <label>
-                <span>汇报目标</span>
-                <textarea disabled={workspaceBusy} value={presentationDraft.presentationGoal} onChange={(event) => setPresentationDraft({ ...presentationDraft, presentationGoal: event.target.value })} placeholder="说明这次汇报想推动客户确认什么、接受什么、下一步做什么。" />
-              </label>
-              <label className="is-wide">
-                <span>重点强调</span>
-                <textarea disabled={workspaceBusy} value={presentationDraft.emphasis} onChange={(event) => setPresentationDraft({ ...presentationDraft, emphasis: event.target.value })} placeholder="例如：业务价值、建设路径、架构可行性、风险控制、投入产出、PoC 计划等。" />
-              </label>
-            </div>
-            {renderTaskCard('presentation')}
-            <div className="presales-outline-preview-block">
-              <div className="presales-outline-preview-head">
-                <div>
-                  <span className="section-kicker">页纲预览</span>
-                  <h4>生成结果</h4>
-                </div>
-                <small>确认结构后，可导出 Markdown 页纲或 Word 售前方案。</small>
-              </div>
-              {renderMarkdownResult(state?.presentationResult.markdown, '还没有汇报页纲', '可先生成客户分析和方案架构，再点击“生成汇报页纲”。')}
-            </div>
-            {renderPresentationExportCheck()}
-            {renderPresentationOutlineEditor()}
-            {renderPresentationExportRecords()}
-            {renderStepFooter('presentation')}
-          </section>
-        ) : null}
+                  <div className="ps-actions">
+                    <button type="button" disabled={workspaceBusy || index === 0} onClick={() => moveOutlineDraftPage(index, -1)}>上移</button>
+                    <button type="button" disabled={workspaceBusy || index === outlineDraftPages.length - 1} onClick={() => moveOutlineDraftPage(index, 1)}>下移</button>
+                    <button type="button" disabled={workspaceBusy || outlineDraftPages.length <= 1} onClick={async () => {
+                      if (await confirm({ title: '删除这一页？', description: `保存页纲后，“${page.title}”的内容将被移除。`,
+                        confirmLabel: '删除此页', danger: true })) setOutlineDraftPages(current => current.filter(item => item.id !== page.id));
+                    }}>删除</button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : reading && result ? (
+            <article className="ps-reader" aria-label={generationStep && outputNames[generationStep]}>
+              <MarkdownPreview>{unwrapMarkdownDocument(result.markdown)}</MarkdownPreview>
+            </article>
+          ) : activeStep === 'analysis' ? (
+            <PresalesAnalysisForm disabled={workspaceBusy} value={analysisDraft} onChange={setAnalysisDraft} />
+          ) : activeStep === 'research' ? (
+            <PresalesResearchForm disabled={workspaceBusy} value={researchDraft} onChange={setResearchDraft} />
+          ) : activeStep === 'architecture' ? (
+            <PresalesArchitectureForm disabled={workspaceBusy} value={architectureDraft} onChange={setArchitectureDraft} />
+          ) : activeStep === 'diagrams' ? (
+            <DiagramForm disabled={workspaceBusy} value={diagramDraft} onChange={setDiagramDraft} options={diagramTypeOptions} />
+          ) : (
+            <PresentationForm disabled={workspaceBusy} value={presentationDraft} onChange={setPresentationDraft} options={presentationTypeOptions} />
+          )}
+        </div>
+        <footer className="ps-footer">
+          <span role="status" className={isSaving ? 'is-saving' : dirty[activeStep] || arranging && outlineDirty ? 'is-dirty' : undefined}>
+            {isSaving ? '正在保存…' : dirty[activeStep] || arranging && outlineDirty ? '有未保存的修改'
+              : arranging ? <>共 <b className="yb-figure">{outlineDraftPages.length}</b> 页</> : reading && result ? '更新于 ' + formatDateTime(result.updatedAt)
+              : activeStep === 'project' ? '更新于 ' + formatDateTime(state.updated_at)
+              : activeStep === 'materials' ? '' : activeStep === 'analysis' ?
+                (materials.length ? <>将引用项目资料和 <b className="yb-figure">{materials.length}</b> 份客户材料</> : '可直接使用项目资料分析')
+              : activeStep === 'diagrams' ? <>已选 <b className="yb-figure">{diagramDraft.selectedDiagramTypes.length}</b> 种图表</> : ''}
+          </span>
+          {activeStep === 'materials' && materials.length > 0 && materialActions}
+          <div className="ps-actions">
+            {activeStep === 'project' && dirty.project && <>
+              <button type="button" className="secondary-action" disabled={workspaceBusy} onClick={() => saveInputs('project')}>保存资料</button>
+              <button type="button" className="primary-action" disabled={workspaceBusy} onClick={() => saveInputs('project', true)}>保存并继续<ArrowRightIcon /></button>
+            </>}
+            {generationStep && (arranging ? <>
+              <button type="button" className="secondary-action" disabled={workspaceBusy} onClick={cancelOutline}>取消编排</button>
+              <button type="button" className="primary-action" disabled={workspaceBusy || !outlineDirty} onClick={savePresentationOutlineDraft}>保存页纲</button>
+            </> : reading ? <>
+              <button type="button" className="secondary-action" disabled={workspaceBusy} onClick={() => setSettingsStep(generationStep)}>
+                <GearIcon aria-hidden />调整设置
+              </button>
+              {generationStep === 'presentation' && <>
+                {canExportDeck && <button type="button" className="secondary-action" disabled={workspaceBusy}
+                  onClick={() => setEditingOutline(true)}>编排页纲</button>}
+                <button type="button" className="secondary-action" onClick={() => setPptStructurePreviewOpen(true)}>页纲检查</button>
+              </>}
+            </> : <>
+              {hasResult && <button type="button" className="secondary-action" disabled={workspaceBusy} onClick={async () => {
+                if (dirty[generationStep]) {
+                  if (!await confirm({ title: '撤销设置修改？', description: '恢复上次保存的设置，保留已生成的内容。',
+                    confirmLabel: '撤销修改', cancelLabel: '继续编辑', danger: true })) return;
+                  const restore = {
+                    analysis: () => setAnalysisDraft(state.analysisInput), research: () => setResearchDraft(state.researchInput),
+                    architecture: () => setArchitectureDraft(state.architectureInput), diagrams: () => setDiagramDraft(state.diagramInput),
+                    presentation: () => setPresentationDraft(state.presentationInput),
+                  };
+                  restore[generationStep]();
+                }
+                setSettingsStep(undefined);
+              }}>{dirty[generationStep] ? '撤销修改' : '返回成果'}</button>}
+              {dirty[generationStep] && <button type="button" className="secondary-action" disabled={workspaceBusy}
+                onClick={() => saveInputs(generationStep)}>保存设置</button>}
+              <button type="button" className="primary-action" disabled={workspaceBusy || generationStep === 'diagrams' && !diagramDraft.selectedDiagramTypes.length}
+                onClick={() => startGeneration(generationStep)}>
+                {running ? '生成中…' : (hasResult ? '重新生成' : '生成') + outputNames[generationStep]}
+              </button>
+            </>)}
+            {nextStep && (reading || activeStep === 'project' && !dirty.project || activeStep === 'materials') && (
+              <button type="button" disabled={isImporting || isSaving}
+                className={activeStep === 'materials' && !materials.length ? 'secondary-action' : 'primary-action'}
+                onClick={() => openStep(nextStep.id)}>
+                {activeStep === 'materials' && !materials.length ? '跳过' : '下一步'}<span> · {nextStep.title}</span><ArrowRightIcon aria-hidden />
+              </button>
+            )}
+          </div>
+        </footer>
       </main>
+      <MaterialEntryDialog open={manualMaterialOpen} disabled={workspaceBusy} value={manualMaterialDraft}
+        onChange={setManualMaterialDraft} onClose={closeMaterial} onSave={saveManualMaterial} />
+      <AppDialog title="页纲检查" cardClassName="ps-dialog" open={pptStructurePreviewOpen} onOpenChange={setPptStructurePreviewOpen}
+        description={canExportDeck ? `${savedOutline.pages.length} 页内容，演示文稿另含封面和目录。` : '请核对页纲的页面标题。'}>
+        <div className="ps-dialog-scroll">
+          <ul className={presentationWarnings.length ? 'ps-checks has-warnings' : 'ps-checks'}>
+            {presentationWarnings.length ? presentationWarnings.map(item => <li key={item}>{item}</li>) : <li>项目资料和主要成果齐备。</li>}
+          </ul>
+          <ol className="ps-structure">
+            {savedOutline.pages.map((page, index) => <li key={page.id}>
+              <span><b className="yb-figure" data-tone="accent">{index + 1}.</b> {page.title}</span>
+              <small>{page.layoutType === 'auto' ? getPresentationLayoutType(page.title, index) : getPptLayoutTypeLabel(page.layoutType)}</small>
+            </li>)}
+          </ol>
+        </div>
+      </AppDialog>
+      <AppDialog title="导出记录" cardClassName="ps-dialog" open={recordsOpen} onOpenChange={setRecordsOpen}
+        actions={state.exportRecords.length > 0 && <button className="secondary-action" type="button" onClick={clearExportRecords}>清除记录</button>}>
+        <div className="ps-dialog-scroll" key={exportsPage.page}>
+          {!state.exportRecords.length ? <EmptyState title="还没有导出记录" /> : exportsPage.items.map(record => (
+            <div className="ps-history" key={record.id}>
+              <div>
+                <strong>{record.fileName}</strong>
+                <small>{formatDateTime(record.exportedAt)} · {getExportRecordTypeLabel(record.type)}
+                  {record.type !== 'word' && <> · <b className="yb-figure">{record.pageCount || '–'}</b> 页</>}
+                  {['pptx', 'html'].includes(record.type) && ` · ${getPptStyleLabel(record.pptStyle)} · ${getDeliveryModeLabel(record.deliveryMode)}${record.useAiVisuals ? ' · 含 AI 配图' : ''}`}
+                </small>
+                <small title={record.filePath}>{record.filePath}</small>
+              </div>
+              <button type="button" className="secondary-action" onClick={() => showExportFile(record.filePath)}>打开位置</button>
+            </div>
+          ))}
+        </div>
+        {exportsPage.pagination}
+      </AppDialog>
       {renderPresentationExportOptionsDialog()}
       {renderPptExportProgressDialog()}
       {renderWordExportProgressDialog()}
       {renderOutlineExportDialog()}
       <PresalesPackagePreviewDialog open={packagePreviewOpen} onOpenChange={setPackagePreviewOpen} markdown={packagePreviewMarkdown}
         exporting={isExportingPackage} onExport={exportProjectPackage} />
-      {renderPptStructurePreviewDialog()}
+
     </div>
   );
 }

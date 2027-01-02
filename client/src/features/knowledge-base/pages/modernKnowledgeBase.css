@@ -107,3 +107,59 @@
 @media (max-width: 650px) { .modern-knowledge-page, .modern-knowledge-viewer { overflow: auto; } .modern-knowledge-header { align-items: flex-start; flex-direction: column; } .modern-knowledge-workspace { display: flex; flex-direction: column; overflow: visible; } .modern-knowledge-folders { min-height: 190px; max-height: 270px; } .modern-knowledge-documents { min-height: 370px; } .modern-knowledge-viewer-body { min-height: 350px; } }
 @media (max-width: 650px) { .modern-knowledge-library-head { align-items: flex-start; flex-direction: column; } .modern-knowledge-library-nav { grid-template-columns: 1fr; } .modern-knowledge-library { overflow: auto; } .modern-knowledge-library > .knowledge-library-content { min-height: 450px; } }
 @media (prefers-reduced-motion: reduce) { .modern-knowledge-library-head button, .modern-knowledge-library-nav button, .modern-knowledge-header button, .modern-knowledge-empty button, .modern-knowledge-document, .modern-knowledge-document-progress i { transition: none; } .modern-knowledge-library-head button:hover, .modern-knowledge-library-nav button:hover, .modern-knowledge-header button:hover, .modern-knowledge-empty button:hover { transform: none; } }
+
+.modern-shell .modern-knowledge-library-head button,
+.modern-shell .modern-knowledge-library-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.modern-shell .modern-knowledge-library-nav button.is-active { color: var(--yb-indicator-accent); }
+.modern-shell .modern-knowledge-library-nav button > svg { width: 17px; height: 17px; }
+:root body .detail-help-card.knowledge-type-dialog .knowledge-type-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px 22px 22px;
+  margin: 0;
+  overflow-y: auto;
+}
+:root body .knowledge-type-dialog .knowledge-type-options button {
+  --option-color: var(--yb-indicator-accent);
+  --option-bg: var(--yb-indicator-accent-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid var(--yb-border);
+  border-radius: 10px;
+  text-align: left;
+  color: var(--yb-text);
+  background: var(--yb-surface);
+}
+:root body .knowledge-type-dialog .knowledge-type-options button:last-child {
+  --option-color: var(--yb-indicator-success);
+  --option-bg: var(--yb-indicator-success-bg);
+}
+:root body .knowledge-type-dialog .knowledge-type-options button > span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--option-color);
+  background: var(--option-bg);
+}
+.knowledge-type-options svg { width: 20px; height: 20px; }
+:root body .knowledge-type-dialog .knowledge-type-options button > strong { color: var(--yb-text); font-size: 15px; }
+:root body .knowledge-type-dialog .knowledge-type-options button > small { color: var(--yb-text-soft); font-size: 13px; line-height: 1.65; }
+:root body .knowledge-type-dialog .knowledge-type-options button:is(:hover, :focus-visible) {
+  border-color: var(--option-color);
+  background: color-mix(in srgb, var(--option-bg) 42%, var(--yb-surface));
+}
+:root body .knowledge-type-dialog .knowledge-type-options button:focus-visible { outline: 2px solid var(--option-color); outline-offset: 2px; }
+@media (max-width: 520px) {
+  :root body .detail-help-card.knowledge-type-dialog .knowledge-type-options { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+}

@@ -25,8 +25,8 @@ function registerBidOpportunityIpc({ bidOpportunityService }) {
   ipcMain.handle('bid-opportunity:update-decision-workflow', (_event, payload) => bidOpportunityService.updateDecisionWorkflow(payload));
   ipcMain.handle('bid-opportunity:save-monitor', (_event, payload) => bidOpportunityService.saveMonitor(payload));
   ipcMain.handle('bid-opportunity:delete-monitor', (_event, monitorId) => bidOpportunityService.deleteMonitor(monitorId));
-  ipcMain.handle('bid-opportunity:create-presales-project', (_event, opportunityId) => bidOpportunityService.createPresalesProject(opportunityId));
-  ipcMain.handle('bid-opportunity:send-tender-to-technical-plan', (_event, opportunityId) => bidOpportunityService.sendTenderToTechnicalPlan(opportunityId));
+  ipcMain.handle('bid-opportunity:create-presales-project', (_event, opportunityId, name) => bidOpportunityService.createPresalesProject(opportunityId, name));
+  ipcMain.handle('bid-opportunity:send-tender-to-technical-plan', (_event, opportunityId, name) => bidOpportunityService.sendTenderToTechnicalPlan(opportunityId, name));
   ipcMain.handle('bid-opportunity:send-tender-to-rejection-check', (_event, opportunityId) => bidOpportunityService.sendTenderToRejectionCheck(opportunityId));
   ipcMain.handle('bid-opportunity:get-enterprise-profile', () => bidOpportunityService.getEnterpriseProfile());
   ipcMain.handle('bid-opportunity:save-enterprise-profile', (_event, payload) => bidOpportunityService.saveEnterpriseProfile(payload));
