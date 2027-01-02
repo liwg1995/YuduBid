@@ -5,13 +5,13 @@
 
 YuduBid 欢迎社区通过 Issue、Pull Request、Bug Report、文档修订和其他合理方式参与项目建设。
 
-在提交贡献之前，请阅读本文件。
+第一次参与？先看[使用与授权速查](./docs/usage-and-licensing.md)，了解提交贡献、发布修改版和使用品牌各有哪些要求。提交贡献前请阅读下方指南。
 
 ---
 
 ## 1. 项目许可证
 
-YuduBid 基于 OpenBidKit_Yibiao 进行二次开发，项目按照 GNU Affero General Public License v3.0进行开源发布。
+YuduBid 基于[上游开源项目](./NOTICE.md)进行二次开发，项目按照 GNU Affero General Public License v3.0进行开源发布。
 
 - 项目许可证见：
 

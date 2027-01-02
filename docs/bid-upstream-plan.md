@@ -2,11 +2,11 @@
 
 2026-12-28 · main 已实施 U0 至 U10。后续按成稿结果核对 75 项，首轮修复 9 项，第二轮处理 22 项，P1 至 P3 纳入 4 项，另有 34 项沿用现状、2 项暂缓、4 项不引入。下文保留原始建议，当前范围和验证结果以[十模块对照与修复记录](bid-upstream-audit.md)为准。
 
-首轮对照 [禹都AI解决方案助手 main 0.13.0（3bbc7b45）](https://github.com/liwg1995/YuduBid/tree/3bbc7b451f5f58486662ea0cbf9b383b2e0d6cf5/client) 和 [易标 main（23d5540a）](https://github.com/FB208/OpenBidKit_Yibiao/tree/23d5540a6f9fbe2b5df2caeec11e885a020b5d94/client)。U0 至 U10 的本地改动尚未提交。[第二轮建议](#第二轮建议)按包含这些改动的工作区重新比对。
+首轮对照 [禹都AI解决方案助手 main 0.13.0（3bbc7b45）](https://github.com/liwg1995/YuduBid/tree/3bbc7b451f5f58486662ea0cbf9b383b2e0d6cf5/client) 和 [上游主分支（23d5540a）](https://github.com/FB208/OpenBidKit_Yibiao/tree/23d5540a6f9fbe2b5df2caeec11e885a020b5d94/client)。U0 至 U10 的本地改动尚未提交。[第二轮建议](#第二轮建议)按包含这些改动的工作区重新比对。
 
 ## 第二轮建议
 
-2026-12-28 核对 [FB208/OpenBidKit_Yibiao 的 main](https://github.com/FB208/OpenBidKit_Yibiao/tree/296e80b0cf90b48f06f9c2a174e8df39643fe292/client)。[所查提交](https://github.com/FB208/OpenBidKit_Yibiao/commit/296e80b0cf90b48f06f9c2a174e8df39643fe292)仅更新 Star 历史，与上次比较的版本具有相同的 `client/` Git 树。下面保留修复前的复现记录和原始设想，未列入本轮修复的建议均不作为当前任务。只阅读了上游源码，本地验证使用合成输入。
+2026-12-28 核对 [上游主分支](https://github.com/FB208/OpenBidKit_Yibiao/tree/296e80b0cf90b48f06f9c2a174e8df39643fe292/client)。[所查提交](https://github.com/FB208/OpenBidKit_Yibiao/commit/296e80b0cf90b48f06f9c2a174e8df39643fe292)仅更新 Star 历史，与上次比较的版本具有相同的 `client/` Git 树。下面保留修复前的复现记录和原始设想，未列入本轮修复的建议均不作为当前任务。只阅读了上游源码，本地验证使用合成输入。
 
 ### 首次复现的三项
 

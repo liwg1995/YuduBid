@@ -1,6 +1,6 @@
 # 禹都AI解决方案助手 · 上游对照与修复记录
 
-2026-12-28 · [易标 main 296e80b0](https://github.com/FB208/OpenBidKit_Yibiao/tree/296e80b0cf90b48f06f9c2a174e8df39643fe292/client) · 禹都AI解决方案助手 main 3bbc7b45 及工作区修改
+2026-12-28 · [上游主分支 296e80b0](https://github.com/FB208/OpenBidKit_Yibiao/tree/296e80b0cf90b48f06f9c2a174e8df39643fe292/client) · 禹都AI解决方案助手 main 3bbc7b45 及工作区修改
 
 对照 10 个模块、75 个检查点。首轮修复 9 项，第二轮复核并处理 22 项，P1 至 P3 纳入 4 项，保留已有方案 34 项，暂缓 2 项，不引入 4 项。两次核对所用的上游客户端源码树相同。早期设想见[优化计划](bid-upstream-plan.md)。
 
@@ -55,7 +55,7 @@
 
 ## 01 招标解析
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 多文件导入与去重 | 保留 | [合并原稿并统计跳过项](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/technicalPlanStore.cjs#L2825) | [重复时提示具体文件](../client/electron/services/tenderCollection.cjs#L63)，同次移除再选回沿用原标识 | 验证同名异稿、重复原件和取消导入后，已保存的依据仍可定位 |
 | PDF 商务表单来源 | 二轮优化 | [文字版 PDF 尝试转 Word](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/technicalPlanStore.cjs#L2774)，扫描件另行提示 | [Word 原表与主文件整理稿](../client/src/features/technical-plan/components/BusinessTemplateFields.tsx#L356)分开标示。PDF 只从主文件当前范围的解析内容重建。 | 多文件项目不混入附件，图片扫描件提示人工核对。保留另选 Word 原件的入口，未增加 OCR。 |
@@ -71,7 +71,7 @@
 
 ## 02 目录生成
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 原方案长目录 U11 | 首轮修复 | [把原方案放进任务工作区](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/outlineGenerationTaskV2.cjs#L1179) | [分层取样和按章查找](../client/electron/services/originalOutlineContext.cjs#L28)保留首尾和完整标题，跳过围栏代码。超出预算时写入取样数量 | [原稿测试](../client/scripts/verify-original-materials.cjs#L11)验证 800 个标题、末章唯一标记、中段分支及同级边界。长目录概览不保证逐条送入模型 |
 | 评分细项归属 U12 | 首轮修复 | [核对目标标题、指定分支及层级](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/outlineGenerationTaskV2.cjs#L736) | [按确认后一级章核对细项归属](../client/electron/services/outlinePlanning.cjs#L95)，不将错配编号写入正文依据。层级核验仍需另行评估 | 交换培训与验收编号后两处均显示待核对，不能仅凭编号判为已覆盖 |
@@ -86,7 +86,7 @@
 
 ## 03 正文生成
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 按节选取写作依据 | 保留 | [单节指令](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentTools/aiBatchRequesterTool.cjs#L76)组合章节路径、重点、参考摘录 | [生成请求](../client/electron/services/contentGenerationTask.cjs#L3101)按节选取事实、知识库及原稿 | 相邻两章各有独有参数，验证互不串用，原材料中的指令不执行 |
 | 整篇字数分配 | 二轮优化 | [按权重分配](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentTools/aiBatchRequesterTool.cjs#L123)保证各节整数目标之和等于本批预算 | [扣除已写正文及待写概述](../client/electron/services/contentGenerationTask.cjs#L2471)，[按关联条款分配](../client/electron/services/generationWordBudget.cjs#L21)剩余目标。 | 目标够分时各节整数之和等于本批预算，采样后重算。超出预算提示用户并保留原文。实际生成篇幅仍取决于模型。 |
@@ -99,7 +99,7 @@
 
 ## 04 正文质量
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 仅复核变更内容 | 保留 | [台账复用](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentGenerationConsistencyTools.cjs#L277)按正文哈希识别变更 | [分组复核](../client/electron/services/consistencyReview.cjs#L96)复用通过项，超限单独列出 | 原样重开不重复请求。只改一节只送该节，公共依据改变须重新标记受影响项 |
 | 段落和表格证据 | 二轮优化 | [分块抽取](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentGenerationConsistencyTools.cjs#L76)保留段落编号、表格及上下标表达 | [正文引文](../client/electron/services/bidQuality.cjs#L140)标注当前 Markdown 行号或表格行列。重复引文[不允许自动修复](../client/electron/services/consistencyReview.cjs#L170)。 | 报告与导出保留原句，重复处提示人工确认。核对表格第 3 行第 2 列，以及 10³ 和 103 的区别。 |
@@ -110,7 +110,7 @@
 
 ## 05 配图
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 图种与开关 | 保留 | [图种策略](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentImageKinds.cjs#L17)包含 SVG 兜底 | [图种约束](../client/electron/services/contentImagePolicy.cjs#L1)按选择限制可用类型，[启象](../client/src/features/technical-plan/pages/GenerationSettingsPage.tsx#L442)与[守矩](../client/src/features/technical-plan/pages/GenerationSettingsPage.tsx#L572)共用设置 | 关闭全部配图后两种界面均不产生绘图请求，失败重试也遵守选择 |
 | 图片编组 | 暂缓 | [生成设置](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/src/features/technical-plan/pages/GenerationSettingsPage.tsx#L1161)支持图文、三图、四图等组合 | [配图设置](../client/src/features/technical-plan/components/FigureSettings.tsx#L142)提供图种、比例等，未见同等编组选择 | 先验证多图是否真有需求。换排法不重新生图，窄窗预览仍可核对每张图和图注 |
@@ -121,7 +121,7 @@
 
 ## 06 商务标
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 章节处理方式 | 保留 | [锁定目录](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/outlineGenerationTaskV2.cjs#L621)约束模板层级与顺序 | [整册目录](../client/electron/services/bidBookOutline.cjs#L164)区分撰写、原表、手填和应答 | 多附件同名表按来源定位，签章页不生成说明正文 |
 | 整册缺表检查 | 追加验收 | [模板提取核对](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/bidTemplateExtractionTask.cjs#L26)检查缺项与处理方式变化 | [按标段和原文核对整册](../client/electron/services/bidFormIntegrity.cjs#L155)，[导出预检](../client/electron/services/bidOutput.cjs#L202)区分另存的商务文件。 | 核对未选必交表、条件免交、空白、同名、签章、草稿、准备文件与标段变更。缺失项可查看原文依据。 |
@@ -133,7 +133,7 @@
 
 ## 07 工程附表
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 原表识别 | 保留 | [工程目录](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/outlineGenerationTaskV2.cjs#L874)单独处理工程附表 | [表型识别](../client/electron/services/industryScheduleForms.cjs#L26)支持招标原表及工程、信息化内置表型 | 保留表头合并、表尾说明与锁定值，评分表不可误入附表 |
 | 工期跨度 | 首轮修复 | [里程碑验算](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentTools/appendixTableCalculatorTool.cjs#L183)按最早开始和最晚结束含首尾计算 | [内置施工进度表](../client/electron/services/industrySchedules.cjs#L14)确认、导出前复核起止顺序、含首尾跨度和明确的日历天上限。原件、工作日和来源冲突留给人工核对 | [附表测试](../client/scripts/verify-industry-schedules.cjs#L62)核对超出 30 天、同日作业、跨标段及旧版已确认数据。错误内容可存为草稿 |
@@ -144,7 +144,7 @@
 
 ## 08 Word 导出
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | HTML 表格跨行 | 首轮修复 | [逻辑网格](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentTools/htmlAndImageInspectorTool.cjs#L54)按横纵合并占位 | [正文导出](../client/electron/services/exportService.cjs#L2743)已修复首格跨两行时次行右格被错误横并的问题。重叠或续格前缺列时标明章节、行列。[预览](../client/src/shared/utils/remarkSafeHtmlTables.ts#L38)保留行组，避免首行跨行时错位 | [专项验证](../client/scripts/verify-word-rowspan.cjs#L31)检查 Word XML 的纵并起止、混合合并、模板列宽与首列样式，另行回归原件导出 |
 | 错列表格预检 | 首轮修复 | [宽度核对](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentTools/htmlAndImageInspectorTool.cjs#L90)定位逻辑列数不符的行 | [章节预检](../client/electron/services/bidOutput.cjs#L50)和导出已[共用网格](../client/electron/services/htmlTableLayout.cjs#L8)，识别纵并重叠及续格前缺列。普通表格不增加 DOM 解析 | [同例预检与导出](../client/scripts/verify-word-rowspan.cjs#L62)校验行列和章节，代码围栏与行内示例不误报。普通表格的缺列与有意留空仍需区分 |
@@ -156,7 +156,7 @@
 
 ## 09 任务调度
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 失败范围与重试 | 保留 | [后处理重试](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentScheduler.cjs#L343)可单独补转 Word | [范围确认](../client/src/features/technical-plan/components/ContentRetryDialog.tsx#L76)区分正文、配图和完整继续，[主进程](../client/electron/services/taskService.cjs#L493)再查任务状态 | 守矩和启象均可按章选择，失败列表变化后拒绝旧请求，补图不重写正文 |
 | 后续阶段依赖 | 二轮优化 | [阶段依赖](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/services/contentScheduler.cjs#L162)识别变动后需重跑的任务 | [局部重试](../client/src/features/technical-plan/components/ContentRetryDialog.tsx#L64)明确本次处理范围和后续复核事项，正文重试后[更新过期审计记录](../client/electron/services/contentGenerationTask.cjs#L4683)。 | 只补所选正文或配图，成功后才替换。提示后续核对一致性、篇幅或分页，不把局部成功当成整篇通过。 |
@@ -168,7 +168,7 @@
 
 ## 10 性能与成本
 
-| 检查点 | 处理 | 易标上游 | 本项目现状与差异 | 验收重点 |
+| 检查点 | 处理 | 上游项目 | 本项目现状与差异 | 验收重点 |
 | --- | --- | --- | --- | --- |
 | 复用相同输入 | 保留 | [共用消息](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/utils/promptPrefixCache.cjs#L7)把公共信息和单项输入分开 | [正文提示](../client/src/shared/prompts/contentWriting.cjs#L101)分离写作规则与本节内容，[离线对照](../client/scripts/verify-content-input.cjs#L1)比较字符量 | 保留八节三阶段用例。输入字符变化只反映传输文本，实际费用以模型用量和服务商账单为准 |
 | 主动预热模型缓存 | 不引入 | [预热](https://github.com/FB208/OpenBidKit_Yibiao/blob/296e80b0cf90b48f06f9c2a174e8df39643fe292/client/electron/utils/promptPrefixCache.cjs#L18)额外调用一次模型并等待缓存写入 | [请求构造](../client/electron/services/contentGenerationTask.cjs#L3101)直接生成，服务商缓存规则不统一 | 默认不增加预热请求。验证单节无额外调用，服务商未返回命中数时显示未知 |

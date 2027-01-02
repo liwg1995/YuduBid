@@ -30,15 +30,19 @@
 
 <p align="center">
   <a href="#installation"><strong>Download</strong></a>　·　
+  <a href="#quick-start">Quick start</a>　·
   <a href="#90-second-demo">Demo</a>　·　
   <a href="#sample-files">Samples</a>　·　
-  <a href="https://bid.olei.me/">Website</a>　·　
+  <a href="https://bid.olei.me/">Website</a><br />
+  <a href="#nine-workspaces">Workspaces</a>　·
+  <a href="./guide/README.md">User guides (中文)</a>　·
   <a href="./guide/USE-CONFIG.md">Setup</a>　·　
   <a href="./guide/USE-Bid.md">Bidding guide</a>　·
+  <a href="./docs/usage-and-licensing.md">Licensing (中文)</a>　·
   <a href="https://github.com/liwg1995/YuduBid/issues">Issues</a>
 </p>
 
-[![Write proposals, conduct research, develop software and manage projects in nine workspaces with local storage and your choice of models.](./docs/images/yudubid-banner-en.png)](./docs/images/modern-ui-home.png)
+[![Write proposals, conduct research, develop software and manage projects. Click to see search and all nine workspaces on the Qixiang home screen.](./docs/images/yudubid-banner-en.png)](./guide/images/settings/home.png)
 
 ## Installation
 
@@ -97,9 +101,7 @@ The macOS app currently lacks a Developer ID signature and Apple notarization.
 
 If the release notes say a Windows file is signed, check its certificate under Properties → Digital Signatures. If the signature is missing or invalid, stop installing and [report the problem](https://github.com/liwg1995/YuduBid/issues). See the [code signing policy](#code-signing-policy).
 
-**First launch**　In Settings, [configure a text model](./guide/USE-CONFIG.md#文本模型), test the connection and save. Choose a workspace on the home screen. To follow the demo, [start a technical proposal](./guide/bid/01-方案生成.md).
-
-[Illustrated bidding guide (Chinese)](./guide/USE-Bid.md) · [Practice files](./guide/USE-Bid.md#练习材料) · To check for updates, open Settings → About → Check for updates.
+After installation, open **Settings → About**, choose an [update channel](./guide/USE-CONFIG.md#关于与更新) and select **Check for updates**.
 
 <details>
 <summary><strong>App icons by mode and theme</strong></summary>
@@ -112,6 +114,16 @@ Choose a mode in **Settings → Interface & Appearance**. The Windows window ico
 | macOS | <img src="./client/assets/icons/mac/main.png" alt="Main" width="44" /> | <img src="./client/assets/icons/mac/qixiang.png" alt="Qixiang" width="44" /> | <img src="./client/assets/icons/mac/shouju.png" alt="Shouju" width="44" /> | <img src="./client/assets/icons/mac/shouju-classic.png" alt="Shouju · Classic" width="44" /> | <img src="./client/assets/icons/mac/shouju-aurora.png" alt="Shouju · Soft Glow" width="44" /> | <img src="./client/assets/icons/mac/shouju-dark.png" alt="Shouju · Dark" width="44" /> |
 
 </details>
+
+## Quick start
+
+On the [Qixiang home screen](./guide/USE-CONFIG.md#工作台首页), press `⌘ K` (macOS) or `Ctrl K` (Windows or Linux) to search for a tool, or browse the [nine workspaces](#nine-workspaces). Before using AI to write, [configure a text model](./guide/USE-CONFIG.md#文本模型) in Settings, test the connection and save.
+
+- **Start a project**　Open the [project list for your tool](./guide/README.md#新建项目与继续工作) or the [development chat sidebar](./guide/USE-Factory.md#新建对话项目) in Software Factory. Select **New project** (新建项目) and enter a name. For software copyright registration, use the full software name. You can fill in **More details** (更多资料) later.
+- **Choose what happens next**　Select **Create and open** (创建并进入) to start work. To add several projects in a row, choose **Create only** (仅创建) to save and stay in the list. When starting from a [bid opportunity](./guide/bid/09-投标机会.md#从机会创建或打开关联项目), this keeps the opportunity open.
+- **Resume work**　Find the original tool on the home screen, then search its list by project name. [New proposals and expanded drafts](./guide/USE-Bid.md#新建和续写投标项目) have separate project lists. To continue expanding a Word document, reopen **Expand a draft** (方案扩写).
+
+To follow the demo, [download the practice files](./guide/USE-Bid.md#练习材料) and use the [step-by-step guide](./guide/bid/01-方案生成.md) to write your first technical proposal.
 
 ## 90-second demo
 
@@ -151,28 +163,75 @@ Use custom Word templates for new or expanded technical proposals and feasibilit
 
 ## Nine workspaces
 
+Select a workspace name for its illustrated guide or follow a task link to jump to the instructions. The [guide index](./guide/README.md) and all nine guides are in Chinese.
+
 <table>
   <tr>
-    <th width="500" valign="top">Solutions and development</th>
+    <th width="500" valign="top">Proposals and code</th>
     <th width="500" valign="top">Writing and research</th>
     <th width="500" valign="top">Projects and IP</th>
   </tr>
   <tr>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/technical-bids.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Technical bids</strong><br>Extract scoring criteria, draft proposals and check for disqualification risks.</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/official-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Official correspondence</strong><br>Draft notices, requests and reports from templates and check formatting.</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/project-management.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Project management</strong><br>Track requirements, schedules, risks and payments.</td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/technical-bids.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Bid.md"><strong>Bidding</strong></a><br>
+      Draft bids, check scoring criteria and flag risks.<br>
+      <a href="./guide/bid/01-方案生成.md#创建项目与保留版本">New proposal</a> · <a href="./guide/bid/02-方案扩写.md#1-导入技术要求">Expand a draft</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/official-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Official.md"><strong>Official corre&shy;spondence</strong></a><br>
+      Draft from templates, check the format and edit the text.<br>
+      <a href="./guide/USE-Official.md#从材料要点起草">Start a draft</a> · <a href="./guide/USE-Official.md#继续写或换一篇公文">Resume or switch drafts</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/project-management.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Project.md"><strong>Project collab&shy;oration</strong></a><br>
+      Track progress and risks, keep records and write weekly reports.<br>
+      <a href="./guide/USE-Project.md#新建项目和填写档案">New project</a> · <a href="./guide/USE-Project.md#继续已有项目">Resume a project</a>
+    </td>
   </tr>
   <tr>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/presales.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Presales</strong><br>Clarify requirements, plan interviews and prepare feasibility reports.</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/academic-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Academic writing</strong><br>Organize literature reviews, map research methods and prepare for a defense.</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/software-copyright.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Software copyright</strong><br>Prepare registration materials from source code and documentation.</td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/presales.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Presales.md"><strong>Presales</strong></a><br>
+      Prepare briefs and feasibility reports based on client needs.<br>
+      <a href="./guide/USE-Presales.md#建立客户档案">Presales projects</a> · <a href="./guide/USE-Presales.md#编制可研报告">Feasibility reports</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/academic-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Thesis.md"><strong>Thesis advisor</strong></a><br>
+      Review sources, draft chapters and prepare for a defense.<br>
+      <a href="./guide/USE-Thesis.md#制定计划和确定题目">Choose a topic</a> · <a href="./guide/USE-Thesis.md#继续上次的论文">Resume writing</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/software-copyright.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Copyright.md"><strong>Software copyright</strong></a><br>
+      Prepare forms, manuals and source code excerpts.<br>
+      <a href="./guide/USE-Copyright.md#新建项目和选择源码">Select source code</a> · <a href="./guide/USE-Copyright.md#找回文件和继续修改">Find a version</a>
+    </td>
   </tr>
   <tr>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/software-development.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Software development</strong><br>Break down tasks, preview interfaces and review deliverables.</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/research-proposals.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Research proposals</strong><br>Check eligibility, draft each section and review supporting materials.</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/patent.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>Patent drafting</strong><br>Identify innovations, research prior art and draft invention disclosures.</td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/software-development.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Factory.md"><strong>Software Factory</strong></a><br>
+      Start tasks from a chat and review the work.<br>
+      <a href="./guide/USE-Factory.md#新建对话项目">New chat project</a> · <a href="./guide/USE-Factory.md#从开发对话创建流程任务">Start from a chat</a> · <a href="./guide/USE-Factory.md#回到已有对话或任务">Find chats or tasks</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/research-proposals.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Grant.md"><strong>Research proposals</strong></a><br>
+      Check the rules, write a proposal and fill in grant forms.<br>
+      <a href="./guide/USE-Grant.md#建立课题并准备材料">New proposal</a> · <a href="./guide/USE-Grant.md#继续已有课题">Resume a draft</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/patent.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Patent.md"><strong>Patent drafting</strong></a><br>
+      Identify inventions, check prior art and draft a disclosure.<br>
+      <a href="./guide/USE-Patent.md#建立项目并选择资料">New project</a> · <a href="./guide/USE-Patent.md#查找和恢复专利项目">Find or restore a project</a>
+    </td>
   </tr>
 </table>
+
+<details>
+<summary><strong>9 bidding tutorials</strong></summary>
+
+- **Prepare a bid**　[Bid opportunities](./guide/bid/09-投标机会.md) · [Knowledge base](./guide/bid/04-知识库.md) · [Company credentials](./guide/bid/05-资信库.md)
+- **Write a proposal**　[Generate a proposal](./guide/bid/01-方案生成.md) · [Expand a draft](./guide/bid/02-方案扩写.md) · [Manage templates](./guide/bid/03-模板管理.md)
+- **Check before submission**　[Compare bids for duplicates](./guide/bid/06-标书查重.md) · [Check anonymity](./guide/bid/07-暗标检查.md) · [Check disqualification risks](./guide/bid/08-废标项检查.md)
+
+</details>
 
 ## Code signing policy
 
@@ -208,7 +267,7 @@ npm run build
 npm run dev
 ```
 
-Run `npm run dist:win` or `npm run dist:mac` to package the app locally. See the [development notes](./client/开发说明.md) for prerequisites and verification steps. Read the [contribution guide](./CONTRIBUTING.md) before submitting changes.
+Local packaging requires the .NET 10 SDK. From `client/`, run `npm run dist:win` on Windows or `npm run dist:mac` on macOS. The app includes the document engine, so users do not need to install the SDK. See the [development notes](./client/开发说明.md) for prerequisites and verification steps. Read the [contribution guide](./CONTRIBUTING.md) before submitting changes.
 
 </details>
 
@@ -221,9 +280,11 @@ Run `npm run dist:win` or `npm run dist:mac` to package the app locally. See the
 
 ## License, attribution and trademarks
 
-YuduBid builds on [FB208/OpenBidKit_Yibiao](https://github.com/FB208/OpenBidKit_Yibiao). We thank the original author and contributors. The [GNU AGPL v3.0](./LICENSE) permits use, modification, distribution and commercial use under its terms. Copyright remains with the respective rights holders. See [attribution and copyright](./NOTICE.md) and [third-party notices](./THIRD_PARTY_NOTICES.md).
+The [one-page guide in Chinese](./docs/usage-and-licensing.md) covers personal and commercial use, distributing software, hosting a modified version, and when to request written permission.
 
-“禹都一只猫®” is a registered trademark (class 42, registration number 67576810). The code license grants no trademark rights. Without written permission, prominently label versions you modify and distribute as **Third-party modification · Unofficial version** and identify their source. See the [trademark policy](./TRADEMARKS.md#第三方修改版本的界面标识要求) for placement and exceptions.
+YuduBid builds on [the upstream project by FB208](./NOTICE.md#2-上游项目声明). We thank the original author and contributors. The [GNU AGPL v3.0](./LICENSE) permits use, modification, distribution and commercial use under its terms. Copyright remains with the respective rights holders. See [attribution and copyright](./NOTICE.md) and [third-party notices](./THIRD_PARTY_NOTICES.md).
+
+“禹都一只猫®” is a registered trademark (class 42, registration number 67576810). The code license grants no trademark rights. When you offer a modified version to others, identify its source and prominently display **第三方修改版 · 非官方版本** (“Third-party modification · Unofficial version”) unless you have written permission for an exception. See the [trademark policy](./TRADEMARKS.md#第三方修改版本的界面标识要求) for placement and exceptions.
 
 ---
 

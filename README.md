@@ -30,15 +30,19 @@
 
 <p align="center">
   <a href="#下载与安装"><strong>下载客户端</strong></a>　·　
+  <a href="#快速上手">快速上手</a>　·
   <a href="#90-秒演示">观看演示</a>　·　
   <a href="#成果样例">成果样例</a>　·　
-  <a href="https://bid.olei.me/">官方网站</a>　·　
+  <a href="https://bid.olei.me/">官方网站</a><br />
+  <a href="#九个工作空间">九个工作空间</a>　·
+  <a href="./guide/README.md">使用手册</a>　·
   <a href="./guide/USE-CONFIG.md">配置指南</a>　·　
   <a href="./guide/USE-Bid.md">招投标指南</a>　·
+  <a href="./docs/usage-and-licensing.md">使用与授权</a>　·
   <a href="https://github.com/liwg1995/YuduBid/issues">反馈问题</a>
 </p>
 
-[![写方案，做研究，写代码，管项目。禹都AI解决方案助手提供九个工作空间，支持自选模型和本地存储。](./docs/images/yudubid-banner.png)](./docs/images/modern-ui-home.png)
+[![写方案，做研究，写代码，管项目。点击查看启象首页的搜索框和九个工作空间。](./docs/images/yudubid-banner.png)](./guide/images/settings/home.png)
 
 ## 下载与安装
 
@@ -97,9 +101,7 @@
 
 若发布说明标明 Windows 文件已签名，请在「属性 → 数字签名」中核对证书。签名缺失或验证失败时请停止安装并[反馈问题](https://github.com/liwg1995/YuduBid/issues)。详见 [Code signing policy](#code-signing-policy)。
 
-**第一次使用**　在「设置」中[配置文本模型](./guide/USE-CONFIG.md#文本模型)，测试连接并保存。回到首页选择工作空间。想跟着演示做一遍，可以从[新建技术方案](./guide/bid/01-方案生成.md)开始。
-
-[招投标图文教程](./guide/USE-Bid.md) · [下载练习材料](./guide/USE-Bid.md#练习材料) · 检查更新请打开「设置 → 关于 → 检测版本」。
+安装后可在「设置 → 关于」选择[更新渠道](./guide/USE-CONFIG.md#关于与更新)，点「检测版本」检查更新。
 
 <details>
 <summary><strong>查看不同模式和主题的应用图标</strong></summary>
@@ -112,6 +114,16 @@
 | macOS | <img src="./client/assets/icons/mac/main.png" alt="主图标" width="44" /> | <img src="./client/assets/icons/mac/qixiang.png" alt="启象" width="44" /> | <img src="./client/assets/icons/mac/shouju.png" alt="守矩" width="44" /> | <img src="./client/assets/icons/mac/shouju-classic.png" alt="守矩·经典" width="44" /> | <img src="./client/assets/icons/mac/shouju-aurora.png" alt="守矩·柔光" width="44" /> | <img src="./client/assets/icons/mac/shouju-dark.png" alt="守矩·暗黑" width="44" /> |
 
 </details>
+
+## 快速上手
+
+在[启象首页](./guide/USE-CONFIG.md#工作台首页)按 `⌘ K`（macOS）或 `Ctrl K`（Windows、Linux）搜索功能名，也可以从[九个工作空间](#九个工作空间)选任务。首次使用 AI 写作前，在设置中[配置文本模型](./guide/USE-CONFIG.md#文本模型)，测试连接并保存。
+
+- **新建项目**　从[各工具的项目列表](./guide/README.md#新建项目与继续工作)或软件工厂的[开发对话侧栏](./guide/USE-Factory.md#新建对话项目)开始。点「新建项目」并填写名称，软著项目填写软件全称。「更多资料」里的信息可以稍后补充。
+- **选择下一步**　想马上处理资料，点「创建并进入」。需要连续建档，点「仅创建」保存并留在列表。从[投标机会](./guide/bid/09-投标机会.md#从机会创建或打开关联项目)发起时，「仅创建」会留在机会页。
+- **继续上次的工作**　首页搜功能，进入工具后再搜项目名称。[方案生成和方案扩写](./guide/USE-Bid.md#新建和续写投标项目)各有独立的列表。上次补写的 Word 原稿，回到「方案扩写」中查找。
+
+想跟着演示做一遍，可以先[下载练习材料](./guide/USE-Bid.md#练习材料)，再按[方案生成教程](./guide/bid/01-方案生成.md)编写第一份技术方案。
 
 ## 90 秒演示
 
@@ -151,6 +163,8 @@ https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
 
 ## 九个工作空间
 
+点工作空间名称查看完整图文手册，点下方的操作链接直达对应步骤。也可以在[手册目录](./guide/README.md)按任务查找。
+
 <table>
   <tr>
     <th width="500" valign="top">方案与开发</th>
@@ -158,21 +172,66 @@ https://github.com/user-attachments/assets/2ca49106-0669-4836-9b1f-18c0adf63556
     <th width="500" valign="top">项目与知识产权</th>
   </tr>
   <tr>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/technical-bids.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>技术标书</strong><br>提取评分点，编写方案，检查废标风险</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/official-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>公文写作</strong><br>按模板起草通知、请示和报告，检查格式</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/project-management.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>项目管理</strong><br>跟踪需求、排期、风险和回款</td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/technical-bids.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Bid.md"><strong>招投标</strong></a><br>
+      提取评分点，写方案，查废标风险<br>
+      <a href="./guide/bid/01-方案生成.md#创建项目与保留版本">方案生成</a> · <a href="./guide/bid/02-方案扩写.md#1-导入技术要求">方案扩写</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/official-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Official.md"><strong>公文写作</strong></a><br>
+      按模板起草公文，检查格式并润色<br>
+      <a href="./guide/USE-Official.md#从材料要点起草">智能起草</a> · <a href="./guide/USE-Official.md#继续写或换一篇公文">续写或换稿</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/project-management.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Project.md"><strong>项目协作</strong></a><br>
+      管理档案和周报，跟踪进度与风险<br>
+      <a href="./guide/USE-Project.md#新建项目和填写档案">新建协作项目</a> · <a href="./guide/USE-Project.md#继续已有项目">继续已有项目</a>
+    </td>
   </tr>
   <tr>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/presales.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>售前工作台</strong><br>梳理需求，准备调研提纲和可研报告</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/academic-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>论文导师</strong><br>整理综述，绘制技术路线图，准备答辩</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/software-copyright.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>软件著作</strong><br>从源码和文档整理软著申请材料</td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/presales.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Presales.md"><strong>售前工作台</strong></a><br>
+      梳理客户需求，编写汇报和可研报告<br>
+      <a href="./guide/USE-Presales.md#建立客户档案">售前项目</a> · <a href="./guide/USE-Presales.md#编制可研报告">可研报告</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/academic-writing.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Thesis.md"><strong>论文导师</strong></a><br>
+      整理文献，逐章写作，准备答辩<br>
+      <a href="./guide/USE-Thesis.md#制定计划和确定题目">选题与开题</a> · <a href="./guide/USE-Thesis.md#继续上次的论文">继续写作</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/software-copyright.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Copyright.md"><strong>软件著作</strong></a><br>
+      准备软著申请表、手册和代码页<br>
+      <a href="./guide/USE-Copyright.md#新建项目和选择源码">新建软著项目</a> · <a href="./guide/USE-Copyright.md#找回文件和继续修改">查找版本</a>
+    </td>
   </tr>
   <tr>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/software-development.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>软件工厂</strong><br>拆分开发任务，预览界面，复核交付成果</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/research-proposals.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>课题申报</strong><br>核对申报要求，分栏撰写并检查材料</td>
-    <td width="500" valign="top"><img src="./docs/images/workspaces/patent.svg" width="22" height="22" align="top" alt="" />&nbsp; <strong>国家专利</strong><br>提炼创新点，辅助查新和撰写交底书</td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/software-development.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Factory.md"><strong>软件工厂</strong></a><br>
+      从开发对话发起任务，复核交付成果<br>
+      <a href="./guide/USE-Factory.md#新建对话项目">新建对话项目</a> · <a href="./guide/USE-Factory.md#从开发对话创建流程任务">从对话创建任务</a> · <a href="./guide/USE-Factory.md#回到已有对话或任务">找回对话或任务</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/research-proposals.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Grant.md"><strong>课题申报</strong></a><br>
+      核对申报要求，撰写并填报申报书<br>
+      <a href="./guide/USE-Grant.md#建立课题并准备材料">新建课题</a> · <a href="./guide/USE-Grant.md#继续已有课题">继续申报</a>
+    </td>
+    <td width="500" valign="top">
+      <img src="./docs/images/workspaces/patent.svg" width="22" height="22" align="top" alt="" />&nbsp; <a href="./guide/USE-Patent.md"><strong>专利生成</strong></a><br>
+      挖掘专利点，查新并撰写交底书<br>
+      <a href="./guide/USE-Patent.md#建立项目并选择资料">新建专利项目</a> · <a href="./guide/USE-Patent.md#查找和恢复专利项目">查找与恢复</a>
+    </td>
   </tr>
 </table>
+
+<details>
+<summary><strong>招投标专项教程（9 篇）</strong></summary>
+
+- **准备投标**　[投标机会](./guide/bid/09-投标机会.md) · [知识库](./guide/bid/04-知识库.md) · [资信库](./guide/bid/05-资信库.md)
+- **编写方案**　[方案生成](./guide/bid/01-方案生成.md) · [方案扩写](./guide/bid/02-方案扩写.md) · [模板管理](./guide/bid/03-模板管理.md)
+- **提交前检查**　[标书查重](./guide/bid/06-标书查重.md) · [暗标检查](./guide/bid/07-暗标检查.md) · [废标项检查](./guide/bid/08-废标项检查.md)
+
+</details>
 
 ## Code signing policy
 
@@ -208,7 +267,7 @@ npm run build
 npm run dev
 ```
 
-本地打包使用 `npm run dist:win` 或 `npm run dist:mac`。环境要求和验证步骤见[开发说明](./client/开发说明.md)，提交改动前请阅读[贡献指南](./CONTRIBUTING.md)。
+本地打包需要 .NET 10 SDK。进入 `client/` 后，Windows 运行 `npm run dist:win`，macOS 运行 `npm run dist:mac`。安装包已包含文档引擎，使用客户端无需另装 SDK。环境要求和验证步骤见[开发说明](./client/开发说明.md)，提交改动前请阅读[贡献指南](./CONTRIBUTING.md)。
 
 </details>
 
@@ -221,7 +280,9 @@ npm run dev
 
 ## 许可、来源与品牌
 
-YuduBid 基于 [FB208/OpenBidKit_Yibiao](https://github.com/FB208/OpenBidKit_Yibiao) 二次开发，感谢原作者和贡献者。项目采用 [GNU AGPL v3.0](./LICENSE)，允许在遵守许可条款的前提下使用、修改、分发和商用。版权归各自权利人所有，详见[来源与版权声明](./NOTICE.md)和[第三方软件声明](./THIRD_PARTY_NOTICES.md)。
+**[一页读懂使用与授权](./docs/usage-and-licensing.md)**　个人和企业能怎么用？交付标书和交付软件有什么区别？修改版要标在哪里？哪些情况需要书面授权？
+
+YuduBid 基于 [FB208 的开源项目](./NOTICE.md#2-上游项目声明) 二次开发，感谢原作者和贡献者。项目采用 [GNU AGPL v3.0](./LICENSE)，允许在遵守许可条款的前提下使用、修改、分发和商用。版权归各自权利人所有，详见[来源与版权声明](./NOTICE.md)和[第三方软件声明](./THIRD_PARTY_NOTICES.md)。
 
 “禹都一只猫®”为注册商标（第 42 类，注册号 67576810）。代码许可不包含商标授权。未经书面授权，向第三方提供修改版时应显著标明 **第三方修改版 · 非官方版本**，如实说明来源。展示位置与授权例外见[品牌与商标使用政策](./TRADEMARKS.md#第三方修改版本的界面标识要求)。
 
